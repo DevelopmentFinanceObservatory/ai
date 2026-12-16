@@ -1,0 +1,3644 @@
+{
+  "comment": "A real `/api/search/resolve` response from the local apis on the dev graph (engine build 821724342debef44bc33ccb699796097c4b5936c), for the parsed-door part {\"variable_text\": \"GDP per capita\", \"entities\": [{\"text\": \"Kenya\"}, {\"text\": \"Uganda\"}, {\"text\": \"Tanzania\"}], \"time_text\": \"2010 to 2023\"} with `include_skills`. The elected spec reads World Development Indicators and names no skill; the envelope's `skills` map still carries `imf-weo`, the skill of an equivalent reading on the IMF World Economic Outlook. Unchanged apart from this comment.",
+  "schema_version": 1,
+  "query_echo": {
+    "entry_path": "parsed",
+    "raw_query": "GDP per capita Kenya Uganda Tanzania 2010 to 2023",
+    "extract_skipped": true
+  },
+  "diagnostics": {
+    "engine_build": "821724342debef44bc33ccb699796097c4b5936c",
+    "trace_id": "cdbd86b5183447878af7621b16dad3f0",
+    "warnings": [],
+    "timing_ms": {
+      "total": 1526,
+      "by_step": {
+        "coverage": 0,
+        "confirm_pins": 0,
+        "interpret_parts": 0,
+        "sources": 1
+      }
+    },
+    "llm_usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cached_tokens": 0,
+      "jev_input_tokens": 10331,
+      "jev_output_tokens": 1856
+    },
+    "timed_out": false
+  },
+  "kind": "resolution",
+  "parts": [
+    {
+      "variable_text": "GDP per capita",
+      "warnings": [],
+      "timing_ms": {
+        "total": 1518,
+        "by_step": {
+          "recall": 323,
+          "phase_resolve_places": 0,
+          "phase_check_entities": 0,
+          "shape_arcs": 5,
+          "shape_probe_coverage": 4,
+          "shape_probe": 145,
+          "shape_groups": 151,
+          "shape_labels": 1,
+          "shape_admission": 6,
+          "phase_derive_shapes": 0,
+          "shape_denominators": 1,
+          "shape_quantity": 82,
+          "shape_rank": 1,
+          "shape": 443,
+          "phase_prune_and_rank": 0,
+          "jev_bind": 83,
+          "bind": 3,
+          "phase_bind": 9,
+          "phase_settle": 4,
+          "phase_place_bindings": 122,
+          "phase_facet_requests": 0,
+          "phase_unit_hold_shape": 0,
+          "materialise": 101,
+          "phase_materialise": 5,
+          "answer": 316,
+          "options": 2,
+          "phase_outcome": 107
+        }
+      },
+      "restatement": {
+        "variable_text": "GDP per capita",
+        "entities": [
+          {
+            "text": "Kenya"
+          },
+          {
+            "text": "Uganda"
+          },
+          {
+            "text": "Tanzania"
+          }
+        ],
+        "time_text": "2010 to 2023",
+        "sources": [],
+        "operations": []
+      },
+      "entity_refs": [
+        {
+          "text": "Kenya",
+          "refs": [
+            "country/KEN"
+          ]
+        },
+        {
+          "text": "Uganda",
+          "refs": [
+            "country/UGA"
+          ]
+        },
+        {
+          "text": "Tanzania",
+          "refs": [
+            "country/TZA"
+          ]
+        }
+      ],
+      "operations": [],
+      "departures": [],
+      "assumptions": [],
+      "entry": {
+        "entry_kind": "identity",
+        "variable_text": "GDP per capita",
+        "identity": {
+          "identity_version": "spec1",
+          "shape": {
+            "kind": "statvar_schema",
+            "population_type": "EconomicActivity",
+            "measured_property": "amount",
+            "stat_type": "measuredValue",
+            "measurement_qualifier": "Nominal",
+            "measurement_denominator": {
+              "unresolved": true
+            }
+          },
+          "slots": [
+            {
+              "property": "activitySource",
+              "binding": {
+                "state": "value",
+                "ref": "GrossDomesticProduction"
+              }
+            }
+          ],
+          "entities": {
+            "observationAbout": [
+              "country/KEN",
+              "country/TZA",
+              "country/UGA"
+            ]
+          },
+          "requested_window": {
+            "kind": "range",
+            "start_year": 2010,
+            "end_year": 2023
+          }
+        },
+        "operations": [],
+        "assumptions": [],
+        "asked": {
+          "measure": [
+            {
+              "axis": "populationType",
+              "value": "EconomicActivity",
+              "kind": "elected"
+            },
+            {
+              "axis": "measuredProperty",
+              "value": "amount",
+              "kind": "elected"
+            },
+            {
+              "axis": "measurementQualifier",
+              "value": "Nominal",
+              "kind": "elected"
+            }
+          ],
+          "window": "named",
+          "excluded_datasets": [],
+          "exclusions": [],
+          "warnings": [],
+          "question": {
+            "members_in_words": false,
+            "entity_words": {},
+            "named_sides": [],
+            "whole_sides": [],
+            "named_sets": [],
+            "whole_named": []
+          }
+        }
+      },
+      "status": "definite",
+      "spec": {
+        "spec_id": "spec_4b5895e92e8a16a18766013e99060d32",
+        "definition": {
+          "schema_version": 1,
+          "spec_id": "spec_4b5895e92e8a16a18766013e99060d32",
+          "identity": {
+            "identity_version": "spec1",
+            "shape": {
+              "kind": "statvar_schema",
+              "population_type": "EconomicActivity",
+              "measured_property": "amount",
+              "stat_type": "measuredValue",
+              "measurement_qualifier": "Nominal",
+              "measurement_denominator": {
+                "unresolved": true
+              }
+            },
+            "slots": [
+              {
+                "property": "activitySource",
+                "binding": {
+                  "state": "value",
+                  "ref": "GrossDomesticProduction"
+                }
+              }
+            ],
+            "entities": {
+              "observationAbout": [
+                "country/KEN",
+                "country/TZA",
+                "country/UGA"
+              ]
+            },
+            "requested_window": {
+              "kind": "range",
+              "start_year": 2010,
+              "end_year": 2023
+            }
+          }
+        },
+        "resolved": {
+          "shape": {
+            "shape_id": "economicactivity_amount_measuredvalue_nominal_per_unresolved",
+            "label": "Nominal gross domestic product per capita",
+            "population_type": {
+              "ref": "EconomicActivity",
+              "label": "EconomicActivity"
+            },
+            "measured_property": {
+              "ref": "amount",
+              "label": "amount"
+            },
+            "stat_type": {
+              "ref": "measuredValue",
+              "label": "measuredValue"
+            },
+            "measurement_qualifier": {
+              "ref": "Nominal",
+              "label": "Nominal"
+            },
+            "measurement_denominator": {
+              "ref": "PerCapita",
+              "label": "PerCapita"
+            },
+            "measurement_denominator_unresolved": true,
+            "slot_keys": [
+              {
+                "axis": "how",
+                "property": {
+                  "ref": "activitySource",
+                  "label": "activitySource"
+                },
+                "label": "activity source"
+              },
+              {
+                "axis": "where",
+                "label": "place"
+              },
+              {
+                "axis": "when",
+                "label": "time window"
+              },
+              {
+                "axis": "source",
+                "label": "data source"
+              }
+            ],
+            "member_count": 1,
+            "member_digest": "6c0b653809d17dbd8c8a11608bb1e6d30368cb0602de6aa4cc64d4accec58f07",
+            "refine_supported": true,
+            "data_commons": [
+              {
+                "id": "base",
+                "label": "Data Commons by Google"
+              }
+            ]
+          },
+          "slots": [
+            {
+              "key": {
+                "axis": "how",
+                "property": {
+                  "ref": "activitySource",
+                  "label": "activitySource"
+                },
+                "label": "activity source"
+              },
+              "binding": {
+                "kind": "value",
+                "value": {
+                  "ref": {
+                    "ref": "GrossDomesticProduction",
+                    "label": "GrossDomesticProduction"
+                  },
+                  "value_kind": "enum_value"
+                }
+              },
+              "summable": false
+            },
+            {
+              "key": {
+                "axis": "where",
+                "label": "place"
+              },
+              "binding": {
+                "kind": "set",
+                "values": [
+                  {
+                    "ref": {
+                      "ref": "country/KEN",
+                      "label": "Kenya"
+                    },
+                    "value_kind": "entity"
+                  },
+                  {
+                    "ref": {
+                      "ref": "country/TZA",
+                      "label": "Tanzania"
+                    },
+                    "value_kind": "entity"
+                  },
+                  {
+                    "ref": {
+                      "ref": "country/UGA",
+                      "label": "Uganda"
+                    },
+                    "value_kind": "entity"
+                  }
+                ]
+              },
+              "summable": false
+            },
+            {
+              "key": {
+                "axis": "when",
+                "label": "time window"
+              },
+              "binding": {
+                "kind": "value",
+                "value": {
+                  "value_kind": "time_window",
+                  "time_window": {
+                    "start_year": 2010,
+                    "end_year": 2023
+                  }
+                }
+              },
+              "summable": false
+            },
+            {
+              "key": {
+                "axis": "source",
+                "label": "data source"
+              },
+              "binding": {
+                "kind": "unbound"
+              },
+              "summable": false
+            }
+          ],
+          "inapplicable_slots": [],
+          "unresolved_slots": [],
+          "stat_vars": {
+            "member_count": 1,
+            "member_count_exact": false,
+            "served_count": 1,
+            "data_date_range": {
+              "start": "2010",
+              "end": "2023"
+            }
+          },
+          "entities": [
+            {
+              "ref": "country/KEN",
+              "label": "Kenya",
+              "entity_type": "Country",
+              "role": "observationAbout"
+            },
+            {
+              "ref": "country/TZA",
+              "label": "Tanzania",
+              "entity_type": "Country",
+              "role": "observationAbout"
+            },
+            {
+              "ref": "country/UGA",
+              "label": "Uganda",
+              "entity_type": "Country",
+              "role": "observationAbout"
+            }
+          ],
+          "coverage": {
+            "kind": "exact",
+            "has_data": true,
+            "observation_count": 42,
+            "evidence": "facet_metadata",
+            "dimensions": [
+              {
+                "label": "countries",
+                "count": 3
+              },
+              {
+                "label": "observations",
+                "count": 14
+              },
+              {
+                "label": "variables",
+                "count": 1
+              }
+            ],
+            "window": {
+              "start_year": 2010,
+              "end_year": 2023
+            }
+          },
+          "years_with_data": {
+            "start_year": 1960,
+            "end_year": 2025,
+            "gaps_known": true
+          },
+          "download": {
+            "rows": 42,
+            "rows_exact": true,
+            "series": 3,
+            "window": {
+              "start_year": 2010,
+              "end_year": 2023
+            },
+            "licence": {
+              "label": "Creative Commons Attribution License"
+            }
+          },
+          "facets": {
+            "provenance": {
+              "basis": "fallback",
+              "ref": "dc/base/WorldDevelopmentIndicators",
+              "label": "World Development Indicators",
+              "source": {
+                "ref": "dc/s/WorldBank",
+                "label": "World Bank"
+              },
+              "data_commons": {
+                "id": "base",
+                "label": "Data Commons by Google"
+              },
+              "documentation": "/api/graph/documentation/dc/base/WorldDevelopmentIndicators"
+            },
+            "unit": {
+              "basis": "fallback",
+              "ref": "USDollar",
+              "label": "USDollar",
+              "currency": "USD",
+              "prices": [
+                "current"
+              ],
+              "stated_prices": [
+                "current"
+              ]
+            }
+          },
+          "slot_options": [
+            {
+              "key": {
+                "axis": "how",
+                "property": {
+                  "ref": "activitySource",
+                  "label": "activitySource"
+                },
+                "label": "activity source"
+              },
+              "options": [
+                {
+                  "value": {
+                    "ref": {
+                      "ref": "GrossDomesticProduction",
+                      "label": "GrossDomesticProduction"
+                    },
+                    "value_kind": "enum_value"
+                  }
+                }
+              ],
+              "truncated": true,
+              "source": "observed"
+            }
+          ],
+          "entity_options": [],
+          "facet_options": [
+            {
+              "axis": "provenance",
+              "options": [
+                {
+                  "value": {
+                    "ref": {
+                      "ref": "dc/base/WorldDevelopmentIndicators",
+                      "label": "World Development Indicators"
+                    },
+                    "value_kind": "source"
+                  }
+                }
+              ],
+              "truncated": false,
+              "source": "observed"
+            },
+            {
+              "axis": "unit",
+              "options": [
+                {
+                  "value": {
+                    "ref": {
+                      "ref": "USDollar",
+                      "label": "USDollar"
+                    },
+                    "value_kind": "enum_value"
+                  }
+                }
+              ],
+              "truncated": false,
+              "source": "observed"
+            }
+          ],
+          "rendered_sentence": "GDP per capita in Kenya, Tanzania, and Uganda, 2010 to 2023. Current US dollars \u00b7 World Development Indicators.",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "GDP",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:activitySource",
+                "axis:populationType",
+                "axis:measuredProperty",
+                "axis:statType"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "per capita",
+              "axis": "unit",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "activitySource",
+              "binding_ref": "how:activitySource",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " in ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Kenya, Tanzania, and Uganda",
+              "axis": "where",
+              "segment": "heading",
+              "binding_ref": "where:",
+              "entity_refs": [],
+              "states": [
+                "where:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ", ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "2010 to 2023",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Current US dollars",
+              "axis": "unit",
+              "segment": "byline",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:",
+                "axis:measurementQualifier"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " \u00b7 ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "World Development Indicators",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            }
+          ],
+          "trace": {
+            "resolved_entities": [
+              {
+                "ref": "country/KEN",
+                "label": "Kenya"
+              },
+              {
+                "ref": "country/TZA",
+                "label": "Tanzania"
+              },
+              {
+                "ref": "country/UGA",
+                "label": "Uganda"
+              }
+            ],
+            "resolved_sources": [
+              {
+                "ref": "dc/base/WorldDevelopmentIndicators",
+                "label": "World Development Indicators",
+                "source": {
+                  "ref": "dc/s/WorldBank",
+                  "label": "World Bank"
+                },
+                "data_commons": {
+                  "id": "base",
+                  "label": "Data Commons by Google"
+                },
+                "documentation": "/api/graph/documentation/dc/base/WorldDevelopmentIndicators"
+              }
+            ],
+            "slot_filters": [
+              {
+                "key": {
+                  "axis": "how",
+                  "property": {
+                    "ref": "activitySource",
+                    "label": "activitySource"
+                  },
+                  "label": "activity source"
+                },
+                "binding_kind": "value",
+                "refs": [
+                  {
+                    "ref": "GrossDomesticProduction",
+                    "label": "GrossDomesticProduction"
+                  }
+                ],
+                "provenance": "binder"
+              },
+              {
+                "key": {
+                  "axis": "where",
+                  "label": "place"
+                },
+                "binding_kind": "set",
+                "refs": [
+                  {
+                    "ref": "country/KEN",
+                    "label": "Kenya"
+                  },
+                  {
+                    "ref": "country/TZA",
+                    "label": "Tanzania"
+                  },
+                  {
+                    "ref": "country/UGA",
+                    "label": "Uganda"
+                  }
+                ],
+                "provenance": "binder"
+              },
+              {
+                "key": {
+                  "axis": "when",
+                  "label": "time window"
+                },
+                "binding_kind": "value",
+                "refs": [],
+                "provenance": "binder"
+              },
+              {
+                "key": {
+                  "axis": "source",
+                  "label": "data source"
+                },
+                "binding_kind": "unbound",
+                "refs": [],
+                "provenance": "binder"
+              }
+            ],
+            "query_qualifiers": [],
+            "requested_window": {
+              "start_year": 2010,
+              "end_year": 2023
+            },
+            "capability_version": "cap_ee19a69ce9555d4d",
+            "default_reading": {
+              "applied": true,
+              "removed_stat_vars": []
+            }
+          },
+          "confidence": "high",
+          "available_at_place": true,
+          "equivalent_readings": [
+            {
+              "spec_id": "spec_5ea1e091780e5b7646fc66209161bd09",
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_5ea1e091780e5b7646fc66209161bd09",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "EconomicProduction",
+                    "measured_property": "valueAdded",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal",
+                    "measurement_denominator": {
+                      "ref": "Count_Person"
+                    }
+                  },
+                  "slots": [
+                    {
+                      "property": "currencyConversionBasis",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "fixedCapitalConsumptionBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "GrossOfFixedCapitalConsumption"
+                      }
+                    },
+                    {
+                      "property": "productTaxBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "IncludingProductTaxes"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "observationAbout": [
+                      "country/KEN",
+                      "country/TZA",
+                      "country/UGA"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2010,
+                    "end_year": 2023
+                  },
+                  "facets": {
+                    "unit": {
+                      "state": "value",
+                      "ref": "CurrencyUSD"
+                    }
+                  }
+                }
+              },
+              "resolved": {
+                "shape": {
+                  "shape_id": "economicproduction_valueadded_measuredvalue_nominal_per_count_person",
+                  "label": "Gross domestic product (GDP), per capita",
+                  "population_type": {
+                    "ref": "EconomicProduction",
+                    "label": "economic production"
+                  },
+                  "measured_property": {
+                    "ref": "valueAdded",
+                    "label": "value added"
+                  },
+                  "stat_type": {
+                    "ref": "measuredValue",
+                    "label": "measuredValue"
+                  },
+                  "measurement_qualifier": {
+                    "ref": "Nominal",
+                    "label": "Nominal"
+                  },
+                  "measurement_denominator": {
+                    "ref": "Count_Person",
+                    "label": "Total population"
+                  },
+                  "measurement_denominator_unresolved": false,
+                  "slot_keys": [
+                    {
+                      "axis": "how",
+                      "property": {
+                        "ref": "fixedCapitalConsumptionBasis",
+                        "label": "fixed capital consumption basis"
+                      },
+                      "label": "fixed capital consumption basis"
+                    },
+                    {
+                      "axis": "how",
+                      "property": {
+                        "ref": "productTaxBasis",
+                        "label": "product tax basis"
+                      },
+                      "label": "product tax basis"
+                    },
+                    {
+                      "axis": "how",
+                      "property": {
+                        "ref": "currencyConversionBasis",
+                        "label": "currency conversion basis"
+                      },
+                      "label": "currency conversion basis"
+                    },
+                    {
+                      "axis": "where",
+                      "label": "place"
+                    },
+                    {
+                      "axis": "when",
+                      "label": "time window"
+                    },
+                    {
+                      "axis": "source",
+                      "label": "data source"
+                    }
+                  ],
+                  "member_count": 2,
+                  "member_digest": "cb3c519d9af1d4762dff775e82bafb04f0173cdee5b3cd7ed7c72a5d4c36ed17",
+                  "refine_supported": false,
+                  "data_commons": [
+                    {
+                      "id": "dfo",
+                      "label": "Development Finance Observatory"
+                    }
+                  ]
+                },
+                "slots": [
+                  {
+                    "key": {
+                      "axis": "how",
+                      "property": {
+                        "ref": "fixedCapitalConsumptionBasis",
+                        "label": "fixed capital consumption basis"
+                      },
+                      "label": "fixed capital consumption basis"
+                    },
+                    "binding": {
+                      "kind": "value",
+                      "value": {
+                        "ref": {
+                          "ref": "GrossOfFixedCapitalConsumption",
+                          "label": "gross of fixed capital consumption"
+                        },
+                        "value_kind": "enum_value"
+                      }
+                    },
+                    "summable": false
+                  },
+                  {
+                    "key": {
+                      "axis": "how",
+                      "property": {
+                        "ref": "productTaxBasis",
+                        "label": "product tax basis"
+                      },
+                      "label": "product tax basis"
+                    },
+                    "binding": {
+                      "kind": "value",
+                      "value": {
+                        "ref": {
+                          "ref": "IncludingProductTaxes",
+                          "label": "including taxes on products"
+                        },
+                        "value_kind": "enum_value"
+                      }
+                    },
+                    "summable": false
+                  },
+                  {
+                    "key": {
+                      "axis": "how",
+                      "property": {
+                        "ref": "currencyConversionBasis",
+                        "label": "currency conversion basis"
+                      },
+                      "label": "currency conversion basis"
+                    },
+                    "binding": {
+                      "kind": "unbound"
+                    },
+                    "summable": false
+                  },
+                  {
+                    "key": {
+                      "axis": "where",
+                      "label": "place"
+                    },
+                    "binding": {
+                      "kind": "set",
+                      "values": [
+                        {
+                          "ref": {
+                            "ref": "country/KEN",
+                            "label": "Kenya"
+                          },
+                          "value_kind": "entity"
+                        },
+                        {
+                          "ref": {
+                            "ref": "country/TZA",
+                            "label": "Tanzania"
+                          },
+                          "value_kind": "entity"
+                        },
+                        {
+                          "ref": {
+                            "ref": "country/UGA",
+                            "label": "Uganda"
+                          },
+                          "value_kind": "entity"
+                        }
+                      ]
+                    },
+                    "summable": false
+                  },
+                  {
+                    "key": {
+                      "axis": "when",
+                      "label": "time window"
+                    },
+                    "binding": {
+                      "kind": "value",
+                      "value": {
+                        "value_kind": "time_window",
+                        "time_window": {
+                          "start_year": 2010,
+                          "end_year": 2023
+                        }
+                      }
+                    },
+                    "summable": false
+                  },
+                  {
+                    "key": {
+                      "axis": "source",
+                      "label": "data source"
+                    },
+                    "binding": {
+                      "kind": "unbound"
+                    },
+                    "summable": false
+                  }
+                ],
+                "inapplicable_slots": [
+                  "currencyConversionBasis"
+                ],
+                "unresolved_slots": [],
+                "stat_vars": {
+                  "member_count": 2,
+                  "member_count_exact": false,
+                  "served_count": 1,
+                  "data_date_range": {
+                    "start": "2010",
+                    "end": "2023"
+                  },
+                  "source_codes": [
+                    {
+                      "provenance": "provenance/IMFWorldEconomicOutlook",
+                      "code": "NGDPDPC",
+                      "exact": true
+                    },
+                    {
+                      "provenance": "provenance/IMFWorldEconomicOutlook",
+                      "code": "NGDPPC"
+                    }
+                  ]
+                },
+                "entities": [
+                  {
+                    "ref": "country/KEN",
+                    "label": "Kenya",
+                    "entity_type": "Country",
+                    "role": "observationAbout"
+                  },
+                  {
+                    "ref": "country/TZA",
+                    "label": "Tanzania",
+                    "entity_type": "Country",
+                    "role": "observationAbout"
+                  },
+                  {
+                    "ref": "country/UGA",
+                    "label": "Uganda",
+                    "entity_type": "Country",
+                    "role": "observationAbout"
+                  }
+                ],
+                "coverage": {
+                  "kind": "exact",
+                  "has_data": true,
+                  "observation_count": 42,
+                  "evidence": "facet_metadata",
+                  "dimensions": [
+                    {
+                      "label": "countries",
+                      "count": 3
+                    },
+                    {
+                      "label": "observations",
+                      "count": 14
+                    },
+                    {
+                      "label": "variables",
+                      "count": 1
+                    }
+                  ],
+                  "window": {
+                    "start_year": 2010,
+                    "end_year": 2023
+                  },
+                  "held_back": [
+                    {
+                      "kind": "projected",
+                      "served": false,
+                      "source": "provenance/IMFWorldEconomicOutlook",
+                      "source_name": "IMF World Economic Outlook (WEO)",
+                      "start_year": 2024,
+                      "end_year": 2031,
+                      "reported_share": null
+                    }
+                  ]
+                },
+                "years_with_data": {
+                  "start_year": 1980,
+                  "end_year": 2025,
+                  "gaps_known": true
+                },
+                "download": {
+                  "rows": 42,
+                  "rows_exact": true,
+                  "series": 3,
+                  "window": {
+                    "start_year": 2010,
+                    "end_year": 2023
+                  },
+                  "licence": {
+                    "label": "IMF Copyright and Usage"
+                  }
+                },
+                "facets": {
+                  "provenance": {
+                    "basis": "fallback",
+                    "ref": "provenance/IMFWorldEconomicOutlook",
+                    "label": "IMF World Economic Outlook (WEO)",
+                    "source": {
+                      "ref": "source/InternationalMonetaryFund",
+                      "label": "International Monetary Fund (IMF)"
+                    },
+                    "data_commons": {
+                      "id": "dfo",
+                      "label": "Development Finance Observatory"
+                    },
+                    "documentation": "/api/graph/documentation/provenance/IMFWorldEconomicOutlook"
+                  },
+                  "unit": {
+                    "basis": "bound",
+                    "ref": "CurrencyUSD",
+                    "label": "US Dollar",
+                    "currency": "USD",
+                    "prices": [
+                      "current"
+                    ],
+                    "stated_prices": [
+                      "current"
+                    ]
+                  }
+                },
+                "slot_options": [
+                  {
+                    "key": {
+                      "axis": "how",
+                      "property": {
+                        "ref": "fixedCapitalConsumptionBasis",
+                        "label": "fixed capital consumption basis"
+                      },
+                      "label": "fixed capital consumption basis"
+                    },
+                    "options": [
+                      {
+                        "value": {
+                          "ref": {
+                            "ref": "GrossOfFixedCapitalConsumption",
+                            "label": "gross of fixed capital consumption"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      }
+                    ],
+                    "truncated": true,
+                    "source": "observed"
+                  },
+                  {
+                    "key": {
+                      "axis": "how",
+                      "property": {
+                        "ref": "productTaxBasis",
+                        "label": "product tax basis"
+                      },
+                      "label": "product tax basis"
+                    },
+                    "options": [
+                      {
+                        "value": {
+                          "ref": {
+                            "ref": "IncludingProductTaxes",
+                            "label": "including taxes on products"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      }
+                    ],
+                    "truncated": true,
+                    "source": "observed"
+                  },
+                  {
+                    "key": {
+                      "axis": "how",
+                      "property": {
+                        "ref": "currencyConversionBasis",
+                        "label": "currency conversion basis"
+                      },
+                      "label": "currency conversion basis"
+                    },
+                    "options": [
+                      {
+                        "value": {
+                          "ref": {
+                            "ref": "PurchasingPowerParityRate",
+                            "label": "purchasing power parity rate"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      }
+                    ],
+                    "truncated": true,
+                    "source": "observed"
+                  }
+                ],
+                "entity_options": [],
+                "facet_options": [],
+                "trace": {
+                  "resolved_entities": [
+                    {
+                      "ref": "country/KEN",
+                      "label": "Kenya"
+                    },
+                    {
+                      "ref": "country/TZA",
+                      "label": "Tanzania"
+                    },
+                    {
+                      "ref": "country/UGA",
+                      "label": "Uganda"
+                    }
+                  ],
+                  "resolved_sources": [
+                    {
+                      "ref": "provenance/IMFWorldEconomicOutlook",
+                      "label": "IMF World Economic Outlook (WEO)",
+                      "source": {
+                        "ref": "source/InternationalMonetaryFund",
+                        "label": "International Monetary Fund (IMF)"
+                      },
+                      "data_commons": {
+                        "id": "dfo",
+                        "label": "Development Finance Observatory"
+                      },
+                      "documentation": "/api/graph/documentation/provenance/IMFWorldEconomicOutlook"
+                    }
+                  ],
+                  "slot_filters": [
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "fixedCapitalConsumptionBasis",
+                          "label": "fixed capital consumption basis"
+                        },
+                        "label": "fixed capital consumption basis"
+                      },
+                      "binding_kind": "value",
+                      "refs": [
+                        {
+                          "ref": "GrossOfFixedCapitalConsumption",
+                          "label": "gross of fixed capital consumption"
+                        }
+                      ],
+                      "provenance": "binder"
+                    },
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "productTaxBasis",
+                          "label": "product tax basis"
+                        },
+                        "label": "product tax basis"
+                      },
+                      "binding_kind": "value",
+                      "refs": [
+                        {
+                          "ref": "IncludingProductTaxes",
+                          "label": "including taxes on products"
+                        }
+                      ],
+                      "provenance": "binder"
+                    },
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "currencyConversionBasis",
+                          "label": "currency conversion basis"
+                        },
+                        "label": "currency conversion basis"
+                      },
+                      "binding_kind": "unbound",
+                      "refs": [],
+                      "provenance": "binder"
+                    },
+                    {
+                      "key": {
+                        "axis": "where",
+                        "label": "place"
+                      },
+                      "binding_kind": "set",
+                      "refs": [
+                        {
+                          "ref": "country/KEN",
+                          "label": "Kenya"
+                        },
+                        {
+                          "ref": "country/TZA",
+                          "label": "Tanzania"
+                        },
+                        {
+                          "ref": "country/UGA",
+                          "label": "Uganda"
+                        }
+                      ],
+                      "provenance": "binder"
+                    },
+                    {
+                      "key": {
+                        "axis": "when",
+                        "label": "time window"
+                      },
+                      "binding_kind": "value",
+                      "refs": [],
+                      "provenance": "binder"
+                    },
+                    {
+                      "key": {
+                        "axis": "source",
+                        "label": "data source"
+                      },
+                      "binding_kind": "unbound",
+                      "refs": [],
+                      "provenance": "binder"
+                    }
+                  ],
+                  "query_qualifiers": [],
+                  "requested_window": {
+                    "start_year": 2010,
+                    "end_year": 2023
+                  },
+                  "capability_version": "cap_ee19a69ce9555d4d",
+                  "default_reading": {
+                    "applied": true,
+                    "removed_stat_vars": []
+                  }
+                },
+                "confidence": "high",
+                "available_at_place": true,
+                "skills": [
+                  "imf-weo"
+                ],
+                "measure_label_axes": [],
+                "measure_axis_values": [],
+                "published_tables": "IMF World Economic Outlook (WEO)",
+                "unit_conversion": {
+                  "currencies": [
+                    {
+                      "code": "AED",
+                      "noun": "UAE dirhams",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "AFN",
+                      "noun": "Afghan afghanis",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 2002,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "ALL",
+                      "noun": "Albanian leks",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "AMD",
+                      "noun": "Armenian drams",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "AOA",
+                      "noun": "Angolan kwanzas",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1991,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "ARS",
+                      "noun": "Argentine pesos",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "AUD",
+                      "noun": "Australian dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "AWG",
+                      "noun": "Aruban florins",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1995,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "AZN",
+                      "noun": "Azerbaijani manats",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BAM",
+                      "noun": "Bosnia-Herzegovina convertible marks",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1996,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BBD",
+                      "noun": "Barbadian dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BDT",
+                      "noun": "Bangladeshi taka",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BHD",
+                      "noun": "Bahraini dinars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BIF",
+                      "noun": "Burundian francs",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BND",
+                      "noun": "Brunei dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1985,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BOB",
+                      "noun": "Bolivian bolivianos",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BRL",
+                      "noun": "Brazilian reais",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1986,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BSD",
+                      "noun": "Bahamian dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BTN",
+                      "noun": "Bhutanese ngultrums",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BWP",
+                      "noun": "Botswana pula",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BYN",
+                      "noun": "Belarusian rubles",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "BZD",
+                      "noun": "Belize dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "CAD",
+                      "noun": "Canadian dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "CDF",
+                      "noun": "Congolese francs",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1991,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "CHF",
+                      "noun": "Swiss francs",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "CLP",
+                      "noun": "Chilean pesos",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "CNY",
+                      "noun": "Chinese yuan",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "COP",
+                      "noun": "Colombian pesos",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "CRC",
+                      "noun": "Costa Rican colones",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "CVE",
+                      "noun": "Cape Verdean escudos",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "CZK",
+                      "noun": "Czech korunas",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1995,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "DJF",
+                      "noun": "Djiboutian francs",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1990,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "DKK",
+                      "noun": "Danish kroner",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "DOP",
+                      "noun": "Dominican pesos",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "DZD",
+                      "noun": "Algerian dinars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "EGP",
+                      "noun": "Egyptian pounds",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "ERN",
+                      "noun": "Eritrean nakfas",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2019
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2019
+                    },
+                    {
+                      "code": "ETB",
+                      "noun": "Ethiopian birr",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "EUR",
+                      "noun": "euros",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "FJD",
+                      "noun": "Fijian dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "GBP",
+                      "noun": "British pounds",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "GEL",
+                      "noun": "Georgian lari",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1994,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "GHS",
+                      "noun": "Ghanaian cedis",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "GMD",
+                      "noun": "Gambian dalasis",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "GNF",
+                      "noun": "Guinean francs",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "GTQ",
+                      "noun": "Guatemalan quetzales",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "GYD",
+                      "noun": "Guyanese dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "HKD",
+                      "noun": "Hong Kong dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "HNL",
+                      "noun": "Honduran lempiras",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "HTG",
+                      "noun": "Haitian gourdes",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "HUF",
+                      "noun": "Hungarian forints",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "IDR",
+                      "noun": "Indonesian rupiahs",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "ILS",
+                      "noun": "Israeli new shekels",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "INR",
+                      "noun": "Indian rupees",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "IQD",
+                      "noun": "Iraqi dinars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 2000,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "IRR",
+                      "noun": "Iranian rials",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "ISK",
+                      "noun": "Icelandic kr\u00f3nur",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "JMD",
+                      "noun": "Jamaican dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "JOD",
+                      "noun": "Jordanian dinars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "JPY",
+                      "noun": "Japanese yen",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "KES",
+                      "noun": "Kenyan shillings",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "KGS",
+                      "noun": "Kyrgyz soms",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "KHR",
+                      "noun": "Cambodian riels",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1986,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "KMF",
+                      "noun": "Comorian francs",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "KRW",
+                      "noun": "South Korean won",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "KWD",
+                      "noun": "Kuwaiti dinars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1981,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "KZT",
+                      "noun": "Kazakh tenge",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "LAK",
+                      "noun": "Lao kip",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "LBP",
+                      "noun": "Lebanese pounds",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "LKR",
+                      "noun": "Sri Lankan rupees",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "LSL",
+                      "noun": "Lesotho maloti",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "LYD",
+                      "noun": "Libyan dinars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MAD",
+                      "noun": "Moroccan dirhams",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MDL",
+                      "noun": "Moldovan lei",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MGA",
+                      "noun": "Malagasy ariary",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MKD",
+                      "noun": "Macedonian denars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MMK",
+                      "noun": "Myanmar kyats",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1998,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MNT",
+                      "noun": "Mongolian tugriks",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MOP",
+                      "noun": "Macanese patacas",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 2001,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MRU",
+                      "noun": "Mauritanian ouguiyas",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1990,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MUR",
+                      "noun": "Mauritian rupees",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MVR",
+                      "noun": "Maldivian rufiyaa",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MWK",
+                      "noun": "Malawian kwachas",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MXN",
+                      "noun": "Mexican pesos",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MYR",
+                      "noun": "Malaysian ringgits",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "MZN",
+                      "noun": "Mozambican meticais",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "NAD",
+                      "noun": "Namibian dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1989,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "NGN",
+                      "noun": "Nigerian naira",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1990,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "NIO",
+                      "noun": "Nicaraguan c\u00f3rdobas",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1987,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "NOK",
+                      "noun": "Norwegian kroner",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "NPR",
+                      "noun": "Nepalese rupees",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "NZD",
+                      "noun": "New Zealand dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "OMR",
+                      "noun": "Omani rials",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "PEN",
+                      "noun": "Peruvian soles",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "PGK",
+                      "noun": "Papua New Guinean kina",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "PHP",
+                      "noun": "Philippine pesos",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "PKR",
+                      "noun": "Pakistani rupees",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "PLN",
+                      "noun": "Polish zlotys",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "PYG",
+                      "noun": "Paraguayan guaran\u00eds",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "QAR",
+                      "noun": "Qatari riyals",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "RON",
+                      "noun": "Romanian lei",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "RSD",
+                      "noun": "Serbian dinars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1997,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "RUB",
+                      "noun": "Russian rubles",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "RWF",
+                      "noun": "Rwandan francs",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "SAR",
+                      "noun": "Saudi riyals",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "SBD",
+                      "noun": "Solomon Islands dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "SCR",
+                      "noun": "Seychellois rupees",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "SDG",
+                      "noun": "Sudanese pounds",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "SEK",
+                      "noun": "Swedish kronor",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "SGD",
+                      "noun": "Singapore dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "SLE",
+                      "noun": "Sierra Leonean leones",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "SRD",
+                      "noun": "Surinamese dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "SSP",
+                      "noun": "South Sudanese pounds",
+                      "current_years": {
+                        "start_year": 2011,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 2011,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "STN",
+                      "noun": "S\u00e3o Tom\u00e9 and Pr\u00edncipe dobras",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "SYP",
+                      "noun": "Syrian pounds",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2010
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2010
+                    },
+                    {
+                      "code": "SZL",
+                      "noun": "Swazi emalangeni",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "THB",
+                      "noun": "Thai baht",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "TJS",
+                      "noun": "Tajikistani somonis",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "TMT",
+                      "noun": "Turkmenistani manat",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "TND",
+                      "noun": "Tunisian dinars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "TOP",
+                      "noun": "Tongan pa\u02bbanga",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "TRY",
+                      "noun": "Turkish lira",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "TTD",
+                      "noun": "Trinidad and Tobago dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "TWD",
+                      "noun": "New Taiwan dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "TZS",
+                      "noun": "Tanzanian shillings",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "UAH",
+                      "noun": "Ukrainian hryvnias",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1991,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "UGX",
+                      "noun": "Ugandan shillings",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "USD",
+                      "noun": "US dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "UYU",
+                      "noun": "Uruguayan pesos",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "UZS",
+                      "noun": "Uzbekistani soms",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1992,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "VES",
+                      "noun": "Venezuelan bol\u00edvares",
+                      "current_years": {
+                        "start_year": 2017,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 2017,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "VND",
+                      "noun": "Vietnamese dong",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "VUV",
+                      "noun": "Vanuatu vatu",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "WST",
+                      "noun": "Samoan tala",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "XAF",
+                      "noun": "Central African CFA francs",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "XCD",
+                      "noun": "East Caribbean dollars",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "XOF",
+                      "noun": "West African CFA francs",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "YER",
+                      "noun": "Yemeni rials",
+                      "current_years": {
+                        "start_year": 2014,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 2014,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "ZAR",
+                      "noun": "South African rand",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    },
+                    {
+                      "code": "ZMW",
+                      "noun": "Zambian kwachas",
+                      "current_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "constant_years": {
+                        "start_year": 2010,
+                        "end_year": 2023
+                      },
+                      "base_year_min": 1980,
+                      "base_year_max": 2025
+                    }
+                  ],
+                  "default_base_year": 2024,
+                  "role_currencies": {},
+                  "deflation_basis": "national"
+                },
+                "price_bases": [
+                  {
+                    "prices": "current",
+                    "via": "served"
+                  },
+                  {
+                    "prices": "constant",
+                    "via": "unit_request"
+                  }
+                ]
+              }
+            }
+          ],
+          "skills": [],
+          "measure_label_axes": [],
+          "measure_axis_values": [],
+          "published_tables": "World Development Indicators",
+          "related_group": {
+            "ref": "dc/g/EconomicActivity_ActivitySource-GrossDomesticProduction",
+            "label": "Economic Activity With Activity Source = Gross Domestic Production"
+          },
+          "related_measures": [
+            {
+              "stat_var": {
+                "ref": "Amount_EconomicActivity_GrossDomesticProduction_Nominal",
+                "label": "Nominal gross domestic product"
+              },
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_00637d867a39944119b35946835bda2a",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "EconomicActivity",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "activitySource",
+                      "binding": {
+                        "state": "value",
+                        "ref": "GrossDomesticProduction"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "observationAbout": [
+                      "country/KEN",
+                      "country/TZA",
+                      "country/UGA"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2010,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            {
+              "stat_var": {
+                "ref": "GrowthRate_Amount_EconomicActivity_GrossDomesticProduction",
+                "label": "Gross domestic product growth rate"
+              },
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_eee793eb6e52782cb2ee8bff75afff60",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "EconomicActivity",
+                    "measured_property": "amount",
+                    "stat_type": "growthRate"
+                  },
+                  "slots": [
+                    {
+                      "property": "activitySource",
+                      "binding": {
+                        "state": "value",
+                        "ref": "GrossDomesticProduction"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "observationAbout": [
+                      "country/KEN",
+                      "country/TZA",
+                      "country/UGA"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2010,
+                    "end_year": 2023
+                  }
+                }
+              }
+            },
+            {
+              "stat_var": {
+                "ref": "RealValue_Amount_EconomicActivity_GrossDomesticProduction_AsAFractionOf_Annual_Amount_Emissions_CarbonDioxide",
+                "label": "Production-based CO2 productivity, GDP per unit of energy-related CO2 emissions"
+              },
+              "definition": {
+                "schema_version": 1,
+                "spec_id": "spec_c7d1d20c236cf3e9ad7894633cacf199",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "EconomicActivity",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "RealValue",
+                    "measurement_denominator": {
+                      "ref": "Annual_Amount_Emissions_CarbonDioxide"
+                    }
+                  },
+                  "slots": [
+                    {
+                      "property": "activitySource",
+                      "binding": {
+                        "state": "value",
+                        "ref": "GrossDomesticProduction"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "observationAbout": [
+                      "country/KEN",
+                      "country/TZA",
+                      "country/UGA"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2010,
+                    "end_year": 2023
+                  }
+                }
+              }
+            }
+          ],
+          "price_bases": [
+            {
+              "prices": "current",
+              "via": "served"
+            }
+          ]
+        }
+      },
+      "asked": {
+        "measure": [
+          {
+            "axis": "populationType",
+            "value": "EconomicActivity",
+            "kind": "elected"
+          },
+          {
+            "axis": "measuredProperty",
+            "value": "amount",
+            "kind": "elected"
+          },
+          {
+            "axis": "measurementQualifier",
+            "value": "Nominal",
+            "kind": "elected"
+          }
+        ],
+        "window": "named",
+        "excluded_datasets": [],
+        "exclusions": [],
+        "warnings": [],
+        "question": {
+          "members_in_words": false,
+          "entity_words": {},
+          "named_sides": [],
+          "whole_sides": [],
+          "named_sets": [],
+          "whole_named": []
+        }
+      },
+      "sources": [
+        {
+          "key": "dc/base/WorldDevelopmentIndicators",
+          "label": "World Development Indicators",
+          "kind": "same_series",
+          "current": true,
+          "status": "offered",
+          "measure_differs": false
+        }
+      ]
+    }
+  ],
+  "rendered_sentence": "GDP per capita in Kenya, Tanzania, and Uganda, 2010 to 2023. Current US dollars \u00b7 World Development Indicators.",
+  "sentence_plan": [
+    {
+      "kind": "slot",
+      "text": "GDP",
+      "axis": "what",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [
+        "how:activitySource",
+        "axis:populationType",
+        "axis:measuredProperty",
+        "axis:statType"
+      ],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": " ",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "slot",
+      "text": "per capita",
+      "axis": "unit",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "slot",
+      "text": "",
+      "axis": "how",
+      "segment": "heading",
+      "property_dcid": "activitySource",
+      "binding_ref": "how:activitySource",
+      "entity_refs": [],
+      "states": [],
+      "part_index": 0
+    },
+    {
+      "kind": "text",
+      "text": " in ",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": []
+    },
+    {
+      "kind": "slot",
+      "text": "Kenya, Tanzania, and Uganda",
+      "axis": "where",
+      "segment": "heading",
+      "binding_ref": "where:",
+      "entity_refs": [],
+      "states": [
+        "where:"
+      ]
+    },
+    {
+      "kind": "text",
+      "text": ", ",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": []
+    },
+    {
+      "kind": "slot",
+      "text": "2010 to 2023",
+      "axis": "when",
+      "segment": "heading",
+      "binding_ref": "when:",
+      "entity_refs": [],
+      "states": [
+        "when:"
+      ]
+    },
+    {
+      "kind": "text",
+      "text": ".",
+      "segment": "heading",
+      "entity_refs": [],
+      "states": []
+    },
+    {
+      "kind": "text",
+      "text": " ",
+      "segment": "byline",
+      "entity_refs": [],
+      "states": []
+    },
+    {
+      "kind": "slot",
+      "text": "Current US dollars",
+      "axis": "unit",
+      "segment": "byline",
+      "binding_ref": "unit:",
+      "entity_refs": [],
+      "states": [
+        "unit:",
+        "axis:measurementQualifier"
+      ]
+    },
+    {
+      "kind": "text",
+      "text": " \u00b7 ",
+      "segment": "byline",
+      "entity_refs": [],
+      "states": []
+    },
+    {
+      "kind": "slot",
+      "text": "World Development Indicators",
+      "axis": "source",
+      "segment": "byline",
+      "entity_refs": [],
+      "states": [
+        "source:"
+      ]
+    },
+    {
+      "kind": "text",
+      "text": ".",
+      "segment": "byline",
+      "entity_refs": [],
+      "states": []
+    }
+  ],
+  "skills": {
+    "imf-weo": {
+      "id": "imf-weo",
+      "name": "imf-weo",
+      "description": "Context for working with the IMF World Economic Outlook (WEO) database, the IMF staff's annual macroeconomic estimates and projections for 197 economies. Covers which years are actual and which are projections, which currencies and units can be compared or summed across countries, fiscal-year reporters and level breaks, how IMF country groups are built, countries with suspended data, and how the DFO's version of the data is shaped. The DFO holds the WEO's national accounts series only. Load once WEO has been chosen for an analysis, or when working with WEO figures.",
+      "content_version": "sha256:37156158674680c3fb350395d3676b944967fa9fe40bb600c21393bea734e6dc"
+    }
+  },
+  "status": "definite"
+}

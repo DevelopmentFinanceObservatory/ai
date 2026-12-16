@@ -31,9 +31,13 @@ from harness.plan.search.answer import spec_block_view
 from testkit.harness.data_mcp_definitions import described_part, recorded_import_definition
 
 _ROOT = Path(__file__).parents[4]
-# Where the recorded spec blocks are: the planner-entry recordings and the
-# harness fixtures.
-_RECORDED = ("evals/src/**/*.json", "services/harness/tests/fixtures/**/*.json")
+# Where the recorded spec blocks are: the v1 envelopes data-mcp's `/v2` answers were
+# projected from, the evals fixtures, and the harness fixtures.
+_RECORDED = (
+    "services/data-mcp/tests/fixtures-v2/v1/*.json",
+    "evals/src/**/*.json",
+    "services/harness/tests/fixtures/**/*.json",
+)
 _WINDOW = {"kind": "range", "from": 2001, "to": 2003}
 
 
