@@ -24,11 +24,14 @@ from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from common.service.call_limit import CallDeadline
+from data_mcp.definitions.holder import set_store
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY, background_outcome
+from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from dfo_frame_grammar import Frame, frame_sha256
+from fastmcp import Client
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
@@ -70,7 +73,11 @@ def _facts(**overrides: Any) -> dict[str, Any]:
         "coverage": {"places": 2, "from": 2023, "to": 2023, "series": 2, "rows": 2},
         "series": [],
         "series_total": 2,
-        "citation": [{"source": "OECD DAC2a"}],
+        "citation": [{"source": "OECD DAC2a", "level": "official", "licence": "CC-BY-4.0"}],
+        "warnings": [
+            {"code": "not_kept", "severity": "info", "detail": "This version is not kept."}
+        ],
+        "trace": {"release": "r1"},
         "files": {
             "parquet": {
                 "href": f"{_ROWS}?format=parquet",
@@ -190,6 +197,33 @@ async def test_a_stored_version_is_one_tool_call_and_two_api_calls(
     assert "Aid to Kenya and Uganda in 2023." in text_of(result)
     held = await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV))
     assert held is not None
+
+
+async def test_the_registered_tool_reads_a_stored_version_in_two_api_calls(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    """Through data-mcp's tool registry, the server Studio's executor calls in process,
+    one `get_data` call on a stored version makes two dfo-apis calls, and its structured
+    content is the version result: the facts as `version`, the frame's pair, role keys
+    and StatVar count."""
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+
+    async with _client(apis) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(mcp) as client:
+            set_store(_StubStore(None))
+            assert "get_data" in {tool.name for tool in await client.list_tools()}
+            result = await client.call_tool("get_data", {"spec_id": _DATASET}, raise_on_error=False)
+
+    assert result.is_error is False, result.structured_content
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}"]
+    assert result.structured_content == {
+        "version": _facts(),
+        "frame_ref": {"spec_id": _DATASET, "content_version": _CV},
+        "role_keys": ["observationAbout"],
+        "stat_var_count": 1,
+        "entity_labels": {},
+    }
 
 
 async def test_a_version_built_by_a_job_is_followed_to_its_file(
