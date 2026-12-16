@@ -53,8 +53,9 @@ class EditNotAppliedError(Exception):
     (`requested_option_unavailable`, `conflicting_requested_options`, ...), else
     `APIS_UNAVAILABLE`, `UPSTREAM_UNAVAILABLE` or `DESCRIBE_NOT_DEFINITE`, and
     `retryable` whether the same edit can succeed later. `cause` narrows a refusal's
-    code (`part_is_whole`), and `alternatives` are the alternatives a 422 refusal
-    offers in its place, each with its ready `edit`, as dfo-apis lists them."""
+    code (`part_is_whole`), `pointer` names the member of the edit it refuses, and
+    `alternatives` are the alternatives a 422 refusal offers in its place, each with its
+    ready `edit`, as dfo-apis lists them."""
 
     def __init__(
         self,
@@ -63,12 +64,14 @@ class EditNotAppliedError(Exception):
         code: str,
         retryable: bool = False,
         cause: str | None = None,
+        pointer: str | None = None,
         alternatives: tuple[dict[str, Any], ...] = (),
     ) -> None:
         super().__init__(detail)
         self.code = code
         self.retryable = retryable
         self.cause = cause
+        self.pointer = pointer
         self.alternatives = alternatives
 
 
@@ -234,6 +237,7 @@ def _not_applied(exc: LiveApisError) -> EditNotAppliedError:
         code=exc.code or UPSTREAM_UNAVAILABLE,
         retryable=exc.retryable,
         cause=exc.cause,
+        pointer=exc.pointer,
         alternatives=exc.alternatives,
     )
 

@@ -172,6 +172,10 @@ _TURN_IMPORTED: Final = "turn_imported"
 # record under, and the key its `/v2` scope alternatives take.
 _V1_SCOPE: Final = "scope"
 _SCOPE_OPTIONS: Final = "scope_options"
+# The `get_data` arguments a card entry stores for the next turn's model
+# (`harness.studio.edit.reads.FETCHED_KEY`), whose version 1 scope moves as a reading's
+# fetch arguments do (`_fetch_args_moved`).
+_FETCHED_WITH: Final = "fetched_with"
 # What settled a version 1 scope choice (its `provenance`), as a `/v2` part states it
 # (`harness.plan.search.alternatives.SettledBy`).
 # The axes a choice id (`"<dataset>:<axis>"`) names: a rule axis, or a count choice's
@@ -700,15 +704,23 @@ class _Moves:
             reading = out.get("spec_id")
             definition = self.definitions.get(reading) if isinstance(reading, str) else None
             out["fetch"] = {**fetch, "args": _fetch_args_moved(fetch["args"], definition)}
+        fetched = out.get(_FETCHED_WITH)
+        if isinstance(fetched, Mapping) and isinstance(drawn := fetched.get("spec_id"), str):
+            moved = _fetch_args_moved([fetched], self.definitions.get(drawn))
+            assert isinstance(moved, list)
+            (out[_FETCHED_WITH],) = moved
         return out
 
     def _scope_moved(self, holder: Mapping[str, Any]) -> dict[str, Any]:
         """`holder`, a reading or an aligned basis holding a version 1 scope record,
         with the record replaced by the scope alternatives of the part its dataset was
-        imported to (`_stored_options`), or dropped where that dataset was not."""
+        imported to (`_stored_options`), or dropped where that dataset was not. Its
+        dataset is the one it read (`spec_id`), the dataset its record's choices compiled
+        to, else the record's base (`id`): the options active there are the ones shown."""
         scope = holder[_V1_SCOPE]
         moved = {key: member for key, member in holder.items() if key != _V1_SCOPE}
-        imported = self.imported.get(str(scope.get("id")))
+        own = holder.get("spec_id")
+        imported = self.imported.get(own if isinstance(own, str) else str(scope.get("id")))
         options = _stored_options(imported.part, scope) if imported is not None else None
         if options is not None:
             moved[_SCOPE_OPTIONS] = options

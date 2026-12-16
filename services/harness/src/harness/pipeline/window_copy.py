@@ -9,6 +9,7 @@ card changes (`harness.tools.fetch`, through `read_as_stored`) all take it here.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Final
@@ -45,6 +46,13 @@ CONFIGURATION_FAULTS: Final = frozenset({APIS_UNAVAILABLE, ROUTE_GROUP_ABSENT})
 _EDIT_REFUSALS: Final = frozenset(
     {ToolErrorCode.REQUEST_INVALID.value, "requested_option_unavailable"}
 )
+
+# The code route 5 refuses an edit naming a node it cannot resolve with, `action: fix`,
+# its `pointer` at that member.
+MEMBER_NOT_RESOLVABLE: Final = "member_not_resolvable"
+# Where a `get_data` call's edit sits in the call, which a refusal's pointer into the
+# route 5 body it was posted as is cited under.
+_EDIT_POINTER: Final = "/edit"
 
 # The member of a `get_data` call that carries the edit of its dataset it reads under:
 # route 5's `set` and `clear`, the call's `spec_id` its base.
@@ -106,7 +114,8 @@ async def set_copy(edit: DatasetEdit) -> WindowedPin:
         answer = await edited_answer(edit)
     except EditNotAppliedError as exc:
         raise WindowNotCopiedError(
-            f"dfo-apis did not copy {spec_id} under the edit asked ({exc.code})",
+            f"dfo-apis did not copy {spec_id} under the edit asked "
+            f"({exc.code}{_member_named(edit.body(), exc.pointer)})",
             code=exc.code,
             retryable=exc.retryable,
         ) from exc
@@ -136,6 +145,24 @@ async def set_copy(edit: DatasetEdit) -> WindowedPin:
     return WindowedPin(
         spec_id=copied, identity=dict(definition), windowed_from=spec_id, block=dict(block)
     )
+
+
+def _member_named(body: Mapping[str, Any], pointer: str | None) -> str:
+    """The member of `body`, a route 5 edit, that `pointer`, a refusal's JSON pointer
+    into it, names, as a refusal's message cites it (`: /edit/set/roles/recipient/0 is
+    'Togo'`); empty where it names none."""
+    if not pointer or not pointer.startswith("/"):
+        return ""
+    value: Any = body
+    for token in pointer[1:].split("/"):
+        key = token.replace("~1", "/").replace("~0", "~")
+        if isinstance(value, Mapping) and key in value:
+            value = value[key]
+        elif isinstance(value, list) and key.isdigit() and int(key) < len(value):
+            value = value[int(key)]
+        else:
+            return f": {_EDIT_POINTER}{pointer}"
+    return f": {_EDIT_POINTER}{pointer} is {json.dumps(value)}"
 
 
 type GetData = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -205,7 +232,8 @@ def uncopied(exc: WindowNotCopiedError) -> dict[str, Any]:
     `transient_unavailable` where the same call can succeed later,
     `tool_not_configured` where the deployment is at fault (logged as an error), and
     otherwise dfo-apis' own code, `correct_and_retry` for an edit route 5 refused
-    (`_EDIT_REFUSALS`), else `do_not_retry`."""
+    (`_EDIT_REFUSALS`) or one naming a node it cannot resolve (`MEMBER_NOT_RESOLVABLE`,
+    the member cited), else `do_not_retry`."""
     if exc.retryable:
         return _refused(
             HarnessCode.TRANSIENT_UNAVAILABLE.value,
@@ -220,6 +248,14 @@ def uncopied(exc: WindowNotCopiedError) -> dict[str, Any]:
             f"Search cannot copy data under an edit on this server ({exc}). Fetch it with "
             "no edit to read it as stored, or answer without it.",
             RetryMode.DO_NOT_RETRY,
+        )
+    if exc.code == MEMBER_NOT_RESOLVABLE:
+        return _refused(
+            exc.code,
+            f"Search cannot resolve a node the edit names ({exc}). Name each place and "
+            "facet by the node id a search answer or the dataset lists, or search for a "
+            "place the conversation has not seen, and fetch again.",
+            RetryMode.CORRECT_AND_RETRY,
         )
     if exc.code in _EDIT_REFUSALS:
         return _refused(

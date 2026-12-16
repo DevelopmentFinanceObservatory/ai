@@ -151,7 +151,9 @@ async def gated_fetch(
     change's record writes it (`ConversationState.user_prices`). A change of
     years or places reads the change's edit of the dataset the card draws, or of the
     part a default's series stood for, over the series' facets
-    (`ConversationState.unit_defaults`), and decides nothing. `facets`, by the
+    (`ConversationState.unit_defaults`), and decides nothing. The series the card is
+    on is read as the dataset the change's edit is of, the one the card draws, so the
+    places, years and facets its earlier edits set stay. `facets`, by the
     contract's facet keys, join the edit's `set`, so the data API elects none again.
     An edit reads route 5's copy of that dataset, as stored
     (`harness.pipeline.window_copy.read_as_stored`), which `read.copy` keeps. Returns
@@ -165,6 +167,8 @@ async def gated_fetch(
     view = _price_view(conversation)
     part_facets = dict(facets) if facets else None
     dataset = read.dataset or read.spec_id
+    # A series read under a change's edit, by the dataset the edit is of.
+    drawn_from: dict[str, str] = {}
     if isinstance(move, UnitMove):
         part = read.spec_id
         part_block = block_of(part)
@@ -181,6 +185,9 @@ async def gated_fetch(
     elif (held := default_of(conversation, move.card.spec_id)) is not None:
         link, part_block, _ = held
         part = dataset = str(link["part"])
+        # The gate serves the part through the series the card is on, which the card
+        # draws under its earlier edits: the change's edit is of that dataset.
+        drawn_from = {move.card.spec_id: read.dataset} if read.dataset else {}
         linked = link.get("facets")
         part_facets = (
             {
@@ -202,6 +209,8 @@ async def gated_fetch(
 
     async def get_data(sent: dict[str, Any], _seconds: float | None) -> dict[str, Any]:
         # An edit reads the dataset route 5 stores for it, as stored.
+        if EDIT_ARG in sent and (base := drawn_from.get(str(sent["spec_id"]))) is not None:
+            sent = {**sent, "spec_id": base}
         data, copy = await read_as_stored(sent, stored)
         if copy is not None:
             copies.append(copy)

@@ -67,6 +67,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
+    described_part,
     problem,
     recorded_import,
     recorded_import_definition,
@@ -75,7 +76,12 @@ from testkit.harness.data_mcp_definitions import (
 )
 
 from ....support.studio.store_clock import StoreClock
-from ....support.turn.version_1_scope import V1_SCOPED, scope_search, v1_scoped_values
+from ....support.turn.version_1_scope import (
+    V1_SCOPED,
+    scope_search,
+    scoped_part,
+    v1_scoped_values,
+)
 
 type _Json = dict[str, Any]
 
@@ -216,6 +222,46 @@ async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives(
     (basis,) = aligned_bases(record["plans"], read=())
     assert "scope" not in source["aligned_basis"]
     assert basis.scope_options == reading.scope_options
+
+
+async def test_a_converted_reading_takes_the_options_of_its_own_dataset() -> None:
+    """A reading whose version 1 scope record names another base than the dataset it
+    read keeps the options of its own dataset: the user's inclusive count stays active
+    and asked, where the base's default is bilateral."""
+    values = v1_scoped_values()
+    (record,) = values.turns
+    base_identity = copy.deepcopy(record["identities"][V1_SCOPED]["identity"])
+    base_identity["facets"]["provenance"]["ref"] = "provenance/ONEDAC2a"
+    base = v1_id(base_identity)
+    for scope in (
+        record["readings"][0]["scope"],
+        record["plans"][0]["sources"][0]["aligned_basis"]["scope"],
+    ):
+        scope["id"] = base
+    record["identities"][base] = {"identity": base_identity}
+    imported = recorded_import(record["identities"][V1_SCOPED]["identity"])
+    assert isinstance(imported, StubDataset)
+    base_id = "spec_" + "b" * 32
+    bilateral = StubDataset(
+        part=scoped_part(
+            described_part(base_id, "Bilateral aid"), {"provider": "provider:bilateral"}
+        ),
+        definition={**imported.definition, "family": "bilateral"},
+    )
+
+    async with serving_apis(scope_search({base: bilateral})):
+        conversion = await converted(values)
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    (stored,) = conversion.values.turns[0]["readings"]
+    reading = SearchReading.model_validate(stored)
+    assert reading.scope_options is not None
+    active = {
+        axis.axis: (axis.active.id, axis.active.settled_by)
+        for axis in reading.scope_options.axes
+        if axis.active is not None
+    }
+    assert active["provider"] == ("provider:inclusive", "asked")
 
 
 async def test_a_chip_offered_before_the_conversion_applies_to_the_converted_reading() -> None:
@@ -562,6 +608,7 @@ _UGANDA_SCOPE: Final[_Json] = {"entities": {"destination": ["dcid:country/UGA"]}
 _SCOPED_CARD: Final[_Json] = {
     "type": "line_chart",
     "unit_card": {"spec_id": _V1, "args": {"stat_vars": "sum"}, "scope": _UGANDA_SCOPE},
+    "fetched_with": {"spec_id": _V1, "stat_vars": "sum", "scope": _UGANDA_SCOPE},
 }
 _SCOPED_FETCH: Final[_Json] = {
     "summary": "fetched",
@@ -618,6 +665,8 @@ async def test_a_converted_card_and_chip_load_through_the_strict_models() -> Non
     assert reading.fetch is not None
     (args,) = reading.fetch.args
     assert args == {"spec_id": new_id, "stat_vars": "sum", "edit": _UGANDA_EDIT}
+    # The card's fetch, which the next turn's model reads, holds the same edit.
+    assert conversion.values.components["card_1"]["fetched_with"] == args
     edit = DatasetEdit.model_validate({"base": args["spec_id"], **args["edit"]})
     assert edit.body() == {"base": new_id, **_UGANDA_EDIT}
 
