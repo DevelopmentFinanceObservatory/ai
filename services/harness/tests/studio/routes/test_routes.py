@@ -183,6 +183,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
 from testkit.harness.data_mcp_definitions import (
+    DATASETS_PATH,
     DataMcpDefinitions,
     SearchStub,
     StubDataset,
@@ -11110,6 +11111,10 @@ def _first_answer_chip(scope: dict[str, Any], choice_id: str, option_id: str) ->
 
 # The dataset US health aid to Africa's reading reads, which a chip edits.
 _PIN = _hashed_scope()["compiled"]["spec_id"]
+# Route 5's import of that version 1 reading, which the first answer posts once a
+# conversation and dfo-apis refuses (`no_family`, its recorded answer), so the chip
+# edits the version 1 dataset itself.
+_IMPORT = (DATASETS_PATH, {"import": _hashed_scope()["compiled"]["identity"]})
 
 
 def _chip_app(
@@ -11244,7 +11249,7 @@ async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() ->
     ]
     assert all(r.json()["pointer"] == "/apply_choice" and r.json()["detail"] for r in answers)
     assert unknown.status_code == 404
-    assert search.posted == []
+    assert search.posted == [_IMPORT]
     assert turns == 1
 
 
@@ -11283,7 +11288,8 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
         "spec_id": scope["compiled"]["spec_id"],
     }
     assert search.edited() == [
-        {"base": scope["compiled"]["spec_id"], "options": ["sector:120+130"]}
+        _IMPORT[1],
+        {"base": scope["compiled"]["spec_id"], "options": ["sector:120+130"]},
     ]
     assert len(app.state.model.requests) == 5  # search, fetch, answer; the chip; thanks
     text = frame_of(applied, "message.complete")["text"]
@@ -11565,7 +11571,7 @@ async def test_a_chip_search_refuses_is_recorded_as_not_applied(
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     events = [event.name for span in otlp_spans.get_finished_spans() for event in span.events]
-    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
+    assert search.edited() == [_IMPORT[1], {"base": _PIN, "options": ["sector:120+130"]}]
     assert "spec_id" not in turns[1]["applied_choice"]
     assert "scope_choice.not_applied" in events
     assert "scope_choice.applied" not in events
@@ -11589,7 +11595,7 @@ async def test_a_chip_whose_fetch_is_refused_is_recorded_as_not_applied(
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     events = [event.name for span in otlp_spans.get_finished_spans() for event in span.events]
-    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
+    assert search.edited() == [_IMPORT[1], {"base": _PIN, "options": ["sector:120+130"]}]
     assert [call["args"]["spec_id"] for call in executor.calls if call["tool"] == "get_data"][
         -1
     ] == executor.spec_id
@@ -11641,7 +11647,8 @@ async def test_a_chip_applies_only_on_the_answer_it_was_offered_with() -> None:
     assert refused.json()["constraint_id"] == "scope_choice_stale"
     assert refused.json()["pointer"] == "/apply_choice"
     assert search.edited() == [
-        {"base": scope["compiled"]["spec_id"], "options": ["sector:120+130"]}
+        _IMPORT[1],
+        {"base": scope["compiled"]["spec_id"], "options": ["sector:120+130"]},
     ]
     assert frame_events(applied)[-1] == "done"
     assert turns[2]["applied_choice"]["spec_id"] == _switched_answer(scope)[0]
@@ -11721,7 +11728,7 @@ async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> Non
     assert "plan.proposed" in frame_events(paused)
     assert refused.status_code == 422
     assert refused.json()["constraint_id"] == "scope_choice_stale"
-    assert search.posted == []
+    assert search.posted == [_IMPORT]
 
 
 async def test_answers_to_a_plan_are_refused() -> None:

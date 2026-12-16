@@ -114,9 +114,11 @@ class RecordOfPart(Protocol):
 def part_key_of_record(spec_id: str, recorded: RecordOfPart) -> str | None:
     """`part_key` of the part `spec_id` from what a stored record holds of it: keyed by
     the first identity version 2 definition among `recorded.definitions`, read with the
-    first of `recorded.blocks` for its currency, else that definition's unit. `None`
-    when no version 2 definition is on record, or none keys (`part_key` answering the
-    spec_id itself)."""
+    first of `recorded.blocks` for its currency, else that definition's unit. A version
+    1 dataset keys through the definition dfo-apis imports it to, which the record's
+    reader appends to `recorded.definitions` (`harness.db.price_key_rewrite.with_imports`
+    for the stored conversations). `None` when no version 2 definition is on record, or
+    none keys (`part_key` answering the spec_id itself)."""
     definition = next(
         (one for one in recorded.definitions if one.get("identity_version") == 2), None
     )

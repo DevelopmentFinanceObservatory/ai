@@ -33,6 +33,7 @@ from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
     described_part,
+    recorded_import,
 )
 from testkit.harness.scripted_genai import text_part
 from testkit.harness.scripted_tools import chart, fetch_call, make_charts_call, search_call
@@ -331,8 +332,9 @@ class _ServingStub(SearchStub):
         *,
         edits: Callable[[Mapping[str, Any]], StubDataset | None],
         describe: Callable[[Mapping[str, Any], str], dict[str, Any]],
+        imports: Mapping[str, StubDataset | Mapping[str, Any]] | None = None,
     ) -> None:
-        super().__init__(edits=edits)
+        super().__init__(edits=edits, imports=imports)
         self._describe_served = describe
 
     @override
@@ -368,12 +370,26 @@ class Search:
         self, currencies: Callable[[str], tuple[Mapping[str, Any], ...]] | None = None
     ) -> None:
         self._currencies = currencies
-        self.search = _ServingStub(edits=self._edit, describe=self.part_for)
-        self._surface = DataMcpDefinitions(search=self.search)
         self.identities: dict[str, dict[str, Any]] = {SPEC: copy.deepcopy(dict(BASE_IDENTITY))}
+        self.search = _ServingStub(
+            edits=self._edit, describe=self.part_for, imports=self._imports()
+        )
+        self._surface = DataMcpDefinitions(search=self.search)
         self.search.hold(
             StubDataset(part=self.part_for(BASE_IDENTITY, SPEC), definition={"base": SPEC})
         )
+
+    def _imports(self) -> dict[str, StubDataset]:
+        """Route 5's import of France's aid to Kenya: the dataset dfo-apis' recorded
+        answer imports it to (`recorded_import`), standing for the France to Kenya
+        identity as `SPEC` does, so route 5 stores its edits too, and listing on route 7
+        the currencies `currencies` names for it."""
+        imported = recorded_import(BASE_IDENTITY)
+        assert isinstance(imported, StubDataset)
+        self.identities[imported.id] = copy.deepcopy(dict(BASE_IDENTITY))
+        if self._currencies is not None:
+            imported = replace(imported, currencies=self._currencies(imported.id))
+        return {SPEC: imported}
 
     @property
     def posted(self) -> list[dict[str, Any]]:

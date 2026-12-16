@@ -9,6 +9,7 @@ edited since stays out of the comparison.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import io
@@ -24,6 +25,11 @@ from harness.turn.conversation.store.serialize import KEY_TURN_PRICE_DECISIONS
 from harness.turn.slots.keys import ORCHESTRATOR_PRICE_DECISIONS_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.data_mcp_definitions import (
+    SearchStub,
+    recorded_import_definition,
+    serving_apis,
+)
 
 from ..support.studio.store_clock import StoreClock
 from ..support.tools.orchestrator_tools import _sibling_part, us_total_part
@@ -353,6 +359,35 @@ async def test_a_key_whose_spec_id_has_no_new_key_stays(
     assert status == 0
     assert line["no_new_key"] == [_OLD_V1]
     assert (await _decisions(pg_engine))[0] == {_OLD_V1: _DEFAULT, _new_of(_V2): _USER}
+
+
+@pytest.mark.parametrize("served", [True, False], ids=["imported", "no-client"])
+async def test_the_harness_key_reads_a_version_1_dataset_through_its_import(
+    pg_engine: AsyncEngine, clock: StoreClock, served: bool
+) -> None:
+    """The harness's own key (`NEW_KEY_FUNCTION`) keys the version 1 block by the
+    definition dfo-apis' route 5 imports its identity to, asked once; with no dfo-apis
+    client the block has no new key and its decisions stay."""
+    await _seed(pg_engine, "conv-import")
+    new_key = price_key_rewrite.wired_new_key()
+    search = SearchStub()
+    imported = recorded_import_definition(_DAC2A["definition"]["identity"])
+    assert imported is not None
+    v1_key = new_key(_V1, Recorded(_V1, blocks=(_DAC2A,), definitions=(imported,)))
+    v2_key = new_key(_V2, Recorded(_V2, blocks=(_v2_view(_V2),), definitions=(_V2_DEFINITION,)))
+    assert v1_key is not None and v2_key is not None
+
+    async with serving_apis(search) if served else contextlib.nullcontext():
+        status, _, (line,) = await _run(pg_engine, Mode.APPLY, new_key=new_key)
+
+    assert status == 0
+    if served:
+        assert search.imported == [_V1]
+        assert line["moved"] == {_OLD_V1: v1_key, _OLD_V2: v2_key}
+        assert "no_new_key" not in line
+    else:
+        assert line["moved"] == {_OLD_V2: v2_key}
+        assert line["no_new_key"] == [_OLD_V1]
 
 
 def test_the_command_line_refuses_without_a_database(monkeypatch: pytest.MonkeyPatch) -> None:

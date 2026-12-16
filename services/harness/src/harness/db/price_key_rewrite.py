@@ -21,6 +21,9 @@ For each conversation:
    (`collect`): each spec block (a turn's `turn_specs` row, a turn record's
    `specs`, a held source's block) and each definition (a recorded identity, a
    plan source's identity, a `/v2` definition a fetch or a held source read).
+   A spec_id holding no identity version 2 definition but a version 1 identity
+   gets the definition dfo-apis imports that identity to (`with_imports`), read
+   through route 5's `{"import": ...}` as Studio reads it.
 3. Compute each spec_id's old keys (`old_keys`) and its new key (`new_key`). An
    old key held in a decision map that maps to two outcomes (two new keys, or a
    new key and none) is a `collision`: the conversation stays as it is.
@@ -53,15 +56,20 @@ errs, or the database refused, 3 when only `busy` conversations remain, 2 on a
 usage error or with no database configured.
 
 The key `new_key` gives is the harness's own (`NEW_KEY_FUNCTION`), read by name
-in `wired_new_key` alone.
+in `wired_new_key` alone. The command line installs the process's dfo-apis client
+(`common.materialisation.records.record_lookup`) at `DFO_APIS_URL` for the imports;
+with no client installed, a version 1 dataset gets no imported definition.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
+import dataclasses
 import hashlib
 import importlib
 import json
+import re
 import sys
 import uuid
 from collections import Counter, defaultdict
@@ -71,6 +79,10 @@ from enum import StrEnum
 from typing import Any, Final, TextIO, TypeIs
 
 import asyncpg
+from common.materialisation.records.record_lookup import (
+    aclose_record_lookup,
+    install_record_lookup,
+)
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db import plan_rewrite
@@ -86,8 +98,10 @@ from harness.pipeline.evidence.units import (
 )
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import source_of_answer
+from harness.plan.search.dataset_definition import import_definition
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY, readable_source
 from harness.plan.terms.workflow import SelectedSource
+from harness.settings import Settings
 
 TARGETS_NAME: Final = "price_key_rewrite"
 # The module and name of the harness's key of a part from what is on record.
@@ -215,6 +229,11 @@ def old_keys(recorded: Recorded) -> list[str]:
 # --- what is on record ---------------------------------------------------------------
 
 
+# A dataset id, as a map keyed by spec_id holds it; other keys (`definition`, `base`,
+# `compiled`) name members of a block.
+_SPEC_ID: Final = re.compile(r"spec_[0-9a-f]{32}")
+
+
 def _is_v2_definition(value: object) -> TypeIs[Mapping[str, Any]]:
     return isinstance(value, Mapping) and value.get("identity_version") == 2
 
@@ -245,7 +264,7 @@ def _walk(value: object, found: _OnRecord) -> None:
     A spec block names its `spec_id` and states its definition's identity, or keeps
     a `/v2` part (`ANSWER_ENTRY_KEY`). A mapping naming a `spec_id` beside an
     `identity` (a plan source) or a `/v2` `definition` (a held or compiled pin)
-    states that spec_id's definition, as does a mapping keyed by spec_id holding a
+    states that spec_id's definition, as does a mapping keyed by a spec_id holding a
     `/v2` definition, a recorded identity's `identity`, or a held source's `/v2`
     `definition`."""
     if isinstance(value, list):
@@ -266,7 +285,7 @@ def _walk(value: object, found: _OnRecord) -> None:
         if _is_v2_definition(definition):
             found.add_definition(spec_id, definition)
     for key, member in value.items():
-        if isinstance(key, str) and isinstance(member, Mapping):
+        if isinstance(key, str) and _SPEC_ID.fullmatch(key) and isinstance(member, Mapping):
             if _is_v2_definition(member):
                 found.add_definition(key, member)
             if isinstance(identity := member.get("identity"), Mapping):
@@ -289,6 +308,60 @@ def collect(values: Iterable[object]) -> dict[str, Recorded]:
         )
         for spec_id in dict.fromkeys([*found.blocks, *found.definitions])
     }
+
+
+def _version_1_identity(recorded: Recorded) -> Mapping[str, Any] | None:
+    """The version 1 identity `recorded` holds: its first definition that is none of
+    version 2, else the first identity its blocks state; `None` when it holds a
+    version 2 definition or no identity."""
+    if any(_is_v2_definition(one) for one in recorded.definitions):
+        return None
+    stated = [
+        *recorded.definitions,
+        *((block.get("definition") or {}).get("identity") for block in recorded.blocks),
+    ]
+    return next(
+        (
+            one
+            for one in stated
+            if isinstance(one, Mapping) and isinstance(one.get("shape"), Mapping)
+        ),
+        None,
+    )
+
+
+type Imports = dict[str, Mapping[str, Any] | None]
+
+
+async def with_imports(
+    on_record: Mapping[str, Recorded], imported: Imports | None = None
+) -> dict[str, Recorded]:
+    """`on_record` with, for each spec_id holding a version 1 identity and no
+    identity version 2 definition (`_version_1_identity`), the definition dfo-apis
+    imports the identity to (route 5's `{"import": ...}` through the process's dfo-apis
+    client, `harness.plan.search.dataset_definition.import_definition`) appended to its
+    `definitions`. An import refused or failed appends nothing, so the spec_id has no
+    new key. `imported` holds each spec_id's import across calls, so a run asks dfo-apis
+    once for each; the imports not held are asked all at once."""
+    held = imported if imported is not None else {}
+    asked = {
+        spec_id: identity
+        for spec_id, recorded in on_record.items()
+        if spec_id not in held and (identity := _version_1_identity(recorded)) is not None
+    }
+    links = await asyncio.gather(
+        *(import_definition(spec_id, identity) for spec_id, identity in asked.items())
+    )
+    for spec_id, link in zip(asked, links, strict=True):
+        definition = (link or {}).get("definition")
+        held[spec_id] = definition if _is_v2_definition(definition) else None
+    out = dict(on_record)
+    for spec_id, recorded in on_record.items():
+        if (definition := held.get(spec_id)) is not None:
+            out[spec_id] = dataclasses.replace(
+                recorded, definitions=(*recorded.definitions, definition)
+            )
+    return out
 
 
 # --- the key map and the rewrite ------------------------------------------------------
@@ -425,13 +498,18 @@ class Conversation:
     on_record: list[object]
 
 
-def analyse(conversation: Conversation, new_key: NewKey) -> tuple[KeyRewrite, dict[int, str]]:
-    """The rewrite of `conversation`: what it moves and finds, and each changed
-    row's new column text, by its index in `conversation.rows`."""
-    keys = key_map(
-        collect([*(json.loads(row.text) for row in conversation.rows), *conversation.on_record]),
-        new_key,
-    )
+def on_record_of(conversation: Conversation) -> dict[str, Recorded]:
+    """What `conversation` holds on record, by spec_id (`collect`)."""
+    return collect([*(json.loads(row.text) for row in conversation.rows), *conversation.on_record])
+
+
+def analyse(
+    conversation: Conversation, new_key: NewKey, on_record: Mapping[str, Recorded] | None = None
+) -> tuple[KeyRewrite, dict[int, str]]:
+    """The rewrite of `conversation`, keyed over `on_record`, what it holds on record
+    (`on_record_of` when `None`): what it moves and finds, and each changed row's new
+    column text, by its index in `conversation.rows`."""
+    keys = key_map(on_record if on_record is not None else on_record_of(conversation), new_key)
     plan = KeyRewrite()
     texts: dict[int, str] = {}
     for index, row in enumerate(conversation.rows):
@@ -642,9 +720,12 @@ async def run(
                 )
                 public = {record["id"]: record["conversation_id"] for record in records}
                 pks = named or list(public)
+                imported: Imports = {}
                 for index, pk in enumerate(pks):
                     try:
-                        await _one(conn, summary, pk, public.get(pk), new_key, time_sql, out)
+                        await _one(
+                            conn, summary, pk, public.get(pk), new_key, time_sql, out, imported
+                        )
                     except plan_rewrite.DATABASE_ERRORS as exc:
                         summary.left["error"].append(pk)
                         _report(
@@ -675,8 +756,10 @@ async def _one(
     new_key: NewKey,
     time_sql: str,
     out: TextIO,
+    imported: Imports,
 ) -> None:
-    """Rewrite conversation `pk` in one transaction, committed only under `Mode.APPLY`."""
+    """Rewrite conversation `pk` in one transaction, committed only under `Mode.APPLY`;
+    `imported` holds the run's imports (`with_imports`)."""
     summary.conversations += 1
     transaction = conn.transaction()
     await transaction.start()
@@ -694,7 +777,8 @@ async def _one(
             _report(out, _line(pk, public_id, "gone"))
             return
         conversation = await read(conn, pk)
-        plan, texts = analyse(conversation, new_key)
+        on_record = await with_imports(on_record_of(conversation), imported)
+        plan, texts = analyse(conversation, new_key, on_record)
         for problem, keys in plan.problems.items():
             summary.reported[problem.value] += len(keys)
         if plan.refused:
@@ -750,12 +834,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = _arguments(argv)
     mode = Mode.APPLY if arguments.apply else Mode.DRY_RUN
     new_key = wired_new_key()
-    return run_job(
-        TARGETS_NAME,
-        lambda engine: run(
-            engine, mode=mode, new_key=new_key, conversations=arguments.conversation
-        ),
-    )
+
+    async def work(engine: AsyncEngine) -> int:
+        install_record_lookup(base_url=Settings().dfo_apis_url)
+        try:
+            return await run(
+                engine, mode=mode, new_key=new_key, conversations=arguments.conversation
+            )
+        finally:
+            await aclose_record_lookup()
+
+    return run_job(TARGETS_NAME, work)
 
 
 if __name__ == "__main__":

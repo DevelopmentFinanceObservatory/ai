@@ -35,6 +35,7 @@ from harness.cards.units.price_decisions import (
     Part,
     decided,
     part_identity,
+    part_key,
 )
 from harness.cards.units.series import Served, resolve_series
 from harness.pipeline.compilation.compile import compile_plan
@@ -87,7 +88,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SPECS_KEY,
 )
-from harness.turn.slots.units import price_decision
+from harness.turn.slots.units import definitions_on_record, price_decision
 from harness.wire.units import UnitChoice
 from testkit.harness.data_mcp_definitions import serving_apis
 
@@ -488,7 +489,11 @@ def _decide(state: Any, block: Mapping[str, Any], decision: dict[str, Any]) -> N
 
 
 def _decision_of(state: Any, block: Mapping[str, Any]) -> dict[str, Any] | None:
-    return price_decision(state, part_identity(block, block["spec_id"]), block["spec_id"])
+    """The decision `state` holds on the part `block` states, keyed through the definition
+    on record for it, the one dfo-apis imports a version 1 block to."""
+    spec_id = block["spec_id"]
+    key = part_key(spec_id, block=block, definition_of=definitions_on_record(state))
+    return price_decision(state, key, spec_id)
 
 
 _CONSTANT_2022 = UnitChoice.model_validate(

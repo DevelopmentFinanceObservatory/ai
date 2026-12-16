@@ -12,7 +12,9 @@ base, `POST /v2/datasets` with an edit (`{base, options?, set?, clear?}`), a who
 tool over a stub, and `serving_apis` installs a stub as the process's dfo-apis client.
 
 The answers are dfo-apis' own, recorded in its client scenarios and copied unchanged into
-`recorded_v2/` (`recorded_answer`), or a test's datasets (`StubDataset`).
+`recorded_v2/` (`recorded_answer`), or a test's datasets (`StubDataset`). Route 5's answer
+to an import is dfo-apis' own for every version 1 definition the repo's JSON fixtures hold,
+projected into data-mcp's `tests/fixtures-v2/imports.json` (`recorded_import`).
 """
 
 from __future__ import annotations
@@ -23,23 +25,28 @@ import time
 from collections.abc import AsyncGenerator, Callable, Generator, Iterable, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 import httpx2
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
-from data_mcp.definitions.writes import edited_spec_id
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
+from dfo_spec_kit.identity import IdentityError, spec_id_from_value
 from fastmcp.exceptions import ToolError
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from mcp.types import TextContent
 from pydantic import ValidationError
 
 _RECORDED = Path(__file__).parent / "recorded_v2"
+# dfo-apis' route 5 answer to `{"import": definition}` for every version 1 definition the
+# repo's JSON fixtures hold, as its consumer fixtures project them
+# (`scripts/project_consumer_fixtures.py --consumer ai` in dfo-apis).
+IMPORTS_PATH = Path(__file__).parents[5] / "services/data-mcp/tests/fixtures-v2/imports.json"
 
 ANSWER_PATH = "/v2/search/resolve"
 DATASETS_PATH = "/v2/datasets"
@@ -60,6 +67,56 @@ def recorded_part(name: str, dataset_id: str) -> dict[str, Any]:
         for part in recorded_answer(name)["parts"]
         if (part.get("dataset") or {}).get("id") == dataset_id
     )
+
+
+@cache
+def recorded_imports() -> Mapping[str, Any]:
+    """`IMPORTS_PATH` as read: `imports`, route 5's answer by version 1 id, and `datasets`,
+    each imported dataset's definition by its id."""
+    return json.loads(IMPORTS_PATH.read_text())
+
+
+def v1_id(definition: Mapping[str, Any]) -> str:
+    """The version 1 id route 5 computes for the version 1 `definition` an import posts
+    (`dfo_spec_kit.identity.spec_id_from_value`, as dfo-apis' `v2.definitions.v1_id`).
+
+    Raises:
+        IdentityError: The identity core refuses `definition`.
+    """
+    return spec_id_from_value(dict(definition))
+
+
+def recorded_import(definition: Mapping[str, Any]) -> StubDataset | dict[str, Any] | None:
+    """dfo-apis' recorded answer to route 5's `{"import": definition}`
+    (`recorded_imports`): the dataset it imports `definition` to, described by its
+    id, or the problem body it refuses the definition with. `None` where no answer is
+    recorded for the definition's version 1 id."""
+    try:
+        old_id = v1_id(definition)
+    except IdentityError as exc:
+        return problem(400, "request_invalid", "fix", str(exc), pointer="/import")
+    recorded = recorded_imports()
+    answer = recorded["imports"].get(old_id)
+    if answer is None:
+        return None
+    if answer["status"] != 201:
+        code = answer["code"]
+        return problem(
+            int(answer["status"]), code, "stop", f"The importer refuses {old_id}: {code}."
+        )
+    dataset_id = answer["dataset"]
+    return StubDataset(
+        part=described_part(dataset_id, f"The dataset {old_id} imports to"),
+        definition=recorded["datasets"][dataset_id],
+    )
+
+
+def recorded_import_definition(definition: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The identity version 2 definition dfo-apis imports the version 1 `definition` to
+    (`recorded_import`); `None` where it refuses the definition or no answer is
+    recorded."""
+    imported = recorded_import(definition)
+    return dict(imported.definition) if isinstance(imported, StubDataset) else None
 
 
 def problem(status: int, code: str, action: str, detail: str, **members: Any) -> dict[str, Any]:
@@ -147,9 +204,12 @@ class SearchStub:
     with the 422 `requested_option_unavailable`, unless `edits` answers it: with a dataset,
     which the stub then holds as made by that edit, or with a problem body, which refuses
     the edit at its `status`. `POST /v2/datasets` with `{"import": definition}` answers
-    the dataset `imports` holds under the version 1 spec_id `definition` hashes to, 200,
-    which the stub then holds, or refuses it with the problem body `imports` holds there
-    (such as a 422 `no_family`), or with a 422 `placement_error` where it holds neither.
+    as dfo-apis does for the version 1 id route 5 computes for `definition` (`v1_id`):
+    with the dataset `imports` holds there, else the one dfo-apis' recorded answer
+    imports it to (`recorded_import`), which the stub then holds, 201, or 200 where it
+    holds it already; or with the problem body `imports` or the recorded answer holds
+    there (such as a 422 `no_family`); a 422 `placement_error` where neither holds an
+    answer, and a 400 `request_invalid` for a definition the identity core refuses.
     `GET /v2/datasets/{id}` answers the dataset with its `definition`, and
     `GET /v2/datasets/{id}/options?role=currency` its `currencies`, every one on one
     page, and `role=base_year&currency=` one item per year of that currency's constant
@@ -163,7 +223,7 @@ class SearchStub:
     for that long. `posted` records each POST as `(path, body)`, `read` each id route 6
     was asked for, `spans` when each describe was received and answered
     (`time.monotonic`), and `peak` the most describes held at once. `imported` records
-    the version 1 spec_id of each import posted, and `options` each id route 7 was asked
+    the version 1 id of each import posted, and `options` each id route 7 was asked
     about, with its role.
     """
 
@@ -232,18 +292,36 @@ class SearchStub:
         return self._edit(body)
 
     def _import(self, definition: Mapping[str, Any]) -> httpx2.Response:
-        old_id = edited_spec_id(definition)
+        try:
+            old_id = v1_id(definition)
+        except IdentityError as exc:
+            return _problem_response(
+                problem(400, "request_invalid", "fix", str(exc), pointer="/import")
+            )
         self.imported.append(old_id)
-        held = self._imports.get(old_id)
+        held = self._imports.get(old_id) or recorded_import(definition)
         if held is None:
             return _problem_response(
-                problem(422, "placement_error", "stop", f"The importer holds {old_id}.")
+                problem(
+                    422,
+                    "placement_error",
+                    "stop",
+                    f"No import of {old_id} is recorded in {IMPORTS_PATH.name}.",
+                )
             )
         if not isinstance(held, StubDataset):
             return _problem_response(held)
+        status = 200 if held.id in self.datasets else 201
         self.hold(held)
         return httpx2.Response(
-            200, json={"id": held.id, "kind": "base", "definition": dict(held.definition)}
+            status,
+            json={
+                "id": held.id,
+                "kind": "base",
+                "definition": dict(held.definition),
+                "latest_version": None,
+                "links": {"versions": f"{DATASETS_PATH}/{held.id}/versions"},
+            },
         )
 
     def _options(self, dataset_id: str, role: str | None, currency: str | None) -> httpx2.Response:
