@@ -83,6 +83,8 @@ from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import DecisionPick, authored, plan_revision
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Entity, RankRequirement, Unit
+from harness.plan.search.answer import spec_block_view
+from harness.plan.search.dataset_definition import CurrencyOption, currency_items
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, PartScope
 from harness.plan.state.held_plan import decision_pick, load_plan, save_decision_pick, save_plan
@@ -107,6 +109,8 @@ from harness.turn.events import NodeDone, TurnFailed
 from harness.turn.loop import Outcome, stop_turn
 from harness.turn.node import Next, NodeCtx
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_CURRENCIES_KEY,
+    ORCHESTRATOR_DEFINITIONS_KEY,
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
@@ -146,16 +150,20 @@ from testkit.harness.turn_driver import SegmentRun, TurnDriver, numbered_call_id
 from ...support.agents.planner_entry import base_program
 from ...support.agents.planner_host import node_ctx, served_planner
 from ...support.agents.planner_host import plan_call as minimal_plan
-from ...support.agents.route5_wholes import Route5Wholes, definition_of, described
+from ...support.agents.route5_wholes import Route5Edits, Route5Wholes, definition_of, described
 from ...support.agents.session_events import one_answer, turn_pause, user_answer
 from ...support.graph.graph_turns import given, opening_graph
-from ...support.graph.orchestrate_ask_v1 import (
+from ...support.graph.orchestrate_ask import (
     AID,
-    BOTH_BASES,
+    FK_DEFINITION,
+    FK_GROSS,
+    FK_NET,
+    FK_NET_DEFINITION,
     OTHER,
+    OTHER_DEFINITION,
     UnitSearch,
+    fk_dataset,
     open_reading,
-    other_window,
 )
 from ...support.graph.plan_cards import (
     SPEC_A,
@@ -174,7 +182,7 @@ from ...support.graph.scope_scenarios import (
     switch_datasets,
 )
 from ...support.studio.apply_unit import usd_currency
-from ...support.turn.version_1_france_kenya import FK_GROSS, FRANCE_KENYA
+from ...support.tools.orchestrator_tools import in_unit, over_window
 
 _BRIEF = "kenya debt"
 
@@ -2474,29 +2482,79 @@ async def test_a_count_row_standing_for_two_pins_switches_both() -> None:
 # --- a switch of the row stating a unit question's whole unit -------------------------
 
 
-# The series Search re-read the unit question's two parts as when the user
-# answered it with constant 2023 US dollars. Both parts are served in current
-# US dollars, so an answer in those reads neither again.
-_READ_RECENT = "spec_" + "1" * 32
-_READ_EARLY = "spec_" + "2" * 32
 _UNIT_SLOT = f"user_unit_{FK_GROSS}"
 _UNIT_ROW = f"decision/{_UNIT_SLOT}"
 _USD_2023 = {"currency": "USD", "prices": "constant", "base_year": 2023}
 _USD = {"currency": "USD", "prices": "current"}
-_WINDOWS = {FK_GROSS: (2018, 2022), OTHER: (2010, 2014)}
+# The constant unit a row in current US dollars offers: route 7's latest base year.
+_USD_2025 = {**_USD_2023, "base_year": 2025}
+# The datasets Search read the unit question's two parts as when the user answered it
+# with constant 2023 US dollars (`in_unit`). Both parts are served in current US
+# dollars, so an answer in those reads neither again.
+_READ_RECENT, _ = in_unit(FK_DEFINITION, _USD_2023)
+_READ_EARLY, _ = in_unit(OTHER_DEFINITION, _USD_2023)
+# The net count of the recent part read in constant 2023 US dollars.
+_READ_RECENT_NET, _ = in_unit(FK_NET_DEFINITION, _USD_2023)
+# The gross count over 2000 to 2004, and its read in constant 2023 US dollars.
+_THIRD, _THIRD_DEFINITION = over_window(FK_DEFINITION, (2000, 2004))
+_READ_THIRD, _ = in_unit(_THIRD_DEFINITION, _USD_2023)
+# A window of the question's measure, 2010-2024, the planner pinned itself from a search
+# of its own in constant 2023 US dollars.
+_PLANNER_WINDOW, _ = in_unit(over_window(FK_DEFINITION, (2010, 2024))[1], _USD_2023)
 
 
-def _read_in(spec_id: str, unit: Mapping[str, Any], start: int, end: int) -> dict[str, Any]:
-    """The France to Kenya block as Search reads it in `unit` under
-    `spec_id`, over `start` to `end`, its identity requesting the unit
-    (`data_mcp.definitions.writes.unit_identity`)."""
-    block = copy.deepcopy(FRANCE_KENYA)
-    block["spec_id"] = block["definition"]["spec_id"] = spec_id
-    identity = block["definition"]["identity"]
-    identity["facets"] = {"unit": {"request": dict(unit)}}
-    identity["requested_window"] = {"kind": "range", "start": start, "end": end}
-    block["resolved"]["alternative_measures"] = []
-    return block
+def _offering_count(dataset: StubDataset, count: str) -> StubDataset:
+    """`dataset`, whose part names gross disbursements its measure, offering the net
+    count `count` as another measure."""
+    part = copy.deepcopy(dict(dataset.part))
+    part["names"].append(
+        {"kind": "measure", "label": "gross disbursements", "node": "amount", "role": "assumed"}
+    )
+    part["alternatives"].append(
+        {
+            "relation": "measure",
+            "axis": "what",
+            "label": "net disbursements",
+            "dataset": {"id": count, "href": f"/v2/datasets/{count}"},
+        }
+    )
+    return replace(dataset, part=part)
+
+
+# Each dataset of aid from France to Kenya a unit row's turn may hold, by id: the
+# question's two parts, served in current US dollars, the recent one offering its net
+# count, the gross count over 2000 to 2004, and the reads of each in constant 2023 US
+# dollars (`fk_dataset`), as `UnitSearch`'s routes describe them.
+_UNIT_DATASETS: dict[str, StubDataset] = {
+    one.id: one
+    for one in (
+        _offering_count(fk_dataset(), FK_NET),
+        fk_dataset(OTHER_DEFINITION),
+        fk_dataset(_THIRD_DEFINITION),
+        fk_dataset(FK_DEFINITION, unit=_USD_2023),
+        fk_dataset(OTHER_DEFINITION, unit=_USD_2023),
+        fk_dataset(FK_NET_DEFINITION, unit=_USD_2023),
+        fk_dataset(_THIRD_DEFINITION, unit=_USD_2023),
+        fk_dataset(over_window(FK_DEFINITION, (2010, 2024))[1], unit=_USD_2023),
+    )
+}
+
+
+def _held(*datasets: str) -> dict[str, Any]:
+    """What a turn holds of `datasets`, of `_UNIT_DATASETS`, once a search answered a
+    part for each (`UnitSearch.searched`): each part's block, and the definition and
+    route 7 currencies dfo-apis stores for its dataset."""
+    held = [_UNIT_DATASETS[one] for one in datasets]
+    return {
+        ORCHESTRATOR_SPECS_KEY: {one.id: spec_block_view(one.part, part=one.part) for one in held},
+        ORCHESTRATOR_DEFINITIONS_KEY: {one.id: dict(one.definition) for one in held},
+        ORCHESTRATOR_CURRENCIES_KEY: {
+            one.id: currency_items(
+                tuple(CurrencyOption.model_validate(item) for item in one.currencies)
+            )
+            for one in held
+        },
+    }
 
 
 def _unit_state(
@@ -2504,25 +2562,23 @@ def _unit_state(
     *,
     unit: Mapping[str, Any] = _USD_2023,
     parts: tuple[str, ...] = (FK_GROSS, OTHER),
+    recent: str = _READ_RECENT,
 ) -> dict[str, Any]:
     """The state of a turn paused on `plan` after the user answered a unit
     question covering `parts` (aid from France to Kenya since 2018, and the
     same measure over 2010 to 2014) with `unit`: Search read each part in
-    constant 2023 US dollars, its block on record as the `ask` node stores
-    it, and served each as it stands in current US dollars. The `ask` node
-    recorded each part under the question's lead part."""
+    constant 2023 US dollars, the recent one as `recent`, its block on record
+    as the `ask` node stores it, and served each as it stands in current US
+    dollars. The `ask` node recorded each part under the question's lead part."""
     reread = unit != _USD
-    reads = dict(zip((FK_GROSS, OTHER), (_READ_RECENT, _READ_EARLY), strict=True))
+    reads = dict(zip((FK_GROSS, OTHER), (recent, _READ_EARLY), strict=True))
     fetched = {part: reads[part] if reread else part for part in parts}
-    specs = {FK_GROSS: FRANCE_KENYA, OTHER: other_window()}
-    if reread:
-        specs |= {reads[part]: _read_in(reads[part], unit, *_WINDOWS[part]) for part in parts}
     return {
         "plan": plan.model_dump_json(),
-        ORCHESTRATOR_SPECS_KEY: specs,
+        **_held(FK_GROSS, OTHER, *(reads[part] for part in parts if reread)),
         ORCHESTRATOR_SEARCHES_KEY: [
             open_reading(FK_GROSS, text=AID),
-            open_reading(OTHER, text=AID),
+            open_reading(OTHER, text=AID, years=(2010, 2014)),
         ],
         ORCHESTRATOR_UNIT_READ_KEY: {part: [reads[part]] for part in parts} if reread else {},
         ORCHESTRATOR_UNIT_SERVED_KEY: {
@@ -2538,10 +2594,13 @@ def _unit_state(
     }
 
 
-def _unit_plan(*, slot: str = _UNIT_SLOT, unit: Mapping[str, Any] = _USD_2023) -> PlannerPlan:
+def _unit_plan(
+    *, slot: str = _UNIT_SLOT, unit: Mapping[str, Any] = _USD_2023, recent: str = _READ_RECENT
+) -> PlannerPlan:
     """A plan reading aid from France to Kenya over two windows, each pinned
-    to the series its part is fetched as in `unit` (`_unit_state`), which the
-    decision under `slot`, cited by both, states."""
+    to the series its part is fetched as in `unit` (`_unit_state`), the recent
+    one as `recent` where read again, which the decision under `slot`, cited
+    by both, states."""
     reread = unit != _USD
     words = "constant 2023 prices in USD" if reread else "current prices in USD"
     decision = Decision(
@@ -2567,7 +2626,7 @@ def _unit_plan(*, slot: str = _UNIT_SLOT, unit: Mapping[str, Any] = _USD_2023) -
                 unit=Unit(**unit),
             )
             for requirement, period, part, read in (
-                ("recent", Period(start=2018, end=2022), FK_GROSS, _READ_RECENT),
+                ("recent", Period(start=2018, end=2022), FK_GROSS, recent),
                 ("early", Period(start=2010, end=2014), OTHER, _READ_EARLY),
             )
         ],
@@ -2666,11 +2725,7 @@ def test_a_recorded_plan_stating_no_unit_decides_the_row_s_or_the_pin_s_unit(
             ],
         }
     )
-    state: dict[str, Any] = {}
-    if block:
-        state[ORCHESTRATOR_SPECS_KEY] = {
-            _READ_RECENT: _read_in(_READ_RECENT, _USD_2023, *_WINDOWS[FK_GROSS])
-        }
+    state: dict[str, Any] = _held(_READ_RECENT) if block else {}
 
     record_plan(state, plan)
 
@@ -2720,7 +2775,9 @@ def _refusing_early_window(*, for_now: bool = False) -> UnitSearch:
         if for_now
         else {"code": "requested_option_unavailable"}
     )
-    return UnitSearch(refusal=refusal, refused=_is_early)
+    search = UnitSearch(refusal=refusal)
+    search.refuses = _stores_early
+    return search
 
 
 async def _switch_unit(
@@ -2737,19 +2794,26 @@ async def _switch_unit(
 
 
 def _hold_blocks(search: UnitSearch, state: Mapping[str, Any]) -> None:
-    """Hold, on `search`'s `/v2` routes, the dataset of each block on record in `state`."""
-    for block in (state.get(ORCHESTRATOR_SPECS_KEY) or {}).values():
-        search.hold(block)
+    """Hold, on `search`'s `/v2` routes, the dataset of each block on record in `state`
+    that they do not hold yet, as `_UNIT_DATASETS` states it."""
+    for spec_id in state.get(ORCHESTRATOR_SPECS_KEY) or {}:
+        if spec_id not in search.search.datasets and spec_id in _UNIT_DATASETS:
+            search.hold(_UNIT_DATASETS[spec_id])
 
 
 def _requested_units(search: UnitSearch) -> list[dict[str, Any]]:
     """The unit each route 5 edit `search` was posted sets."""
-    return [posted["set"]["unit"] for posted in search.posted]
+    return [posted["set"]["unit"] for posted in search.edits]
 
 
 def _is_early(posted: Mapping[str, Any]) -> bool:
     """Whether the route 5 edit `posted` stores the part read over 2010 to 2014."""
     return posted["base"] in (OTHER, _READ_EARLY)
+
+
+def _stores_early(definition: Mapping[str, Any]) -> bool:
+    """Whether `definition`, one route 5 would store, keeps 2010 to 2014."""
+    return definition.get("window") == OTHER_DEFINITION["window"]
 
 
 @pytest.mark.parametrize(
@@ -2760,7 +2824,7 @@ def _is_early(posted: Mapping[str, Any]) -> bool:
             {"option_id": "USD-constant-2015", "unit": {**_USD_2023, "base_year": 2015}},
             {**_USD_2023, "base_year": 2015},
         ),
-        (_USD, {"option_id": "USD-constant-2023"}, _USD_2023),
+        (_USD, {"option_id": "USD-constant-2025"}, _USD_2025),
         (_USD_2023, {"option_id": "USD-current", "unit": _USD}, _USD),
     ],
     ids=["unit-picked", "option-only", "back-to-the-served-unit"],
@@ -2771,7 +2835,7 @@ async def test_a_unit_row_switch_reads_every_part_in_the_unit_and_states_it(
     """The unit row of a question covering two windows of one measure is
     switched: from constant 2023 to constant 2015 US dollars; by a client
     naming one of the row's whole units by its option id alone, from current
-    to constant 2023 US dollars; and back to current US dollars. Search is
+    to constant 2025 US dollars; and back to current US dollars. Search is
     asked once for each series the plan pins, from that series' own block,
     in the unit, and each requirement citing the row is re-pinned to its own
     series' read and states the unit, in one revision inheriting from the
@@ -2787,7 +2851,7 @@ async def test_a_unit_row_switch_reads_every_part_in_the_unit_and_states_it(
 
     assert "switch_failed" not in offered, offered.get("switch_failed")
     assert _requested_units(search) == [unit, unit]
-    new = {_is_early(posted): search.stored(posted) for posted in search.posted}
+    new = {_is_early(posted): search.stored_as(posted) for posted in search.edits}
     (revision,) = planner.revisions
     stated = Unit(**unit)
     assert {
@@ -2805,34 +2869,30 @@ async def test_a_unit_row_switch_reads_every_part_in_the_unit_and_states_it(
     )
 
 
-def _dac_donors(block: Mapping[str, Any]) -> dict[str, Any]:
-    """`block` with the DAC's members as its donors in place of France (`_DAC_DONORS`)."""
-    named = copy.deepcopy(dict(block))
-    resolved = named["resolved"]
-    resolved["entities"] = [
-        *_DAC_DONORS["entities"],
-        *(entity for entity in resolved["entities"] if entity["role"] != "origin"),
-    ]
-    resolved["entity_groups"] = copy.deepcopy(_DAC_DONORS["entity_groups"])
-    return named
+def _dac_donors(spec_id: str) -> dict[str, Any]:
+    """The block of the part `_UNIT_DATASETS` holds for `spec_id`, naming the DAC's
+    members as its providers in place of France (`_dac_member_names`)."""
+    part = copy.deepcopy(dict(_UNIT_DATASETS[spec_id].part))
+    _dac_member_names(part)
+    return spec_block_view(part, part=part)
 
 
 class _DacUnitSearch(UnitSearch):
     """`UnitSearch` storing each unit edit as a dataset that reads the DAC's members as
-    its donors (`_dac_member_names`)."""
+    its providers (`_dac_member_names`)."""
 
     @override
-    def _edit(self, body: Mapping[str, Any]) -> StubDataset | dict[str, Any] | None:
-        stored = super()._edit(body)
+    def __call__(self, body: Mapping[str, Any]) -> StubDataset | Mapping[str, Any] | None:
+        stored = super().__call__(body)
         if isinstance(stored, StubDataset):
-            _dac_member_names(stored.part)
+            _dac_member_names(cast(dict[str, Any], stored.part))
         return stored
 
 
 async def test_a_unit_row_switch_on_a_group_card_keeps_the_rows_its_search_bound() -> None:
     """Each part the unit row covers was read from "DAC countries", which Search bound
     to the set's published total and its members. The switch reads each in constant
-    2023 US dollars with no words, and Search answers the same parties. The block of
+    2025 US dollars with no words, and Search answers the same parties. The block of
     each series read, as the reading stores it and as the pin source holds it, keeps
     the row, so a requirement naming "DAC countries" on the re-pinned series names
     the set."""
@@ -2840,10 +2900,10 @@ async def test_a_unit_row_switch_on_a_group_card_keeps_the_rows_its_search_bound
     state = _unit_state(plan, unit=_USD)
     specs = state[ORCHESTRATOR_SPECS_KEY]
     for pin in (FK_GROSS, OTHER):
-        specs[pin] = {**_dac_donors(specs[pin]), "_bound_refs": [_DAC_ROW]}
+        specs[pin] = {**_dac_donors(pin), "_bound_refs": [_DAC_ROW]}
 
     offered, planner = await _switch_unit(
-        state, {"choice_id": _UNIT_ROW, "option_id": "USD-constant-2023"}, _DacUnitSearch()
+        state, {"choice_id": _UNIT_ROW, "option_id": "USD-constant-2025"}, _DacUnitSearch()
     )
 
     assert "switch_failed" not in offered, offered.get("switch_failed")
@@ -2864,7 +2924,7 @@ async def test_a_unit_row_switch_one_part_cannot_be_read_in_leaves_every_part_as
     unit_sent: bool,
 ) -> None:
     """The row is in current US dollars, and Search reads the recent window
-    in constant 2023 US dollars but refuses the early one. The switch fails
+    in constant 2025 US dollars but refuses the early one. The switch fails
     whole: the plan is offered unchanged with the refusal, which asking again
     cannot escape, nothing is revised, and the readings, blocks and settled
     series on record are those of the unit it was in."""
@@ -2872,19 +2932,26 @@ async def test_a_unit_row_switch_one_part_cannot_be_read_in_leaves_every_part_as
     state = _unit_state(plan, unit=_USD)
     before = copy.deepcopy(state)
     search = _refusing_early_window()
-    switch = {"choice_id": _UNIT_ROW, "option_id": "USD-constant-2023"}
+    switch = {"choice_id": _UNIT_ROW, "option_id": "USD-constant-2025"}
 
     offered, planner = await _switch_unit(
-        state, {**switch, **({"unit": _USD_2023} if unit_sent else {})}, search
+        state, {**switch, **({"unit": _USD_2025} if unit_sent else {})}, search
     )
 
-    assert sorted(map(_is_early, search.posted)) == [False, True]
-    assert _requested_units(search) == [_USD_2023, _USD_2023]
+    assert sorted(map(_is_early, search.edits)) == [False, True]
+    assert _requested_units(search) == [_USD_2025, _USD_2025]
     assert offered["switch_failed"]["code"] == "requested_option_unavailable"
     assert offered["switch_failed"]["retryable"] is False
     assert offered["revision"] == plan_revision(plan)
     assert planner.revisions == []
-    assert {key: state.get(key) for key in before} == before
+    # The definitions and currencies held by dataset id keep each one held before,
+    # beside those of the datasets route 5 stored.
+    held = (ORCHESTRATOR_DEFINITIONS_KEY, ORCHESTRATOR_CURRENCIES_KEY)
+    assert {key: state.get(key) for key in before if key not in held} == {
+        key: value for key, value in before.items() if key not in held
+    }
+    for key in held:
+        assert {one: state[key][one] for one in before[key]} == before[key]
 
 
 class _StoppedUnitRevisingPlanner(_UnitRevisingPlanner):
@@ -2951,9 +3018,9 @@ async def test_a_unit_row_switch_reads_a_window_the_plan_left_out_in_the_unit(
     assert isinstance(done, Next) and done.label == "offer"
     offered = done.output
     # data-mcp asks again, within the call, after a refusal the same edit may escape.
-    asked = list({json.dumps(posted, sort_keys=True): posted for posted in search.posted}.values())
+    asked = list({json.dumps(posted, sort_keys=True): posted for posted in search.edits}.values())
     assert sorted(map(_is_early, asked)) == ([False] if early == "no-block" else [False, True])
-    assert _requested_units(search) == [unit] * len(search.posted)
+    assert _requested_units(search) == [unit] * len(search.edits)
     if early == "stopped":
         assert offered["switch_failed"]["code"] == SWITCH_CANCELLED
         assert units_reread(state) == {}
@@ -2969,7 +3036,7 @@ async def test_a_unit_row_switch_reads_a_window_the_plan_left_out_in_the_unit(
     if early != "read":
         assert units_reread(state) == {}
         return
-    read = next(search.stored(posted) for posted in search.posted if _is_early(posted))
+    read = next(search.stored_as(posted) for posted in search.edits if _is_early(posted))
     assert units_reread(state) == {OTHER: ServedUnit(spec_id=read, unit=Unit(**unit))}
 
 
@@ -2977,7 +3044,7 @@ async def test_a_unit_row_switch_reads_a_window_the_plan_left_out_in_the_unit(
     ("switch", "code"),
     [
         (
-            {"option_id": "USD-constant-1990", "unit": {**_USD_2023, "base_year": 1990}},
+            {"option_id": "USD-constant-1950", "unit": {**_USD_2023, "base_year": 1950}},
             "requested_option_unavailable",
         ),
         (
@@ -3013,7 +3080,7 @@ async def test_a_unit_row_switch_to_a_unit_the_row_does_not_offer_asks_search_no
         code,
         False,
     )
-    assert search.posted == []
+    assert search.edits == []
     assert planner.revisions == []
     assert offered["revision"] == plan_revision(plan)
 
@@ -3055,12 +3122,8 @@ async def test_a_unit_row_the_plan_does_not_hold_to_one_series_unit_is_not_switc
 
     assert offered["switch_failed"]["code"] == SCOPE_CHOICE_NOT_APPLIED
     assert offered["switch_failed"]["retryable"] is False
-    assert search.posted == []
+    assert search.edits == []
     assert planner.revisions == []
-
-
-_THIRD = "spec_" + "3" * 32
-_READ_THIRD = "spec_" + "4" * 32
 
 
 async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None:
@@ -3073,13 +3136,6 @@ async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None
     switch to constant 2015 US dollars re-reads those two windows alone and
     re-pins the two requirements citing the row; the lead window is neither
     asked of Search nor re-pinned."""
-    third = other_window()
-    third["spec_id"] = third["definition"]["spec_id"] = _THIRD
-    third["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start": 2000,
-        "end": 2004,
-    }
     usd_2015 = {**_USD_2023, "base_year": 2015}
     own = f"user_prices_{FK_GROSS}"
     row = _unit_plan().decisions[0]
@@ -3118,17 +3174,11 @@ async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None
     )
     state: dict[str, Any] = {
         "plan": plan.model_dump_json(),
-        ORCHESTRATOR_SPECS_KEY: {
-            FK_GROSS: FRANCE_KENYA,
-            OTHER: other_window(),
-            _THIRD: third,
-            _READ_EARLY: _read_in(_READ_EARLY, _USD_2023, 2010, 2014),
-            _READ_THIRD: _read_in(_READ_THIRD, _USD_2023, 2000, 2004),
-        },
+        **_held(FK_GROSS, OTHER, _THIRD, _READ_EARLY, _READ_THIRD),
         ORCHESTRATOR_SEARCHES_KEY: [
             open_reading(FK_GROSS, text=AID),
-            open_reading(OTHER, text=AID),
-            open_reading(_THIRD, text=AID),
+            open_reading(OTHER, text=AID, years=(2010, 2014)),
+            open_reading(_THIRD, text=AID, years=(2000, 2004)),
         ],
         ORCHESTRATOR_UNIT_SETTLED_KEY: sorted({FK_GROSS, OTHER, _THIRD, _READ_EARLY, _READ_THIRD}),
     }
@@ -3145,7 +3195,7 @@ async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None
 
     assert "switch_failed" not in offered, offered.get("switch_failed")
     windows = sorted(
-        search.search.datasets[posted["base"]].part["coverage"]["from"] for posted in search.posted
+        search.search.datasets[posted["base"]].part["coverage"]["from"] for posted in search.edits
     )
     assert windows == [2000, 2010]
     assert _requested_units(search) == [usd_2015, usd_2015]
@@ -3158,15 +3208,13 @@ async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None
 
 def test_a_unit_row_offers_what_the_series_it_pins_convert_into() -> None:
     """The row's one requirement pins the series Search read in constant
-    2023 US dollars, whose block converts into constant US dollars up to
+    2023 US dollars, which route 7 converts into constant US dollars up to
     base year 2020 alone. The row offers that range, not the part's."""
     base = _unit_plan()
     plan = base.model_copy(update={"evidence_requirements": base.evidence_requirements[:1]})
     state = _unit_state(plan, parts=(FK_GROSS,))
-    read = state[ORCHESTRATOR_SPECS_KEY][_READ_RECENT]
-    (usd,) = read["resolved"]["unit_conversion"]["currencies"]
-    usd["constant_years"] = {"start_year": 2000, "end_year": 2020}
-    usd["base_year_max"] = 2020
+    (usd,) = state[ORCHESTRATOR_CURRENCIES_KEY][_READ_RECENT]
+    usd["constant"] |= {"base_years": {"from": 2000, "to": 2020}, "base_year": 2020}
     plan_with_2020 = plan.model_copy(
         update={
             "evidence_requirements": tuple(
@@ -3179,9 +3227,6 @@ def test_a_unit_row_offers_what_the_series_it_pins_convert_into() -> None:
     (currency,) = unit_row_offers(cast(Any, state), plan_with_2020)[_UNIT_SLOT].currencies
 
     assert (currency.code, currency.base_year_max) == ("USD", 2020)
-
-
-_READ_RECENT_NET = "spec_" + "5" * 32
 
 
 async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_to() -> None:
@@ -3212,21 +3257,12 @@ async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_t
         }
     )
     state = _unit_state(plan, parts=(FK_GROSS,))
-    read = copy.deepcopy(FRANCE_KENYA)
-    read["spec_id"] = read["definition"]["spec_id"] = _READ_RECENT
-    read["definition"]["identity"]["facets"] = {"unit": {"request": _USD_2023}}
-    (net,) = read["resolved"]["alternative_measures"]
-    # The net count Search names beside the read is served in the read's unit.
-    net["definition"] = {
-        **net["definition"],
-        "spec_id": _READ_RECENT_NET,
-        "identity": {
-            **net["definition"]["identity"],
-            "facets": {"unit": {"request": _USD_2023}},
-        },
-    }
-    state[ORCHESTRATOR_SPECS_KEY] = {**state[ORCHESTRATOR_SPECS_KEY], _READ_RECENT: read}
+    # The net count the read names beside it is served in the read's unit.
+    read = _offering_count(_UNIT_DATASETS[_READ_RECENT], _READ_RECENT_NET)
+    state[ORCHESTRATOR_SPECS_KEY][_READ_RECENT] = spec_block_view(read.part, part=read.part)
     search = UnitSearch()
+    search.hold(read)
+    search.hold(_UNIT_DATASETS[_READ_RECENT_NET])
     _hold_blocks(search, state)
     node = switch_module.switch_node(
         planner=cast(Any, _UnitRevisingPlanner()), definition_surface=search
@@ -3245,7 +3281,7 @@ async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_t
     )
     assert isinstance(by_count, Next)
     assert "switch_failed" not in by_count.output, by_count.output.get("switch_failed")
-    assert search.posted == []
+    assert search.edits == []
     by_unit = await node.run(
         node_ctx(state=state),
         {"switch": {"choice_id": _UNIT_ROW, "option_id": "USD-current", "unit": _USD}},
@@ -3253,13 +3289,13 @@ async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_t
 
     assert isinstance(by_unit, Next)
     assert "switch_failed" not in by_unit.output, by_unit.output.get("switch_failed")
-    (posted,) = search.posted
+    (posted,) = search.edits
     assert posted == {"base": _READ_RECENT_NET, "set": {"unit": _USD}}
     revised = PlannerPlan.model_validate_json(state["plan"])
     (requirement,) = revised.evidence_requirements
     assert isinstance(requirement, DatasetRequirement)
     assert (requirement.source_spec_id, requirement.unit) == (
-        search.stored(posted),
+        search.stored_as(posted),
         Unit(**_USD),
     )
 
@@ -3305,7 +3341,7 @@ def _unit_scoped_state(plan: PlannerPlan, scope: dict[str, Any], pin: str) -> di
             "spec_id": pin,
             "identity": scope["compiled"]["identity"],
         },
-        "resolved": {"scope_choices": scope, **BOTH_BASES},
+        "resolved": {"scope_choices": scope},
     }
     return {
         "plan": plan.model_dump_json(),
@@ -3353,14 +3389,52 @@ def _in_usd(part: Mapping[str, Any], constant_years: tuple[int, int]) -> dict[st
     return served
 
 
+class _ScopeUnitSearch(Route5Edits):
+    """data-mcp's `resolve_definition` run in process (`DataMcpDefinitions`) over
+    dfo-apis' `/v2` routes (`SearchStub`), whose route 5 answers each edit as
+    `Route5Edits` does.
+
+    `edits` holds each route 5 body posted, in order, and `stored_as` gives the id
+    route 5 stored one under."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._stored: dict[str, str] = {}
+        self._surface = DataMcpDefinitions(search=self.search)
+
+    @property
+    def edits(self) -> list[dict[str, Any]]:
+        """Each route 5 body posted, in order."""
+        return self.search.edited()
+
+    def stored_as(self, body: Mapping[str, Any]) -> str:
+        """The id route 5 stored the edit `body` under."""
+        return self._stored[json.dumps(body, sort_keys=True)]
+
+    @override
+    def __call__(self, body: Mapping[str, Any]) -> StubDataset | Mapping[str, Any] | None:
+        stored = super().__call__(body)
+        if isinstance(stored, StubDataset):
+            self._stored[json.dumps(body, sort_keys=True)] = stored.id
+        return stored
+
+    async def list_tools(self) -> list[Any]:
+        return []
+
+    async def call_tool(
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
+    ) -> ToolCallResult:
+        return await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
+
+
 def _scope_unit_search(
     scope: dict[str, Any], *, constant_years: tuple[int, int] = (2000, 2023), net: str = ""
-) -> UnitSearch:
-    """`UnitSearch` holding the datasets of `scope` and its sector switch
+) -> _ScopeUnitSearch:
+    """`_ScopeUnitSearch` holding the datasets of `scope` and its sector switch
     (`switch_datasets`): the switched dataset in US dollars (`_in_usd`), and, with
     `net`, the net count beside its own as a dataset of its own, also in US dollars, each
     converting to US dollars over `constant_years` on route 7 (`usd_currency`)."""
-    search = UnitSearch()
+    search = _ScopeUnitSearch()
     base, switched = switch_datasets(scope)
     part = _in_usd(switched.part, constant_years)
     if net:
@@ -3431,8 +3505,8 @@ async def test_a_unit_row_switch_after_a_scope_switch_keeps_the_scope_switched_t
     assert isinstance(by_unit, Next)
     assert "switch_failed" not in by_unit.output, by_unit.output.get("switch_failed")
     in_unit = {"base": new_pin, "set": {"unit": _USD_2023}}
-    assert search.posted == [{"base": pin, "options": ["sector:120+130"]}, in_unit]
-    read_spec = search.stored(in_unit)
+    assert search.edits == [{"base": pin, "options": ["sector:120+130"]}, in_unit]
+    read_spec = search.stored_as(in_unit)
     revised = PlannerPlan.model_validate_json(state["plan"])
     (dataset,) = [r for r in revised.evidence_requirements if isinstance(r, DatasetRequirement)]
     assert (dataset.source_spec_id, dataset.unit) == (read_spec, Unit(**_USD_2023))
@@ -3529,10 +3603,10 @@ async def test_a_unit_row_switch_after_a_scope_and_a_count_switch_keeps_both(
     assert isinstance(by_unit, Next)
     assert "switch_failed" not in by_unit.output, by_unit.output.get("switch_failed")
     in_unit = {"base": net, "set": {"unit": _USD_2023}}
-    assert search.posted[-1] == in_unit
+    assert search.edits[-1] == in_unit
     revised = PlannerPlan.model_validate_json(state["plan"])
     (moved,) = [r for r in revised.evidence_requirements if isinstance(r, DatasetRequirement)]
-    assert (moved.source_spec_id, moved.unit) == (search.stored(in_unit), Unit(**_USD_2023))
+    assert (moved.source_spec_id, moved.unit) == (search.stored_as(in_unit), Unit(**_USD_2023))
 
 
 # The keys beside the plan in an `approve` pause's payload that a release
@@ -3619,15 +3693,9 @@ async def test_a_unit_row_switch_reads_the_count_picked_beside_the_unit_again() 
     the net count in the part's place, and the plan pins that read. A switch
     of the unit stores the net count's read in the new unit through route 5, not
     the gross part."""
-    base = _unit_plan()
+    base = _unit_plan(recent=_READ_RECENT_NET)
     plan = base.model_copy(update={"evidence_requirements": base.evidence_requirements[:1]})
-    state = _unit_state(plan, parts=(FK_GROSS,))
-    (net,) = FRANCE_KENYA["resolved"]["alternative_measures"]
-    read = state[ORCHESTRATOR_SPECS_KEY][_READ_RECENT]
-    read["definition"]["identity"] = {
-        **copy.deepcopy(net["definition"]["identity"]),
-        "facets": {"unit": {"request": _USD_2023}},
-    }
+    state = _unit_state(plan, parts=(FK_GROSS,), recent=_READ_RECENT_NET)
     search = UnitSearch()
 
     offered, _ = await _switch_unit(
@@ -3635,7 +3703,7 @@ async def test_a_unit_row_switch_reads_the_count_picked_beside_the_unit_again() 
     )
 
     assert "switch_failed" not in offered
-    assert search.posted == [{"base": _READ_RECENT, "set": {"unit": _USD}}]
+    assert search.edits == [{"base": _READ_RECENT_NET, "set": {"unit": _USD}}]
 
 
 async def test_an_old_cards_whole_unit_prices_row_is_refused_and_the_card_still_approves(
@@ -3695,7 +3763,7 @@ async def test_an_old_cards_whole_unit_prices_row_is_refused_and_the_card_still_
     assert offered["switch_failed"]["code"] == SCOPE_CHOICE_NOT_APPLIED
     assert offered["switch_failed"]["retryable"] is False
     assert offered["revision"] == plan_revision(plan)
-    assert search.posted == []
+    assert search.edits == []
     assert planner.revisions == []
     assert _pauses_on_the_card(run)
 
@@ -3703,11 +3771,6 @@ async def test_an_old_cards_whole_unit_prices_row_is_refused_and_the_card_still_
 
     assert _output_of(approved, "approve") is not None
     assert approved.outcome is not Outcome.FAILED
-
-
-# A window of the question's measure, 2010-2024, the planner pinned itself
-# from a search of its own in the unit the user chose.
-_PLANNER_WINDOW = "spec_" + "3" * 32
 
 
 @pytest.mark.parametrize("on_record", [True, False], ids=["block-on-record", "no-block"])
@@ -3741,9 +3804,8 @@ async def test_a_unit_row_switch_reads_a_window_the_planner_pinned_itself(
     )
     state = _unit_state(plan)
     if on_record:
-        state[ORCHESTRATOR_SPECS_KEY][_PLANNER_WINDOW] = _read_in(
-            _PLANNER_WINDOW, _USD_2023, 2010, 2024
-        )
+        for key, held in _held(_PLANNER_WINDOW).items():
+            state[key] |= held
     search = UnitSearch()
 
     offered, planner = await _switch_unit(
@@ -3753,10 +3815,10 @@ async def test_a_unit_row_switch_reads_a_window_the_planner_pinned_itself(
     if not on_record:
         assert offered["switch_failed"]["code"] == SCOPE_CHOICE_NOT_APPLIED
         assert offered["switch_failed"]["retryable"] is False
-        assert (search.posted, planner.revisions) == ([], [])
+        assert (search.edits, planner.revisions) == ([], [])
         return
     assert "switch_failed" not in offered, offered.get("switch_failed")
-    by_base = {posted["base"]: search.stored(posted) for posted in search.posted}
+    by_base = {posted["base"]: search.stored_as(posted) for posted in search.edits}
     assert _requested_units(search) == [_USD] * 3
     (revision,) = planner.revisions
     assert {

@@ -12152,20 +12152,20 @@ def test_a_gross_part_and_a_net_part_each_hold_their_own_prices(
     requirement: Callable[..., DatasetRequirement], net_priced: bool
 ) -> None:
     """Two searches gave a gross part and a net part of one flow, the net one
-    over other years, with a constant series of each shown: the gross dataset as
-    dfo-apis imports it, route 5's edit counting it on net disbursements over
-    2010-2022, and route 5's copy of each in constant 2023 US dollars. The user
-    chose constant prices for gross and current for net, or priced gross alone.
-    Each requirement reads only its own part, so the plan lands with the net
-    part in current prices and no gross decision on it."""
+    over other years, with a constant series of each shown: the gross dataset's
+    `/v2` part, route 5's edit counting it on net disbursements over 2010-2022,
+    and route 5's copy of each in constant 2023 US dollars. The user chose
+    constant prices for gross and current for net, or priced gross alone. Each
+    requirement reads only its own part, so the plan lands with the net part in
+    current prices and no gross decision on it."""
     ctx = _FakeToolContext()
-    edits, gross = _imported_gross(ctx)
+    edits, gross = _gross_part(ctx)
     net = show_edit(ctx, edits, gross, options=["measure_basis:net"])
     net_part = show_edit(ctx, edits, net, {"window": {"kind": "range", "from": 2010, "to": 2022}})
     constant_gross = show_edit(ctx, edits, gross, {"unit": _CONSTANT_2023})
     show_edit(ctx, edits, net, {"unit": _CONSTANT_2023})
     _unshow(ctx, net)
-    choices = {_GROSS: PricesChoice("constant", constant_gross)}
+    choices = {gross: PricesChoice("constant", constant_gross)}
     if net_priced:
         choices[net_part] = PricesChoice("current")
     gross_reqt = requirement(
@@ -12191,7 +12191,7 @@ def test_a_gross_part_and_a_net_part_each_hold_their_own_prices(
         for reqt in landed[1]
     }
     assert cited == {
-        "gross": {f"user_prices_{_GROSS}"},
+        "gross": {f"user_prices_{gross}"},
         "net": {f"user_prices_{net_part}"} if net_priced else set(),
     }
 
@@ -12202,27 +12202,26 @@ def test_two_windows_of_one_measure_are_one_part(
     requirement: Callable[..., DatasetRequirement], window_first: bool, window_priced: bool
 ) -> None:
     """Two searches read one measure over two windows, beside a constant
-    series of it: the gross dataset as dfo-apis imports it, and route 5's copy
-    of that dataset over 2015-2022. The user priced one of them constant.
-    Whichever was priced and whichever was shown first, the other window is
-    held to that choice and is told to pin the constant series, and the plan
-    pinning it lands with the choice cited on both requirements."""
+    series of it: the gross dataset's `/v2` part, and route 5's copy of that
+    dataset over 2015-2022. The user priced one of them constant. Whichever was
+    priced and whichever was shown first, the other window is held to that
+    choice and is told to pin the constant series, and the plan pinning it lands
+    with the choice cited on both requirements."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA)
     edits = Route5Edits()
-    gross = import_shown(ctx, edits)[_GROSS]
+    gross = show_part(ctx, edits)
     window = show_edit(ctx, edits, gross, {"window": {"kind": "range", "from": 2015, "to": 2022}})
     constant_series = show_edit(
         ctx, edits, gross, {"unit": {"currency": "USD", "prices": "constant", "base_year": 2023}}
     )
     shown = PIN_SOURCES_SLOT.read(ctx.state)
-    order = [window, _GROSS] if window_first else [_GROSS, window]
+    order = [window, gross] if window_first else [gross, window]
     shown = {spec_id: shown[spec_id] for spec_id in [*order, constant_series]}
     sources = SourceReadings.of_shown(shown)
     parts = Parts.of_shown(
         shown, sources.get, sources.block, definitions=definitions_on_record(ctx.state)
     )
-    priced, unpriced = (window, _GROSS) if window_priced else (_GROSS, window)
+    priced, unpriced = (window, gross) if window_priced else (gross, window)
     choices = {priced: PricesChoice("constant", asked=True)}
     constant = Unit(currency="USD", prices="constant", base_year=2023)
     held = requirement(id="held", source_spec_id=constant_series, unit=constant)
