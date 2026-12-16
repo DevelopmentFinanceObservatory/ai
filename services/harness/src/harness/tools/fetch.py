@@ -666,12 +666,9 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
 
         Returns a one-line summary and the frames the data landed in, each
         with an id to chart and a view listing its dimensions and their
-        values, and a `period_note` when a newer year holds data, the year
-        served is not the elected year, or a fuller earlier year is named, the
-        `held` lines of partly reported or projected years the data holds, and a
-        `window_note` when the window's `include` asked for years the user's
-        words do not, which were left out, and `unit_served`, naming the unit
-        served when the harness chose the prices; or
+        values, a `window_note` when the window's `include` asked for years the
+        user's words do not, which were left out, and `unit_served`, naming the
+        unit served when the harness chose the prices; or
         a refusal with its `code` and reason, and the platform's
         `retry_mode` and `fix` (its details and the values to change to) when
         it gave them. The code `capability_unavailable` means this deployment

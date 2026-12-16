@@ -51,7 +51,6 @@ from common.service.lifecycle import LIFECYCLE
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.refusals.refusal import to_tool_result as data_result
-from data_mcp.refusals.upstream_map import EntityCandidate
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.tools.base import ToolResult
@@ -843,28 +842,30 @@ def test_places_of_types_no_table_names_read_as_plain_nouns_of_their_own(
 
 
 def _ambiguous(count: int | None) -> ToolResult:
-    """data-mcp's `entity_ambiguous` refusal of a name matching `count` entities, or,
-    with `count` None, a refusal listing five that states no count."""
+    """An `entity_ambiguous` refusal of a name matching `count` entities, listing at most
+    five, or, with `count` None, a refusal listing five that states no count."""
+    shown = min(count or 5, 5)
     candidates = [
-        EntityCandidate(dcid=f"country/C{n}", label=f"Congo {n}", type="Country")
-        for n in range(count or 5)
-    ]
-    refused = ToolRefusal.entity_ambiguous(role="to", query="Congo", candidates=candidates)
-    result = data_result(refused)
-    if count is None:
-        envelope = dict(result.structured_content or {})
-        fix = {
-            k: v for k, v in envelope["fix"].items() if k not in ("candidate_count", "truncated")
+        {
+            "dcid": f"country/C{n}",
+            "label": f"Congo {n}",
+            "type": "Country",
+            "entity": f"dcid:country/C{n}",
         }
-        result = refusal_result(
-            RefusalEnvelope(
-                code=envelope["code"],
-                retry_mode=RetryMode(envelope["retry_mode"]),
-                message=envelope["message"],
-                fix=fix,
-            )
+        for n in range(shown)
+    ]
+    named = [f"{one['label']} ({one['entity']})" for one in candidates]
+    fix: dict[str, Any] = {"role": "to", "candidates": candidates}
+    if count is not None:
+        fix |= {"candidate_count": count, "truncated": count > shown}
+    return refusal_result(
+        RefusalEnvelope(
+            code=DataCode.ENTITY_AMBIGUOUS.value,
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message=f"'Congo' as to is ambiguous among {shown} candidates: {named}.",
+            fix=fix,
         )
-    return result
+    )
 
 
 @pytest.mark.parametrize(

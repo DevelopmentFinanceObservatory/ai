@@ -254,8 +254,7 @@ covers and that the rest is not included.
 - In a short clause, say where you read the question otherwise than written:
 a place read as another or as its members, a period replaced by the years
 with data, a near measure, the price basis. Not for a reading the user chose.
-- Say a period_note in a clause; a ranking is among the members with data
-for the year served.
+- A ranking is among the members with data for the year served.
 - A `held:` line (a partly reported year, or projections a source also
 publishes) means that data exists and is served when the user names those
 years or asks about the future. With a card drawn, the reply's closing line

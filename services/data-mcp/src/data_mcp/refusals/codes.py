@@ -98,10 +98,6 @@ TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "resolve_definition": ("spec_id", "scope_options", "set", "clear"),
 }
 
-# Five keeps `entity_ambiguous` payloads bounded without starving the model
-# of real choices.
-ENTITY_CANDIDATE_CAP = 5
-
 # The ceilings `over_ceiling`'s `fix.ceiling_kind` can name, each by the unit
 # its `count` and `cap` measure. `_UPSTREAM_CEILING_KINDS` maps apis' own
 # kinds onto these. `candidate_window` is apis' member walk stopping at its
