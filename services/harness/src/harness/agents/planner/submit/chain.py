@@ -2,7 +2,8 @@
 
 `admit` runs the whole chain a `propose_plan` call runs, in order: the lists
 it states (`_Patch`), which plan it means (`resolve_intent`) and that plan
-as the model wrote it (`authored`), the pins it
+as the model wrote it (`authored`), the pins naming an id from before the
+conversation's conversion to `/v2` datasets (`canonical_pins`), the pins it
 moves back from their windowed copies (`unwindowed_pins`), requirements that
 read one another in a cycle (`check_acyclic`), the `across_years`
 it ignores outside an amendment entry (`_across_years_read`), the rules that
@@ -102,6 +103,7 @@ from harness.agents.planner.submit.held import (
 )
 from harness.agents.planner.submit.pins import (
     ask_list,
+    canonical_pins,
     entity_refs,
     pinned_sources,
     repinned_decisions,
@@ -270,6 +272,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
+from harness.turn.slots.keys import CONVERSATION_IDS_SLOT
 from harness.turn.slots.searches import conversation_readings
 from harness.turn.slots.units import definitions_on_record
 
@@ -427,7 +430,14 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     to_origin = {copy.spec_id: copy.windowed_from for copy in held_copies.values()}
     # Alignments belong to the plan this call amends. A fresh plan states its own pins.
     held_alignments = ALIGNMENTS_SLOT.read(view.state) if previous is not None else {}
-    patch = _unwindowed_patch(patch, to_origin)
+    # A pin naming an id from before the conversation's conversion names the
+    # `/v2` dataset it became, moved as a windowed copy's pin moves back.
+    aliased, history_only = canonical_pins(
+        patch.evidence_requirements, CONVERSATION_IDS_SLOT.read(view.state)
+    )
+    if history_only is not None:
+        return history_only
+    patch = _moved_patch(_moved_patch(patch, aliased), to_origin)
     removed_decisions = patch.removed_decisions
     drafts = without_user_prices(patch.decisions)
     evidence_requirements = [
@@ -1632,10 +1642,12 @@ def _aligned_requirements(
     ]
 
 
-def _unwindowed_patch(patch: _Patch, to_origin: Mapping[str, str]) -> _Patch:
-    """`patch` with every pin of a windowed copy, and every slot code wrote for one, moved back to the pin it copies.
+def _moved_patch(patch: _Patch, to_origin: Mapping[str, str]) -> _Patch:
+    """`patch` with every pin `to_origin` names, and every slot code wrote for one, moved to the pin it maps to.
 
-    The planner reads the plan on record (`shown_plan`),
+    `admit` moves an id from before the conversation's conversion to the `/v2`
+    dataset it became (`canonical_pins`), and each pin of a windowed copy back to
+    the pin it copies. The planner reads the plan on record (`shown_plan`),
     where `_window_pins` moved pins and slots to the copies. `admit` applies
     the patch to the plan as `statement` gives it, where they name the pins
     the planner stated. So a requirement's pin and citations

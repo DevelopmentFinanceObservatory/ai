@@ -1434,7 +1434,10 @@ async def read_rows(conn: Any, pk: int) -> list[Row]:
     return rows
 
 
-async def _ensure_tables(conn: Any) -> None:
+async def ensure_tables(conn: Any) -> None:
+    """Create the tables `record` writes where `--drop-backup` dropped them. The
+    schema migrations create them (`0007_rewrite_record_tables.sql`); the jobs
+    call this under the migrations' advisory lock, the request path never."""
     await conn.execute(
         f"CREATE TABLE IF NOT EXISTS {BACKUP_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, table_name text NOT NULL, "
@@ -1458,8 +1461,8 @@ async def record(
     targets: str,
 ) -> None:
     """Record that run `rewrite_id` wrote conversation `pk` under the targets
-    named `targets`, moving `revisions` (none when only shapes moved)."""
-    await _ensure_tables(conn)
+    named `targets`, moving `revisions` (none when only shapes moved). The tables
+    are the migrations' (`ensure_tables`)."""
     await conn.execute(
         f"INSERT INTO {CONVERSATIONS_TABLE} (rewrite_id, conversation, targets) "
         "VALUES ($1, $2, $3)",
@@ -1490,6 +1493,7 @@ async def _write(
 ) -> None:
     """Write `found`'s rewrite of conversation `pk` under the targets named
     `targets`: its record (`record`) and its before-images, then its rows."""
+    await ensure_tables(conn)
     await record(conn, pk=pk, revisions=found.revisions, rewrite_id=rewrite_id, targets=targets)
     # A cursor whose own row or any of its child rows changed: the first key part
     # of `turn_cursors` is its id, and of a turn-scoped table the cursor's.

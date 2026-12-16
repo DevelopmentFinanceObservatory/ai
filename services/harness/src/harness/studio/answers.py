@@ -38,10 +38,15 @@ from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.turn.conversation.approval import ApprovalDecision
 from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
 from harness.turn.conversation.state import ConversationState, tool_error_response
-from harness.turn.conversation.store.convert import HistoryOnlyError, canonical_id
+from harness.turn.conversation.store.convert import (
+    HistoryOnlyError,
+    canonical_id,
+    conversation_ids,
+)
 from harness.turn.slots.asks import CarriedRef, TurnInput
 from harness.turn.slots.keys import (
     APPLY_CHOICE_SLOT,
+    CONVERSATION_IDS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
 )
 from harness.wire.base import ErrorCode, ToolError
@@ -641,6 +646,10 @@ def turn_opening(
     ledger = conversation.prior_ledger_state()
     if ledger:
         ORCHESTRATOR_PRIOR_LEDGER_SLOT.write(state, ledger)
+    # The ids an earlier message or card may still name from before the
+    # conversation's conversion, which a pin or a fetch the model writes reads.
+    if (ids := conversation_ids(conversation)) is not None:
+        CONVERSATION_IDS_SLOT.write(state, ids)
     # The conversation's licence to read partly reported and projected
     # years, which the turn's read of the user's words updates and
     # `keep_turn_records` keeps back.

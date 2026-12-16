@@ -65,6 +65,7 @@ from harness.studio.routes.resume import build_resume
 from harness.studio.routes.turn import build_turn
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.state import tool_error_response
+from harness.turn.conversation.store.convert import ConversionPendingError
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.requests import (
     MAX_CANCEL_REQUEST_BYTES,
@@ -115,7 +116,47 @@ class _BoundedRequest(Request):
         return self._body
 
 
-class _BoundedRoute(APIRoute):
+def conversion_pending_response(exc: ConversionPendingError) -> Response:
+    """The refusal of a request on a conversation its load could not convert to `/v2`
+    datasets (`ConversionPendingError`): 503 `transient_unavailable`, retried after a
+    delay, where a later load can convert it (`conversation_converting`), else
+    `capability_unavailable` and not retried (`conversation_unconvertible`)."""
+    if exc.retryable:
+        error = ToolError(
+            error=ErrorCode.TRANSIENT_UNAVAILABLE,
+            retry=RetryMode.RETRY_AFTER_DELAY,
+            constraint_id=exc.code,
+            detail="This conversation is being updated. Try again in a moment.",
+            retry_after_seconds=2,
+        )
+    else:
+        error = ToolError(
+            error=ErrorCode.CAPABILITY_UNAVAILABLE,
+            retry=RetryMode.DO_NOT_RETRY,
+            constraint_id=exc.code,
+            detail="This conversation cannot be opened. Start a new one.",
+        )
+    return tool_error_response(error, status_code=503)
+
+
+class _StudioRoute(APIRoute):
+    """A studio route, which answers a request on a conversation its load could not
+    convert to `/v2` datasets with `conversion_pending_response`, wherever the
+    handler loaded it."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def converted(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except ConversionPendingError as exc:
+                return conversion_pending_response(exc)
+
+        return converted
+
+
+class _BoundedRoute(_StudioRoute):
     """A route whose body is read through `_BoundedRequest`, so a request past
     `max_body_bytes` is refused 413 `resource_exhausted` before FastAPI parses it."""
 
@@ -178,7 +219,7 @@ class _BoundedCompositionRoute(_BoundedRoute):
 
 
 def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRouter:
-    router = APIRouter(prefix="/api/studio")
+    router = APIRouter(prefix="/api/studio", route_class=_StudioRoute)
     turn = build_turn(studio, settings=settings)
     cancel = build_cancel(studio, settings=settings)
     interrupt = build_interrupt(studio, settings=settings)

@@ -24,13 +24,24 @@ refusal's code), so the prior ledger's `spec_ids` leave it out and it cannot be 
 fetched or offered a price choice. The before-image of the rows, kept by the job that
 writes them (`harness.db.price_key_rewrite`), is the one place its block survives.
 
-An import or describe that failed for a reason a later run can mend converts nothing
-and stamps nothing (`ConversionOutcome.TRANSIENT`). An open turn whose cursor holds a
+A dataset whose describe dfo-apis refuses for a reason no later ask mends, a 4xx
+such as `dataset_unknown` or a describe naming no one definite part
+(`describe_not_definite`), is refused the same way, under that code. An import or
+describe that failed for a reason a later run can mend (no answer, a 5xx, a 429, no
+dfo-apis client) converts nothing and stamps nothing (`ConversionOutcome.TRANSIENT`),
+and the load that ran it refuses its request (`ConversionPendingError`).
+
+A refused dataset is history wherever the records would name it: its readings
+become stubs, and every structured field of a turn record or the turn state that
+names it (a map keyed by it, a plan source or candidate naming it, an id in a list)
+leaves it out. Cards keep it. An open turn whose cursor holds a
 version 1 dataset is closed `abandoned` before the conversion, as `begin_turn` closes
 a turn left open: converting its pins would change a plan awaiting approval.
 
-`canonical_id` is the one reader of `aliases`, called where an id enters from outside
-the harness's state.
+`canonical_in` is the one reader of `aliases` and the history stubs, called where an
+id enters from outside the harness's state: a client request (`canonical_id`), and a
+pin or fetch the model writes, through the ids the turn opens with
+(`conversation_ids`, `harness.turn.slots.keys.CONVERSATION_IDS_SLOT`).
 """
 
 from __future__ import annotations
@@ -49,7 +60,11 @@ from harness.db.price_key_rewrite import (
 )
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import import_definition
-from harness.plan.search.dataset_edit import EditNotAppliedError, described_answer
+from harness.plan.search.dataset_edit import (
+    APIS_UNAVAILABLE,
+    EditNotAppliedError,
+    described_answer,
+)
 from harness.plan.state.standing import SHOWING_KEYS
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.serialize import (
@@ -71,6 +86,10 @@ logger = logging.getLogger(__name__)
 HISTORY_STUBS_KEY: Final = "history_stubs"
 # The code an id that names a history stub is refused with at ingress.
 HISTORY_ONLY: Final = "dataset_history_only"
+# The codes a request on a conversation its load could not convert is refused with:
+# retryable, and not (`ConversionPendingError`).
+CONVERSION_PENDING: Final = "conversation_converting"
+CONVERSION_REFUSED: Final = "conversation_unconvertible"
 # The code a conversion fails under when no answer to an import arrived.
 IMPORT_UNAVAILABLE: Final = "import_unavailable"
 # A turn record's import links, which the aliases replace.
@@ -182,7 +201,12 @@ async def _import(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Ref
         logger.warning(
             "dfo-apis did not describe %s, imported from %s: %s", dataset_id, spec_id, exc
         )
-        return _Failed(exc.code)
+        # No answer, a 5xx, a 429 or no client installed can pass; any other
+        # refusal of the describe (`describe_not_definite`, a 4xx such as
+        # `dataset_unknown`) holds for the dataset.
+        if exc.retryable or exc.code == APIS_UNAVAILABLE:
+            return _Failed(exc.code)
+        return _Refused(exc.code)
     return _Imported(dataset_id, dict(link["definition"]), dict(answer["parts"][0]))
 
 
@@ -251,7 +275,12 @@ class _Moves:
         """A turn record moved, each reading of a refused dataset a history stub, and
         the definition of each imported dataset whose block it holds recorded as its
         identity, which its price decisions are keyed by."""
-        moved = self.value({k: v for k, v in record.items() if k != _IMPORTED})
+        readings, stubs = self._stubbed(record.get("readings"))
+        held = {k: v for k, v in record.items() if k != _IMPORTED}
+        if stubs:
+            held["readings"] = readings
+            held[HISTORY_STUBS_KEY] = [*(held.get(HISTORY_STUBS_KEY) or ()), *stubs]
+        moved = self.value(held, history=True)
         specs = moved.get("specs")
         if held := [
             one
@@ -262,20 +291,16 @@ class _Moves:
             for one in held:
                 identities.setdefault(one.dataset_id, {"identity": dict(one.definition)})
             moved["identities"] = identities
-        readings, stubs = self._stubbed(moved.get("readings"))
-        if stubs:
-            moved["readings"] = readings
-            moved[HISTORY_STUBS_KEY] = [*(moved.get(HISTORY_STUBS_KEY) or ()), *stubs]
         return moved
 
     def draft(self, turn_state: Mapping[str, Any]) -> dict[str, Any]:
         """The turn state moved, its import links dropped and its readings of a refused
         dataset left out."""
-        moved = self.value({k: v for k, v in turn_state.items() if k != KEY_TURN_IMPORTED})
-        readings, stubs = self._stubbed(moved.get(KEY_TURN_READINGS))
+        held = {k: v for k, v in turn_state.items() if k != KEY_TURN_IMPORTED}
+        readings, stubs = self._stubbed(held.get(KEY_TURN_READINGS))
         if stubs:
-            moved[KEY_TURN_READINGS] = readings
-        return moved
+            held[KEY_TURN_READINGS] = readings
+        return self.value(held, history=True)
 
     def _stubbed(self, readings: object) -> tuple[list[Any], list[dict[str, Any]]]:
         if not isinstance(readings, list):
@@ -296,12 +321,24 @@ class _Moves:
                 kept.append(reading)
         return kept, stubs
 
-    def value(self, value: Any, owner: str | None = None) -> Any:
-        """`value` moved. `owner` is the dataset the map holding `value` keys it by."""
+    def value(self, value: Any, owner: str | None = None, *, history: bool = False) -> Any:
+        """`value` moved. `owner` is the dataset the map holding `value` keys it by.
+
+        With `history`, in a turn record or the turn state, a refused dataset is
+        history wherever an imported one would be moved: a map entry keyed by its
+        id, a list member that is its id or a map naming it as `spec_id` (a plan
+        source, a candidate, a held block), and a map entry whose value is either,
+        are left out, so no reader can pin, fetch or offer it. The history stubs
+        keep it. A card keeps it (`history` false), and the client's request naming
+        it is refused at ingress (`canonical_id`)."""
         if isinstance(value, str):
             return self.aliases.get(value, value)
         if isinstance(value, list):
-            return [self.value(member) for member in value]
+            return [
+                self.value(member, history=history)
+                for member in value
+                if not (history and self._names_refused(member))
+            ]
         if not isinstance(value, Mapping):
             return value
         spec_id = value.get("spec_id")
@@ -311,7 +348,12 @@ class _Moves:
             return self._block(named, value)
         out: dict[str, Any] = {}
         for key, member in value.items():
-            if key in self.refused and isinstance(member, Mapping):
+            if key == HISTORY_STUBS_KEY:
+                out[key] = member
+                continue
+            if key in self.refused and (history or isinstance(member, Mapping)):
+                continue
+            if history and self._names_refused(member):
                 continue
             moved_key = self.aliases.get(key, key)
             if moved_key != key and moved_key in value:
@@ -319,8 +361,17 @@ class _Moves:
             if key == "identity" and imported is not None and _is_version_1(member):
                 out[key] = dict(imported.definition)
                 continue
-            out[moved_key] = self.value(member, key if key in self.imported else None)
+            out[moved_key] = self.value(
+                member, key if key in self.imported else None, history=history
+            )
         return out
+
+    def _names_refused(self, value: object) -> bool:
+        """Whether `value` is a refused dataset's id, or a map naming one as its
+        `spec_id`."""
+        if isinstance(value, str):
+            return value in self.refused
+        return isinstance(value, Mapping) and value.get("spec_id") in self.refused
 
     def _block(self, spec_id: str, block: Mapping[str, Any]) -> dict[str, Any]:
         """The block of the part `spec_id` was imported to, keeping `block`'s record of
@@ -366,16 +417,52 @@ def history_only(conversation: ConversationState) -> dict[str, str]:
     }
 
 
-def canonical_id(conversation: ConversationState, spec_id: str) -> str:
-    """The dataset `spec_id`, an id from outside the harness's state, names in
-    `conversation`: the `/v2` dataset a version 1 id was converted to, else `spec_id`
-    itself, a `/v2` id or one the conversation does not hold.
+def conversation_ids(conversation: ConversationState) -> dict[str, Any] | None:
+    """What `canonical_in` reads of `conversation`, as the turn's state holds it
+    (`harness.turn.slots.keys.CONVERSATION_IDS_SLOT`): its `aliases` and its
+    `history_only` datasets. `None` when it holds neither."""
+    aliases, refused = dict(conversation.aliases), history_only(conversation)
+    if not (aliases or refused):
+        return None
+    return {"aliases": aliases, "history_only": refused}
+
+
+def canonical_in(ids: Mapping[str, Any], spec_id: str) -> str:
+    """The dataset `spec_id`, an id from outside the harness's state, names in the
+    conversation whose ids are `ids` (`conversation_ids`): the `/v2` dataset a
+    version 1 id was converted to, else `spec_id` itself, a `/v2` id or one the
+    conversation does not hold.
 
     Raises:
         HistoryOnlyError: If `spec_id` names a history stub.
     """
-    if (moved := conversation.aliases.get(spec_id)) is not None:
+    if isinstance(moved := (ids.get("aliases") or {}).get(spec_id), str):
         return moved
-    if (refused := history_only(conversation).get(spec_id)) is not None:
-        raise HistoryOnlyError(spec_id, refused)
+    if (refused := (ids.get("history_only") or {}).get(spec_id)) is not None:
+        raise HistoryOnlyError(spec_id, str(refused))
     return spec_id
+
+
+def canonical_id(conversation: ConversationState, spec_id: str) -> str:
+    """`canonical_in` over `conversation`'s ids.
+
+    Raises:
+        HistoryOnlyError: If `spec_id` names a history stub.
+    """
+    return canonical_in(conversation_ids(conversation) or {}, spec_id)
+
+
+class ConversionPendingError(Exception):
+    """A conversation stored before Studio read `/v2` datasets that its load could not
+    convert (`harness.turn.conversation.store.store.StudioStore.load`), so it is
+    served to no request. `retryable` when a later load can convert it
+    (`CONVERSION_PENDING`): an import or describe that failed for a reason that can
+    pass, a live lease, the database. Else its price decisions' keys collide
+    (`CONVERSION_REFUSED`), which only the sweep's report settles."""
+
+    def __init__(self, conversation: int, outcome: str, *, retryable: bool) -> None:
+        super().__init__(f"conversation {conversation} is not converted ({outcome})")
+        self.conversation = conversation
+        self.outcome = outcome
+        self.retryable = retryable
+        self.code = CONVERSION_PENDING if retryable else CONVERSION_REFUSED

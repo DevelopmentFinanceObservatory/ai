@@ -40,9 +40,11 @@ from harness.tools.budgets import (
     within,
 )
 from harness.tools.call import OrchestratorCall
+from harness.turn.conversation.store.convert import HistoryOnlyError, canonical_in
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.frames import DescribedFrame, forget_plan_steps, register_frames
 from harness.turn.slots.keys import (
+    CONVERSATION_IDS_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_FRAMES_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
@@ -167,6 +169,18 @@ def _unresolved_refusal(
         "spec_id": spec_id,
         "refusal": f"Search no longer reads {spec_id} as one dataset ({reason}), so it cannot "
         "be fetched. Fetch a spec_id this turn's search returned, or search again.",
+        "code": ToolErrorCode.DEFINITION_NOT_HELD.value,
+    }
+
+
+def _history_only_refusal(exc: HistoryOnlyError) -> dict[str, Any]:
+    """The refusal of a `fetch` of a dataset the conversation holds as history only:
+    dfo-apis refused to import it when the conversation was converted to `/v2`
+    datasets."""
+    return {
+        "spec_id": exc.spec_id,
+        "refusal": f"{exc.spec_id} is no longer served ({exc.refused}), so it cannot be "
+        "fetched. Search again for the data.",
         "code": ToolErrorCode.DEFINITION_NOT_HELD.value,
     }
 
@@ -688,6 +702,13 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         as an earlier fetch this turn returns that fetch's result, with
         `same_data_as` naming its spec_id.
         """
+        # The id the model wrote may be one the conversation held before its
+        # conversion: it fetches the `/v2` dataset it became, and a dataset
+        # dfo-apis refused to import is history only.
+        try:
+            spec_id = canonical_in(CONVERSATION_IDS_SLOT.read(call.state), spec_id)
+        except HistoryOnlyError as exc:
+            return _history_only_refusal(exc)
         fetched = await _fetch_once(spec_id, call, scope, stat_vars, breakdown)
         # The one point a fetch returns: no surface the model reads names a
         # default's series, every mention of it naming the part.

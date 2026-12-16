@@ -1,0 +1,142 @@
+"""The studio routes over a conversation stored before Studio read `/v2` datasets.
+
+A request on a conversation its load could not convert is refused 503 and serves
+nothing of it (`harness.studio.routes.router.conversion_pending_response`). A request
+on a converted conversation naming a version 1 id names the `/v2` dataset it became,
+and one naming a dataset dfo-apis refused to import is refused 422
+`dataset_history_only` (`harness.studio.answers.canonical_request`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Final
+
+import pytest
+from harness.studio.answers import canonical_request
+from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.convert import (
+    CONVERSION_PENDING,
+    HISTORY_ONLY,
+    HISTORY_STUBS_KEY,
+)
+from harness.turn.conversation.store.serialize import KEY_ALIASES, KEY_CONVERTED
+from harness.wire.requests import TurnRequest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.studio_routes import AUTH
+
+from ...support.studio.studio_app import app_client, build_app, studio_turn_body
+
+type _Json = dict[str, Any]
+
+_FIXTURES: Final = Path(__file__).parents[2] / "fixtures"
+_WIRE: Final = Path(__file__).parents[2] / "wire_fixtures/studio"
+_DAC2A: Final[_Json] = json.loads(
+    (_FIXTURES / "agents/dac2a_inclusive_spec_block.json").read_text()
+)
+_V1: Final = _DAC2A["spec_id"]
+_V2: Final = "spec_" + "2" * 32
+_GONE: Final = "spec_" + "9" * 32
+_CONVERSATION: Final = "conv_01convert00"
+# The principal `AUTH`'s bearer token resolves to (`harness.studio.auth.principal_for`).
+_PRINCIPAL: Final = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
+
+
+async def _store(engine: AsyncEngine, turn_state: _Json, record: _Json) -> None:
+    async with engine.begin() as conn:
+        pk = (
+            await conn.execute(
+                text(
+                    "INSERT INTO conversations (principal, conversation_id, turn_state) "
+                    "VALUES (:principal, :id, CAST(:state AS jsonb)) RETURNING id"
+                ),
+                {"principal": _PRINCIPAL, "id": _CONVERSATION, "state": json.dumps(turn_state)},
+            )
+        ).scalar_one()
+        await conn.execute(
+            text(
+                "INSERT INTO conversation_turns (conversation, position, record) "
+                "VALUES (:pk, 0, CAST(:record AS jsonb))"
+            ),
+            {"pk": pk, "record": json.dumps(record)},
+        )
+
+
+def _body(**members: Any) -> _Json:
+    return {**studio_turn_body(), "conversation_id": _CONVERSATION, **members}
+
+
+def _member(name: str, spec_id: str) -> _Json:
+    """`name`'s request member naming `spec_id`, as the wire fixtures state it."""
+    if name == "apply_choice":
+        return {"choice_id": f"{spec_id}:donor", "option_id": "o1", "turn": 1, "spec_id": spec_id}
+    fixture = {
+        "apply_unit": "request-16-turn-apply-unit",
+        "apply_change": "request-22-turn-apply-change-window",
+    }
+    member = json.loads((_WIRE / f"{fixture[name]}.json").read_text())[name]
+    return {**member, "spec_id": spec_id}
+
+
+async def test_a_conversation_whose_conversion_failed_is_refused_503_retryable(
+    pg_engine: AsyncEngine,
+) -> None:
+    # No dfo-apis client is installed, so the import of the version 1 dataset fails.
+    await _store(
+        pg_engine,
+        {"turn_index": 1, "turn_recorded": True},
+        {"user": "Aid to Kenya?", "assistant": "Here.", "specs": {_V1: _DAC2A}},
+    )
+    async with app_client(build_app(engine=pg_engine)) as client:
+        response = await client.post("/api/studio/turn", json=_body(), headers=AUTH)
+
+    assert response.status_code == 503
+    assert response.json()["error"] == "transient_unavailable"
+    assert response.json()["retry"] == "retry_after_delay"
+    assert response.json()["constraint_id"] == CONVERSION_PENDING
+    async with pg_engine.connect() as conn:
+        turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
+    assert KEY_CONVERTED not in turn_state
+
+
+@pytest.mark.parametrize("member", ["apply_choice", "apply_unit", "apply_change"])
+async def test_a_request_naming_a_history_only_dataset_is_refused_422(
+    pg_engine: AsyncEngine, member: str
+) -> None:
+    await _store(
+        pg_engine,
+        {"turn_index": 1, "turn_recorded": True, KEY_CONVERTED: True, KEY_ALIASES: {_V1: _V2}},
+        {
+            "user": "Aid to Kenya?",
+            "assistant": "Here.",
+            HISTORY_STUBS_KEY: [{"sentence": "s", "spec_id": _GONE, "refused": "no_family"}],
+        },
+    )
+    body = {**_body(), member: _member(member, _GONE)}
+    body.pop("message")
+    async with app_client(build_app(engine=pg_engine)) as client:
+        response = await client.post("/api/studio/turn", json=body, headers=AUTH)
+
+    assert response.status_code == 422
+    assert response.json()["constraint_id"] == HISTORY_ONLY
+    assert response.json()["pointer"] == f"/{member}"
+
+
+@pytest.mark.parametrize("member", ["apply_choice", "apply_unit", "apply_change"])
+def test_a_request_naming_an_aliased_id_names_its_v2_dataset(member: str) -> None:
+    conversation = ConversationState(conversation_id=_CONVERSATION, aliases={_V1: _V2})
+    body = TurnRequest.model_validate(
+        {k: v for k, v in _body(**{member: _member(member, _V1)}).items() if k != "message"}
+    )
+
+    canonical = canonical_request(conversation, body)
+
+    assert isinstance(canonical, TurnRequest)
+    moved = getattr(canonical, member)
+    assert moved.spec_id == _V2
+    if member == "apply_choice":
+        assert moved.choice_id == f"{_V2}:donor"
+    assert _V1 not in canonical.model_dump_json()
