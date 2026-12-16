@@ -34,7 +34,6 @@ from common.mcp.refusal import RetryMode
 from common.reading import breakdown_labels
 from common.service.row_budget import RowBudget
 from data_mcp.refusals.codes import ToolErrorCode
-from data_mcp.search.tool import SearchContext
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from data_mcp.upstream.errors import UpstreamError
@@ -173,7 +172,6 @@ from ..support.cards.rolling_cards import (
     one_reporter_ahead,
 )
 from ..support.cards.turn_records import (
-    scoped_part,
     top_donors_plan,
 )
 from ..support.pipeline.unreachable_surface import unreachable_surface
@@ -824,55 +822,6 @@ async def test_search_sends_every_part_in_one_call_and_returns_every_reading():
     assert ctx.state["orchestrator:specs"] == {SPEC_LIFE: SINGLE_BLOCK}
 
 
-async def test_a_parsed_search_sends_the_users_message_and_the_choices_the_conversation_settled():
-    """Every explicit or carried choice of an earlier search is carried, the
-    newest per axis and concept; a declared default is not."""
-    earlier = SearchReading.from_part(scoped_part()).model_dump(mode="json")
-    newer = copy.deepcopy(earlier)
-    sector = newer["scope"]["choices"][0]
-    sector["active"] = "sector:120+130"
-    newer["scope"]["choices"] = [sector]
-    newer["scope"]["entries"] = [
-        {
-            "axis": "sector",
-            "option_id": "sector:120+130",
-            "provenance": "explicit",
-            "concept": "health",
-            "origin": {"kind": "choice", "choice_id": sector["id"]},
-        }
-    ]
-    resolver = _resolver(_digest())
-    tools, ctx = _tools(resolver)
-    ctx.state["orchestrator:prior_ledger"] = {"readings": [earlier], "warnings": {}, "spec_ids": []}
-    ctx.state["orchestrator:searches"] = [newer]
-    token = current_user_message.set("health aid to Africa\n(then: now Ghana)")
-    try:
-        await tools["search"](ctx, [{"variable": "health aid"}])
-    finally:
-        current_user_message.reset(token)
-
-    base = earlier["scope"]["id"]
-    (parsed,) = resolver.calls
-    assert parsed["context"] == SearchContext(
-        user_message="health aid to Africa\n(then: now Ghana)",
-        carried_entries=[
-            {
-                "axis": "region",
-                "option_id": "region:members_only",
-                "provenance": "carried",
-                "origin": {"kind": "choice", "choice_id": f"{base}:region"},
-            },
-            {
-                "axis": "sector",
-                "option_id": "sector:120+130",
-                "provenance": "carried",
-                "concept": "health",
-                "origin": {"kind": "choice", "choice_id": f"{base}:sector"},
-            },
-        ],
-    )
-
-
 async def test_a_parsed_search_carries_the_choices_a_route_4_reading_settled():
     """A stored reading of a route 4 part carries each rule axis the words settled
     (`settled_by` `asked`) under the part's own choice id; an axis a default rule
@@ -914,45 +863,39 @@ async def test_a_parsed_search_carries_the_choices_a_route_4_reading_settled():
 
 
 @pytest.mark.parametrize(
-    ("aligned", "axes"),
-    [
-        ("measure_basis", ["sector", "region"]),
-        (None, ["sector", "region", "measure_basis"]),
-        ("provider", ["sector", "region", "measure_basis"]),
-    ],
-    ids=["compiled-by-the-planner", "switched-by-the-user", "provider-compiled-by-the-planner"],
+    ("planner_axes", "carried"),
+    [([], ["sector"]), (["sector"], [])],
+    ids=["settled-by-the-user", "settled-by-the-planner"],
 )
-async def test_a_basis_the_planner_compiled_is_never_carried_and_one_the_user_switched_is(
-    aligned: str | None, axes: list[str]
+async def test_an_axis_the_planner_settled_is_not_carried_to_a_later_search(
+    planner_axes: list[str], carried: list[str]
 ):
-    """A reading whose gross basis came from an explicit entry on the plan card:
-    the planner's, compiled to put a share's inputs on one basis, carries no basis
-    to a later "US total ODA" search, while its user-stated sector and region
-    still carry; the same entry from the user's own switch carries, and so does
-    one on a reading the planner compiled on another axis."""
-    reading = SearchReading.from_part(scoped_part()).model_dump(mode="json")
-    basis = reading["scope"]["choices"][2]
-    basis["provenance"] = "explicit"
-    reading["scope"]["entries"].append(
-        {
-            "axis": "measure_basis",
-            "option_id": "measure_basis:gross",
-            "provenance": "explicit",
-            "origin": {"kind": "choice", "choice_id": basis["id"]},
-        }
+    """A reading's axis the planner's own words settled (`planner_axes`) carries no entry
+    to a later search; the same axis settled by the user's words still carries."""
+    answer = json.loads(
+        (
+            Path(__file__).parents[1]
+            / "fixtures/answers_v2/answer-definite-fetch.exchanges_0_response_json.json"
+        ).read_text()
     )
-    if aligned is not None:
-        reading["planner_axes"] = [aligned]
+    digest = answer_digest(answer, skill_descriptions={})
+    reading = SearchReading.from_part(
+        {
+            "variable": "health aid",
+            "status": "definite",
+            "spec_id": digest["spec_id"],
+            **reading_facts(digest["spec_block"]),
+        }
+    ).model_dump(mode="json")
+    reading["planner_axes"] = planner_axes
     resolver = _resolver(_digest())
     tools, ctx = _tools(resolver)
-    ctx.state["orchestrator:searches"] = [
-        SearchReading.model_validate(reading).model_dump(mode="json")
-    ]
+    ctx.state["orchestrator:searches"] = [reading]
 
     await tools["search"](ctx, [{"variable": "US total ODA"}])
 
     (parsed,) = resolver.calls
-    assert [entry.axis for entry in parsed["context"].carried_entries] == axes
+    assert [entry.axis for entry in parsed["context"].carried_entries] == carried
 
 
 async def test_a_search_keeps_its_reading_and_relays_its_warnings():

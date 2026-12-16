@@ -85,11 +85,8 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     WholeOf,
 )
-from harness.plan.search.alternatives import carried_entries, scope_held
 from harness.plan.search.answer import spec_block_view
-from harness.plan.search.scope_choices import PartScope
 from harness.plan.state.plan_slots import PLAN_STATE_KEY, PinSource
-from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
     EntityCandidate,
@@ -118,7 +115,6 @@ from harness.studio.translate.recording import (
     _Records,
 )
 from harness.studio.translate.translator import EventRecords, Translator
-from harness.tools.search import _search_context
 from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import (
     ConversationState,
@@ -131,7 +127,7 @@ from harness.turn.conversation.store.store import StudioStore
 from harness.turn.events import NodeDone, Paused, TurnFailed
 from harness.turn.segment import wire_id
 from harness.turn.slots.frames import PlanStepRef
-from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY, ORCHESTRATOR_SPECS_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from harness.turn.slots.units import save_card_unit_offers
 from harness.turn.store import AgentRecord
 from harness.wire.cards import CompositionActor, CompositionManifest
@@ -185,8 +181,6 @@ from ...support.cards.turn_records import (
     EXAMPLE_LINE,
     example_part,
     fetched_part,
-    scoped_part,
-    served_identity,
     switchable_scope,
 )
 from ...support.graph.graph_turns import opening_graph
@@ -5209,41 +5203,6 @@ async def test_a_card_read_from_no_manifest_states_no_run_and_no_absence(
     complete = next(frame for frame in frames if isinstance(frame, MessageComplete))
     assert complete.text == reply
     assert _projection_chips(frames) == []
-
-
-async def test_a_later_search_carries_the_stored_scope_choices_and_not_the_basis_line() -> None:
-    """A fetch that left out the regional buckets makes the line say so, but
-    the region choice stored is the declared default, which carries nothing: the next search carries the entries of the stored
-    choices, whatever the stored answer says."""
-    part = scoped_part()
-    region = next(c for c in part["scope"]["choices"] if c["axis"] == "region")
-    region |= {"active": "region:members_and_residuals", "provenance": "default"}
-    reading = fetched_part(part, served_identity(residuals=False))
-    translator, _ = await _answered([reading])
-    conversation = translator._conversation
-    scope = PartScope.model_validate(reading["scope"])
-
-    def carried() -> list[dict[str, Any]]:
-        state = {ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state()}
-        context = _search_context(cast("SessionState", state))
-        return [
-            entry.model_dump(mode="json", exclude_none=True) for entry in context.carried_entries
-        ]
-
-    stated = conversation.turns[-1]["basis_line"]
-    with_line = carried()
-    del conversation.turns[-1]["basis_line"]
-
-    assert "Africa's countries only" in stated
-    assert (
-        with_line
-        == carried()
-        == [
-            entry.model_dump(mode="json", exclude_none=True)
-            for entry in carried_entries([(scope.compiled.spec_id, scope_held(scope), ())])
-        ]
-    )
-    assert [entry["option_id"] for entry in with_line] == ["sector:120"]
 
 
 def test_a_recorded_plan_after_a_switch_reaches_the_card_in_the_users_words() -> None:

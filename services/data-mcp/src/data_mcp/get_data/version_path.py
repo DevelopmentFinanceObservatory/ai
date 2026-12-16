@@ -799,7 +799,6 @@ def _split_line(facts: Mapping[str, Any], *, stat_var_count: int) -> str | None:
     rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
     return split_line(
         CoverageModel(rows=rows if type(rows) is int else 0, dimensions=dimensions),
-        description=None,
         series_count=total,
         measures=stat_var_count,
     )

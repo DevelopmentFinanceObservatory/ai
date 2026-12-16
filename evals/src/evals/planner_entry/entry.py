@@ -465,8 +465,9 @@ class RecordedSurface:
         return _apis_response(self._results[key])
 
     def apis(self) -> contextlib.AbstractAsyncContextManager[LiveApisClient]:
-        """The process's dfo-apis client answered by `apis_exchange` inside the block,
-        the client any service installed restored on exit (`record_lookup_swapped`)."""
+        """A dfo-apis client answered by `apis_exchange`, which the block's context and the
+        tasks it starts read in place of the installed client (`record_lookup_swapped`),
+        and which closes on exit."""
         return record_lookup_swapped(
             LiveApisClient(
                 base_url="http://apis.recorded",

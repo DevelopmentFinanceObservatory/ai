@@ -65,8 +65,8 @@ _FETCHES_KEY = "orchestrator:fetches"
 _FETCHES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_FETCHES_KEY, load=view_of_dict)
 
 
-# The identity member each `get_data` scope member replaces, in a resolve
-# envelope's definition and in a `/v2` dataset's stored definition.
+# The identity member each `get_data` scope member replaces in a `/v2` dataset's stored
+# definition.
 _SCOPE_REPLACES = {"entities": "roles", "window": "window", "facets": "facets"}
 
 

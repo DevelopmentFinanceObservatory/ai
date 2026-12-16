@@ -17,10 +17,6 @@ from common.service.call_limit import (
     use_call_deadline,
 )
 
-# apis' default `mint_timeout_seconds` (`datasets_api/config.py`): the longest it runs
-# a synchronous mint before answering 504.
-UPSTREAM_SYNC_MINT_TIMEOUT_S = 120.0
-
 # The wait a caller is told before repeating a `get_data` call its deadline refused.
 DEADLINE_RETRY_AFTER_S = 5.0
 
@@ -37,7 +33,7 @@ def within_current_call(own: CallDeadline) -> CallDeadline:
 
 # An outside `get_data` call's own deadline ends `EXTERNAL_CALL_MARGIN_S` before the
 # combined server's `EXTERNAL_CALL_LIMIT_S` (`common.service.call_limit`), so its refusal at that
-# deadline (`operation_still_processing`, `mint_unanswered`) reaches the caller first.
+# deadline (`operation_still_processing`) reaches the caller first.
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -45,26 +41,22 @@ class CallBudget:
     """How one `get_data` call shares out its deadline, in seconds.
 
     The call starts a `CallDeadline` of `deadline_s`, or of
-    `Settings.get_data_deadline_s` when `deadline_s` is None. Reading the stored
-    definition and resolving entity names must finish with `pre_mint_reserve_s` still
-    left. A mint POST gets at most `mint_timeout_s`; with less than
-    `min_mint_timeout_s` to offer it, the call refuses before sending anything. The
-    mint POST, the operation poll and a re-mint's definition write must each finish
-    with `post_mint_reserve_s` still left, the share kept for the frame-store read and
-    write, the frame fetch, the statistics fetch and rendering.
+    `Settings.get_data_deadline_s` when `deadline_s` is None. Reading the dataset's
+    versions and resolving entity names must finish with `pre_mint_reserve_s` still
+    left. The version request and the job read must each finish with
+    `post_mint_reserve_s` still left, the share kept for the version read, the file
+    reads, the frame-store write and rendering.
 
     Raises:
         ValueError: a field is not finite and positive, or the reserves leave a
-            phase no time: pre-mint work must leave room for the shortest mint
-            before the post-mint reserve, and needs some of a set deadline itself.
+            phase no time: the pre-mint reserve must cover the post-mint reserve, and
+            a set deadline must exceed the pre-mint reserve.
             `Settings.get_data_deadline_s` enforces the same for the deadline it
             supplies.
     """
 
     deadline_s: float | None
     pre_mint_reserve_s: float
-    mint_timeout_s: float
-    min_mint_timeout_s: float
     post_mint_reserve_s: float
 
     def __post_init__(self) -> None:
@@ -74,31 +66,18 @@ class CallBudget:
                 continue
             if not (math.isfinite(value) and value > 0):
                 raise ValueError(f"{field.name} must be finite and positive, got {value}")
-        if self.pre_mint_reserve_s < self.post_mint_reserve_s + self.min_mint_timeout_s:
-            raise ValueError(
-                "pre_mint_reserve_s must cover min_mint_timeout_s plus post_mint_reserve_s"
-            )
-        if self.mint_timeout_s < self.min_mint_timeout_s:
-            raise ValueError("mint_timeout_s must be at least min_mint_timeout_s")
+        if self.pre_mint_reserve_s < self.post_mint_reserve_s:
+            raise ValueError("pre_mint_reserve_s must cover post_mint_reserve_s")
         if self.deadline_s is not None and self.deadline_s <= self.pre_mint_reserve_s:
             raise ValueError("deadline_s must exceed pre_mint_reserve_s")
-
-    @property
-    def waits_out_sync_mint(self) -> bool:
-        """Whether a mint POST given its full `mint_timeout_s` outlasts apis'
-        synchronous mint timeout, so a synchronous mint always answers inside it."""
-        return self.mint_timeout_s > UPSTREAM_SYNC_MINT_TIMEOUT_S
 
 
 # A call the harness makes in process (Studio's). Its deadline is `Settings.get_data_deadline_s`,
 # 165s by default, 15s under the harness's 180s `get_data` call timeout
-# (`harness/pipeline/surface/capabilities.py`), and the 125s mint cap outlasts apis' 120s
-# synchronous mint timeout.
+# (`harness/pipeline/surface/capabilities.py`).
 DIRECT_CALL_BUDGET = CallBudget(
     deadline_s=None,
     pre_mint_reserve_s=50.0,
-    mint_timeout_s=125.0,
-    min_mint_timeout_s=20.0,
     post_mint_reserve_s=30.0,
 )
 
@@ -111,8 +90,8 @@ DIRECT_CALL_BUDGET = CallBudget(
 # - The version request and the job read therefore stop at 32s, and a job still
 #   running then refuses `operation_still_processing` with 10s in hand
 #   (`data_mcp.get_data.version_path`).
-# - `pre_mint_reserve_s` and `min_mint_timeout_s` keep the shares the budget's
-#   fields check: 15 + 10 = 25.
+# - `pre_mint_reserve_s` of 25s leaves the pre-version reads their share and covers the
+#   10s post reserve.
 #
 # A repeat call made after the refusal's 5s wait reads the same job, which dfo-apis
 # keeps running, for about 30s more.
@@ -121,8 +100,6 @@ _EXTERNAL_POST_MINT_RESERVE_S = 10.0
 EXTERNAL_CALL_BUDGET = CallBudget(
     deadline_s=_EXTERNAL_DEADLINE_S,
     pre_mint_reserve_s=25.0,
-    mint_timeout_s=_EXTERNAL_DEADLINE_S - _EXTERNAL_POST_MINT_RESERVE_S,
-    min_mint_timeout_s=15.0,
     post_mint_reserve_s=_EXTERNAL_POST_MINT_RESERVE_S,
 )
 

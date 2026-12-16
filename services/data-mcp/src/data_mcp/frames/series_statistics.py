@@ -5,31 +5,22 @@ latest, minimum and maximum points and its change.
 (`materialise.statistics.SERIES_STATISTICS_SCHEMA` in apis' `dfo-data-tools`).
 `data_mcp.frames.frame_statistics.frame_series_statistics_table` computes a
 registered frame's statistics in it, and `series_statistics_table` builds it from
-models. `series_index` and `continued_series` group a table's rows into series as
-apis' producer folds them, a row of a method continuing another counting under the
-series it continues (`continuing_method`).
+models. `series_index` groups a table's rows into series as apis' producer folds them,
+a row of the `continuing` method counting under the series it continues.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
-from typing import Any, NamedTuple
+from collections.abc import Sequence
 
 import pyarrow as pa
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel
-from pydantic import BaseModel, TypeAdapter
 
-from data_mcp.get_data.manifest import (
-    Manifest,
-    SeriesStatisticsModel,
-)
+from data_mcp.get_data.manifest import SeriesStatisticsModel
 
 __all__ = [
     "SERIES_STATISTICS_ARROW_SCHEMA",
-    "ContinuedSeries",
-    "continued_series",
-    "continuing_method",
     "series_index",
     "series_statistics_table",
 ]
@@ -63,29 +54,6 @@ SERIES_STATISTICS_ARROW_SCHEMA = pa.schema(
 )
 
 
-class _Continuation(BaseModel):
-    """One `trace.continuations` entry: the method whose estimates continue the
-    mint's series past their end. Its `axis` and `periods` go unread."""
-
-    method: str
-
-
-_CONTINUATIONS = TypeAdapter(list[_Continuation])
-
-
-def continuing_method(manifest: Manifest) -> str | None:
-    """The method `manifest.trace.continuations` names, or `None` when it names
-    none. A mint's one `measurementMethod` selection has at most one
-    continuation, so the first entry is the one.
-
-    Raises:
-        pydantic.ValidationError: `continuations` is not a list of entries
-            each naming a `method`.
-    """
-    continuations = _CONTINUATIONS.validate_python(manifest.trace.get("continuations", []))
-    return next((entry.method for entry in continuations), None)
-
-
 def series_index(table: pa.Table, *, continuing: str | None) -> pa.Array:
     """The series each row of `table` belongs to, as the position of its series'
     head row: a row of the `continuing` method belongs to the first row of
@@ -97,7 +65,7 @@ def series_index(table: pa.Table, *, continuing: str | None) -> pa.Array:
     Computed on integer codes, one per distinct `stat_var`, entities list
     (its elements in order) and facet apart from its method, the facet read
     as JSON once per distinct string. `continued_series` applies the same
-    rule to models through `_series_identity`.
+    rule.
 
     Raises:
         TypeError: a row's `facet` or `entities` is null.
@@ -135,7 +103,7 @@ def series_index(table: pa.Table, *, continuing: str | None) -> pa.Array:
 def _facet_codes(facets: pa.Array) -> tuple[pa.Array, pa.Array]:
     """Per row of `facets`: a dense code for the facet apart from its
     `measurementMethod`, and that method (null when not a string), each
-    decoded once per distinct facet string as `_series_identity` reads it."""
+    decoded once per distinct facet string."""
     if facets.null_count:
         raise TypeError("a series-statistics row has a null facet")
     encoded = array_kernel("dictionary_encode", facets)
@@ -206,61 +174,6 @@ def _pair_codes(left: pa.Array, right: pa.Array) -> pa.Array:
 
 def _combined(values: pa.Array | pa.ChunkedArray) -> pa.Array:
     return values.combine_chunks() if isinstance(values, pa.ChunkedArray) else values
-
-
-class ContinuedSeries(NamedTuple):
-    """One series of a statistics file: its `reported` row, and the row of the
-    method continuing it past its end, or `None` when nothing continues it."""
-
-    reported: SeriesStatisticsModel
-    estimates: SeriesStatisticsModel | None
-
-
-def continued_series(
-    rows: Sequence[SeriesStatisticsModel], *, continuing: str | None
-) -> list[ContinuedSeries]:
-    """`rows` as series, by `series_index`'s rule, in the order of their head rows."""
-    heads = _series_heads(
-        [
-            _series_identity(
-                row.stat_var,
-                [{"role": entity.role, "ref": entity.ref} for entity in row.entities],
-                row.facet,
-            )
-            for row in rows
-        ],
-        continuing=continuing,
-    )
-    estimates = {head: rows[index] for index, head in enumerate(heads) if head != index}
-    return [
-        ContinuedSeries(reported=row, estimates=estimates.get(index))
-        for index, row in enumerate(rows)
-        if heads[index] == index
-    ]
-
-
-def _series_heads(keys: Sequence[tuple[str, str | None]], *, continuing: str | None) -> list[int]:
-    """The head row of each row's series, given each row's `_series_identity`
-    (`continued_series`'s rule, which `series_index` computes on codes)."""
-    leads: dict[str, int] = {}
-    for index, (identity, method) in enumerate(keys):
-        if continuing is None or method != continuing:
-            leads.setdefault(identity, index)
-    return [
-        leads.get(identity, index) if continuing is not None and method == continuing else index
-        for index, (identity, method) in enumerate(keys)
-    ]
-
-
-def _series_identity(
-    stat_var: str, entities: Sequence[Mapping[str, str]], facet: Mapping[str, Any]
-) -> tuple[str, str | None]:
-    """A statistics row's series apart from its method, as a comparable string, and
-    its `measurementMethod`."""
-    rest = {key: value for key, value in facet.items() if key != "measurementMethod"}
-    identity = json.dumps([stat_var, list(entities), rest], sort_keys=True)
-    method = facet.get("measurementMethod")
-    return identity, method if isinstance(method, str) else None
 
 
 def series_statistics_table(series: Sequence[SeriesStatisticsModel]) -> pa.Table:

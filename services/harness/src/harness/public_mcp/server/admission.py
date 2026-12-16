@@ -211,14 +211,10 @@ class ExternalCallBudget(Middleware):
         standard = EXTERNAL_CALL_BUDGET
         assert standard.deadline_s is not None
         scale = deadline_s / standard.deadline_s
-        post = standard.post_mint_reserve_s * scale
-        least_mint = standard.min_mint_timeout_s * scale
         self._budget = CallBudget(
             deadline_s=deadline_s,
-            pre_mint_reserve_s=post + least_mint,
-            mint_timeout_s=deadline_s - post,
-            min_mint_timeout_s=least_mint,
-            post_mint_reserve_s=post,
+            pre_mint_reserve_s=standard.pre_mint_reserve_s * scale,
+            post_mint_reserve_s=standard.post_mint_reserve_s * scale,
         )
 
     @override
