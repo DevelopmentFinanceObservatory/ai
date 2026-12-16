@@ -3331,6 +3331,7 @@ def _hold_window(ctx: _FakeToolContext, wanted: WindowWanted, copy: WindowedPin 
     minted = MintedWindow(
         origin=wanted.spec_id,
         window=wanted.window,
+        party_totals=wanted.party_totals,
         windowed=copy,
         reason=None if copy is not None else "route 5 refused the window",
     )
@@ -3378,6 +3379,98 @@ def test_a_version_2_pin_is_copied_over_the_plans_period_by_route_5(
     else:
         assert _source_pin(load_plan(ctx.state)) == _AID_V2_SPEC
         assert WINDOWED_PINS_SLOT.read(ctx.state) == {}
+
+
+_FLOWS_V2_SPEC = "spec_" + "ef" * 16
+_FLOWS_V2_COPY = "spec_" + "fe" * 16
+# Over the `requirement` fixture's 2015-2024, so no copy is wanted for its window.
+_FLOWS_V2_WINDOW = {"kind": "range", "from": 2015, "to": 2024}
+
+
+@pytest.mark.parametrize(
+    ("party_totals", "reader", "cut"),
+    [
+        (None, "aggregate", False),
+        ("left_out", "aggregate", False),
+        ("kept", "aggregate", True),
+        ("kept", "rank", True),
+        ("kept", "series", False),
+    ],
+    ids=["stated-none", "left-out", "kept-summed", "kept-ranked", "kept-series"],
+)
+def test_a_version_2_pin_keeping_party_totals_is_copied_without_them_where_a_step_collapses_it(
+    pinning_decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+    derived_requirement: DerivedRequirementFactory,
+    party_totals: str | None,
+    reader: str,
+    cut: bool,
+) -> None:
+    """A pin whose definition keeps the group totals of its open party role, read by an
+    aggregate or a rank, is moved before approval to route 5's copy setting
+    `party_totals` to `left_out`, even over the requirement's own window. A definition
+    that leaves them out, dfo-apis' default, and one no step collapses, keep their pin
+    with no edit."""
+    identity: dict[str, Any] = {
+        "identity_version": 2,
+        "open_roles": ["donor"],
+        "window": _FLOWS_V2_WINDOW,
+    }
+    if party_totals is not None:
+        identity["party_totals"] = party_totals
+    recorded = {_FLOWS_V2_SPEC: RecordedIdentity(identity=identity)}
+    token = current_recorded_identity.set(recorded.get)
+    try:
+        tools = planner_tools(mints_windows=False)
+        ctx = _FakeToolContext()
+        decision = pinning_decision(_FLOWS_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)
+        dataset = requirement(source_spec_id=_FLOWS_V2_SPEC)
+        steps: list[EvidenceRequirement] = [dataset]
+        mode = AnswerMode.COMPUTED
+        if reader == "aggregate":
+            steps.append(derived_requirement(reduction=Reduction.SUM))
+        elif reader == "rank":
+            steps.append(
+                RankRequirement(
+                    id="ranked",
+                    decision_ids=["measure"],
+                    input_id=dataset.id,
+                    direction=RankDirection.HIGHEST_FIRST,
+                    among=RankAmong.POPULATION,
+                    window_start=2024,
+                    window_end=2024,
+                )
+            )
+        else:
+            mode = AnswerMode.SERIES
+
+        def propose() -> dict[str, object]:
+            return _propose_one(tools, ctx, decision, steps, answer_mode=mode)
+
+        first = propose()
+        if not cut:
+            assert first["outcome"] == Outcome.OK.value, first
+            assert _source_pin(load_plan(ctx.state)) == _FLOWS_V2_SPEC
+            return
+        (wanted,) = _windows_wanted(first)
+        assert wanted == WindowWanted(
+            spec_id=_FLOWS_V2_SPEC,
+            requirement_id=dataset.id,
+            window=_FLOWS_V2_WINDOW,
+            party_totals="left_out",
+        )
+        copy = WindowedPin(
+            spec_id=_FLOWS_V2_COPY,
+            identity={**identity, "party_totals": "left_out"},
+            windowed_from=_FLOWS_V2_SPEC,
+            block={"spec_id": _FLOWS_V2_COPY},
+        )
+        _hold_window(ctx, wanted, copy)
+        result = propose()
+        assert result["outcome"] == Outcome.OK.value, result
+        assert _source_pin(load_plan(ctx.state)) == _FLOWS_V2_COPY
+    finally:
+        current_recorded_identity.reset(token)
 
 
 @pytest.mark.usefixtures("aid_v2_on_record")

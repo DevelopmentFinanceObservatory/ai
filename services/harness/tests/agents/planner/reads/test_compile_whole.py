@@ -331,12 +331,17 @@ async def test_a_whole_route_5_refuses_offers_its_alternatives_edits_unposted() 
 _COPY_ID = f"spec_{'c' * 32}"
 
 
-@pytest.mark.parametrize("refused", [False, True], ids=["copied", "refused"])
+@pytest.mark.parametrize(
+    ("refused", "party_totals"),
+    [(False, None), (True, None), (False, "left_out")],
+    ids=["copied", "refused", "party-totals-left-out"],
+)
 async def test_a_window_copy_posts_route_5s_window_edit_and_holds_the_dataset_it_stores(
-    refused: bool,
+    refused: bool, party_totals: str | None
 ) -> None:
     """A `/v2` dataset read over other years is copied by dfo-apis: route 5's edit sets
-    its window alone, and the copy held is the dataset route 5 stored, with the route 4
+    its window, and `party_totals` where the copy is wanted without the group totals,
+    and the copy held is the dataset route 5 stored, with the route 4
     describe of it as its block and its stored definition as its identity. A refused
     edit holds no copy, and why, so the pin keeps its window and is not asked again."""
     apis = _Route5(
@@ -355,15 +360,23 @@ async def test_a_window_copy_posts_route_5s_window_edit_and_holds_the_dataset_it
     )
     try:
         read = await planner_source_reads.mint_window(
-            WindowWanted(spec_id=_ORIGIN_ID, requirement_id="whole", window=window)
+            WindowWanted(
+                spec_id=_ORIGIN_ID,
+                requirement_id="whole",
+                window=window,
+                party_totals=party_totals,
+            )
         )
     finally:
         await reset_record_lookup()
     assert read(state) is None
 
-    assert apis.requests[0] == ("/v2/datasets", {"base": _ORIGIN_ID, "set": {"window": window}})
+    edit_set: dict[str, Any] = {"window": window}
+    if party_totals is not None:
+        edit_set["party_totals"] = party_totals
+    assert apis.requests[0] == ("/v2/datasets", {"base": _ORIGIN_ID, "set": edit_set})
     (held,) = MINTED_WINDOWS_SLOT.read(state).values()
-    assert (held.origin, held.window) == (_ORIGIN_ID, window)
+    assert (held.origin, held.window, held.party_totals) == (_ORIGIN_ID, window, party_totals)
     if refused:
         assert held.windowed is None
         assert held.reason is not None and "requested_option_unavailable" in held.reason

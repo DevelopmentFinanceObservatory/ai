@@ -118,7 +118,6 @@ from harness.plan.state.plan_slots import (
     WindowedPin,
     aligned_pins,
     coverage_history,
-    minted_window_key,
     record_optional_decline,
     record_spec_searched,
     record_unsupported,
@@ -852,7 +851,9 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
 
     Posts route 5's edit `{base, set: {window}}`
     (`harness.plan.search.dataset_edit.edited_answer`), which replaces the dataset's
-    window whole and keeps every other choice, and holds the route 4 answer describing
+    window whole and keeps every other choice, with `party_totals` in the `set` where
+    `wanted` states it, so the copy's versions leave out the group totals a step ranks
+    or aggregates. It holds the route 4 answer describing
     the dataset it stored (`WindowedPin.block`) with the definition dfo-apis stores for
     it (`WindowedPin.identity`). Where dfo-apis refuses the edit, or its answer or
     definition cannot be read, it holds no copy and why, and the pin keeps its own
@@ -863,7 +864,10 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
     definition it stores now, which lifts an executor's refusal of the copy that a
     refreshed definition recovers from.
     """
-    edit = {"base": wanted.spec_id, "set": {"window": dict(wanted.window)}}
+    edit_set: dict[str, Any] = {"window": dict(wanted.window)}
+    if wanted.party_totals is not None:
+        edit_set["party_totals"] = wanted.party_totals
+    edit = {"base": wanted.spec_id, "set": edit_set}
     copy: WindowedPin | None = None
     reason: str | None = None
     posted_at = datetime.now(UTC)
@@ -890,7 +894,13 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
                 windowed_from=wanted.spec_id,
                 block=dict(block),
             )
-    minted = MintedWindow(origin=wanted.spec_id, window=wanted.window, windowed=copy, reason=reason)
+    minted = MintedWindow(
+        origin=wanted.spec_id,
+        window=wanted.window,
+        party_totals=wanted.party_totals,
+        windowed=copy,
+        reason=reason,
+    )
 
     def hold(into: SessionState) -> None:
         held = MINTED_WINDOWS_SLOT.read(into)
@@ -1205,7 +1215,7 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
         windows = windows_wanted(result)
         if windows:
             minted = MINTED_WINDOWS_SLOT.read(state)
-            if any(minted_window_key(item.spec_id, item.window) in minted for item in windows):
+            if any(item.key in minted for item in windows):
                 # Held and asked again: dfo-apis' answer will not change within the call.
                 return result
             await _held_in_order((mint_window(item) for item in windows), state=state)

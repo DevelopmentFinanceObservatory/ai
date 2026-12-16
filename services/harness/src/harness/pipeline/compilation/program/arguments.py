@@ -23,7 +23,6 @@ from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.surface.frame_columns import ROLLING_PARAMETER
 from harness.plan.model.plan import entities_named, keeps_one_level
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.families import cuts_party_totals
 from harness.plan.shapes.roles import level_roles
 from harness.plan.shapes.rules import join_key_pairs, role_named
 from harness.plan.terms.operations import (
@@ -92,12 +91,11 @@ class ArgumentWriter(BuildBase):
         type columns and their kinds. Rendering only, so it re-mints nothing
         either.
 
-        `without_party_totals` is written for every flow retrieval (a source
-        with a flow role column among its stated or open entity axes). A flow
-        side its source leaves open holds single parties and group totals of
-        them, so the frame of a flow retrieval holds each open side's parties
-        without their group totals, for every verb that reads it. It names a
-        frame of its own, and re-mints no definition.
+        No party-totals option is written. A `/v2` definition with an open
+        party role leaves its group totals out (`party_totals`), and dfo-apis'
+        version build cuts them. Admission moves a pin whose definition keeps
+        them to a copy that leaves them out wherever a step ranks or collapses
+        the retrieval (`harness.agents.planner.submit.chain._window_pins`).
 
         No `scope` is written, even when the source resolves more entities
         than the requirement names. `get_data`'s contract is that any scope
@@ -124,8 +122,6 @@ class ArgumentWriter(BuildBase):
             }
         if self._read_by_level_filter(operation.id):
             args["place_types"] = True
-        if cuts_party_totals(source):
-            args["without_party_totals"] = True
         return args, {}
 
     def _read_by_level_filter(self, retrieve_id: str) -> bool:
