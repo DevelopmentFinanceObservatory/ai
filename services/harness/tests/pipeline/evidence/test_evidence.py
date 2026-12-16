@@ -57,6 +57,7 @@ from harness.plan.terms.workflow import (
     ResolvedGroup,
     SelectedSource,
 )
+from testkit import identity_v2
 
 from ...support.pipeline.converted_blocks import converted_source
 from ...support.pipeline.evidence_manifest import (
@@ -850,6 +851,28 @@ def test_an_identity_range_disjoint_from_the_period_is_an_error_whatever_the_cov
     (issue,) = errors(issues)
     assert issue.code is EvidenceIssueCode.SCOPE_WINDOW_SHORT
     assert issue.required == {"start": 2015, "end": 2024}
+
+
+@pytest.mark.parametrize(
+    ("identity", "expected"),
+    [
+        (
+            _identity(requested_window={"kind": "range", "start_year": 1990, "end_year": 2000}),
+            [("scope_window_short", "error")],
+        ),
+        (identity_v2.edited("no-family", window={"kind": "range", "from": 1990, "to": 2000}), []),
+    ],
+    ids=["version-1", "version-2"],
+)
+def test_only_a_version_1_identity_scope_is_compared(
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    identity: dict[str, Any],
+    expected: list[tuple[str, str]],
+) -> None:
+    """A version 2 definition is Search's binding of the requirement's words, so its
+    window and places answer no scope finding (`scope_issues`)."""
+    assert _scope_codes(requirement(), source(identity=identity)) == expected
 
 
 @pytest.mark.parametrize(

@@ -107,11 +107,14 @@ def scope_issues(
     no one, such as the recipients beside a donor it names, are bound wider
     than the requirement (`SCOPE_ENTITIES_WIDER`). With no name resolved, as
     at run time when a manifest's entities carry no label, nothing is compared.
+
+    Only a version 1 identity is compared; a version 2 definition answers no
+    finding. A version 2 definition is Search's binding of the words: its roles
+    name a place set by its own node (`africa`), which the source's rows, bound by
+    the words (`DACAfrica`), need not name, so comparing the two would report a
+    scope the definition does bind. Its window is the one route 5 copied the pin
+    over, and route 5 validates the definition's scope when it stores it.
     """
-    # A version 2 definition is Search's binding of the words: its roles name a set by
-    # its own node, which the rows Search bound for the words need not name, and its
-    # window is the one route 5 copied the pin over. Only a version 1 identity is
-    # compared here.
     if not evidence.identity or is_version_2(evidence.identity):
         return []
     issues: list[EvidenceIssue] = []
