@@ -5,8 +5,11 @@
   "message": "top 10 countries for health spending per person",
   "seed_spec": [
     {
-      "dataset_id": "spec_b606479ee85689bf3aa04db903b4d94e",
-      "operations": [
+      "dataset": {
+        "id": "spec_b606479ee85689bf3aa04db903b4d94e",
+        "href": "/v2/datasets/spec_b606479ee85689bf3aa04db903b4d94e"
+      },
+      "steps": [
         {
           "verb": "rank",
           "phrase": "top 10 countries",

@@ -1113,8 +1113,10 @@
           "message": "Which providers give the most?",
           "seed_spec": [
             {
-              "dataset_id": "spec_8f45830fb86f9deddcec7b59f848dd9c",
-              "operations": []
+              "dataset": {
+                "id": "spec_8f45830fb86f9deddcec7b59f848dd9c"
+              },
+              "steps": []
             }
           ],
           "plan_decision": "approve",
@@ -1143,8 +1145,10 @@
           "message": "What is the total across all providers?",
           "seed_spec": [
             {
-              "dataset_id": "spec_8f45830fb86f9deddcec7b59f848dd9c",
-              "operations": []
+              "dataset": {
+                "id": "spec_8f45830fb86f9deddcec7b59f848dd9c"
+              },
+              "steps": []
             }
           ],
           "plan_decision": "approve",

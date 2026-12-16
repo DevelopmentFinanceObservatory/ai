@@ -187,6 +187,7 @@ from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
     described_part,
+    recorded_import,
     serving_apis,
 )
 from testkit.harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
@@ -13722,21 +13723,25 @@ _RANK = {"verb": "rank", "phrase": "top 5 donors", "over": "origin"}
 def _seeded_turn_body(
     message: str, *, operations: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
-    seed = {**_SEED.seed, "operations": [_RANK] if operations is None else operations}
+    seed = {**_SEED.seed, "steps": [_RANK] if operations is None else operations}
     return {**studio_turn_body(message), "seed_spec": [seed]}
 
 
-def _v1_block_seed() -> dict[str, Any]:
-    """`_SEED` handed over in the shape seeds took before they were a dataset id: a
-    version 1 Spec block with its definition, and the operations."""
-    return {
-        "spec": {
-            "spec_id": _SEED_ID,
-            "definition": {"schema_version": 1, "spec_id": _SEED_ID, "identity": {}},
-            "resolved": {"rendered_sentence": "Education aid from every donor"},
-        },
-        "operations": [_RANK],
-    }
+# A version 1 spec block dfo-apis' recorded answer imports, and one it refuses (422
+# `no_family`), as an older Search page handed a part over.
+_V1_FIXTURES = Path(__file__).parents[2] / "fixtures"
+_V1_IMPORTED: dict[str, Any] = json.loads(
+    (_V1_FIXTURES / "agents/dac2a_inclusive_spec_block.json").read_text()
+)
+_V1_REFUSED: dict[str, Any] = json.loads(
+    (_V1_FIXTURES / "turn/family_spec_blocks.json").read_text()
+)["unemployment_rate_by_sex_spain"]["parts"][0]["candidates"]["specs"][1]
+
+
+def _v1_block_seed(block: dict[str, Any] = _V1_IMPORTED) -> dict[str, Any]:
+    """`block` handed over as an older Search page hands a part over: its version 1
+    spec block, and the operations."""
+    return {"spec": block, "operations": [_RANK]}
 
 
 async def test_a_seeded_turn_describes_its_seed_and_answers_without_searching_or_minting() -> None:
@@ -13783,19 +13788,52 @@ async def test_a_single_reference_seed_spec_runs_the_question_and_shows_it_was_n
     )
 
 
-async def test_a_seed_in_the_spec_block_shape_fails_its_step_and_the_turn_answers_the_question() -> (
+async def test_an_older_page_s_spec_block_seed_is_imported_and_keeps_its_series() -> None:
+    """A version 1 seed is described as the `/v2` dataset route 5 imports its identity
+    to, as a stored conversation's dataset is converted, so the turn starts from the
+    series the user saw, with no search."""
+    search = CannedSearch()
+    imported = recorded_import(_V1_IMPORTED["definition"]["identity"])
+    assert isinstance(imported, StubDataset)
+    body = {
+        **studio_turn_body("top 5 donors for education aid"),
+        "seed_spec": [_v1_block_seed()],
+    }
+    surface = DataMcpDefinitions()
+    async with (
+        serving_apis(surface.search),
+        app_client(build_app(resolver=search, definition_surface=surface)) as client,
+    ):
+        frames = await stream_frames(client, "/api/studio/turn", body)
+
+    assert surface.search.imported == [_V1_IMPORTED["spec_id"]]
+    assert surface.search.described() == [imported.id]
+    steps = [frame for frame in frames if frame["event"] == "activity.step"]
+    assert [step["status"] for step in steps if step.get("tool") == "receive_seeds"] == ["complete"]
+    assert search.calls == []
+    assert frame_events(frames)[-1] == "done"
+
+
+async def test_a_spec_block_seed_whose_import_is_refused_fails_its_step_and_the_turn_answers() -> (
     None
 ):
-    body = {**studio_turn_body("top 5 donors for education aid"), "seed_spec": [_v1_block_seed()]}
-    surface = DataMcpDefinitions(served=[_SEED])
-    async with app_client(build_app(definition_surface=surface)) as client:
+    body = {
+        **studio_turn_body("top 5 donors for education aid"),
+        "seed_spec": [_v1_block_seed(_V1_REFUSED)],
+    }
+    surface = DataMcpDefinitions()
+    async with (
+        serving_apis(surface.search),
+        app_client(build_app(definition_surface=surface)) as client,
+    ):
         frames = await stream_frames(client, "/api/studio/turn", body)
 
     steps = [frame for frame in frames if frame["event"] == "activity.step"]
     (failed,) = [step for step in steps if step["status"] == "failed"]
     assert failed["label"] == "Receive the datasets from Search"
     assert failed["detail"] == "This Search result was left out"
-    assert surface.search.posted == []
+    assert surface.search.imported == [_V1_REFUSED["spec_id"]]
+    assert surface.search.described() == []
     assert frame_events(frames)[-1] == "done"
 
 
@@ -13829,31 +13867,40 @@ class _OpenedTurns:
 async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_each_seed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The inputs a seeded turn opens with hold each seed's dataset id and
-    operations, and for a seed the harness cannot take, the refusal its step
-    fails with at its own index."""
+    """The inputs a seeded turn opens with hold each seed's dataset id and steps,
+    an older page's seed's block id, identity and operations, and for a seed the
+    harness cannot take, the refusal its step fails with at its own index."""
     body = {
         **studio_turn_body("top 5 donors of education aid to Kenya"),
-        "seed_spec": [{**KENYA.seed, "operations": [_RANK]}, _v1_block_seed()],
+        "seed_spec": [
+            {**KENYA.seed, "steps": [_RANK]},
+            _v1_block_seed(),
+            {"spec": {"spec_id": _SEED_ID, "definition": {"identity": {}}}},
+        ],
     }
-    app = build_app(served=[KENYA])
+    surface = DataMcpDefinitions(served=[KENYA])
+    app = build_app(definition_surface=surface)
     opened = _OpenedTurns(monkeypatch)
-    async with app_client(app) as client:
+    async with serving_apis(surface.search), app_client(app) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)
 
     ((inputs, _),) = opened.turns
-    kept, refused = inputs["seeds"]
-    assert _member_paths(kept) == {
-        "dataset_id",
+    kept, older, refused = inputs["seeds"]
+    assert _member_paths(kept) == {"dataset.id", "steps[].verb", "steps[].phrase", "steps[].over"}
+    assert kept["dataset"]["id"] == KENYA.id
+    assert _member_paths(older) == {
+        *(
+            f"spec.definition.identity.{leaf}"
+            for leaf in _member_paths(_V1_IMPORTED["definition"]["identity"])
+        ),
+        "spec.spec_id",
         "operations[].verb",
         "operations[].phrase",
         "operations[].over",
-        "operations[].target_year",
     }
-    assert kept["dataset_id"] == KENYA.id
     assert set(refused) == {"refused"}
     assert refused["refused"]["code"] == "seed_invalid"
-    assert refused["refused"]["detail"].startswith("seed 1 cannot be used")
+    assert refused["refused"]["detail"].startswith("seed 2 cannot be used")
     (failed,) = [
         frame
         for frame in frames
@@ -13866,9 +13913,9 @@ async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_ea
 @pytest.mark.parametrize(
     "malformed",
     [
-        {"dataset_id": "spec_" + "G" * 32, "operations": []},
-        {"dataset_id": _SEED_ID, "operations": [{"verb": "summarise", "phrase": "sum"}]},
-        {"dataset_id": "spec_" + "0" * 32, "operations": []},
+        {"dataset": {"id": "spec_" + "G" * 32}, "steps": []},
+        {"dataset": {"id": _SEED_ID}, "steps": [{"verb": "summarise", "phrase": "sum"}]},
+        {"dataset": {"id": "spec_" + "0" * 32}, "steps": []},
     ],
     ids=["not-a-dataset-id", "an-unknown-verb", "a-dataset-dfo-apis-does-not-hold"],
 )

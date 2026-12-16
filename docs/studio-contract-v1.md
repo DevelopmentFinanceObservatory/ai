@@ -343,33 +343,44 @@ same words.
 
 ## Seeds from Search
 
-`TurnRequest.seed_spec` is a list of 1 to `MAX_SEEDS` (6) `Seed`s, each
-`{dataset_id, operations}`, or `null`. The reserved single
-`{spec_id, content_version}` reference shape still parses and seeds
-nothing: the turn runs from the question, and the `seed` node reports the
-reference in a failed step, `seed_reference_unused`.
+`TurnRequest.seed_spec` is a list of 1 to `MAX_SEEDS` (6) seeds, or `null`.
+The reserved single `{spec_id, content_version}` reference shape still
+parses and seeds nothing: the turn runs from the question, and the `seed`
+node reports the reference in a failed step, `seed_reference_unused`.
 
-- `dataset_id` is a definite part's dataset id, `spec_` and 32 lowercase
-  hex digits, as the Search API's `/v2` part names it (`dataset.id`).
-- `operations` are the question's operations on it (`SeedOperation`):
-  `{verb, phrase, over, target_year}`, with no other member, at most
-  `MAX_SEED_OPERATIONS` (8) of them, each phrase at most 200 characters.
-  `target_year` is the year a forecast projects to, 1000 to 2200, set on a
-  `forecast` alone. They are the one thing the harness reads of a seed that
-  the Search API cannot give from the id.
+A seed takes one of two forms. A `Seed` is a definite `/v2` Search part's
+own members, copied verbatim: `{dataset, steps}`.
 
-A seed carries no other member: one with any other, a Spec block among
-them, is refused. Every label, sentence, coverage count and definition a
-seeded turn uses comes from the Search API's own description of the
-dataset.
+- `dataset` is the part's `dataset` member, `{id, href}`, its `id` `spec_`
+  and 32 lowercase hex digits.
+- `steps` are the part's steps Studio reads (`SeedStep`): `{verb, phrase,
+  over, period}`, with no other member, at most `MAX_SEED_OPERATIONS` (8) of
+  them, each phrase at most 200 characters. `period` is the year a forecast
+  projects to, 1000 to 2200, set on a `forecast` alone. The steps are the
+  one thing the harness reads of a seed that the Search API cannot give
+  from the id.
+
+A `VersionOneSeed` is the form an older Search page writes: `{spec,
+operations}`, the part's version 1 spec block and its operations
+(`SeedOperation`, `{verb, phrase, over, target_year}`, bounded as steps
+are). The harness reads the block's `spec_id` and the version 1 identity
+its `definition.identity` states, and asks the Search API's route 5 for the
+`/v2` dataset that identity imports to, as a stored conversation's
+conversion does, so the seed keeps the series the user saw. An import route
+5 refuses for good drops the seed (`seed_dropped`); one that fails for now
+fails its step `service_unavailable`.
+
+A seed carries no other member: one with any other is refused. Every label,
+sentence, coverage count and definition a seeded turn uses comes from the
+Search API's own description of the dataset.
 
 The wire holds the items unparsed, and the route refuses a body past
 `MAX_TURN_REQUEST_BYTES` before parsing it. A seeded request cannot
 carry an `edit` `component_ref`. The workflow's `seed` node, the first of
 every turn, reads each item once as a `Seed` (`harness.graph.seeds.take_seeds`),
 so one the harness cannot use fails its own `seed-<n>` step
-(`seed_invalid`, or `seed_duplicate` for a `dataset_id` an earlier usable
-seed names) and the others go on.
+(`seed_invalid`, or `seed_duplicate` for a dataset id an earlier usable
+seed names, or that an imported version 1 seed reads) and the others go on.
 
 The node then describes every usable seed's dataset, all at once: one
 `resolve_definition` call per seed to data-mcp, in process, which posts
@@ -393,7 +404,9 @@ reason, for the agent to tell the user. The agent fetches or plans with a
 kept seed's `spec_id` with no `search` call. With no seed kept, the turn
 goes on from the question alone. The node retrieves nothing.
 
-Fixture: `request-11-turn-seeded.json`.
+Fixtures: `request-11-turn-seeded.json`, `request-24-turn-seeded-forecast.json`
+(a forecast part's `dataset` and `steps`, its year in `period`) and
+`request-25-turn-seeded-version-1.json` (an older page's spec block).
 
 ## A question that names no place
 

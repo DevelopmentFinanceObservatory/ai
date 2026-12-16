@@ -138,8 +138,9 @@ class TurnRequest(WireModel):
     doc 2's fixtures omit it; resolved in favour of the lenient parse).
 
     `seed_spec` carries the Search results a "... in Studio" action hands
-    over, one per definite part: each part's dataset id and the operations
-    the question asked of it. Each item is parsed as a `Seed` before the
+    over, one per definite part: each `/v2` part's `dataset` and `steps`
+    (`harness.wire.seed.Seed`), or an older page's version 1 spec block and
+    operations (`harness.wire.seed.VersionOneSeed`). Each item is read before the
     turn's session is created (`harness.graph.seeds.seeds_slot`), so one the
     harness cannot use fails its own step in the turn and leaves the request
     standing. A seeded request cannot also edit a card: the edit route runs

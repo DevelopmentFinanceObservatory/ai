@@ -47,11 +47,20 @@ def seeds(
     operations: Sequence[Mapping[str, Any]] = (RANK,),
 ) -> list[dict[str, Any]]:
     """`seed_spec` handing over `datasets`, each as the browser posts it
-    (`StubDataset.seed`, or a seed as given), with `operations`."""
+    (`StubDataset.seed` with `operations` as its steps, or a seed as given, with
+    `operations`)."""
     return [
-        {
-            **(dataset.seed if isinstance(dataset, StubDataset) else dict(dataset)),
-            "operations": list(operations),
-        }
+        {**dataset.seed, "steps": [step(operation) for operation in operations]}
+        if isinstance(dataset, StubDataset)
+        else {**dataset, "operations": list(operations)}
         for dataset in datasets
     ]
+
+
+def step(operation: Mapping[str, Any]) -> dict[str, Any]:
+    """`operation`, a seed operation, as a `/v2` part states it: a step, whose
+    `period` is the operation's `target_year`."""
+    moved = {key: value for key, value in operation.items() if key != "target_year"}
+    if "target_year" in operation:
+        moved["period"] = operation["target_year"]
+    return moved

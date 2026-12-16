@@ -1,0 +1,34 @@
+{
+  "kind": "turn.request",
+  "schema_version": 1,
+  "conversation_id": "sess_01j9zc0025",
+  "message": "top 10 countries for health spending per person",
+  "seed_spec": [
+    {
+      "spec": {
+        "spec_id": "spec_b606479ee85689bf3aa04db903b4d94e",
+        "definition": {
+          "schema_version": 1,
+          "spec_id": "spec_b606479ee85689bf3aa04db903b4d94e",
+          "identity": {
+            "shape": {
+              "measure": "amount",
+              "population_type": "HealthExpenditure"
+            },
+            "bindings": {}
+          }
+        },
+        "resolved": {
+          "rendered_sentence": "Health spending per person in every country"
+        }
+      },
+      "operations": [
+        {
+          "verb": "rank",
+          "phrase": "top 10 countries",
+          "over": "place"
+        }
+      ]
+    }
+  ]
+}

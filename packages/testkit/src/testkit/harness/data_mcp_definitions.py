@@ -162,8 +162,9 @@ class StubDataset:
 
     @property
     def seed(self) -> dict[str, Any]:
-        """The seed a browser hands this dataset over with, before its operations: its id."""
-        return {"dataset_id": self.id}
+        """The seed a browser hands this dataset over with, before its steps: its
+        part's `dataset` member."""
+        return {"dataset": {"id": self.id, "href": f"/v2/datasets/{self.id}"}}
 
 
 def described_part(

@@ -61,7 +61,7 @@ from harness.wire.seed import (
     MAX_SEED_OPERATIONS,
     OperationAxis,
     OperationVerb,
-    Seed,
+    read_seed,
 )
 from harness.wire.units import CardChanges, PlacesOptions, UnitOffer
 from pydantic import ValidationError
@@ -119,6 +119,8 @@ REQUEST_FIXTURES = {
     "request-21-cancel-turn.json": CancelRequest,
     "request-22-turn-apply-change-window.json": TurnRequest,
     "request-23-turn-apply-change-places.json": TurnRequest,
+    "request-24-turn-seeded-forecast.json": TurnRequest,
+    "request-25-turn-seeded-version-1.json": TurnRequest,
 }
 
 
@@ -964,17 +966,45 @@ def test_an_elicitation_holds_one_to_three_distinct_questions(
         STUDIO_FRAME_ADAPTER.validate_python({**frame, "questions": questions})
 
 
-def test_a_seeded_turn_carries_each_dataset_id_and_its_operations() -> None:
+def test_a_seeded_turn_carries_each_part_s_dataset_and_its_steps() -> None:
     request = STUDIO_REQUEST_ADAPTER.validate_python(_load("request-11-turn-seeded.json"))
 
     assert isinstance(request, TurnRequest)
     assert request.seed_spec is not None
     (raw,) = request.seed_spec
-    seed = Seed.model_validate(raw)
-    assert seed.dataset_id == raw["dataset_id"]
-    assert [(op.verb, op.over) for op in seed.operations] == [
-        (OperationVerb.RANK, OperationAxis.PLACE)
+    seed = read_seed(raw)
+    assert seed.dataset_id == raw["dataset"]["id"]
+    assert seed.version_1 is None
+    assert [(op.verb, op.over, op.target_year) for op in seed.operations] == [
+        (OperationVerb.RANK, OperationAxis.PLACE, None)
     ]
+
+
+def test_a_forecast_seed_keeps_the_year_its_step_states_as_its_period() -> None:
+    """The fixture is a forecast part's `dataset` and `steps` as dfo-apis projects
+    them, the operation's `target_year` written as the step's `period`."""
+    request = STUDIO_REQUEST_ADAPTER.validate_python(_load("request-24-turn-seeded-forecast.json"))
+
+    assert isinstance(request, TurnRequest)
+    assert request.seed_spec is not None
+    (raw,) = request.seed_spec
+    (forecast,) = read_seed(raw).operations
+    assert (forecast.verb, forecast.target_year) == (OperationVerb.FORECAST, 2030)
+
+
+def test_an_older_page_s_spec_block_seed_is_held_by_its_version_1_id_and_identity() -> None:
+    request = STUDIO_REQUEST_ADAPTER.validate_python(_load("request-25-turn-seeded-version-1.json"))
+
+    assert isinstance(request, TurnRequest)
+    assert request.seed_spec is not None
+    (raw,) = request.seed_spec
+    seed = read_seed(raw)
+    assert seed.dataset_id is None
+    assert seed.version_1 is not None
+    assert seed.version_1.spec_id == raw["spec"]["spec_id"]
+    assert seed.version_1.identity == raw["spec"]["definition"]["identity"]
+    assert seed.named_id == raw["spec"]["spec_id"]
+    assert [op.verb for op in seed.operations] == [OperationVerb.RANK]
 
 
 def test_a_turn_without_seeds_parses_to_none() -> None:
@@ -984,69 +1014,82 @@ def test_a_turn_without_seeds_parses_to_none() -> None:
     assert request.seed_spec is None
 
 
-def _seeded_with(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
-    """The seeded request fixture with `change` applied to its one seed."""
-    raw = _load("request-11-turn-seeded.json")
+def _seeded_with(change: Callable[[dict[str, Any]], None], name: str) -> dict[str, Any]:
+    """The seeded request fixture `name` with `change` applied to its one seed."""
+    raw = _load(name)
     change(raw["seed_spec"][0])
     return raw
 
 
-def _spec_block(seed: dict[str, Any]) -> None:
-    """The seed in the shape seeds took before they were a dataset id: a Spec block."""
-    dataset_id = seed.pop("dataset_id")
-    seed["spec"] = {
-        "spec_id": dataset_id,
-        "definition": {"schema_version": 1, "spec_id": dataset_id, "identity": {}},
-    }
+def _no_identity(seed: dict[str, Any]) -> None:
+    seed["spec"]["definition"]["identity"] = {}
+
+
+def _second_identity(seed: dict[str, Any]) -> None:
+    seed["spec"]["definition"]["identity"]["identity_version"] = 2
+
+
+_V2 = "request-11-turn-seeded.json"
+_V1 = "request-25-turn-seeded-version-1.json"
 
 
 @pytest.mark.parametrize(
-    ("change", "reason"),
+    ("name", "change", "reason"),
     [
-        (_spec_block, "dataset_id"),
-        (lambda seed: seed["operations"][0].update(verb="summarise"), "verb"),
-        (lambda seed: seed.update(resolved={}), "resolved"),
-        (lambda seed: seed.update(dataset_id="spec_" + "0" * 31), "dataset_id"),
-        (lambda seed: seed.update(dataset_id="ops_" + "0" * 32), "dataset_id"),
-        (lambda seed: seed.update(dataset_id=None), "dataset_id"),
-        (lambda seed: seed["operations"][0].update(target_year=2050), "only on a forecast"),
+        (_V2, lambda seed: seed["steps"][0].update(verb="summarise"), "verb"),
+        (_V2, lambda seed: seed.update(resolved={}), "resolved"),
+        (_V2, lambda seed: seed.update(dataset_id=seed["dataset"]["id"]), "dataset_id"),
+        (_V2, lambda seed: seed["dataset"].update(id="spec_" + "0" * 31), "dataset.id"),
+        (_V2, lambda seed: seed["dataset"].update(id="ops_" + "0" * 32), "dataset.id"),
+        (_V2, lambda seed: seed.update(dataset=None), "dataset"),
+        (_V2, lambda seed: seed["steps"][0].update(period=2050), "only on a forecast"),
+        (_V2, lambda seed: seed["steps"][0].update(target_year=2050), "target_year"),
         (
-            lambda seed: seed["operations"][0].update(
-                phrase="x" * (MAX_OPERATION_PHRASE_CHARS + 1)
-            ),
+            _V2,
+            lambda seed: seed["steps"][0].update(phrase="x" * (MAX_OPERATION_PHRASE_CHARS + 1)),
             "phrase",
         ),
-        (lambda seed: seed["operations"][0].update(phrase=""), "phrase"),
+        (_V2, lambda seed: seed["steps"][0].update(phrase=""), "phrase"),
         (
-            lambda seed: seed.update(operations=seed["operations"] * (MAX_SEED_OPERATIONS + 1)),
-            "operations",
+            _V2,
+            lambda seed: seed.update(steps=seed["steps"] * (MAX_SEED_OPERATIONS + 1)),
+            "steps",
         ),
+        (_V1, _no_identity, "no version 1 identity"),
+        (_V1, _second_identity, "no version 1 identity"),
+        (_V1, lambda seed: seed["spec"].update(spec_id="ops_" + "0" * 32), "spec_ id"),
+        (_V1, lambda seed: seed["operations"][0].update(period=2050), "period"),
     ],
     ids=[
-        "a-spec-block",
         "unknown-verb",
         "unknown-member",
+        "bare-dataset-id",
         "short-id",
-        "old-id",
-        "no-id",
-        "target-year-on-a-rank",
+        "derived-id",
+        "no-dataset",
+        "period-on-a-rank",
+        "target-year-on-a-step",
         "long-phrase",
         "blank-phrase",
-        "too-many-operations",
+        "too-many-steps",
+        "v1-no-identity",
+        "v1-identity-version-2",
+        "v1-derived-id",
+        "v1-period-on-an-operation",
     ],
 )
 def test_a_seed_the_harness_cannot_use_is_refused_on_its_own_and_the_request_stands(
-    change: Callable[[dict[str, Any]], None], reason: str
+    name: str, change: Callable[[dict[str, Any]], None], reason: str
 ) -> None:
     """The request parses; `harness.graph`'s `seed` node refuses the seed."""
-    raw = _seeded_with(change)
+    raw = _seeded_with(change, name)
 
     request = STUDIO_REQUEST_ADAPTER.validate_python(raw)
 
     assert isinstance(request, TurnRequest)
     assert request.seed_spec is not None
     with pytest.raises(ValidationError, match=reason):
-        Seed.model_validate(request.seed_spec[0])
+        read_seed(request.seed_spec[0])
 
 
 @pytest.mark.parametrize("count", [0, 7])
@@ -1108,34 +1151,47 @@ def test_any_other_seed_spec_shape_is_refused(seed_spec: object) -> None:
 
 def test_a_seed_at_every_bound_is_taken() -> None:
     def at_the_caps(seed: dict[str, Any]) -> None:
-        seed["operations"] = [
+        seed["steps"] = [
             {"verb": "rank", "phrase": "x" * MAX_OPERATION_PHRASE_CHARS}
         ] * MAX_SEED_OPERATIONS
 
-    seed = Seed.model_validate(_seeded_with(at_the_caps)["seed_spec"][0])
+    seed = read_seed(_seeded_with(at_the_caps, _V2)["seed_spec"][0])
 
     assert len(seed.operations) == MAX_SEED_OPERATIONS
 
 
-def _forecast(target_year: object) -> dict[str, Any]:
-    return {"verb": "forecast", "phrase": "forecast aid to 2050", "target_year": target_year}
+def _forecast(year: object, *, member: str) -> dict[str, Any]:
+    return {"verb": "forecast", "phrase": "forecast aid to 2050", member: year}
 
 
-def test_a_seed_operation_carries_the_year_a_forecast_projects_to() -> None:
-    """Search states `target_year` on a forecast; the model forbids unknown members."""
-    raw = _seeded_with(lambda seed: seed["operations"].append(_forecast(2050)))
+# Each seed form, with the list its operations sit in and the member a forecast's
+# year takes there.
+_FORECAST_FORMS = [
+    pytest.param(_V2, "steps", "period", id="v2-step"),
+    pytest.param(_V1, "operations", "target_year", id="v1-operation"),
+]
 
-    seed = Seed.model_validate(raw["seed_spec"][0])
+
+@pytest.mark.parametrize(("name", "operations", "member"), _FORECAST_FORMS)
+def test_a_seed_operation_carries_the_year_a_forecast_projects_to(
+    name: str, operations: str, member: str
+) -> None:
+    raw = _seeded_with(lambda seed: seed[operations].append(_forecast(2050, member=member)), name)
+
+    seed = read_seed(raw["seed_spec"][0])
 
     assert [operation.target_year for operation in seed.operations] == [None, 2050]
 
 
-@pytest.mark.parametrize("target_year", [999, 2201, "soon", "2050", 2050.0, True])
-def test_a_target_year_outside_search_s_bounds_refuses_its_seed(target_year: object) -> None:
-    raw = _seeded_with(lambda seed: seed["operations"].append(_forecast(target_year)))
+@pytest.mark.parametrize(("name", "operations", "member"), _FORECAST_FORMS)
+@pytest.mark.parametrize("year", [999, 2201, "soon", "2050", 2050.0, True])
+def test_a_forecast_year_outside_search_s_bounds_refuses_its_seed(
+    name: str, operations: str, member: str, year: object
+) -> None:
+    raw = _seeded_with(lambda seed: seed[operations].append(_forecast(year, member=member)), name)
 
-    with pytest.raises(ValidationError, match="target_year"):
-        Seed.model_validate(raw["seed_spec"][0])
+    with pytest.raises(ValidationError, match=member):
+        read_seed(raw["seed_spec"][0])
 
 
 def test_a_component_the_contract_refuses_names_each_fault_without_its_input() -> None:

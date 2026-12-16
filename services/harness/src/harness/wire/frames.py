@@ -21,8 +21,8 @@ contract owns, referenced by name so the two cannot drift:
 `ComponentCreated.payload` / `ComponentRevised.payload` is the platform's
 Presentation contract, `FactSummary.unit` is that contract's unit slot, forwarded
 whole when it is an object.
-`TurnRequest.seed_spec` holds its items unparsed. Each is read as a `Seed` on
-its own (`harness.graph.seeds.seeds_slot`),
+`TurnRequest.seed_spec` holds its items unparsed. Each is read as a `Seed` or a
+`VersionOneSeed` on its own (`harness.graph.seeds.seeds_slot`),
 so one bad seed fails its own step rather than the request.
 
 The frontend client mints `conversation_id` and sends
