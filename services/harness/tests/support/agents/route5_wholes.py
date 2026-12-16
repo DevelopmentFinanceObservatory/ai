@@ -627,10 +627,16 @@ def _option_label(block: Mapping[str, Any], option_id: str) -> str | None:
 
 def _set_label(block: Mapping[str, Any], column: str) -> str | None:
     """The label of the named set `block` binds on `column`: a version 1 block's own
-    (`harness.db.version_1.source`), else the sets a `/v2` block states
-    (`readable_groups`); `None` where it binds none there."""
-    groups = version_1.source(block).groups if version_1.is_block(block) else readable_groups(block)
-    return next((group.label for group in groups or () if group.role == column), None)
+    (`resolved.entity_groups`), read as it stands, since a set naming a class of party
+    this release does not know is still posted by its label; else the sets a `/v2`
+    block states (`readable_groups`). `None` where it binds none there."""
+    if version_1.is_block(block):
+        groups = (block.get("resolved") or {}).get("entity_groups") or {}
+        label = (groups.get(column) or {}).get("label")
+        return label if isinstance(label, str) else None
+    return next(
+        (group.label for group in readable_groups(block) or () if group.role == column), None
+    )
 
 
 @asynccontextmanager

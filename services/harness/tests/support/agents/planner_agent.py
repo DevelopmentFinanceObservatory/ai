@@ -1156,9 +1156,11 @@ def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
     its slots leave open are its `open_axes`, the years and rows its download states its
     coverage where route 4 states none, and each flow side or place it leaves open
     with a count of its members an `entity_axes` entry, as the version 1 reader reads
-    them (`harness.db.version_1.readable_source`). Its measure is named
-    by its label, and each other measure it offers is a `measure` alternative naming
-    that measure's dataset."""
+    them (`harness.db.version_1.readable_source`). A block offering other measures
+    names its measure by its label, as route 4 names a measure it elected among them,
+    and each other measure is a `measure` alternative naming that measure's dataset; a
+    block offering none names no measure, so its retrieval is named by the planner's
+    words."""
     part = described(block)
     resolved = block.get("resolved") or {}
     read = version_1.readable_source(block)
@@ -1213,7 +1215,7 @@ def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
         for other in resolved.get("alternative_measures") or ()
         if isinstance(spec_id := (other.get("definition") or {}).get("spec_id"), str)
     ]
-    if isinstance(label := resolved.get("measure_label"), str):
+    if others and isinstance(label := resolved.get("measure_label"), str):
         measure = {"kind": "measure", "label": label, "role": "assumed" if others else "asked"}
         part["names"] = [measure, *part["names"]]
     part["alternatives"] = [*part["alternatives"], *others]
@@ -1280,18 +1282,26 @@ def held_part(block: Mapping[str, Any], *, settled: bool = True) -> PinSource:
     marks as the planner's stay marked."""
     part = block_part(block)
     view = spec_block_view(part)
-    if rows := asked_rows(view, sent=sent_rows(block)):
+    if rows := asked_rows(view, sent=sent_rows(block, part)):
         view["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
     if PLANNER_AXES_BLOCK_KEY in block:
         view[PLANNER_AXES_BLOCK_KEY] = block[PLANNER_AXES_BLOCK_KEY]
     return PinSource(block=view, answer=part, definition=held_definition(block), settled=settled)
 
 
-def sent_rows(block: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The entity rows the search that answered `block`, a version 1 spec block, was
-    asked with: one per row it bound (`_bound_refs`), stating the row's words and role,
-    pinning its first ref, and naming its identity where that is no ref. A block
-    binding no rows was asked with none."""
+def sent_rows(block: Mapping[str, Any], part: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The entity rows the search that answered `block`, a version 1 spec block shown
+    as `part` (`block_part`), was asked with: one per row it bound (`_bound_refs`),
+    stating the row's words and role, pinning its first ref, and naming its identity
+    where that is no ref. A recorded block keeping no `_bound_refs` was asked with one
+    row per party or place `part` names as asked, in the words of its label, pinning
+    its node and stating no role."""
+    if "_bound_refs" not in block:
+        return [
+            {"text": name.get("label") or name["node"], "dcid": name["node"]}
+            for name in part["names"]
+            if name.get("role") == "asked" and name.get("node") and name["kind"] != "source"
+        ]
     return [
         {
             "text": row["text"],
@@ -1299,7 +1309,7 @@ def sent_rows(block: Mapping[str, Any]) -> list[dict[str, Any]]:
             "dcid": row["refs"][0],
             **({"name": row["identity"]} if row.get("identity") not in row["refs"] else {}),
         }
-        for row in block.get("_bound_refs") or ()
+        for row in block["_bound_refs"] or ()
     ]
 
 
