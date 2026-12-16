@@ -99,7 +99,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "edit.set.facets.provenance": "Source node.",
         "edit.set.facets.measurement_method": "Method node.",
         "edit.set.facets.unit": "Unit node.",
-        "edit.clear": "Paths to unstate, e.g. roles.donor.",
+        "edit.clear": "Paths to unstate, e.g. roles.provider.",
         "breakdown": "One code axis to total by, at one level.",
         "breakdown.code_system": 'Code system, e.g. "crsPurpose".',
         "breakdown.level": "Hierarchy depth; 0 is the top level.",

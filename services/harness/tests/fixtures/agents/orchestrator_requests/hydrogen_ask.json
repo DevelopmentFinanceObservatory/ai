@@ -420,7 +420,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Paths to unstate, e.g. roles.donor.",
+                        "description": "Paths to unstate, e.g. roles.provider.",
                         "title": "Clear"
                       }
                     },
@@ -1526,7 +1526,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Paths to unstate, e.g. roles.donor.",
+                        "description": "Paths to unstate, e.g. roles.provider.",
                         "title": "Clear"
                       }
                     },

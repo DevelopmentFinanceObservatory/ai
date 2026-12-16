@@ -47,9 +47,9 @@ _EDIT_REFUSALS: Final = frozenset(
     {ToolErrorCode.REQUEST_INVALID.value, "requested_option_unavailable"}
 )
 
-# The code route 5 refuses an edit naming a node it cannot resolve with, `action: fix`,
-# its `pointer` at that member.
-MEMBER_NOT_RESOLVABLE: Final = "member_not_resolvable"
+# The code route 5 refuses an edit whose role member is no graph node, or a node of a
+# kind the role cannot take, with: `action: fix`, its `pointer` at that member.
+INVALID_ROLE_REF: Final = "invalid_role_ref"
 # Where a `get_data` call's edit sits in the call, which a refusal's pointer into the
 # route 5 body it was posted as is cited under.
 _EDIT_POINTER: Final = "/edit"
@@ -232,7 +232,7 @@ def uncopied(exc: WindowNotCopiedError) -> dict[str, Any]:
     `transient_unavailable` where the same call can succeed later,
     `tool_not_configured` where the deployment is at fault (logged as an error), and
     otherwise dfo-apis' own code, `correct_and_retry` for an edit route 5 refused
-    (`_EDIT_REFUSALS`) or one naming a node it cannot resolve (`MEMBER_NOT_RESOLVABLE`,
+    (`_EDIT_REFUSALS`) or one naming a node it cannot resolve (`INVALID_ROLE_REF`,
     the member cited), else `do_not_retry`."""
     if exc.retryable:
         return _refused(
@@ -249,7 +249,7 @@ def uncopied(exc: WindowNotCopiedError) -> dict[str, Any]:
             "no edit to read it as stored, or answer without it.",
             RetryMode.DO_NOT_RETRY,
         )
-    if exc.code == MEMBER_NOT_RESOLVABLE:
+    if exc.code == INVALID_ROLE_REF:
         return _refused(
             exc.code,
             f"Search cannot resolve a node the edit names ({exc}). Name each place and "

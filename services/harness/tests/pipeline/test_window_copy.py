@@ -27,9 +27,9 @@ _PLACES_EDIT = {"set": {"roles": {"recipient": ["country/UGA"]}}}
 _UNAVAILABLE = {"status": 503, "code": "upstream_unavailable", "action": "retry"}
 # An edit naming a place by its spoken name, and route 5's refusal of the node.
 _TOGO_EDIT = {"set": {"roles": {"recipient": ["Togo"]}}}
-_UNRESOLVABLE = {
+_NO_NODE = {
     "status": 422,
-    "code": "member_not_resolvable",
+    "code": "invalid_role_ref",
     "action": "fix",
     "detail": "No node Togo.",
     "pointer": "/set/roles/recipient/0",
@@ -167,8 +167,8 @@ async def _read(
             _PLACES_EDIT,
         ),
         (
-            _Apis(edit_refused=_UNRESOLVABLE),
-            "member_not_resolvable",
+            _Apis(edit_refused=_NO_NODE),
+            "invalid_role_ref",
             "correct_and_retry",
             False,
             _TOGO_EDIT,
@@ -211,7 +211,7 @@ async def test_an_edit_dfo_apis_did_not_copy_is_refused_under_the_code_that_says
 async def test_a_node_route_5_cannot_resolve_is_named_in_the_refusal() -> None:
     """Route 5's refusal of a node it cannot resolve names the member of the edit at
     fault, so the model corrects that node."""
-    answer, _ = await _read(_Apis(edit_refused=_UNRESOLVABLE), _TOGO_EDIT)
+    answer, _ = await _read(_Apis(edit_refused=_NO_NODE), _TOGO_EDIT)
 
     assert '/edit/set/roles/recipient/0 is "Togo"' in answer["refusal"]["message"]
 
