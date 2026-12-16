@@ -173,7 +173,7 @@ _SCRIPTED_SERIES: list[dict[str, Any]] = [
 def scripted_version_result(spec_id: str) -> dict[str, Any]:
     """The `get_data` result `ScriptedSurface` answers a retrieval of `spec_id` with.
 
-    Sixty-four annual observations, 1960 to 2023, read from a version of `spec_id`, so
+    Sixty-four annual observations, its years unstated, read from a version of `spec_id`, so
     `Run._check_evidence` (`harness.pipeline.execution.run`) finds no drift between the
     approved dataset and the one read. A version names its series by label alone, so
     `scripted_fetch_series_stats` (this module's own `FetchSeriesStats`, wired in
@@ -187,7 +187,7 @@ def scripted_version_result(spec_id: str) -> dict[str, Any]:
             "dataset": spec_id,
             "built_at": "2026-12-14T10:00:00Z",
             "sentence": "Life expectancy at birth in Kenya, 1960 to 2023.",
-            "coverage": {"rows": 64, "from": 1960, "to": 2023, "series": 1},
+            "coverage": {"rows": 64, "series": 1},
             "series": [],
             "series_total": len(_SCRIPTED_SERIES),
             "citation": [{"source": "World Development Indicators"}],

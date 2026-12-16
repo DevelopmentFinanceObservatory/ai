@@ -54,7 +54,7 @@ from testkit.harness.scripted import SCRIPTED_SPEC
 from testkit.harness.scripted import ScriptedSurface as ScriptedToolSurface
 
 from ...support.pipeline.unreachable_surface import unreachable_surface
-from ...support.pipeline.version_results import BUILT_AT
+from ...support.pipeline.version_results import BUILT_AT, version_facts, version_result
 from ...support.plan.requirement_builders import filter_of
 from ...support.resolved_revision import resolved_revision
 from .conftest import (
@@ -1174,16 +1174,20 @@ async def test_a_call_to_a_server_that_is_down_is_recorded_as_one_to_retry() -> 
     assert (refusal["code"], refusal["retry_mode"]) == ("transport_failed", "retry_after_delay")
 
 
-async def test_a_plan_steps_summary_is_its_manifests_line_never_the_models_digest(
+async def test_a_plan_steps_summary_is_its_versions_line_never_the_models_digest(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A fetch step reads as a direct fetch does, off its manifest; an
+    """A fetch step reads as a direct fetch does, off its version; an
     analysis step has none. Neither carries the digest, which names dcids
     and dimension keys for the model."""
-    manifest = {
-        "coverage": {"rows": 25, "window": {"start_year": 2000, "end_year": 2024}},
-        "citation": {"text": "World Bank International Debt Statistics (IDS)"},
-    }
+    facts = version_facts(
+        dataset="spec_" + "1" * 32,
+        version="cv_" + "1" * 32,
+        rows=25,
+        coverage={"rows": 25, "from": 2000, "to": 2024},
+        citation=[{"source": "World Bank International Debt Statistics (IDS)"}],
+    )
+    manifest = version_result(facts)
     fetched = ok(manifest, text="Retrieved the requested data for destination country/GHA.")
     grown = ok({}, text="growth: 2000..2024, entity_by financingRecipient")
     surface = RecordingSurface(

@@ -139,6 +139,16 @@ _WHAT = Decision(
 )
 
 
+# A summed retrieval is a derived dataset on `/v2` (route 5 derive): `get_data` refuses a
+# summed call, and a version result states no sum, so a summed family's sentence has no
+# version to read its name from.
+_SUMMED_RETRIEVAL = pytest.mark.xfail(
+    strict=True,
+    reason="derived datasets (route 5 derive): a summed retrieval's totals sentence reads "
+    "a v1 manifest's summed_stat_var_count, which no version result states",
+)
+
+
 @pytest.fixture
 async def schemas() -> dict[str, ToolSchema]:
     """The real servers' tool schemas, which the capability table is pinned to."""
@@ -417,6 +427,7 @@ def _by_default(count: str, name: str = CRS) -> str:
     return f'By default, the figures for "{name}" are the sum of {count} indicators.'
 
 
+@_SUMMED_RETRIEVAL
 @pytest.mark.parametrize(
     ("reduction", "regional"),
     [
@@ -445,6 +456,7 @@ async def test_germany_s_bilateral_oda_totalled_each_year_includes_regional_flow
     assert _stat_var_totals(surface, outcome, plan=plan) == [_by_default("1,554") + regional]
 
 
+@_SUMMED_RETRIEVAL
 async def test_a_filter_keeping_each_recipient_states_the_family_count_alone(
     schemas: dict[str, ToolSchema],
 ) -> None:
@@ -455,6 +467,7 @@ async def test_a_filter_keeping_each_recipient_states_the_family_count_alone(
     assert _stat_var_totals(surface, outcome, plan=plan) == [_by_default("74")]
 
 
+@_SUMMED_RETRIEVAL
 async def test_germany_s_oda_to_kenya_names_its_recipient_and_states_no_regional_flows(
     schemas: dict[str, ToolSchema],
 ) -> None:
@@ -478,6 +491,7 @@ async def test_germany_s_oda_to_kenya_names_its_recipient_and_states_no_regional
     assert _stat_var_totals(surface, outcome, plan=plan) == [_by_default("12")]
 
 
+@_SUMMED_RETRIEVAL
 async def test_a_reading_the_user_settled_says_so_and_the_planners_own_says_nothing(
     schemas: dict[str, ToolSchema],
 ) -> None:
@@ -611,6 +625,7 @@ async def test_two_summed_families_on_both_sides_get_one_sentence_each_naming_it
     ]
 
 
+@_SUMMED_RETRIEVAL
 async def test_two_retrievals_of_one_spec_each_state_their_own_reading(
     schemas: dict[str, ToolSchema],
 ) -> None:
@@ -1102,6 +1117,7 @@ async def test_a_paired_step_that_left_members_out_states_each_side(
     assert _dropped_key_sentences(outcome, plan=plan) == expected
 
 
+@_SUMMED_RETRIEVAL
 async def test_a_rank_over_a_quotient_that_left_keys_out_still_says_so(
     schemas: dict[str, ToolSchema],
 ) -> None:

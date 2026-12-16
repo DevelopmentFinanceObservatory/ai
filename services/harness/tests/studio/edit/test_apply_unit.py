@@ -241,8 +241,8 @@ async def test_a_unit_change_redraws_the_card_in_its_slot_and_records_the_new_sp
         "describe_frame",
         "write_component",
     ]
-    # The frame is fetched as the card's was, its StatVars summed.
-    assert calls[1]["args"] == {"spec_id": new_spec, "stat_vars": "sum"}
+    # The frame is fetched as the card's was: a plain read of the version.
+    assert calls[1]["args"] == {"spec_id": new_spec}
     assert calls[3]["args"]["intent"]["frame_ref"] == _new_ref(new_spec)
     assert calls[3]["args"]["intent"]["title"] == "France's aid to Kenya, constant 2023 US dollars"
     assert search.posted[0] == {"base": SPEC, "set": {"unit": CONSTANT_2023}}
@@ -446,6 +446,18 @@ def _new_ref(spec_id: str) -> dict[str, str]:
 
 
 _CURRENT = {"currency": "USD", "prices": "current"}
+
+
+# A card's change of years or places fetches its dataset again with a scope, and a card on
+# a sum fetches it summed. On `/v2` both are derived datasets (route 5 derive), which
+# `get_data` refuses (`derived_dataset_unavailable`), and a version result states neither
+# the served identity a scope is matched against nor a sum.
+_SCOPED_CHANGE = pytest.mark.xfail(
+    strict=True,
+    reason="derived datasets (route 5 derive): a card's change of years or places reads "
+    "a scoped or summed get_data, which /v2 refuses, and the served identity its scope "
+    "is matched against, which a version result does not state",
+)
 
 
 @pytest.mark.parametrize(
@@ -914,6 +926,7 @@ def _changes_app(pg_engine: AsyncEngine) -> Any:
     )
 
 
+@_SCOPED_CHANGE
 async def test_a_card_offers_its_years_and_a_change_of_years_redraws_it_over_them(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -1188,6 +1201,7 @@ async def test_a_second_change_keeps_the_first_and_is_offered_after_it(
     assert created["card_changes"]["spec_id"] == last_fetch["spec_id"]
 
 
+@_SCOPED_CHANGE
 async def test_a_card_offers_its_places_and_a_change_swaps_one(pg_engine: AsyncEngine) -> None:
     """France to Kenya binds one place in each of its roles, and Search is
     asked for none of them as it draws. A change of the recipient reads
@@ -1281,6 +1295,7 @@ def _assert_records_drawn(
     assert SPEC not in json.dumps(record["readings"])
 
 
+@_SCOPED_CHANGE
 async def test_a_unit_change_after_a_change_of_places_records_the_retrieval_it_drew(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -1325,6 +1340,7 @@ async def test_a_unit_change_after_a_change_of_places_records_the_retrieval_it_d
     assert in_unit not in record["user"]
 
 
+@_SCOPED_CHANGE
 async def test_a_unit_change_whose_drawn_retrieval_search_refuses_closes_its_prices_next_turn(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -1585,6 +1601,7 @@ async def test_a_card_removed_while_a_change_of_places_redraws_it_is_not_read_ag
     assert "readings" not in conversation.turns[-1]
 
 
+@_SCOPED_CHANGE
 @pytest.mark.parametrize("answer", ["refused", "other", "pending", "timeout", "raises"])
 async def test_a_change_whose_retrieval_cannot_be_read_again_names_it_without_a_reading(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture, answer: str
@@ -1622,6 +1639,7 @@ async def test_a_change_whose_retrieval_cannot_be_read_again_names_it_without_a_
     assert served not in (record.get("specs") or {})
 
 
+@_SCOPED_CHANGE
 async def test_a_changed_card_is_sent_before_its_retrieval_is_read_again_and_a_client_that_leaves_keeps_the_change(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -1658,6 +1676,7 @@ async def test_a_changed_card_is_sent_before_its_retrieval_is_read_again_and_a_c
     assert "readings" not in record
 
 
+@_SCOPED_CHANGE
 async def test_a_stop_while_a_changed_cards_retrieval_is_read_again_keeps_the_change(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -1686,6 +1705,7 @@ async def test_a_stop_while_a_changed_cards_retrieval_is_read_again_keeps_the_ch
     assert "readings" not in record
 
 
+@_SCOPED_CHANGE
 async def test_a_read_again_that_outlasts_its_deadline_ends_the_change_without_a_reading(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1805,6 +1825,7 @@ class _ScopedSearch(Search):
         return part
 
 
+@_SCOPED_CHANGE
 @pytest.mark.parametrize(
     ("unknown", "window"), [(False, (1999, 2023)), (True, None)], ids=["read", "unknown"]
 )
@@ -1842,6 +1863,7 @@ async def test_after_a_change_of_places_the_years_offered_are_the_new_places(
     assert search.search.described()[-1] == changer.redrawn[-1]
 
 
+@_SCOPED_CHANGE
 @pytest.mark.parametrize(
     ("change", "kept"),
     [(YEARS, ["Kenya", "France"]), (UGANDA, ["France"])],
@@ -2723,6 +2745,7 @@ def test_a_change_of_places_names_the_new_places_in_the_select(
     assert intent["select"] == reselected
 
 
+@_SCOPED_CHANGE
 async def test_the_next_turns_model_reads_the_scope_a_changed_card_shows(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -2995,6 +3018,7 @@ def _togo_app(
     )
 
 
+@_SCOPED_CHANGE
 async def test_a_card_fetched_by_spoken_names_offers_the_blocks_roles_and_refs(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -3035,8 +3059,10 @@ async def test_a_card_fetched_by_spoken_names_offers_the_blocks_roles_and_refs(
 
 @pytest.mark.parametrize(
     ("facets", "offers"),
-    [(None, True), ({"provenance": "OECD_DAC2A"}, False)],
-    ids=["no-facets", "facets"],
+    [
+        pytest.param(None, True, marks=_SCOPED_CHANGE, id="no-facets"),
+        pytest.param({"provenance": "OECD_DAC2A"}, False, id="facets"),
+    ],
 )
 async def test_a_card_fetched_with_facets_offers_no_change(
     pg_engine: AsyncEngine, facets: dict[str, str] | None, offers: bool
@@ -3260,6 +3286,7 @@ def test_a_stored_card_offers_years_and_places_only_with_its_encoding(encoded: b
     assert changes_.stored_unit_change(entry, specs, []) is not None
 
 
+@_SCOPED_CHANGE
 async def test_a_place_with_no_name_is_never_shown_by_its_ref(pg_engine: AsyncEngine) -> None:
     """A card whose retrieval named no label for Togo offers no change of
     Togo's role, and a title built after a change of its other role names
@@ -3339,6 +3366,7 @@ async def _offered_places(client: Any, since: int) -> dict[str, Any]:
     return card["card_changes"]
 
 
+@_SCOPED_CHANGE
 async def test_a_card_drawn_while_the_offers_are_stopped_offers_places_once_they_resume(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -3360,6 +3388,7 @@ async def test_a_card_drawn_while_the_offers_are_stopped_offers_places_once_they
     assert "window" not in offered
 
 
+@_SCOPED_CHANGE
 async def test_a_card_rebuilt_while_the_offers_are_stopped_offers_places_once_they_resume(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -3462,6 +3491,7 @@ class _NarrowingSearch(Search):
         return answered
 
 
+@_SCOPED_CHANGE
 async def test_a_change_never_shrinks_the_years_a_card_offers(pg_engine: AsyncEngine) -> None:
     """Narrowed to 2018 to 2020 on an answer that states no years with data,
     the card still offers 1978 to 2024, and a change back to them is drawn."""
@@ -3694,6 +3724,7 @@ def _summed_app(
     return app, provenance
 
 
+@_SCOPED_CHANGE
 @pytest.mark.parametrize("change", [YEARS, UGANDA], ids=["years", "places"])
 async def test_a_card_on_a_sum_changes_by_summing_its_new_retrieval_as_recorded(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, change: dict[str, Any]
@@ -4714,6 +4745,7 @@ async def test_an_edit_card_rebuild_of_a_defaulted_card_names_the_part(
     assert series not in json.dumps(conversation.conversation_digest_state())
 
 
+@_SCOPED_CHANGE
 async def test_a_place_change_of_a_defaulted_card_names_no_series(
     pg_engine: AsyncEngine,
 ) -> None:

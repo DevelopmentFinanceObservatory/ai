@@ -136,9 +136,9 @@ def written_component(
     entity_labels: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """A `write_component` outcome for that card, with the lineage of the one
-    `get_data` retrieval it draws, which summed the spec's StatVars and
-    served `identity` when given. Its coverage names the recipients' noun
-    and no provider's."""
+    `get_data` retrieval it draws: a version of `ref`'s dataset, whose dimensions name
+    the recipients' noun and no provider's. `identity` is the identity a scoped read
+    served under, which a version result does not state, so it is not read."""
     del identity
     dimensions = [{"name": d["label"], **d} for d in (RECIPIENTS, _PROVIDERS)]
     manifest = version_result(

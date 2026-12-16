@@ -172,11 +172,8 @@ async def test_a_run_binds_the_retrieved_frame_into_the_verb_and_is_accepted(
     assert isinstance(outcome, Accepted), outcome
     assert outcome.revision == plan_revision(plan)
     (get_data_call, aggregate_call) = surface.calls
-    assert get_data_call == (
-        "get_data",
-        {"spec_id": SPEC_KENYA, "without_party_totals": True},
-    )
-    # The binding resolved to the frame get_data's manifest named.
+    assert get_data_call == ("get_data", {"spec_id": SPEC_KENYA})
+    # The binding resolved to the frame get_data's version result named.
     assert aggregate_call[1]["frame_ref"] == {
         "spec_id": SPEC_KENYA,
         "content_version": "cv_" + "1" * 32,

@@ -11,6 +11,7 @@ child's own reading serve a probe server, or the real one, in its place
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import random
@@ -105,9 +106,9 @@ from harness.studio.clients import summaries as summaries_
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.resolver import McpResolver, _McpTimeoutError, _raise_call_tool_error
 from harness.studio.clients.summaries import (
-    manifest_summary,
     presentation_refusal_outcome,
     refusal_outcome,
+    retrieval_summary,
     withheld_card,
 )
 from harness.turn.conversation.state import ConversationState, land_component
@@ -135,7 +136,7 @@ from ...support.cards.turn_records import (
     served_identity,
     served_manifest,
 )
-from ...support.pipeline.version_results import version_facts, version_result
+from ...support.pipeline.version_results import RECORDED_VERSION, version_facts, version_result
 from ...support.resolved_revision import resolved_revision
 from ...support.studio.stand_in_child import serve_children
 
@@ -1988,9 +1989,7 @@ _READ_FAILS = DerivedUnread(code="upstream_error", retryable=True, detail="no an
 
 def _warned(ref: Mapping[str, str], warnings: list[dict[str, Any]]) -> dict[str, Any]:
     """`get_data`'s result for the version `ref` names, raising `warnings`."""
-    facts = version_facts(
-        dataset=ref["spec_id"], version=ref["content_version"], warnings=warnings
-    )
+    facts = version_facts(dataset=ref["spec_id"], version=ref["content_version"], warnings=warnings)
     return version_result(facts)
 
 
@@ -2553,6 +2552,11 @@ _YEAR_COUNTS_MANIFEST = (
 )
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="a /v2 version states no per-year counts (coverage.recent_years), and the "
+    "executor's summary reads a version result: a v1 mint's period note has no /v2 source",
+)
 @pytest.mark.parametrize("stated", [True, False], ids=["year_counts", "no_year_counts"])
 async def test_get_data_carries_the_period_note_of_a_mint_that_states_its_year_counts(
     monkeypatch: pytest.MonkeyPatch, stated: bool
@@ -2592,58 +2596,56 @@ async def test_get_data_carries_the_period_note_of_a_mint_that_states_its_year_c
 
 # --- the Activity feed's one-line get_data summary --------------------------
 
-_MINT_MANIFEST = (
-    Path(__file__).parents[2] / "fixtures" / "studio" / "mint_statvar_set_guatemala.json"
-)
+
+def _recorded_result(**coverage: Any) -> dict[str, Any]:
+    """`get_data`'s result over the recorded version (`RECORDED_VERSION`), its coverage
+    changed by `coverage`."""
+    facts = copy.deepcopy(RECORDED_VERSION)
+    facts["coverage"] |= coverage
+    return version_result(facts)
 
 
-def _wire_manifest() -> dict[str, Any]:
-    """The `get_data` structuredContent for the recorded mint response."""
-    return Manifest.model_validate(json.loads(_MINT_MANIFEST.read_text())).model_dump(mode="json")
-
-
-def test_manifest_summary_reads_the_wire_manifests_coverage_and_citation() -> None:
+def test_retrieval_summary_reads_the_versions_coverage_and_citation() -> None:
     assert (
-        manifest_summary(_wire_manifest())
-        == "15 observations, 2010\u20132024 \u00b7 WorldDevelopmentIndicators"
+        retrieval_summary(_recorded_result()) == "3 observations, 2020\u20132022 \u00b7 OECD DAC2A"
     )
 
 
-def test_manifest_summary_names_the_series_count_when_there_are_several() -> None:
-    manifest = _wire_manifest() | {"series_count": 3}
+def test_retrieval_summary_names_the_series_count_when_there_are_several() -> None:
+    result = _recorded_result()
+    result["version"]["series_total"] = 3
 
     assert (
-        manifest_summary(manifest)
-        == "15 observations, 2010\u20132024 \u00b7 WorldDevelopmentIndicators \u00b7 3 series"
+        retrieval_summary(result)
+        == "3 observations, 2020\u20132022 \u00b7 OECD DAC2A \u00b7 3 series"
     )
 
 
-def test_manifest_summary_without_a_window_keeps_the_count_and_citation() -> None:
-    manifest = _wire_manifest()
-    manifest["coverage"] = {**manifest["coverage"], "window": None}
-
-    assert manifest_summary(manifest) == "15 observations \u00b7 WorldDevelopmentIndicators"
-
-
-def test_manifest_summary_collapses_a_single_year_window() -> None:
-    manifest = _wire_manifest()
-    manifest["coverage"] = {
-        **manifest["coverage"],
-        "window": {"kind": "range", "start_year": 2015, "end_year": 2015},
-    }
-
-    assert manifest_summary(manifest).startswith("15 observations, 2015 \u00b7")
+def test_retrieval_summary_without_years_keeps_the_count_and_citation() -> None:
+    assert retrieval_summary(_recorded_result(**{"from": None, "to": None})) == (
+        "3 observations \u00b7 OECD DAC2A"
+    )
 
 
-def test_manifest_summary_without_a_citation_keeps_the_count_and_window() -> None:
-    manifest = _wire_manifest()
-    del manifest["citation"]
+def test_retrieval_summary_collapses_a_single_year() -> None:
+    summary = retrieval_summary(_recorded_result(**{"from": 2021, "to": 2021}))
 
-    assert manifest_summary(manifest) == "15 observations, 2010\u20132024"
+    assert summary is not None
+    assert summary.startswith("3 observations, 2021 \u00b7")
 
 
-def test_manifest_summary_is_none_when_the_manifest_carries_nothing_to_say() -> None:
-    assert manifest_summary({}) is None
+def test_retrieval_summary_without_a_citation_keeps_the_count_and_years() -> None:
+    result = _recorded_result()
+    result["version"]["citation"] = []
+
+    assert retrieval_summary(result) == "3 observations, 2020\u20132022"
+
+
+@pytest.mark.parametrize("body", [{}, {"definition": {"spec_id": "spec_" + "1" * 32}}])
+def test_retrieval_summary_is_none_for_a_body_that_is_not_a_version_result(
+    body: dict[str, Any],
+) -> None:
+    assert retrieval_summary(body) is None
 
 
 # --- a `search` success carries route 4's answer in `_meta`. ----------------------
@@ -3133,7 +3135,7 @@ _PARITY_TOKEN = "parity-token"
 _PARITY_TURN = "tr_" + "4" * 16
 _PARITY_CONVERSATION = "user-1/conv-mcp-client-parity"
 _PARITY_SPEC = "spec_" + "4" * 32
-_PARITY_FRAME = {"spec_id": _PARITY_SPEC, "content_version": "cv_1"}
+_PARITY_FRAME = {"spec_id": _PARITY_SPEC, "content_version": "cv_" + "1" * 32}
 _PARITY_WRITE_TOKEN = "wt_" + "4" * 32
 
 
@@ -3180,8 +3182,8 @@ def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
         if seen["admission"] is not None:
             outcome = {"spec_id": _PARITY_SPEC, mint_admission.BACKGROUND_OUTCOME_KEY: "posted"}
             return ToolResult(content="posted", structured_content=outcome)
-        manifest = {"definition": {"spec_id": _PARITY_SPEC}, "content_version": "cv_1"}
-        return ToolResult(content="fetched", structured_content=manifest)
+        facts = version_facts(dataset=_PARITY_SPEC, version=_PARITY_FRAME["content_version"])
+        return ToolResult(content="fetched", structured_content=version_result(facts))
     revise = "component_id" in seen["arguments"]
     revision = 2 if revise else 1
     body: dict[str, Any] = {"component_id": "cmp_1", "revision": revision, "fact_summary": {}}

@@ -220,6 +220,7 @@ from ...support.db.legacy_plans import (
 from ...support.graph.graph_turns import agent_read
 from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer, switch_datasets
 from ...support.graph.seed_resolution import KENYA
+from ...support.pipeline.version_results import version_facts, version_result
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import hold_root
 from ...support.studio.apply_unit import SPEC, Answers, usd_currency
@@ -267,19 +268,13 @@ PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv
 
 
 def _get_data_manifest(*, spec_id: str = SPEC_A) -> dict[str, Any]:
-    """A minimal valid `get_data` manifest. The hand-built workflows below
-    carry no `evidence_bindings`, so only its shape (a definition manifest and
-    the `frame_ref` beside it, which `extract_frame_ref` reads) matters."""
-    return {
-        "schema_version": 1,
-        "definition": {"schema_version": 1, "spec_id": spec_id, "identity": {}},
-        "content_version": "cv_" + "1" * 32,
-        "coverage": {"rows": 10, "dimensions": []},
-        "citation": {"text": "Test source", "sources": []},
-        "trace": {},
-        "artifacts": [],
-        "frame_ref": {"spec_id": spec_id, "content_version": "cv_" + "1" * 32},
-    }
+    """A minimal valid `get_data` version result. The hand-built workflows below
+    carry no `evidence_bindings`, so only its shape (the version and the `frame_ref`
+    beside it, which `extract_frame_ref` reads) matters."""
+    facts = version_facts(
+        dataset=spec_id, version="cv_" + "1" * 32, citation=[{"source": "Test source"}]
+    )
+    return version_result(facts)
 
 
 def _analysis_result(*, spec_id: str = "ops_" + "2" * 32) -> dict[str, Any]:
@@ -6343,11 +6338,7 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
         for n, source in ((2, "src:a"), (3, "src:b"))
     ]
     for ref, source in retrievals:
-        manifest = {
-            "citation": {"text": source, "sources": [{"ref": source, "label": source}]},
-            "trace": {"resolved_stat_vars": [{"ref": f"dcid:{source}"}]},
-        }
-        drawn.put(conversation=conversation, manifest=manifest, **ref)
+        drawn.put(conversation=conversation, manifest=_lineage_manifest(source, ref), **ref)
     # The plan's chart names the plan's terminal frame, and the platform
     # draws it from REF_A.
     for frame in (REF_A, {"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32}):
@@ -6438,7 +6429,7 @@ class _FetchingMcpExecutor:
         if tool == "get_data":
             self._provenance.put(
                 conversation=f"{PRINCIPAL}/{CONVERSATION}",
-                manifest=_lineage_manifest("src:a"),
+                manifest=_lineage_manifest("src:a", REF_A),
                 **REF_A,
             )
             return {"outcome": "ok", "frame_refs": [REF_A], "summary": "fetched"}
@@ -6447,11 +6438,12 @@ class _FetchingMcpExecutor:
         return await self._inner(tool=tool, args=args, on_progress=on_progress)
 
 
-def _lineage_manifest(source: str) -> dict[str, Any]:
-    return {
-        "citation": {"text": source, "sources": [{"ref": source, "label": source}]},
-        "trace": {"resolved_stat_vars": [{"ref": f"dcid:{source}"}]},
-    }
+def _lineage_manifest(source: str, ref: Mapping[str, str]) -> dict[str, Any]:
+    """`get_data`'s result for the version `ref` names, cited to `source`."""
+    facts = version_facts(
+        dataset=ref["spec_id"], version=ref["content_version"], citation=[{"source": source}]
+    )
+    return version_result(facts)
 
 
 # The plan frame `ScriptedSurface`'s plan hands back.
@@ -6467,7 +6459,7 @@ def _plan_lineage(provenance: ProvenanceStore) -> None:
         for n, source in ((2, "src:b"), (3, "src:c"))
     ]
     for ref, source in retrievals:
-        provenance.put(conversation=conversation, manifest=_lineage_manifest(source), **ref)
+        provenance.put(conversation=conversation, manifest=_lineage_manifest(source, ref), **ref)
     assert provenance.alias(
         conversation=conversation,
         **_PLAN_REF,
@@ -8546,11 +8538,10 @@ _DERIVED = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
                 [
                     (
                         _STORE,
-                        {
-                            "frame_ref": _STORE,
-                            "definition": {"spec_id": SPEC_A},
-                            "content_version": REF_A["content_version"],
-                        },
+                        version_result(
+                            version_facts(dataset=SPEC_A, version=REF_A["content_version"]),
+                            frame_ref=_STORE,
+                        ),
                     )
                 ],
             ),
@@ -8594,11 +8585,10 @@ _DERIVED = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
                 [
                     (
                         _STORE,
-                        {
-                            "frame_ref": _STORE,
-                            "definition": {"spec_id": SPEC_A},
-                            "content_version": REF_A["content_version"],
-                        },
+                        version_result(
+                            version_facts(dataset=SPEC_A, version=REF_A["content_version"]),
+                            frame_ref=_STORE,
+                        ),
                     )
                 ],
                 requested=REF_A,

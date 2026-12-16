@@ -37,8 +37,8 @@ from harness.turn.node import NodeCtx
 from testkit.harness.scripted_plan import (
     SCRIPTED_TOOL_SCHEMAS,
     scripted_aggregate_result,
-    scripted_version_result,
     scripted_plan,
+    scripted_version_result,
 )
 
 SCRIPTED_SPEC = "spec_" + "f" * 32

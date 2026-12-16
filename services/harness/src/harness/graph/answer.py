@@ -39,7 +39,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
 from harness.agents.host.events import StepSettled
 from harness.cards.frames.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
 from harness.pipeline.evidence.series import series_rank
-from harness.pipeline.execution.artifacts import declared_shape, read_retrieval
+from harness.pipeline.execution.artifacts import ArtifactError, declared_shape, read_retrieval
 from harness.pipeline.execution.ledger import RunLedger, store_faults
 from harness.pipeline.execution.outcomes import (
     Accepted,
@@ -552,8 +552,11 @@ def _stat_var_totals(
             if manifest is None or count is None:
                 continue
             source = workflow.source_of(retrieval_id)
+            family = _family_name(manifest, source)
+            if not family:
+                continue
             sentence = _total_sentence(
-                _family_name(manifest, source),
+                family,
                 count,
                 set_by=_reading_set_by(
                     source, requirements.get(requirement_ids[retrieval_id]), decisions
@@ -1450,13 +1453,18 @@ def _unmatched_key_sentence(
 
 def _family_name(manifest: Mapping[str, Any], source: SelectedSource | None) -> str:
     """The name narration gives a summed family: the name apis gave the
-    family (`summed_stat_var_label`), else the name of its source."""
+    family (`summed_stat_var_label`), else the name of its source, else the sources
+    its version cites (`Retrieved.citation_text`); empty for a stored body that is not
+    a version result."""
     label = manifest.get("summed_stat_var_label")
     if isinstance(label, str) and label:
         return label
     if source is not None and source.provenance_label:
         return source.provenance_label
-    return read_retrieval(manifest).citation_text
+    try:
+        return read_retrieval(manifest).citation_text
+    except ArtifactError:
+        return ""
 
 
 def _totals_across_recipients(
@@ -1474,15 +1482,19 @@ def _totals_across_recipients(
     recipient axis (its declared `role_keys`, each placed on its axis by the
     version's dimensions) that the answer does not keep, and the
     source resolves no recipient, so the frame held every recipient the
-    source reports. `None` when it keeps them, and when either frame's role
-    keys are unknown.
+    source reports. `None` when it keeps them, when either frame's role keys are
+    unknown, and for a stored body that is not a version result.
     """
     _rows, role_keys, _stat_var_count = declared_shape(manifest)
     if role_keys is None or answer_role_keys is None:
         return None
     if source is not None and any(entity.role == _RECIPIENT_AXIS for entity in source.entities):
         return None
-    for dimension in read_retrieval(manifest).version.dimensions:
+    try:
+        dimensions = read_retrieval(manifest).version.dimensions
+    except ArtifactError:
+        return None
+    for dimension in dimensions:
         if dimension.axis != _RECIPIENT_AXIS or dimension.name not in role_keys:
             continue
         answer = reads(dimension.name)

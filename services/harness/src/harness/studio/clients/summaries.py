@@ -32,6 +32,7 @@ from harness.pipeline.contracts import (
     float_or_none,
     harness_refusal,
 )
+from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
 from harness.studio.clients.resolver import (
     LICENCE_NOT_STATED,
     UNKNOWN_SOURCE,
@@ -294,19 +295,23 @@ def _first_line(text: str, *, limit: int = 160) -> str | None:
     return line if len(line) <= limit else line[: limit - 1] + "\u2026"
 
 
-def manifest_summary(manifest: dict[str, Any]) -> str | None:
+def retrieval_summary(structured_content: Mapping[str, Any]) -> str | None:
     """A one-line human result for the Activity feed ("64 observations,
-    1960\u20132023 \u00b7 WorldDevelopmentIndicators"), read off the wire
-    manifest's coverage, series count and citation, with no model involved."""
-    coverage = manifest.get("coverage") or {}
-    window = coverage.get("window") or {}
-    start, end = window.get("start_year"), window.get("end_year")
-    citation = manifest.get("citation")
-    citation_text = citation.get("text") if isinstance(citation, dict) else citation
-    series_count = manifest.get("series_count")
+    1960\u20132023 \u00b7 World Development Indicators"), read off the version a
+    `get_data` result read: its coverage's rows and years, its cited sources
+    (`Retrieved.citation_text`) and its series count, with no model involved. `None`
+    for a body that is not a version result, or a version that states none of them."""
+    try:
+        retrieved = parse_retrieved(structured_content)
+    except RetrievedError:
+        return None
+    coverage = retrieved.version.coverage
+    start, end = coverage.start, coverage.end
+    citation_text = retrieved.citation_text
+    series_count = retrieved.version.series_total
 
     extent = []
-    if rows := coverage.get("rows"):
+    if rows := coverage.rows:
         extent.append(f"{rows} observations")
     if start is not None and end is not None:
         extent.append(str(start) if start == end else f"{start}\u2013{end}")
