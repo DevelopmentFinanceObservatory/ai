@@ -34,7 +34,7 @@ import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
@@ -146,7 +146,7 @@ from testkit.harness.turn_driver import SegmentRun, TurnDriver, numbered_call_id
 from ...support.agents.planner_entry import base_program
 from ...support.agents.planner_host import node_ctx, served_planner
 from ...support.agents.planner_host import plan_call as minimal_plan
-from ...support.agents.route5_wholes import Route5Wholes, described
+from ...support.agents.route5_wholes import Route5Wholes, definition_of, described
 from ...support.agents.session_events import one_answer, turn_pause, user_answer
 from ...support.graph.graph_turns import given, opening_graph
 from ...support.graph.orchestrate_ask import (
@@ -1906,26 +1906,40 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
         }
     )
     ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [reading.model_dump(mode="json")]
-    answered = {"parts": [{"status": "definite", "spec": inclusive}]}
+    # dfo-apis holds the bilateral dataset, whose part lists the inclusive provider with
+    # its ready edit, and the inclusive dataset that edit stores.
+    held = StubDataset(part=described(bilateral), definition=definition_of(bilateral))
+    edit = {"base": pin, "options": ["provider:inclusive"]}
+    # The mint adds the lines of the two StatVars it serves (`sums_components`).
+    inclusive_part = {**described(inclusive), "warnings": [{"code": "sums_components"}]}
+    switched = StubDataset(
+        part=inclusive_part, definition=definition_of(inclusive), made_by=(edit,)
+    )
+    search = SearchStub(
+        [held, switched],
+        edits=_windowed_copies({switched.id: switched}),
+        imports={pin: held},
+    )
     planner = _TranslatingPlanner(
         [],
         schemas=real_schemas,
         responses={
             "resolve_definition": ToolCallResult(
-                is_error=False, meta={SEARCH_ENVELOPE_META_KEY: answered}
+                is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [held.part]}}
             )
         },
     )
     (row,) = [d for d in plan.decisions if d.scope is not None and d.scope.axis == "provider"]
 
-    await switch_module._switched_plan(
-        ctx,
-        plan,
-        choice_id=choice_id(plan, row),
-        option_id="provider:inclusive",
-        planner=cast(Any, planner),
-        surface=planner.surface,
-    )
+    async with serving_apis(search):
+        await switch_module._switched_plan(
+            ctx,
+            plan,
+            choice_id=choice_id(plan, row),
+            option_id="provider:inclusive",
+            planner=cast(Any, planner),
+            surface=planner.surface,
+        )
     return _ProviderSwitched(ctx, inclusive)
 
 
@@ -1995,7 +2009,8 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
 
     (body,) = posted
     provider = [e for e in body["input"].get("carried_entries", []) if e["axis"] == "provider"]
-    base = inclusive["resolved"]["scope_choices"]["id"]
+    # A `/v2` part's choice ids name the dataset it describes: the one the switch stored.
+    base = inclusive["spec_id"]
     assert provider == [
         {
             "axis": "provider",

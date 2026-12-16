@@ -86,6 +86,7 @@ from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from evals.planner_entry.entry import (
     RecordedSurface,
     TranslationCalls,
+    apis_installed,
     eval_module,
     first_year_gaps,
     no_anchor_read,
@@ -388,7 +389,7 @@ async def accepted_run(
     blocks = current_earlier_blocks.set(conversation.earlier_blocks)
     words = current_user_message.set(task.question if task.user_message_searched else None)
     try:
-        async with limit, surface.apis():
+        async with limit, apis_installed(surface):
             with resolving_once(state):
                 await proposals()
     except Exception as exc:

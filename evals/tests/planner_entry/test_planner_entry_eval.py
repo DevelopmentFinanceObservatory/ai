@@ -26,6 +26,7 @@ from types import SimpleNamespace
 from typing import Any, get_args
 
 import pytest
+from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from evals.planner_entry import (
     decide,
@@ -44,6 +45,7 @@ from evals.planner_entry import (
 from evals.planner_entry import record as recorder
 from evals.planner_entry import recordings as recordings_
 from evals.planner_entry.recordings import CASES_DIR, EVAL_DIR
+from evals.planner_entry.replay_drafts import UNTRANSLATED
 from google.genai import Client, types
 from harness.agents.planner import carried
 from harness.agents.planner import run as minimal_agent
@@ -739,6 +741,45 @@ async def _served(
         settings=run_types.EntrySettings(client=model.client, timeout_s=timeout_s),
     )
     return _entry_record(task, found), model
+
+
+async def test_an_entry_over_a_recorded_surface_serves_its_dfo_apis_exchanges() -> None:
+    """The dfo-apis client installed during the entry answers from the recording's
+    dfo-apis exchanges, and the client installed before the entry stands after it."""
+    entry.quiet_logs()
+    task = _task("series-gdp-ghana")
+    recording = recordings_.load_recording(task.recording_id)
+    whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "origin"}}
+    minted = {"id": "spec_" + "b" * 32, "kind": "base", "whole": {"axis": "origin"}}
+    held = {
+        **recording,
+        "tools": {
+            **recording["tools"],
+            entry.apis_key("POST", "/v2/datasets", whole): {"status": 201, "body": minted},
+        },
+    }
+    surface = entry.recorded_surface(held, schemas=await validate.tool_schemas())
+    served: list[Any] = []
+
+    async def translate(call: Any) -> dict[str, object]:
+        del call
+        client = record_lookup_client()
+        assert client is not None
+        served.append(await client.post_dataset_whole(base=whole["base"], whole=whole["whole"]))
+        return dict(UNTRANSLATED)
+
+    model = validate.ScriptedModel([[("plan", await _program(task))]])
+    await minimal_entry.minimal_entry(
+        task,
+        held,
+        surface,
+        settings=run_types.EntrySettings(client=model.client, timeout_s=60.0),
+        translate=translate,
+    )
+
+    assert served == [minted]
+    assert surface.tools.misses == []
+    assert record_lookup_client() is None
 
 
 # The stalled case waits out a one-second run limit. The scripted cases finish in a tenth
