@@ -31,6 +31,7 @@ from harness.cards.units import card as card_unit
 from harness.cards.units import changes, moves, place_options
 from harness.cards.units.card import unit_card
 from harness.cards.units.moves import retitled
+from harness.db import version_1
 from harness.pipeline.surface.retrieved import Retrieved
 from harness.plan.search.answer import spec_block_view
 from harness.plan.state.plan_slots import dataset_window
@@ -1496,8 +1497,9 @@ _PLAN_SUM_CARD = json.loads(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="stored card lineage: the recorded lineage holds a v1 get_data manifest, which "
-    "the unit card reads as no version result",
+    reason="summed frame recipe: the recorded derived manifest's root names the version 1 "
+    "pair its retrieval was served under, which a converted lineage serves under the /v2 "
+    "dataset; sums on /v2 are a route 5 derive, not yet built",
 )
 async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     monkeypatch: pytest.MonkeyPatch,
@@ -1512,7 +1514,16 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     recorded = _PLAN_SUM_CARD
     manifest = recorded["derived_manifest"]
     (root,) = manifest["recipe"]["roots"]
-    (member,) = lineage_from_json(recorded["lineage"])
+    (stored,) = lineage_from_json(recorded["lineage"])
+    # The lineage as a load converts it: its dataset imported to a `/v2` dataset.
+    imported = "spec_" + "9" * 32
+    member = ProvenanceInput(
+        imported,
+        stored.content_version,
+        version_1.version_result(
+            stored.manifest, dataset_id=imported, aliases={str(stored.spec_id): imported}
+        ),
+    )
     assert (member.spec_id, member.content_version) != tuple(root["frame"].values())
     assert member.served_ref == root["dataset"]
     ops = (manifest["spec_id"], manifest["content_version"])

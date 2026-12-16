@@ -12,8 +12,9 @@ retrieval reads it through `parse_retrieved`:
 - the date the data was retrieved is `version.built_at`;
 - the citation is `version.citation`, and the sources behind it are `version.trace.sources`.
 
-A body of any other shape, such as a v1 mint manifest stored with an older card, is not a
-`Retrieved`, and `parse_retrieved` refuses it.
+A body of any other shape is not a `Retrieved`, and `parse_retrieved` refuses it. A card's
+stored lineage holds version results once its conversation loads: the load converts each
+version 1 mint manifest it stored (`harness.turn.conversation.store.convert`).
 """
 
 from __future__ import annotations

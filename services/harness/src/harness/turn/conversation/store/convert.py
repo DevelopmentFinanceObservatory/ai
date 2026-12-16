@@ -17,6 +17,13 @@ version 1 id, as a value or a map key, becomes the `/v2` id. Free text keeps the
 it names. The conversation records `aliases`, each version 1 id to its `/v2` id, and
 its stamp (`KEY_CONVERTED`), so a second run changes nothing.
 
+Each card's stored lineage (`conversation_card_lineage`) moves too: a member holding a
+version 1 `get_data` manifest holds instead the version result a `get_data` call on
+the `/v2` dataset it was imported to returns (`harness.db.version_1.version_result`),
+so every reader of a lineage reads a version result
+(`harness.pipeline.surface.retrieved.Retrieved`). A lineage holding a member that
+cannot move, its dataset refused say, is deleted (`_Moves.lineage`).
+
 A dataset dfo-apis refuses to import (`harness.plan.search.dataset_definition.importer_refused`)
 leaves history only: its blocks and identities are dropped, and each turn's reading of
 it becomes a history stub (`HISTORY_STUBS_KEY`: its sentence, its version 1 id and the
@@ -60,6 +67,7 @@ from harness.db.price_key_rewrite import (
     StoredValues,
     collect,
 )
+from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import import_definition
 from harness.plan.search.dataset_edit import (
@@ -125,7 +133,12 @@ async def converted(values: StoredValues) -> Conversion:
     if values.turn_state.get(KEY_CONVERTED) is True:
         return Conversion(ConversionOutcome.STAMPED, values)
     identities = version_1_identities(
-        [values.turn_state, *values.turns, *values.components.values()]
+        [
+            values.turn_state,
+            *values.turns,
+            *values.components.values(),
+            *values.lineages.values(),
+        ]
     )
     asked = list(identities)
     answers = await asyncio.gather(*(_import(one, identities[one]) for one in asked))
@@ -158,6 +171,11 @@ async def converted(values: StoredValues) -> Conversion:
             turns=tuple(moves.record(record) for record in held.turns),
             components={key: moves.value(entry) for key, entry in held.components.items()},
             open_turn=held.open_turn,
+            lineages={
+                key: moved
+                for key, entry in held.lineages.items()
+                if (moved := moves.lineage(entry)) is not None
+            },
         ),
         aliases,
         refused,
@@ -261,6 +279,7 @@ def _abandoned(values: StoredValues) -> StoredValues:
         turns=(*values.turns, record),
         components=values.components,
         open_turn=values.open_turn,
+        lineages=values.lineages,
     )
 
 
@@ -368,6 +387,75 @@ class _Moves:
                 member, key if key in self.imported else None, history=history
             )
         return out
+
+    def lineage(self, entry: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        """A card's stored lineage (`StoredValues.lineages`) with each version 1 member
+        moved to the `/v2` dataset its manifest's dataset was imported to: the member's
+        frame datasets aliased, and its manifest the version result a `get_data` call
+        on that dataset returns (`version_1.version_result`). `entry` itself when it
+        holds no version 1 member.
+
+        `None`, which deletes the row, when a member is neither a version result nor
+        a version 1 manifest that converts: its dataset refused or never imported, or
+        its manifest missing a fact a version result needs. The card keeps its place
+        on the canvas, and an edit of it, which finds no lineage, is withheld
+        `provenance_unavailable` (`harness.studio.clients.executor.McpExecutor`); the
+        row's before-image is kept (`harness.db.price_key_rewrite`)."""
+        members = entry.get("members")
+        if not isinstance(members, list):
+            return None
+        manifests = [
+            member.get("manifest") if isinstance(member, Mapping) else None for member in members
+        ]
+        if not any(version_1.is_manifest(manifest) for manifest in manifests):
+            return entry
+        moved = [self._member(member) for member in members]
+        if any(member is None for member in moved):
+            return None
+        return {
+            "spec_id": self._alias(entry.get("spec_id")),
+            "requested_spec_id": self._alias(entry.get("requested_spec_id")),
+            "members": moved,
+        }
+
+    def _member(self, member: object) -> dict[str, Any] | None:
+        """A lineage member moved (`lineage`), `None` where it cannot be."""
+        if not isinstance(member, Mapping) or not isinstance(member.get("manifest"), Mapping):
+            return None
+        manifest = member["manifest"]
+        if version_1.is_manifest(manifest):
+            imported = self.imported.get(version_1.manifest_spec_id(manifest) or "")
+            if imported is None:
+                return None
+            try:
+                manifest = version_1.version_result(
+                    manifest, dataset_id=imported.dataset_id, aliases=self.aliases
+                )
+            except ValueError:
+                logger.warning(
+                    "a stored lineage manifest of %s does not convert",
+                    version_1.manifest_spec_id(member["manifest"]),
+                    exc_info=True,
+                )
+                return None
+        try:
+            parse_retrieved(manifest)
+        except RetrievedError:
+            return None
+        return {
+            **member,
+            "spec_id": self._alias(member.get("spec_id")),
+            "manifest": dict(manifest),
+            **(
+                {"requested_spec_id": self._alias(member["requested_spec_id"])}
+                if member.get("requested_spec_id") is not None
+                else {}
+            ),
+        }
+
+    def _alias(self, spec_id: object) -> object:
+        """`spec_id` moved to its `/v2` dataset where it names an imported one."""
+        return self.aliases.get(spec_id, spec_id) if isinstance(spec_id, str) else spec_id
 
     def _names_refused(self, value: object) -> bool:
         """Whether `value` is a refused dataset's id, or a map naming one as its

@@ -11,18 +11,22 @@ which folds the version results of a lineage into the one dict the wire shapes r
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+import pytest
 from harness.cards.frames.provenance import (
     _MAX_CONVERSATIONS,
     _MAX_MANIFESTS_PER_CONVERSATION,
+    Lineage,
     ProvenanceInput,
     ProvenanceStore,
     lineage_retrieval_date,
     merged_manifest,
 )
+from harness.pipeline.surface.retrieved import RetrievedError
 
 from ...support.pipeline.version_results import BUILT_AT, version_facts, version_result
 
@@ -458,16 +462,25 @@ def test_merging_leaves_an_end_year_out_when_any_input_lacks_one() -> None:
     assert "coverage" not in merged_manifest((known, unknown))
 
 
-def test_a_stored_body_that_is_not_a_version_result_states_nothing() -> None:
-    """A card stored before its retrievals were read as versions keeps a v1 manifest."""
+@pytest.mark.parametrize(
+    "read",
+    [
+        merged_manifest,
+        lineage_retrieval_date,
+        lambda lineage: lineage[1].served_ref,
+    ],
+    ids=["merged", "retrieval-date", "served-ref"],
+)
+def test_a_stored_body_that_is_not_a_version_result_is_refused(
+    read: Callable[[Lineage], object],
+) -> None:
+    """Every stored lineage holds version results once its conversation loads, so a
+    reader meeting any other body raises."""
     known = _stated(_SPEC_A, source="A")
     stored = ProvenanceInput(_SPEC_B, "v1", {"citation": {"text": "B", "sources": []}})
 
-    merged = merged_manifest((known, stored))
-
-    assert merged["citation"]["text"] == "A"
-    assert "coverage" not in merged
-    assert lineage_retrieval_date((known, stored)) is None
+    with pytest.raises(RetrievedError):
+        read((known, stored))
 
 
 def test_the_retrieval_date_is_the_oldest_versions_build_date() -> None:

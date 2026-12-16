@@ -32,7 +32,7 @@ from harness.pipeline.contracts import (
     float_or_none,
     harness_refusal,
 )
-from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
+from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.studio.clients.resolver import (
     LICENCE_NOT_STATED,
     UNKNOWN_SOURCE,
@@ -300,11 +300,12 @@ def retrieval_summary(structured_content: Mapping[str, Any]) -> str | None:
     1960\u20132023 \u00b7 World Development Indicators"), read off the version a
     `get_data` result read: its coverage's rows and years, its cited sources
     (`Retrieved.citation_text`) and its series count, with no model involved. `None`
-    for a body that is not a version result, or a version that states none of them."""
-    try:
-        retrieved = parse_retrieved(structured_content)
-    except RetrievedError:
-        return None
+    for a version that states none of them.
+
+    Raises:
+        RetrievedError: If `structured_content` is not a version result.
+    """
+    retrieved = parse_retrieved(structured_content)
     coverage = retrieved.version.coverage
     start, end = coverage.start, coverage.end
     citation_text = retrieved.citation_text
@@ -580,9 +581,7 @@ def wire_provenance(
     A frame resting on one retrieval lists itself as the one input. A frame
     resting on several lists itself first, then each retrieval it rests on.
     `last_refreshed` is the date the retrievals' data was retrieved, the oldest
-    version's `built_at` (`lineage_retrieval_date`). One retrieval whose lineage
-    states none gets today's date; several get `""` when any states none, as
-    `data_through` is `""` when the end year is missing.
+    version's `built_at` (`lineage_retrieval_date`).
 
     `sources` and `citation` are the cited sources and citation text of the versions
     the lineage read (`merged_manifest`). Each source's `licence` is the licence its
@@ -603,6 +602,9 @@ def wire_provenance(
     `warnings` are the retrievals' (`manifest`'s), then each warning of
     `frame_warnings`, the derived frame's own, whose code they do not hold
     (`_wire_warnings`).
+
+    Raises:
+        RetrievedError: If a member's manifest is not a version result.
     """
     now = datetime.now(UTC)
     served = {(member.spec_id, member.content_version): member.served_ref for member in lineage}
@@ -618,13 +620,7 @@ def wire_provenance(
                 inputs.append(member_ref)
     citation = manifest.get("citation") or {}
     held = _held_periods(lineage, drawn=drawn or {})
-    retrieved_on = lineage_retrieval_date(lineage)
-    if retrieved_on is not None:
-        last_refreshed = retrieved_on.isoformat()
-    elif len(lineage) > 1:
-        last_refreshed = ""
-    else:
-        last_refreshed = now.isoformat().split("T", maxsplit=1)[0]
+    last_refreshed = lineage_retrieval_date(lineage).isoformat()
     return {
         "inputs": inputs,
         "sources": [

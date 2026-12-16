@@ -17,6 +17,7 @@ terminal is the retrieval itself.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -25,7 +26,7 @@ from typing import Any
 
 import pytest
 from common.materialisation.frame_name import frame_ref_for
-from harness.cards.frames.provenance import ProvenanceInput, ProvenanceStore, merged_manifest
+from harness.cards.frames.provenance import ProvenanceInput, ProvenanceStore
 from harness.graph import answer as answer_module
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
 from harness.pipeline.compilation.compile import compile_plan
@@ -466,25 +467,6 @@ async def test_a_card_counts_the_stat_vars_of_the_frame_it_draws_from(
     assert over_retrieval is not None
     assert over_aggregate["fact_summary"]["attribution"]["indicator_count"] == 3
     assert over_retrieval["fact_summary"]["attribution"]["indicator_count"] == 3
-
-
-def test_a_single_retrieval_stored_before_version_results_reads_as_refreshed_today() -> None:
-    """A card stored before its retrievals were read as versions keeps a v1 manifest,
-    which states no build date: a frame resting on that one retrieval reads
-    `last_refreshed` as today's date."""
-    stored = {"citation": {"text": "T", "sources": []}, "artifacts": []}
-    frame_ref = {"spec_id": "spec_a", "content_version": "v1"}
-    lineage = (ProvenanceInput("spec_a", "v1", stored),)
-
-    provenance = wire_provenance(
-        frame_ref=frame_ref,
-        lineage=lineage,
-        manifest=merged_manifest(lineage),
-        platform_facts={},
-    )
-
-    assert provenance["freshness"]["last_refreshed"] == _today_utc()
-    assert provenance["citation"] == "unknown"
 
 
 # ---------------------------------------------------------------------------
@@ -1222,6 +1204,18 @@ async def test_a_calls_progress_reaches_the_callback_through_the_recording_surfa
     assert reports == [report]
 
 
+def _held_member(spec_id: str, content_version: str, stated: dict[str, Any]) -> ProvenanceInput:
+    """A retrieval held under `spec_id` and `content_version`, read as a version of a
+    dataset of its own, whose version result also states `stated`: the citation,
+    window and held-back runs the wire provenance below reads off a member's
+    manifest."""
+    facts = version_facts(
+        dataset="spec_" + hashlib.md5(spec_id.encode()).hexdigest(),
+        version="cv_" + hashlib.md5(content_version.encode()).hexdigest(),
+    )
+    return ProvenanceInput(spec_id, content_version, {**version_result(facts), **stated})
+
+
 @pytest.mark.parametrize(
     ("stated", "wire"),
     [
@@ -1237,7 +1231,7 @@ def test_a_sources_licence_is_what_the_citation_states_when_it_states_one(
 ) -> None:
     manifest = {"citation": {"text": "T", "sources": [{"ref": "a", "label": "A", **stated}]}}
     frame_ref = {"spec_id": "spec_a", "content_version": "v1"}
-    lineage = (ProvenanceInput("spec_a", "v1", manifest),)
+    lineage = (_held_member("spec_a", "v1", manifest),)
 
     provenance = wire_provenance(
         frame_ref=frame_ref, lineage=lineage, manifest=manifest, platform_facts={}
@@ -1268,7 +1262,7 @@ def test_the_wire_freshness_states_the_partial_period_the_card_states(
 ) -> None:
     assert envelope_partial_period(envelope) is partial
     manifest = {"citation": {"text": "T", "sources": [{"ref": "a", "label": "A"}]}}
-    lineage = (ProvenanceInput("spec_a", "v1", manifest),)
+    lineage = (_held_member("spec_a", "v1", manifest),)
 
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
@@ -1300,7 +1294,7 @@ def _served_run(kind: str, start: int, end: int, **extra: Any) -> dict[str, Any]
 
 
 def _freshness_of(manifest: dict[str, Any], *, partial_period: bool = False) -> Freshness:
-    lineage = (ProvenanceInput("spec_a", "v1", manifest),)
+    lineage = (_held_member("spec_a", "v1", manifest),)
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
@@ -1420,7 +1414,7 @@ def _window_of(lineage: tuple[ProvenanceInput, ...]) -> dict[str, Any]:
 
 def test_a_card_over_two_retrievals_labels_the_held_periods_of_both() -> None:
     def member(spec_id: str, ref: str, label: str, **extra: Any) -> ProvenanceInput:
-        return ProvenanceInput(
+        return _held_member(
             spec_id,
             "v1",
             {
@@ -1504,7 +1498,7 @@ def test_a_served_projected_run_ends_at_the_newest_projected_year_each_frame_hol
         "status": "projected",
         "partial_period": "2026",
     }
-    ids = ProvenanceInput(
+    ids = _held_member(
         "spec_ids",
         "v1",
         {
@@ -1525,7 +1519,7 @@ def test_a_served_projected_run_ends_at_the_newest_projected_year_each_frame_hol
             "incomplete_after": [projected],
         },
     )
-    crs = ProvenanceInput(
+    crs = _held_member(
         "spec_crs",
         "v1",
         {
@@ -1600,7 +1594,7 @@ def test_served_periods_describe_the_periods_the_card_draws(
             {"source": "dfo/crs", "status": "projected", "partial_period": "2026"},
         ],
     }
-    lineage = (ProvenanceInput("spec_a", "v1", manifest),)
+    lineage = (_held_member("spec_a", "v1", manifest),)
 
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
@@ -1640,7 +1634,7 @@ def test_a_run_left_out_is_listed_only_where_the_drawn_years_run_on_into_it(
             ],
         },
     }
-    lineage = (ProvenanceInput("spec_a", "v1", manifest),)
+    lineage = (_held_member("spec_a", "v1", manifest),)
 
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
@@ -1660,7 +1654,7 @@ def test_a_card_over_two_retrievals_lists_each_held_period_once() -> None:
     """Two retrievals serving CRS's partial 2025 give one row, and one that
     left it out adds none, since a run is one per kind and source."""
     citation = {"text": "CRS", "sources": [{"ref": "dfo/crs", "label": "CRS"}]}
-    drew = ProvenanceInput(
+    drew = _held_member(
         "spec_a",
         "v1",
         {
@@ -1680,7 +1674,7 @@ def test_a_card_over_two_retrievals_lists_each_held_period_once() -> None:
             ],
         },
     )
-    also_drew = ProvenanceInput(
+    also_drew = _held_member(
         "spec_b",
         "v1",
         {
@@ -1688,7 +1682,7 @@ def test_a_card_over_two_retrievals_lists_each_held_period_once() -> None:
             "incomplete_after": [{**drew.manifest["incomplete_after"][0], "stat_vars": ["dcid:B"]}],
         },
     )
-    left_out = ProvenanceInput(
+    left_out = _held_member(
         "spec_c",
         "v1",
         {
