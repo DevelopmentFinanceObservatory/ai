@@ -43,7 +43,6 @@ from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.frames import PlanStepRef, frame_id_for, plan_step_ref, register_frames
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_ALIGNED_SERVED_SLOT,
     ORCHESTRATOR_AMENDMENTS_SLOT,
     ORCHESTRATOR_CALLS_SLOT,
     ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT,
@@ -903,22 +902,20 @@ def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:
     """How each compile `state` holds counts the inputs alignment moved onto
     it, by the compile's spec_id (`harness.cards.records.text.aligned_basis`): read
     off the compile's block (`AlignedPin.block`) under the words of the
-    newest reading of the pin it was compiled from, with how the plan's
-    retrieval of it was served (`ORCHESTRATOR_ALIGNED_SERVED_KEY`). A declared
+    newest reading of the pin it was compiled from. A declared
     whole (`AlignedPin.whole_axis`) is no reading of its part's words and is
     read under none. A compile whose block is missing or has no scope choices
     has no basis."""
     words = {
         reading.get("spec_id"): reading.get("text") for reading in conversation_readings(state)
     }
-    served = ORCHESTRATOR_ALIGNED_SERVED_SLOT.read(state)
     bases: dict[str, AlignedBasis] = {}
     for pin in aligned_pins(state):
         block = pin.block
         if block is None or pin.spec_id in bases:
             continue
         stated = None if pin.whole_axis is not None else words.get(pin.origin)
-        basis = aligned_basis(block, words=stated, served=served.get(pin.spec_id))
+        basis = aligned_basis(block, words=stated)
         if basis is not None:
             bases[pin.spec_id] = basis
     return bases

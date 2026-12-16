@@ -32,9 +32,7 @@ from harness.plan.state.slot import Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
 from harness.tools.budgets import (
-    held_entry,
     licensed_window,
-    period_note_entry,
     spend,
     stated_frames,
     within,
@@ -152,12 +150,11 @@ class _Fetched:
     `result`; `series`, the spec_id `get_data` was called with where a price
     default served the part through one, every mention of which the result
     names as the part (`_named_as`); and whether the result is added to the
-    part's readings (`attach`, `_attach_fetch`), with `served` and `args`."""
+    part's readings (`attach`, `_attach_fetch`), with `args`."""
 
     result: dict[str, Any]
     series: str | None = None
     attach: bool = True
-    served: Mapping[str, Any] | None = None
     args: Mapping[str, Any] | None = None
 
 
@@ -211,11 +208,12 @@ def _history_only_refusal(exc: HistoryOnlyError) -> dict[str, Any]:
 
 def _empty_outcome(data: dict[str, Any]) -> dict[str, Any]:
     """`data`, a `get_data` outcome that served no observations, as the refusal `fetch`
-    gives for it, with apis' own `empty_result` warning when it sent one."""
+    gives for it, with the `detail` of the version's own `empty_result` warning when it
+    states one."""
     warning = next(
         (w for w in data.get("warnings") or [] if w.get("code") == HarnessCode.EMPTY_RESULT), {}
     )
-    said = f" ({warning['message']})" if warning.get("message") else ""
+    said = f" ({warning['detail']})" if warning.get("detail") else ""
     message = (
         f"This data holds no observations for the places and period asked{said}. Fetching it "
         "again unchanged returns nothing: change the places or period, or answer without it."
@@ -230,13 +228,10 @@ def _attach_fetch(
     call: OrchestratorCall,
     result: dict[str, Any],
     *,
-    served: Mapping[str, Any] | None = None,
     args: Mapping[str, Any] | None = None,
 ) -> None:
-    """Add a `fetch` result to every stored search reading of its spec_id,
-    with `served`, how `get_data` says the frame was counted
-    (`harness.plan.search.scope_choices.served_facts`), when it said, and `args`, the
-    call's arguments that shape its frame (`FetchReading.args`).
+    """Add a `fetch` result to every stored search reading of its spec_id, with
+    `args`, the call's arguments that shape its frame (`FetchReading.args`).
 
     A spec_id that no reading of this turn holds as its own, but one offered
     as a candidate or as another count (`SearchReading.alternatives`), first
@@ -291,9 +286,7 @@ def _attach_fetch(
         state,
         [
             (
-                reading.with_fetch(result, served=served, args=args)
-                if reading.spec_id == spec_id
-                else reading
+                reading.with_fetch(result, args=args) if reading.spec_id == spec_id else reading
             ).model_dump(mode="json")
             for reading in searches
         ],
@@ -406,9 +399,8 @@ def _fetch_key(args: Mapping[str, Any], *, definition: Mapping[str, Any] | None)
 
 def build_fetch(ctx: ToolContext) -> FunctionType:
     """The orchestrator's `fetch` tool over `ctx`."""
-    executor, surface, definition_surface, stated_scope, deciding = (
+    executor, definition_surface, stated_scope, deciding = (
         ctx.executor,
-        ctx.surface,
         ctx.definition_surface,
         ctx.stated_scope,
         ctx.deciding,
@@ -511,14 +503,12 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 else {
                     "spec_id": spec_id,
                     "summary": earlier["summary"],
-                    **period_note_entry(earlier),
-                    **({"held": earlier["held"]} if earlier.get("held") else {}),
                     "frames": [{"frame": f, "view": frames[f]["view"]} for f in earlier["frames"]],
                     "same_data_as": earlier["spec_id"],
                     **window_note,
                 }
             )
-            return _Fetched(found, served=earlier.get("served"), args=shaped)
+            return _Fetched(found, args=shaped)
 
         # The part keeps its name in the result and on its reading. Its data
         # is read through the price gate, which reads the decision on its
@@ -645,8 +635,6 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         found: dict[str, Any] = {
             "spec_id": spec_id,
             "summary": data.get("summary"),
-            **period_note_entry(data),
-            **held_entry(surface, data),
             "frames": register_frames(call.state, described, fetch_args=args),
             **window_note,
             **served_entry,
@@ -658,13 +646,10 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             fetches[key] = {
                 "spec_id": spec_id,
                 "summary": found["summary"],
-                **period_note_entry(found),
-                **({"held": found["held"]} if found.get("held") else {}),
                 "frames": [entry["frame"] for entry in found["frames"]],
-                **({"served": data["served"]} if data.get("served") else {}),
             }
             _FETCHES_SLOT.write(call.state, fetches)
-        return _Fetched(found, series=named, served=data.get("served"), args=shaped)
+        return _Fetched(found, series=named, args=shaped)
 
     async def fetch(
         spec_id: str,
@@ -713,7 +698,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             else fetched.result
         )
         if fetched.attach:
-            _attach_fetch(call, result, served=fetched.served, args=fetched.args)
+            _attach_fetch(call, result, args=fetched.args)
         return result
 
     return fetch

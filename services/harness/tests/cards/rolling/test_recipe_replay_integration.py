@@ -4,10 +4,10 @@ dataset version is replayed after the dataset moves.
 `get_data`, `filter`, `growth` and `resolve_anchor` run on data-mcp and
 analysis-mcp in process, as in `test_executor_integration.py`, and the
 verbs compute on dfo-apis' analysis runner, replayed from its recorded answers
-(`conftest.runner`), which stores each frame with its recipe. The replay mints
-its root through data-mcp's `read_recorded_root`, whose upstream is a canned
-apis mint with the artifact fetch patched at the function nothing threads a
-transport into, and reads recipes and replay keys from a fake apis that defers
+(`conftest.runner`), which stores each frame with its recipe. The replay reads
+its root through data-mcp's `read_recorded_root`, whose upstream is dfo-apis'
+`/v2` version routes canned, with the signed storage GET served by
+`version_path.storage_transport`, and reads recipes and replay keys from a fake apis that defers
 to the runner for the frames it stored, so no socket opens.
 """
 
@@ -27,7 +27,6 @@ from common.service.call_limit import CallDeadline
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.frames import register
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
 from harness.agents.host.surface import child_executor
@@ -69,7 +68,7 @@ async def _reset_data_mcp_client() -> AsyncIterator[None]:
 
 
 class Services:
-    """The real services' tools, the canned upstream, and the apis service's publish door."""
+    """The real services' tools, the canned version routes, and the apis service's publish door."""
 
     def __init__(self, surface: ParentSurface, upstream: Upstream, runner: Any) -> None:
         self.surface = surface
@@ -122,8 +121,7 @@ async def services(
     runner: Any,
     pg_database_url: str,
 ) -> AsyncIterator[Services]:
-    upstream = Upstream()
-    monkeypatch.setattr(register, "fetch_artifact_bytes", upstream.fetch)
+    upstream = Upstream(monkeypatch)
     client_holder.set_client(data_mcp_client(upstream.handler))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
     async with running_lifespan(app):
@@ -144,9 +142,10 @@ def definitions() -> Iterator[InMemoryDefinitionStore]:
 async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
     services: Services, definitions: InMemoryDefinitionStore, flow: bool
 ) -> None:
-    """The replay mints its root with the options the runner recorded, so its recipe
-    keeps the stored normal form. With `SPEC` stored as a flow dataset, a root the
-    runner recorded with no columns is minted with none."""
+    """The replay reads its root as the runner recorded it, so its recipe keeps the
+    stored normal form. With `SPEC` stored as a flow dataset, a root the runner recorded
+    with no columns is read without the places' types: its version's CSV file is never
+    read."""
     root = (await services.call("data-mcp", "get_data", {"spec_id": SPEC}))["frame_ref"]
     kept = await services.call(
         "analysis-mcp",
@@ -184,7 +183,7 @@ async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
     replayed = await services.replay(recipe)
 
     assert isinstance(replayed, Replayed), replayed
-    assert services.upstream.options[-1] == recorded
+    assert "csv" not in services.upstream.read
     assert replayed.frame != original
     assert replayed.recipe["normal_form_hash"] == recipe["normal_form_hash"]
     assert replayed.recipe["replay_key"] != recipe["replay_key"]
@@ -198,15 +197,15 @@ async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
     )
     assert [name for name, _ in services.verbs] == ["filter", "growth"]
 
-    mints = services.upstream.mints
+    requested = services.upstream.version_requests
     again = await services.replay(recipe)
 
     assert isinstance(again, Replayed)
     assert (again.frame, again.recipe) == (replayed.frame, replayed.recipe)
     # The verbs run again, and the runner answers them from the frames it stored.
     assert [name for name, _ in services.verbs] == ["filter", "growth"] * 2
-    # The root is minted again on every replay.
-    assert services.upstream.mints == mints + 1
+    # The root's latest version is requested again on every replay.
+    assert services.upstream.version_requests == requested + 1
 
 
 async def test_a_rolling_recipe_keeps_its_latest_year_until_half_the_series_hold_the_next(

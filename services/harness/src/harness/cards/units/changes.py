@@ -221,9 +221,8 @@ def facets_held(card: UnitCard, definition: Mapping[str, Any] | None) -> bool:
     """Whether a change's fetch of `card` binds every facet the card was drawn
     with (`bound_facets`, over `definition`, the `/v2` definition on record for its
     dataset), so a fetch over more years than the card draws elects none the card
-    does not show. A card whose dataset requests a unit, and a `continued` card,
-    whose method stays unbound, do not, and `strayed_facets` would refuse a redraw
-    the wider fetch elected another facet for."""
+    does not show. A card whose dataset requests a unit does not, and `strayed_facets`
+    would refuse a redraw the wider fetch elected another facet for."""
     return set(card.facets or {}) <= set(bound_facets(card, definition) or {})
 
 

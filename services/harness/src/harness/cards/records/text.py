@@ -491,15 +491,12 @@ class SearchReading(StrictModel):
         self,
         result: Mapping[str, Any],
         *,
-        served: Mapping[str, Any] | None = None,
         args: Mapping[str, Any] | None = None,
     ) -> SearchReading:
-        """This reading with the outcome of a `fetch` result for its spec_id,
-        and `served`, the retrieval's `harness.plan.search.scope_choices.served_facts`,
-        when the reading has scope choices. A fetch that returned data adds
-        `args`, the arguments that shaped it, to those of the reading's earlier
-        fetches (`FetchReading.args`) unless they hold the same; a refused one
-        keeps the earlier ones. Only a reading that offers chips keeps them,
+        """This reading with the outcome of a `fetch` result for its spec_id. A fetch
+        that returned data adds `args`, the arguments that shaped it, to those of the
+        reading's earlier fetches (`FetchReading.args`) unless they hold the same; a
+        refused one keeps the earlier ones. Only a reading that offers chips keeps them,
         since only its chips read them: one with scope choices, or one
         offering other counts (`alternatives`)."""
         held = self.fetch.args if self.fetch is not None else ()
@@ -515,20 +512,7 @@ class SearchReading(StrictModel):
                     else (*held, shaped)
                 ),
             )
-        reading = self.model_copy(update={"fetch": fetched})
-        return reading.with_served(served) if served is not None else reading
-
-    def with_served(self, served: Mapping[str, Any]) -> SearchReading:
-        """This reading with `served`, a retrieval's
-        `harness.plan.search.scope_choices.served_facts`, kept on its fetch. A reading
-        no `fetch` reached gains a `plan_step` one. A reading with no scope
-        choices, neither a scope record nor a `/v2` part's scope alternatives, is
-        returned as it is, since nothing reads the record without them."""
-        if self.scope is None and self.scope_options is None:
-            return self
-        fetched = self.fetch or FetchReading(plan_step=True)
-        record = ServedScope.of(served, scope=self.scope)
-        return self.model_copy(update={"fetch": fetched.model_copy(update={"served": record})})
+        return self.model_copy(update={"fetch": fetched})
 
 
 def _offers(offers: Sequence[Any] | None) -> tuple[CandidateReading, ...]:
@@ -689,15 +673,11 @@ def _measures_money(block: Mapping[str, Any]) -> bool:
     return unit is not None and read_unit_currency(unit["ref"], unit["label"]) is not None
 
 
-def aligned_basis(
-    block: Mapping[str, Any], *, words: str | None, served: Mapping[str, Any] | None
-) -> AlignedBasis | None:
+def aligned_basis(block: Mapping[str, Any], *, words: str | None) -> AlignedBasis | None:
     """How the compile `block` counts the inputs alignment moved onto it, as
     a reading of it under `words`, the stated input's, would read: its scope
     record or, for a compile holding a `/v2` part, its scope alternatives, and
-    its name (`part_name`), with `served`, the plan's retrieval of it as
-    `harness.plan.search.scope_choices.served_facts` reads it, when one was
-    recorded. `None` when the block carries neither."""
+    its name (`part_name`). `None` when the block carries neither."""
     reading = SearchReading.from_part(
         {"variable": words, "status": "definite", **reading_facts(block)}
     )
@@ -707,7 +687,6 @@ def aligned_basis(
         name=part_name(reading, block),
         scope=reading.scope,
         scope_options=reading.scope_options if reading.scope is None else None,
-        served=ServedScope.of(served, scope=reading.scope) if served is not None else None,
     )
 
 

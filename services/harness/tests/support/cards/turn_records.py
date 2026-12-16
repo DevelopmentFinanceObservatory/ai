@@ -4,14 +4,22 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from common.apis.composite import manifest_components
 from harness.cards.records.plan import PlanRecord
 from harness.cards.records.text import SearchReading
 from harness.plan.model.plan import Plan
-from harness.plan.search.scope_choices import served_facts
+from harness.plan.search.scope_choices import (
+    EntitiesBinding,
+    PartScope,
+    ServedComponent,
+    ServedRole,
+    ServedScope,
+)
 
 FIXTURE = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "cards" / "turn_records_recorded.json").read_text()
@@ -146,8 +154,68 @@ def served_identity(
 
 def fetched_part(part: dict[str, Any], identity: dict[str, Any] | None = None) -> dict[str, Any]:
     """`part`'s reading after a fetch returned data, served as `identity` when given."""
-    reading = SearchReading.from_part(part).with_fetch(
-        {"summary": "30 observations"},
-        served=served_facts(served_manifest(identity)) if identity is not None else None,
-    )
+    reading = SearchReading.from_part(part).with_fetch({"summary": "30 observations"})
+    if identity is not None and (reading.scope is not None or reading.scope_options is not None):
+        assert reading.fetch is not None
+        served = stored_served(served_manifest(identity), scope=reading.scope)
+        reading = reading.model_copy(
+            update={"fetch": reading.fetch.model_copy(update={"served": served})}
+        )
     return reading.model_dump(mode="json")
+
+
+def stored_served(manifest: Mapping[str, Any], *, scope: PartScope | None) -> ServedScope:
+    """The `ServedScope` a stored search reading's fetch holds for the v1 mint `manifest`
+    it retrieved, compacted against the part's `scope`: the refs bound on each role of
+    the minted identity, a residual where a scope option adds it beside the members and
+    narrowed where it leaves out a member the compiled identity binds, the shape's
+    measured property, the `nettingBasis` slot's bound value, and the trace's components,
+    else one `whole` component over the covered window. A `/v2` version states none of
+    these, so only a record stored from a v1 retrieval holds one."""
+    identity = manifest["definition"]["identity"]
+    residual_refs = {
+        ref
+        for choice in (scope.choices if scope is not None else ())
+        for option in choice.options
+        if isinstance(option.binding, EntitiesBinding)
+        for ref in option.binding.add
+    }
+    compiled = (scope.compiled.identity.get("entities") if scope is not None else None) or {}
+    roles = []
+    for role, refs in (identity.get("entities") or {}).items():
+        residuals = tuple(ref for ref in refs if ref in residual_refs)
+        members = {ref for ref in compiled.get(role) or () if ref not in residual_refs}
+        roles.append(
+            ServedRole(
+                role=role,
+                members=len(refs) - len(residuals),
+                residuals=residuals,
+                narrowed=not members <= set(refs),
+            )
+        )
+    netting = next(
+        (
+            binding.get("ref")
+            for slot in identity.get("slots") or ()
+            if slot.get("property") == "nettingBasis"
+            and (binding := slot.get("binding") or {}).get("state") in ("value", "exact")
+        ),
+        None,
+    )
+    window = (manifest.get("coverage") or {}).get("window") or {}
+    listed = manifest_components(manifest.get("trace") or {})
+    components = (
+        tuple(
+            ServedComponent(role=component.role, periods=tuple(component.periods) or None)
+            for component in listed
+        )
+        if listed
+        else (ServedComponent(role="whole", periods=((window["start_year"], window["end_year"]),)),)
+    )
+    return ServedScope(
+        spec_id=manifest["definition"]["spec_id"],
+        roles=tuple(roles),
+        measured_property=(identity.get("shape") or {}).get("measured_property"),
+        netting_basis=netting,
+        components=components,
+    )

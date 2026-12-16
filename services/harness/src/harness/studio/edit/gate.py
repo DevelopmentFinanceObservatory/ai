@@ -74,7 +74,7 @@ async def read_change(
         unit=move.unit.model_dump(mode="json", exclude_none=True),
         label=move.title,
         currencies=conversation.held_currencies(),
-        facets=move.card.bindable_facets,
+        facets=move.card.facets,
     )
     if isinstance(resubmitted, UnitRefused):
         return resubmitted

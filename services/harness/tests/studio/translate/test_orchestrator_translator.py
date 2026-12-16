@@ -3,16 +3,12 @@ run emits them."""
 
 from __future__ import annotations
 
-import copy
-import json
 import logging
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
 import pytest
 from analysis_mcp.summary.result import VerbResult
-from common.reading.period_note import period_note
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from dfo_analysis_engine.run.artifact import Observation
 from evals.studio import checks
@@ -1204,8 +1200,7 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
         types.FunctionCall(id="call_3", name="fetch", args={"spec_id": "spec_im"}),
     ]
     summary = "24 observations, 2000-2023 · World Development Indicators"
-    note = "The data is for 2023, which covers 8 donors, while 2024 covers 2 donors so far."
-    answers = {"call_2": {"summary": summary}, "call_3": {"summary": summary, "period_note": note}}
+    answers = {"call_2": {"summary": summary}, "call_3": {"summary": summary}}
     # The search tool's state write, which `studio._keep_turn_records` keeps
     # on the conversation before the translator sees the event.
     translator._conversation.turn.readings = [
@@ -1258,8 +1253,7 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
         ("Fetching life expectancy", StepStatus.RUNNING, None),
         ("Fetching infant mortality", StepStatus.RUNNING, None),
         ("Fetching life expectancy", StepStatus.COMPLETE, summary),
-        # A fetch's line states the period note its result carries.
-        ("Fetching infant mortality", StepStatus.COMPLETE, f"{summary} \u00b7 {note}"),
+        ("Fetching infant mortality", StepStatus.COMPLETE, summary),
     ]
 
 
@@ -1562,13 +1556,6 @@ async def test_a_chart_line_states_the_counts_of_each_card_it_cut():
     assert both == f"{detail} {(await _charts_step(plain)).detail}"
 
 
-_YEAR_COUNTS_MANIFEST = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "studio" / "mint_manifest_recent_years.json"
-    ).read_text()
-)
-
-
 class _PlanSurface:
     """A `ToolSurface` answering each plan step's call with the structured
     content scripted for its tool."""
@@ -1642,27 +1629,6 @@ def _verb_result(rows: int, *, ranked_before_limit: int | None = None) -> dict[s
     ).model_dump(mode="json")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a /v2 version states no per-year counts (coverage.recent_years), and a plan "
-    "step's summary reads a version result: a v1 mint's period note has no /v2 source",
-)
-async def test_a_plan_steps_line_states_the_period_note_and_the_rows_its_result_holds():
-    """A plan's retrieval states the period note of its manifest's coverage
-    after its summary, and the summary alone when the coverage gives none."""
-    coverage = _YEAR_COUNTS_MANIFEST["coverage"]
-    note = period_note(coverage)
-    assert note is not None
-    unnoted = copy.deepcopy(_YEAR_COUNTS_MANIFEST)
-    del unnoted["coverage"]["recent_years"]
-
-    steps = await _plan_steps({"get_data": _YEAR_COUNTS_MANIFEST})
-    plain = (await _plan_steps({"get_data": unnoted}))["get_data"].detail
-
-    assert plain and "\u00b7 The data is for" not in plain
-    assert steps["get_data"].detail == f"{plain} \u00b7 {note}"
-
-
 async def test_an_analysis_steps_line_states_the_rows_its_result_holds():
     """A ranking and any other analysis step state the rows their result holds."""
     steps = await _plan_steps(
@@ -1678,22 +1644,12 @@ async def test_an_analysis_steps_line_states_the_rows_its_result_holds():
 
 async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frames():
     """The Studio eval grounds a reply's numbers in the stream alone
-    (`evals/src/evals/studio/checks.py`'s `check_grounding`). The period note's year and
-    count, a cut card's counts and a ranking's row count are grounded by the
-    step frames that state them, and by nothing else in the turn."""
-    manifest = copy.deepcopy(_YEAR_COUNTS_MANIFEST)
-    counts = {2025: 9, 2024: 85, 2023: 84}
-    for dimension in manifest["coverage"]["dimensions"]:
-        if dimension["label"] == "financingProvider":
-            dimension["count"] = 85
-    for year in manifest["coverage"]["recent_years"]:
-        year["role_counts"]["financingProvider"] = counts[year["year"]]
-    note = period_note(manifest["coverage"])
-    assert note is not None
-
+    (`evals/src/evals/studio/checks.py`'s `check_grounding`). A fetch's summary, a cut
+    card's counts and a ranking's row count are grounded by the step frames that state
+    them, and by nothing else in the turn."""
     fetch = types.FunctionCall(id="call_f", name="fetch", args={"spec_id": "spec_oda"})
     fetched = types.FunctionResponse(
-        id="call_f", name="fetch", response={"summary": "170 observations", "period_note": note}
+        id="call_f", name="fetch", response={"summary": "170 observations, 2016\u20132024"}
     )
     steps = [
         *await _frames(
@@ -1702,16 +1658,12 @@ async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frame
             _event(types.Part(function_response=fetched)),
         ),
         await _charts_step(_cut_chart("Aid", drawn=24, holding=70, other_kinds=15, unvalued=31)),
-        *(
-            await _plan_steps(
-                {"get_data": manifest, "rank": _verb_result(25, ranked_before_limit=64)}
-            )
-        ).values(),
+        *(await _plan_steps({"rank": _verb_result(25, ranked_before_limit=64)})).values(),
     ]
     reply = {
         "event": "message.complete",
         "text": (
-            "The data is for 2024, which covers 85 donors, while 2025 covers 9 donors so far. "
+            "The data holds 170 observations from 2016. "
             "The chart shows the 24 largest of 70 donors, excluding 15 group totals and 31 "
             "with no value. The ranking keeps 25 of 64 ranked donors."
         ),
@@ -1722,7 +1674,7 @@ async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frame
     # The same turn with its step details withheld grounds none of them.
     bare = [{**frame, "detail": None} for frame in turn]
     (violation,) = checks.check_grounding([[*bare, reply]])
-    assert all(number in violation for number in ("2025", "85", "70", "15", "31", "25", "64"))
+    assert all(number in violation for number in ("170", "2016", "70", "15", "31", "25", "64"))
 
 
 def _record(tool: str, *, step_id: str | None = None, **result: object) -> ExecutorRecord:

@@ -79,15 +79,6 @@ ORCHESTRATOR_PLAN_RECORDS_KEY = "orchestrator:plan_records"
 ORCHESTRATOR_PLAN_RECORDS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     ORCHESTRATOR_PLAN_RECORDS_KEY, load=tuple_of
 )
-# Compile spec_id -> how a plan step's retrieval of it was served, as
-# `harness.plan.search.scope_choices.served_facts` JSON, for each compile alignment moved
-# inputs onto (`harness.plan.state.plan_slots.aligned_pins`), which no search reading holds.
-# Written by `execute` (`record_served_scopes`), read by `plan_done`
-# (`record_plan`) into the plan record's `PlanSource.aligned_basis`.
-ORCHESTRATOR_ALIGNED_SERVED_KEY = "orchestrator:aligned_served"
-ORCHESTRATOR_ALIGNED_SERVED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
-    ORCHESTRATOR_ALIGNED_SERVED_KEY, load=view_of_dict
-)
 # spec_id -> the warnings of the search part that returned it, as `search`
 # stores its block under `ORCHESTRATOR_SPECS_KEY`.
 ORCHESTRATOR_SPEC_WARNINGS_KEY = "orchestrator:spec_warnings"

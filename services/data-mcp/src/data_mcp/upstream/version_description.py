@@ -1,32 +1,13 @@
-"""The description apis serves for one dataset version, read for the `get_data` digest.
-
-apis composes a version's description (`GET /api/datasets/{id}/{content_version}/description`)
-from the record it stores at mint, and the cards the presentation
-service draws carry the same description. `get_data` reads it once after each mint,
-so the digest's citation and caveats are the words the card shows, its lead names
-the data by the description's title and `about` block, and a summed frame's family is
-named by its title. The body follows dfo-spec-kit's
-`description.schema.json`; `VersionDescription` keeps only the members `get_data` reads.
-
-`fetch_version_description` is the public entry point. Any failure, a refusal (404 for a
-version without a record, 410 for a revoked one), a 503, a timeout or a body that
-does not parse, logs one warning and returns `None`, and the digest renders without
-a description, as it does without statistics.
+"""The description apis serves for one v1 dataset version
+(`GET /api/datasets/{id}/{content_version}/description`), as the mint digest
+(`data_mcp.get_data.digest`) reads it: its title and `about` block name the data in the
+lead, and its citation and caveats follow the series. The body follows dfo-spec-kit's
+`description.schema.json`; `VersionDescription` keeps only the members the digest reads.
 """
 
 from __future__ import annotations
 
-import logging
-
-from common.service.call_limit import CallDeadline
-from pydantic import BaseModel, ConfigDict, ValidationError
-
-from data_mcp.upstream.errors import UpstreamError
-from data_mcp.upstream.holder import get_client
-
-logger = logging.getLogger(__name__)
-
-DESCRIPTION_ROUTE = "/api/datasets/{id}/{content_version}/description"
+from pydantic import BaseModel, ConfigDict
 
 _UNSEEN_FIELDS_ARE_DROPPED = ConfigDict(extra="ignore")
 
@@ -141,36 +122,3 @@ class VersionDescription(BaseModel):
     gaps: list[str]
     about: DescribedAbout = DescribedAbout()
     sources: list[DescribedSource] = []
-
-
-async def fetch_version_description(
-    *, spec_id: str, content_version: str, deadline: CallDeadline
-) -> VersionDescription | None:
-    """The description of apis' version `{spec_id, content_version}`, or `None`.
-
-    The pair is the manifest's own, which names apis' version. A frame minted
-    with `options.columns` or `options.groupby` is held under a frame reference of
-    its own, which apis serves no description for. The request carries no
-    `If-None-Match`, so apis answers 200 or a refusal, never 304.
-    """
-    path = f"/api/datasets/{spec_id}/{content_version}/description"
-    try:
-        response = await get_client().request(
-            "GET", path, route=DESCRIPTION_ROUTE, deadline=deadline
-        )
-        return VersionDescription.model_validate_json(response.content)
-    except UpstreamError as exc:
-        reason = (
-            f"status={exc.status} code={exc.code}"
-            if exc.status is not None
-            else f"no response ({exc.detail})"
-        )
-        logger.warning("get_data: no description for %s/%s: %s", spec_id, content_version, reason)
-    except ValidationError as exc:
-        logger.warning(
-            "get_data: the description of %s/%s did not parse: %s",
-            spec_id,
-            content_version,
-            exc,
-        )
-    return None

@@ -77,7 +77,7 @@ def _probes(seen: Seen) -> tuple[FastMCP, FastMCP]:
         seen.append(("get_data", current_caller()))
         return ToolResult(
             content="fetched",
-            structured_content={"definition": {"spec_id": spec_id}, "content_version": "cv_1"},
+            structured_content=version_result(version_facts(dataset=spec_id, version=_VERSION)),
         )
 
     @analysis.tool(name="aggregate")
