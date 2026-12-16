@@ -42,6 +42,7 @@ from typing import Any, Final, Literal, NamedTuple
 from pydantic import ValidationError
 
 from harness.pipeline.evidence.series import requested_unit as requested_unit_of
+from harness.pipeline.evidence.series import source_stated_unit
 from harness.pipeline.evidence.units import (
     PriceBasis,
     UnitReading,
@@ -830,12 +831,14 @@ def _sorted_binding(binding: object) -> object:
 
 
 def source_unit(source: SelectedSource) -> UnitReading:
-    """What `source`'s unit states outside its label: a unit it binds by request,
-    else its unit id's structure, else its measure's `measurement_qualifier`
-    for the prices and its label for the currency."""
-    requested = requested_unit_of(source.identity)
-    if requested is not None:
-        return UnitReading(requested.currency, requested.prices, requested.base_year)
+    """What `source`'s unit states outside its label: the whole unit it states it is
+    served in (`source_stated_unit`: its `/v2` part's unit in force, else the unit its
+    definition binds by request). Where neither states one, a part that names its unit
+    only by its node, its unit id's structure, else its measure's
+    `measurement_qualifier` for the prices, and its unit's label for the currency."""
+    stated = source_stated_unit(source)
+    if stated is not None:
+        return UnitReading(stated.currency, stated.prices, stated.base_year)
     reading = read_unit_dcid(source.unit_ref)
     if reading.prices is None:
         shape = (source.identity or {}).get("shape")

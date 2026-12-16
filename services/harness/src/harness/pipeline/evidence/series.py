@@ -68,13 +68,25 @@ def evidence_from_source(source: SelectedSource) -> RetrievalEvidence:
         bound_refs=source.bound_refs,
         unit_ref=source.unit_ref,
         unit_label=source.unit_label,
-        stated_unit=_stated(requested_unit(source.identity)),
+        stated_unit=_stated(source_stated_unit(source)),
         provenance_ref=source.provenance_ref,
         provenance_label=source.provenance_label,
         resolved_sources=source.resolved_sources,
         window=source.coverage_window,
         identity=source.identity,
     )
+
+
+def source_stated_unit(source: SelectedSource) -> Unit | None:
+    """The whole unit `source` states it is served in: the unit in force its `/v2` part
+    states (`SelectedSource.unit_in_force`), else the unit its definition binds by
+    request (`requested_unit`). The definition is read only where the part leaves the
+    unit unstated: a part with no other unit lists no unit option, a part whose served
+    currency or price basis it does not state names none on its active one, and an entry
+    a part offers states none. `None` where neither states a unit."""
+    if source.unit_in_force is not None:
+        return Unit.model_validate(source.unit_in_force.model_dump())
+    return requested_unit(source.identity)
 
 
 def _stated(unit: Unit | None) -> StatedUnit | None:

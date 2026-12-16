@@ -37,6 +37,7 @@ from harness.plan.search.answer import (
     served_years,
     source_of_answer,
     spec_block_view,
+    unit_in_force,
     whole,
 )
 from harness.plan.search.dataset_definition import CurrencyOption, HeldCurrencies
@@ -84,9 +85,9 @@ def unit_options(block: Mapping[str, Any] | None) -> tuple[UnitAlternative, ...]
 
 class ServedUnitFacts(NamedTuple):
     """What the part a block keeps states of the unit it is served in: `stated`, the
-    unit its active unit option's `params.unit` states (`currency`, `prices`, and
-    `base_year` at constant prices), and `node`, the unit node its `unit` name names;
-    each `None` where the part states none."""
+    unit in force its active unit option states (`unit_in_force`: `currency`, `prices`,
+    and `base_year` at constant prices), and `node`, the unit node its `unit` name
+    names; each `None` where the part states none."""
 
     stated: dict[str, Any] | None
     node: str | None
@@ -98,14 +99,12 @@ def served_unit_facts(block: Mapping[str, Any] | None) -> ServedUnitFacts:
     part = answered_part(block)
     if part is None:
         return ServedUnitFacts(None, None)
-    active = next((option for option in unit_alternatives(part) if option.active), None)
-    stated = (
-        {key: value for key, value in active.unit.items() if key != "noun"}
-        if active is not None and active.unit
-        else None
-    )
+    stated = unit_in_force(part)
     named = named_facet(part, "unit")
-    return ServedUnitFacts(stated or None, named["ref"] if named is not None else None)
+    return ServedUnitFacts(
+        stated.model_dump(exclude_none=True) if stated is not None else None,
+        named["ref"] if named is not None else None,
+    )
 
 
 def served_members(block: Mapping[str, Any] | None) -> int | None:
