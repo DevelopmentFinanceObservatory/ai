@@ -17,6 +17,61 @@
           "relation": "measure",
           "rows": 7,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_919b9606793396c82b54a29781fc0ef1",
+            "set": {
+              "unit": {
+                "currency": "MWK",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Malawian kwachas",
+          "params": {
+            "unit": {
+              "currency": "MWK",
+              "noun": "Malawian kwachas",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_919b9606793396c82b54a29781fc0ef1",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "MWK",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Malawian kwachas",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "MWK",
+              "noun": "Malawian kwachas",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,

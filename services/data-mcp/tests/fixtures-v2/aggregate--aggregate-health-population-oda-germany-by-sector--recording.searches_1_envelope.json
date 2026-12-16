@@ -29,6 +29,61 @@
           "relation": "measure",
           "rows": 3950,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b1c621f1c99339fe9301f668844bc7ad",
+            "set": {
+              "unit": {
+                "currency": "EUR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current euros",
+          "params": {
+            "unit": {
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b1c621f1c99339fe9301f668844bc7ad",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "EUR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 euros",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,

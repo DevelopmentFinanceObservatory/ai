@@ -7,6 +7,64 @@
   ],
   "parts": [
     {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_c2e1a1a6361b28b6de519a1600d0217d",
+            "set": {
+              "unit": {
+                "currency": "GHS",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Ghanaian cedis",
+          "params": {
+            "unit": {
+              "currency": "GHS",
+              "noun": "Ghanaian cedis",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_c2e1a1a6361b28b6de519a1600d0217d",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GHS",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Ghanaian cedis",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GHS",
+              "noun": "Ghanaian cedis",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
       "assumptions": [
         {
           "about": "origin:",

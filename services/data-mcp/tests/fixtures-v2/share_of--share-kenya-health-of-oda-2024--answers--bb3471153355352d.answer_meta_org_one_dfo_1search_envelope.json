@@ -30,6 +30,93 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_3da47d8bcd03524659a9a9301af2877e",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_3da47d8bcd03524659a9a9301af2877e",
+            "set": {
+              "unit": {
+                "currency": "KES",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Kenyan shillings",
+          "params": {
+            "unit": {
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_3da47d8bcd03524659a9a9301af2877e",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "KES",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Kenyan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",

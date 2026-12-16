@@ -18,6 +18,93 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_4247720f67eba2890c1df39f701c0cb2",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_4247720f67eba2890c1df39f701c0cb2",
+            "set": {
+              "unit": {
+                "currency": "XOF",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current West African CFA francs",
+          "params": {
+            "unit": {
+              "currency": "XOF",
+              "noun": "West African CFA francs",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_4247720f67eba2890c1df39f701c0cb2",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "XOF",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 West African CFA francs",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "XOF",
+              "noun": "West African CFA francs",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "source",
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
@@ -135,7 +222,8 @@
           "kind": "provider",
           "label": "official donors (DAC)",
           "node": "DACOfficialDonors",
-          "role": "asked"
+          "role": "asked",
+          "total_of": "DACOfficialDonors"
         },
         {
           "about": "how:dac2aAidType",

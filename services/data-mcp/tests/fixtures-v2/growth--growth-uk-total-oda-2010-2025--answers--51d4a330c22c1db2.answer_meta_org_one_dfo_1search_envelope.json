@@ -30,6 +30,93 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_44d2731dfa1ad4ae57968d262d63761a",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_44d2731dfa1ad4ae57968d262d63761a",
+            "set": {
+              "unit": {
+                "currency": "GBP",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current British pounds",
+          "params": {
+            "unit": {
+              "currency": "GBP",
+              "noun": "British pounds",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_44d2731dfa1ad4ae57968d262d63761a",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GBP",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 British pounds",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GBP",
+              "noun": "British pounds",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "source",
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",

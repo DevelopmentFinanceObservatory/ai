@@ -9,6 +9,93 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_bffad92a5a891f080d65023aa313335c",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_bffad92a5a891f080d65023aa313335c",
+            "set": {
+              "unit": {
+                "currency": "ETB",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Ethiopian birr",
+          "params": {
+            "unit": {
+              "currency": "ETB",
+              "noun": "Ethiopian birr",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_bffad92a5a891f080d65023aa313335c",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "ETB",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Ethiopian birr",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "ETB",
+              "noun": "Ethiopian birr",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "measure_basis",
           "id": "measure_basis:net",
           "label": "net disbursements, current USD",
@@ -17,11 +104,16 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_bffad92a5a891f080d65023aa313335c",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {

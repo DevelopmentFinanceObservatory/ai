@@ -11,6 +11,44 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_e0c7e0bbaad5b532eb9e4a8c2908647a",
+            "set": {
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "source",
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",

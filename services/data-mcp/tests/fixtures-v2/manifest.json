@@ -2,7 +2,7 @@
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "ai",
-  "contract_sha256": "a5b65cb54b61a51ba10f737bf2ffbf130e5ddf31c955b4f7acceaee6aa59ac2f",
+  "contract_sha256": "b7e6d7602ca8f3a764af5aeca3dae6bf35cb71e7bb58f52d20b1f4a4c36aa566",
   "counts": {
     "not_projected": 12,
     "valid": 230
@@ -264,8 +264,35 @@
     "CandidateSet.truncated": {
       "v1_present": 0
     },
+    "ConversionCurrency.base_year_max": {
+      "different": 0,
+      "equal": 170,
+      "not_evidenced": 60
+    },
+    "ConversionCurrency.base_year_min": {
+      "different": 0,
+      "equal": 170,
+      "not_evidenced": 60
+    },
     "ConversionCurrency.code": {
-      "v1_present": 170
+      "different": 0,
+      "equal": 170,
+      "not_evidenced": 60
+    },
+    "ConversionCurrency.constant_years": {
+      "different": 0,
+      "equal": 170,
+      "not_evidenced": 60
+    },
+    "ConversionCurrency.current_years": {
+      "different": 0,
+      "equal": 170,
+      "not_evidenced": 60
+    },
+    "ConversionCurrency.noun": {
+      "different": 0,
+      "equal": 170,
+      "not_evidenced": 60
     },
     "Coverage.has_data": {
       "different": 0,
@@ -337,18 +364,8 @@
       "not_evidenced": 14
     },
     "EntityGroup.group_id": {
-      "different": 8,
-      "different_pairs": [
-        "growth--growth-dac-countries-cut-oda-2020-2024--recording.searches_0_envelope.json",
-        "growth--growth-dac-countries-cut-oda-2024-2025--recording.searches_0_envelope.json",
-        "rank--rank-dac-humanitarian-2023--answers--8cd5b2112e84af2c.answer_meta_org_one_dfo_1search_envelope.json",
-        "rank--rank-dac-humanitarian-2023--recording.searches_0_envelope.json",
-        "share_of--share-france-of-dac-total-oda-2022--recording.searches_0_envelope.json",
-        "share_of--share-uk-of-dac-total-oda-over-time--answers--112d3072f268f329.answer_meta_org_one_dfo_1search_envelope.json",
-        "share_of--share-uk-of-dac-total-oda-over-time--answers--9021d58f8bdbd47f.answer_meta_org_one_dfo_1search_envelope.json",
-        "share_of--share-uk-of-dac-total-oda-over-time--recording.searches_1_envelope.json"
-      ],
-      "equal": 0,
+      "different": 0,
+      "equal": 8,
       "not_evidenced": 222
     },
     "EntityGroup.holds_multilaterals": {
@@ -413,19 +430,13 @@
       "not_evidenced": 230
     },
     "EntityOptions.role": {
-      "different": 1,
-      "different_pairs": [
-        "quotient_of--quotient-oda-per-person-every-recipient-2021--recording.searches_0_envelope.json"
-      ],
-      "equal": 83,
+      "different": 0,
+      "equal": 84,
       "not_evidenced": 146
     },
     "EntityOptions.truncated": {
-      "different": 1,
-      "different_pairs": [
-        "quotient_of--quotient-oda-per-person-every-recipient-2021--recording.searches_0_envelope.json"
-      ],
-      "equal": 83,
+      "different": 0,
+      "equal": 84,
       "not_evidenced": 146
     },
     "FacetOptions.axis": {
@@ -705,16 +716,8 @@
       "not_evidenced": 184
     },
     "OptionAvailability.years": {
-      "different": 6,
-      "different_pairs": [
-        "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_1_envelope.json",
-        "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_2_envelope.json",
-        "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_4_envelope.json",
-        "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_5_envelope.json",
-        "share_of--share-g7-africa-of-g7-total-aid--answers--4e913f9366f1e2e6.answer_meta_org_one_dfo_1search_envelope.json",
-        "share_of--share-g7-africa-of-g7-total-aid--recording.searches_0_envelope.json"
-      ],
-      "equal": 3,
+      "different": 0,
+      "equal": 9,
       "not_evidenced": 221
     },
     "ParsedEntity.dcid": {
@@ -1116,6 +1119,14 @@
       "equal": 7,
       "not_evidenced": 223
     },
+    "ResolvedScope.axis": {
+      "different": 0,
+      "equal": 37,
+      "not_evidenced": 193
+    },
+    "ResolvedScope.members": {
+      "v1_present": 37
+    },
     "ResolvedSpec.alternative_measures": {
       "different": 0,
       "equal": 99,
@@ -1198,6 +1209,11 @@
     },
     "ResolvedSpec.measure_label": {
       "v1_present": 160
+    },
+    "ResolvedSpec.price_bases": {
+      "different": 0,
+      "equal": 71,
+      "not_evidenced": 159
     },
     "ResolvedSpec.published_tables": {
       "v1_present": 78
@@ -1330,6 +1346,16 @@
       "equal": 97,
       "not_evidenced": 12
     },
+    "ResolvedSpec.role_axis_facts": {
+      "different": 0,
+      "equal": 84,
+      "not_evidenced": 146
+    },
+    "ResolvedSpec.scope": {
+      "different": 0,
+      "equal": 37,
+      "not_evidenced": 193
+    },
     "ResolvedSpec.scope_choices": {
       "different": 0,
       "equal": 56,
@@ -1350,6 +1376,9 @@
       "equal": 145,
       "not_evidenced": 85
     },
+    "ResolvedSpec.slot_options": {
+      "v1_present": 216
+    },
     "ResolvedSpec.slots": {
       "v1_present": 218
     },
@@ -1358,10 +1387,18 @@
       "equal": 218,
       "not_evidenced": 12
     },
+    "ResolvedSpec.unit_conversion": {
+      "different": 0,
+      "equal": 170,
+      "not_evidenced": 60
+    },
     "ResolvedSpec.unresolved_slots": {
       "different": 0,
       "equal": 0,
       "not_evidenced": 230
+    },
+    "ResolvedSpec.years_with_data": {
+      "v1_present": 32
     },
     "ResolvedStatVars.member_count": {
       "different": 0,
@@ -1402,7 +1439,15 @@
     "ResubmitIdentityEntry.variable_text": {
       "v1_present": 74
     },
+    "RoleAxisFact.holds_multilaterals": {
+      "v1_present": 29
+    },
     "RoleAxisFact.member_count": {
+      "different": 0,
+      "equal": 84,
+      "not_evidenced": 146
+    },
+    "RoleAxisFact.role": {
       "different": 0,
       "equal": 84,
       "not_evidenced": 146
@@ -1747,6 +1792,21 @@
       "equal": 0,
       "not_evidenced": 230
     },
+    "UnitConversion.currencies": {
+      "different": 0,
+      "equal": 170,
+      "not_evidenced": 60
+    },
+    "UnitConversion.default_base_year": {
+      "different": 0,
+      "equal": 170,
+      "not_evidenced": 60
+    },
+    "UnitConversion.role_currencies": {
+      "different": 0,
+      "equal": 121,
+      "not_evidenced": 109
+    },
     "Unresolved.ask": {
       "different": 0,
       "equal": 16,
@@ -1791,9 +1851,292 @@
       "different": 0,
       "equal": 28,
       "not_evidenced": 202
+    },
+    "YearsWithData.end_year": {
+      "v1_present": 32
+    },
+    "YearsWithData.gap_years": {
+      "v1_present": 2
+    },
+    "YearsWithData.start_year": {
+      "v1_present": 32
     }
   },
   "format": 3,
+  "imports": {
+    "counts": {
+      "imported": 676,
+      "no_family": 4,
+      "pinned_variable": 2,
+      "placement_error": 2,
+      "request_invalid": 1
+    },
+    "file": "imports.json",
+    "globs": [
+      "evals/**/*.json",
+      "packages/common/tests/**/*.json",
+      "packages/testkit/**/*.json",
+      "services/data-mcp/tests/fixtures/**/*.json",
+      "services/harness/tests/**/*.json"
+    ],
+    "sources": [
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-average-gdp-ghana/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-average-oda-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-combined-oda-kenya-uganda/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-cumulative-debt-flows-china-kenya/answers/a6d28f1bcbb9ef4d.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-cumulative-debt-flows-china-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-cumulative-oda-g7-africa/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-health-oda-kenya-ghana/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-health-population-oda-all-donors/answers/65c5e3a47b5dc08b.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-health-population-oda-all-donors/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-health-population-oda-germany-by-sector/answers/aaa42c719ab84e39.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-health-population-oda-germany-by-sector/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-health-population-oda-kenya-by-sector/answers/534c044384168beb.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-health-population-oda-kenya-by-sector/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-malaria-oda-all-recipients/answers/678063069e26b166.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-malaria-oda-all-recipients/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-peak-year-oda-kenya/answers/6151c715dd78c63e.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-peak-year-oda-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-total-aid-kenya-all-years/answers/8c73acee606570e7.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-total-aid-kenya-all-years/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-total-debt-service-zambia/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-total-education-oda-kenya-all-providers/answers/d1c7a5f6f00f746c.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-total-education-oda-kenya-all-providers/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-total-education-oda-kenya-coverage-brief/answers/b5fa6f33d46ffac4.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-total-education-oda-kenya-coverage-brief/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-total-oda-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-two-donors-yearly/answers/8e39f8017fc21470.json",
+      "evals/src/evals/planner_entry/cases/aggregate/aggregate-two-donors-yearly/recording.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-debt-service-health-oda-kenya/answers/8b8efd95d4e67a12.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-debt-service-health-oda-kenya/answers/9cded0d3611b17de.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-debt-service-health-oda-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-debt-stock-gdp-ghana/answers/b200ce2423803781.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-debt-stock-gdp-ghana/answers/f6867bb5b59f1c11.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-debt-stock-gdp-ghana/recording.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-oda-kenya-uganda/recording.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-uganda-health-education-aid/answers/3e2cf5340f358171.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-uganda-health-education-aid/answers/521f3b2db3659533.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-uganda-health-education-aid/answers/de53d142a7a938bf.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-uganda-health-education-aid/answers/f3520faa7707441f.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-uganda-health-education-aid/recording.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-us-uk-oda-kenya/answers/e8d375f446c11dc5.json",
+      "evals/src/evals/planner_entry/cases/comparison/comparison-us-uk-oda-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-debt-stock-kenya-ghana/recording.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-france-oda-africa/answers/648de49c86559ed1.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-france-oda-africa/recording.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-gdp-ghana/answers/fbb7e0f471d6351a.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-gdp-ghana/recording.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-oda-by-sector-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-oda-germany-kenya/answers/f550beed6ca0fc20.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-oda-germany-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-population-three/answers/74a3670ce540b200.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-population-three/recording.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-zambia-debt-to-china/answers/ffc4fcdee1d52a7a.json",
+      "evals/src/evals/planner_entry/cases/dataset/series-zambia-debt-to-china/recording.json",
+      "evals/src/evals/planner_entry/cases/filter/filter-donors-above-10b-2021/answers/8ee6ffec777e3b4b.json",
+      "evals/src/evals/planner_entry/cases/filter/filter-donors-above-10b-2021/recording.json",
+      "evals/src/evals/planner_entry/cases/filter/filter-donors-above-200m-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/filter/filter-gdp-above-trillion-2022/answers/ae793448b34b6635.json",
+      "evals/src/evals/planner_entry/cases/filter/filter-gdp-above-trillion-2022/recording.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-absolute-debt-zambia/answers/1b8da46ed56d8043.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-absolute-debt-zambia/recording.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-dac-countries-cut-oda-2020-2024/answers/1260ae533078752f.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-dac-countries-cut-oda-2020-2024/answers/e0e139f0fdbd78f5.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-dac-countries-cut-oda-2020-2024/recording.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-dac-countries-cut-oda-2024-2025/answers/4ab3a35ade676c47.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-dac-countries-cut-oda-2024-2025/recording.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-decline-german-oda/recording.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-gdp-kenya/answers/96e36a14930f6b25.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-gdp-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-population-nigeria/recording.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-total-oda-ghana/answers/a318fb3d5cfcf274.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-total-oda-ghana/recording.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-uk-oda-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-uk-total-oda-2010-2025/answers/51d4a330c22c1db2.json",
+      "evals/src/evals/planner_entry/cases/growth/growth-uk-total-oda-2010-2025/recording.json",
+      "evals/src/evals/planner_entry/cases/join/join-gdp-debt-service-ghana/answers/57d03ff61f8b85b4.json",
+      "evals/src/evals/planner_entry/cases/join/join-gdp-debt-service-ghana/answers/adc9b86609c195a0.json",
+      "evals/src/evals/planner_entry/cases/join/join-gdp-debt-service-ghana/recording.json",
+      "evals/src/evals/planner_entry/cases/join/join-malaria-domestic-and-aid-kenya/answers/109520930c353969.json",
+      "evals/src/evals/planner_entry/cases/join/join-malaria-domestic-and-aid-kenya/answers/ef3f5ac5b370eeb3.json",
+      "evals/src/evals/planner_entry/cases/join/join-malaria-domestic-and-aid-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/join/join-oda-debt-service-zambia/recording.json",
+      "evals/src/evals/planner_entry/cases/join/join-population-gdp-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-debt-service-per-gdp-ghana/answers/0b02cbf8030c5468.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-debt-service-per-gdp-ghana/answers/56fa7d7e77c4c650.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-debt-service-per-gdp-ghana/answers/9970d88f5d9fc6d8.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-debt-service-per-gdp-ghana/answers/e02bbed08d79d1f9.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-debt-service-per-gdp-ghana/recording.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-external-debt-gdp-kenya-nigeria/answers/88557a8119af5d3b.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-external-debt-gdp-kenya-nigeria/answers/a837a7d5b7800231.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-external-debt-gdp-kenya-nigeria/recording.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-gdp-per-person-every-country-2022/recording.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-gdp-per-person-guatemala/answers/00e99e7ae3d2a503.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-gdp-per-person-guatemala/answers/4df20a04f4adab10.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-gdp-per-person-guatemala/recording.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-keyed-oda-per-person-three/answers/8fa72ca9c41a381d.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-keyed-oda-per-person-three/answers/9d5ce22b84422b91.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-keyed-oda-per-person-three/recording.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-oda-per-person-ethiopia/recording.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-oda-per-person-every-recipient-2021/answers/659a30acb955a6c4.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-oda-per-person-every-recipient-2021/recording.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-oda-per-person-france/answers/3ab04eea619b4a39.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-oda-per-person-france/answers/72a4f6f49b1f1fd1.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-oda-per-person-france/recording.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-oda-per-person-malawi/answers/3323ddfd8558ab22.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-oda-per-person-malawi/answers/9743f6a1ade85ff8.json",
+      "evals/src/evals/planner_entry/cases/quotient_of/quotient-oda-per-person-malawi/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-bottom-five-african-oda-2021/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-dac-humanitarian-2019-and-2023/answers/bc8ef263de393f97.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-dac-humanitarian-2019-and-2023/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-dac-humanitarian-2023/answers/8cd5b2112e84af2c.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-dac-humanitarian-2023/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-donor-each-year-kenya/answers/520ecd1bad09866c.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-donor-each-year-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-external-debt-african-countries/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-fastest-gdp-growth/answers/ac7766dd11a3284c.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-fastest-gdp-growth/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-france-bilateral-oda-recipients-2024/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-france-oda-by-sector-2024/answers/9f3d8899ad7fa494.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-france-oda-by-sector-2024/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-gdp-every-country-2022/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-germany-aid-targeting-2024/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-sectors-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-donors-afghanistan-somalia-haiti-2020/answers/513dc609e1c5977b.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-donors-afghanistan-somalia-haiti-2020/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-donors-guatemala-since-2020/answers/873fca25b099ca55.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-donors-guatemala-since-2020/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-donors-guatemala/answers/486156b7c83d7838.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-donors-guatemala/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-donors-malawi-latest-year-and-series/answers/ae7e8b509e826dcf.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-donors-malawi-latest-year-and-series/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-donors-malawi/answers/dbee77aa8ce73c01.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-donors-malawi/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-five-donors-ethiopia/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-gdp-2022/answers/91218cbcb621c836.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-gdp-2022/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-top-ida-recipients-2022/recording.json",
+      "evals/src/evals/planner_entry/cases/rank/rank-us-top-recipients-2023/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-each-donor-of-uganda-oda/answers/053e4bbba53a95f8.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-each-donor-of-uganda-oda/answers/3656405a508aaccf.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-each-donor-of-uganda-oda/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-france-of-dac-total-oda-2022/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-developing-inclusive/answers/2a143b02a29bae5a.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-developing-inclusive/answers/cdf85e2bab0737f3.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-developing-inclusive/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-total-aid/answers/05925eba4a89ade6.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-total-aid/answers/4e913f9366f1e2e6.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-total-aid/answers/967f28ddf2b8dd63.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-g7-africa-of-g7-total-aid/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-gdp-each-country-of-world-2022/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-germany-of-oda-ethiopia/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-health-oda-kenya/answers/b0daee50aba729cb.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-health-oda-kenya/answers/f68b56d3f2bfc3d9.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-health-oda-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-kenya-health-of-oda-2024/answers/bb3471153355352d.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-kenya-health-of-oda-2024/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-nigeria-education-health-of-total-aid/answers/13e85799a5849097.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-nigeria-education-health-of-total-aid/answers/99bc1d5348884d3d.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-nigeria-education-health-of-total-aid/answers/c17073dc5a915eea.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-nigeria-education-health-of-total-aid/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-nigeria-world-population/answers/c81c1451f11b853d.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-nigeria-world-population/answers/ccfb035a55d17183.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-nigeria-world-population/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-saudi-arabia-of-all-donors-oda-2022/answers/1c541bc15ab6b04a.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-saudi-arabia-of-all-donors-oda-2022/answers/830a7ad0f0a14bff.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-saudi-arabia-of-all-donors-oda-2022/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-togo-education-health-of-total-aid/answers/31be992e76833448.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-togo-education-health-of-total-aid/answers/46297615e7e04615.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-togo-education-health-of-total-aid/answers/9bfd70f79a0dab65.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-togo-education-health-of-total-aid/answers/d4e1242a7b9f974b.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-togo-education-health-of-total-aid/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-two-donors-of-kenya-oda/answers/446bf851eef31c1c.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-two-donors-of-kenya-oda/answers/8dbd191f61c2a37a.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-two-donors-of-kenya-oda/answers/e0d42a14d979601d.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-two-donors-of-kenya-oda/answers/ff4ca6221f6e6319.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-two-donors-of-kenya-oda/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-uk-of-dac-total-oda-over-time/answers/112d3072f268f329.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-uk-of-dac-total-oda-over-time/answers/9021d58f8bdbd47f.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-uk-of-dac-total-oda-over-time/answers/98cb5b389c77de77.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-uk-of-dac-total-oda-over-time/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/answers/4d9708490b413881.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/answers/9d84be11d7ce8e86.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/answers/fa21feeca4a498cb.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-us-of-kenya-oda-scoped-pin/answers/058b0da7fadbe1f3.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-us-of-kenya-oda-scoped-pin/answers/ae2fe6af7aec85bb.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-us-of-kenya-oda-scoped-pin/recording.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-us-of-nigeria-oda-2020/answers/68e05b028d9137c7.json",
+      "evals/src/evals/planner_entry/cases/share_of/share-us-of-nigeria-oda-2020/recording.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-bilateral-plus-imputed-france-guatemala/answers/aa306f6dface333d.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-bilateral-plus-imputed-france-guatemala/answers/c626a44a5004c14f.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-bilateral-plus-imputed-france-guatemala/recording.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-bilateral-plus-imputed-japan-indonesia/recording.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-net-flows-aid-debt-ghana/answers/80144f90226324ec.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-net-flows-aid-debt-ghana/answers/dbccbbced18d5da9.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-net-flows-aid-debt-ghana/recording.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-oda-debt-disbursements-kenya/answers/ef4ca7518e37a4db.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-oda-debt-disbursements-kenya/recording.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-oda-oof-ethiopia/answers/39e9dfa3135b48ee.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-oda-oof-ethiopia/answers/b6e5f4af8bee6525.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-oda-oof-ethiopia/recording.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-then-quotient-germany-tanzania/answers/5e76134b8e04a7e8.json",
+      "evals/src/evals/planner_entry/cases/sum_of/sum-then-quotient-germany-tanzania/recording.json",
+      "evals/tests/planner_entry/planner_entry_data/growth-uk-oda-kenya.json",
+      "evals/tests/planner_entry/planner_entry_data/us-oda-kenya-scope.json",
+      "packages/common/tests/fixtures/dfo_apis_definition_manifest.json",
+      "services/data-mcp/tests/fixtures/definitions/captured_definition.json",
+      "services/data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json",
+      "services/data-mcp/tests/fixtures/definitions/resolve_gdp_per_capita_east_africa.json",
+      "services/data-mcp/tests/fixtures/definitions/resolve_gdp_per_capita_guatemala.json",
+      "services/data-mcp/tests/fixtures/definitions/resolve_health_spending_broad.json",
+      "services/data-mcp/tests/fixtures/definitions/resolve_population_guatemala.json",
+      "services/data-mcp/tests/fixtures/definitions/resubmit_scope_switch.json",
+      "services/data-mcp/tests/fixtures/definitions/scope_choices_us_health_africa.json",
+      "services/data-mcp/tests/fixtures/definitions/scoped_mint_2024.json",
+      "services/data-mcp/tests/fixtures/definitions/unit_conversion_aid.json",
+      "services/data-mcp/tests/fixtures/get_data/mint_composite_kenya_education.json",
+      "services/data-mcp/tests/fixtures/get_data/mint_crs_health_every_party.json",
+      "services/data-mcp/tests/fixtures/get_data/options_dac2a_kenya_open_provider.json",
+      "services/harness/tests/fixtures/agents/crs_inclusive_bound_purpose_spec_block.json",
+      "services/harness/tests/fixtures/agents/dac2a_inclusive_spec_block.json",
+      "services/harness/tests/fixtures/agents/g7_africa_constant_stated_drop.json",
+      "services/harness/tests/fixtures/agents/g7_inclusive_share_spec_blocks.json",
+      "services/harness/tests/fixtures/agents/prices_decision_uk_oda.json",
+      "services/harness/tests/fixtures/agents/search_gdp_every_place_2022.json",
+      "services/harness/tests/fixtures/agents/search_gdp_population_guatemala_latest.json",
+      "services/harness/tests/fixtures/agents/search_named_sets.json",
+      "services/harness/tests/fixtures/agents/search_spec_dac_total_and_donor_open.json",
+      "services/harness/tests/fixtures/agents/share_whole_dac_donor_wholes.json",
+      "services/harness/tests/fixtures/agents/share_whole_us_2023.json",
+      "services/harness/tests/fixtures/agents/sum_multilateral_outflows.json",
+      "services/harness/tests/fixtures/cards/chart_parity_replies.json",
+      "services/harness/tests/fixtures/cards/plan_card_recorded.json",
+      "services/harness/tests/fixtures/cards/recorded_plan_sum_card.json",
+      "services/harness/tests/fixtures/cards/turn_records_recorded.json",
+      "services/harness/tests/fixtures/graph/share_kenya_health_2024.json",
+      "services/harness/tests/fixtures/old_planner_state/paused_on_ask.json",
+      "services/harness/tests/fixtures/old_planner_state/plan_without_program.json",
+      "services/harness/tests/fixtures/pipeline/g7_share_of_total_aid/27a1bf31adac9590.json",
+      "services/harness/tests/fixtures/pipeline/g7_share_of_total_aid/recording.json",
+      "services/harness/tests/fixtures/pipeline/resolve_life_expectancy_two_countries.json",
+      "services/harness/tests/fixtures/pipeline/resubmit_education_oda_kenya.json",
+      "services/harness/tests/fixtures/pipeline/search_part_g7_africa.json",
+      "services/harness/tests/fixtures/pipeline/search_part_three_recipients.json",
+      "services/harness/tests/fixtures/pipeline/search_spec_dac_humanitarian.json",
+      "services/harness/tests/fixtures/pipeline/search_spec_place_scope.json",
+      "services/harness/tests/fixtures/pipeline/search_spec_role_open.json",
+      "services/harness/tests/fixtures/plan/legacy_compiled_plans.json",
+      "services/harness/tests/fixtures/public_mcp/mint_manifest_donor_open_axis.json",
+      "services/harness/tests/fixtures/public_mcp/search_climate_finance_weak.json",
+      "services/harness/tests/fixtures/studio/mint_manifest_recent_years.json",
+      "services/harness/tests/fixtures/studio/mint_statvar_set_guatemala.json",
+      "services/harness/tests/fixtures/turn/family_spec_blocks.json",
+      "services/harness/tests/fixtures/turn/gdp_guatemala_definitions.json",
+      "services/harness/tests/fixtures/turn/search_spec_region_members.json",
+      "services/harness/tests/fixtures/turn/share_wholes_through_search.json"
+    ]
+  },
   "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
   "route_auto": 0.6,
   "route_offer": 0.3,

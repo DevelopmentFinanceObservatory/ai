@@ -9,6 +9,45 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_2a634c06dc3937cc8692b41d25268397",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "measure_basis",
           "id": "measure_basis:net",
           "label": "net disbursements, current USD",
@@ -17,11 +56,16 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_2a634c06dc3937cc8692b41d25268397",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -59,12 +103,24 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_2a634c06dc3937cc8692b41d25268397",
+            "options": [
+              "provider:inclusive"
+            ]
+          },
           "id": "provider:inclusive",
           "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024",
-          "reason": "provider_not_offered",
-          "relation": "scope"
+          "reason": "imputed_coverage",
+          "relation": "scope",
+          "years": [
+            [
+              1975,
+              2024
+            ]
+          ]
         },
         {
           "active": false,
@@ -173,14 +229,16 @@
           "kind": "recipient",
           "label": "Africa (DAC)",
           "node": "DACAfrica",
-          "role": "asked"
+          "role": "asked",
+          "total_of": "africa"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked"
+          "role": "asked",
+          "total_of": "GroupOfSeven"
         },
         {
           "about": "how:dac2aAidType",

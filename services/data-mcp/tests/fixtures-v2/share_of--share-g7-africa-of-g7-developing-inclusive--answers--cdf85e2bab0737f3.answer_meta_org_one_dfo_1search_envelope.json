@@ -9,6 +9,45 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_66f1808d5b732bdf1ba9a8f87d297a40",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "measure_basis",
           "id": "measure_basis:net",
           "label": "net disbursements, current USD",
@@ -17,11 +56,16 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_66f1808d5b732bdf1ba9a8f87d297a40",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -66,11 +110,16 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_66f1808d5b732bdf1ba9a8f87d297a40",
+            "options": [
+              "provider:bilateral"
+            ]
+          },
           "id": "provider:bilateral",
           "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -189,14 +238,16 @@
           "kind": "recipient",
           "label": "Africa (DAC)",
           "node": "DACAfrica",
-          "role": "asked"
+          "role": "asked",
+          "total_of": "africa"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked"
+          "role": "asked",
+          "total_of": "GroupOfSeven"
         },
         {
           "about": "how:dac2aAidType",

@@ -9,6 +9,93 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_ebbe179ca02a1bfed2e362f2593573c8",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_ebbe179ca02a1bfed2e362f2593573c8",
+            "set": {
+              "unit": {
+                "currency": "NGN",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Nigerian naira",
+          "params": {
+            "unit": {
+              "currency": "NGN",
+              "noun": "Nigerian naira",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_ebbe179ca02a1bfed2e362f2593573c8",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "NGN",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Nigerian naira",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "NGN",
+              "noun": "Nigerian naira",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "sector",
           "id": "sector:110",
           "label": "education (CRS 110)",

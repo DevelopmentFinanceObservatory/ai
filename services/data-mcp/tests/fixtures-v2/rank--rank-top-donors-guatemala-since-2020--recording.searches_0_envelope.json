@@ -17,6 +17,61 @@
           "relation": "measure",
           "rows": 5,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_de9c7f9172c6c6244af0728c56bc83a9",
+            "set": {
+              "unit": {
+                "currency": "GTQ",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Guatemalan quetzales",
+          "params": {
+            "unit": {
+              "currency": "GTQ",
+              "noun": "Guatemalan quetzales",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_de9c7f9172c6c6244af0728c56bc83a9",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GTQ",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Guatemalan quetzales",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GTQ",
+              "noun": "Guatemalan quetzales",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,

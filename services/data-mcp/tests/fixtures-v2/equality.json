@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "8233056b762723aca69aad125c66708b9fdd415a0c1ec89d97705af25b1ecc1a",
+  "approved_list_sha256": "a71cd69faade344d77ec30671bbbf134fc0743348e2f53371f13c1e038490909",
   "consumer": "ai",
-  "contract_sha256": "a5b65cb54b61a51ba10f737bf2ffbf130e5ddf31c955b4f7acceaee6aa59ac2f",
+  "contract_sha256": "b7e6d7602ca8f3a764af5aeca3dae6bf35cb71e7bb58f52d20b1f4a4c36aa566",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
@@ -733,11 +733,6 @@
       },
       {
         "entry": "parse_group_named_where_kept",
-        "name": "EntityGroup.group_id",
-        "part": 0
-      },
-      {
-        "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 0
       },
@@ -780,11 +775,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "parse_group_named_where_kept",
-        "name": "EntityGroup.group_id",
         "part": 0
       },
       {
@@ -1552,11 +1542,6 @@
       },
       {
         "entry": "parse_group_named_where_kept",
-        "name": "EntityGroup.group_id",
-        "part": 0
-      },
-      {
-        "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 0
       },
@@ -1580,11 +1565,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "parse_group_named_where_kept",
-        "name": "EntityGroup.group_id",
         "part": 0
       },
       {
@@ -2072,11 +2052,6 @@
       },
       {
         "entry": "parse_group_named_where_kept",
-        "name": "EntityGroup.group_id",
-        "part": 1
-      },
-      {
-        "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 1
       },
@@ -2194,16 +2169,6 @@
         "part": 1
       },
       {
-        "entry": "option_refused_on_another_release",
-        "name": "OptionAvailability.years",
-        "part": 0
-      },
-      {
-        "entry": "option_refused_on_another_release",
-        "name": "OptionAvailability.years",
-        "part": 2
-      },
-      {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 1
@@ -2234,11 +2199,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 1
-      },
-      {
-        "entry": "option_refused_on_another_release",
-        "name": "OptionAvailability.years",
-        "part": 0
       },
       {
         "entry": "part_sentence_closes_with_its_clauses",
@@ -2285,11 +2245,6 @@
         "part": 1
       },
       {
-        "entry": "option_refused_on_another_release",
-        "name": "OptionAvailability.years",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -2310,11 +2265,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 1
-      },
-      {
-        "entry": "option_refused_on_another_release",
-        "name": "OptionAvailability.years",
-        "part": 0
       },
       {
         "entry": "part_sentence_closes_with_its_clauses",
@@ -2368,11 +2318,6 @@
     ],
     "share_of--share-g7-africa-of-g7-total-aid--answers--4e913f9366f1e2e6.answer_meta_org_one_dfo_1search_envelope.json": [
       {
-        "entry": "option_refused_on_another_release",
-        "name": "OptionAvailability.years",
-        "part": 0
-      },
-      {
         "entry": "source_token_is_served_provenance",
         "name": "ProvenanceRef.label",
         "part": 0
@@ -2421,11 +2366,6 @@
       }
     ],
     "share_of--share-g7-africa-of-g7-total-aid--recording.searches_0_envelope.json": [
-      {
-        "entry": "option_refused_on_another_release",
-        "name": "OptionAvailability.years",
-        "part": 0
-      },
       {
         "entry": "source_token_is_served_provenance",
         "name": "ProvenanceRef.label",
@@ -3121,11 +3061,6 @@
     "share_of--share-uk-of-dac-total-oda-over-time--answers--112d3072f268f329.answer_meta_org_one_dfo_1search_envelope.json": [
       {
         "entry": "parse_group_named_where_kept",
-        "name": "EntityGroup.group_id",
-        "part": 0
-      },
-      {
-        "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 0
       },
@@ -3136,11 +3071,6 @@
       }
     ],
     "share_of--share-uk-of-dac-total-oda-over-time--answers--9021d58f8bdbd47f.answer_meta_org_one_dfo_1search_envelope.json": [
-      {
-        "entry": "parse_group_named_where_kept",
-        "name": "EntityGroup.group_id",
-        "part": 0
-      },
       {
         "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
@@ -3197,11 +3127,6 @@
       }
     ],
     "share_of--share-uk-of-dac-total-oda-over-time--recording.searches_1_envelope.json": [
-      {
-        "entry": "parse_group_named_where_kept",
-        "name": "EntityGroup.group_id",
-        "part": 0
-      },
       {
         "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
@@ -3667,7 +3592,6 @@
     "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2.",
     "group_total_warning": "A group whose total differs from its members' sum states group_total_differs with its members.",
     "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
-    "option_refused_on_another_release": "A scope option the v1 answer offers is unavailable on v2 where route 5 cannot compile it over the coverage of the release in hand, in a run over another release than the one the v1 answer was recorded on.",
     "parse_group_named_where_kept": "A parse-side group the resolution keeps is named by its total, its node or its members; one it dropped is named by nothing.",
     "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",
     "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
@@ -5098,13 +5022,68 @@
     {
       "blocked": "",
       "class": "R",
-      "comparator": "",
+      "comparator": "id",
+      "map": "",
+      "member": "ConversionCurrency.base_year_max",
+      "read_by": "ai sdk-python website",
+      "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].base_year_max",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_years.to; role=base_year&currency=<code>: the last item",
+      "v2_path": "route 7"
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "id",
+      "map": "",
+      "member": "ConversionCurrency.base_year_min",
+      "read_by": "ai sdk-python website",
+      "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].base_year_min",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_years.from; role=base_year&currency=<code>: the first item",
+      "v2_path": "route 7"
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "id",
       "map": "",
       "member": "ConversionCurrency.code",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].code",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: id",
-      "v2_path": ""
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: id",
+      "v2_path": "route 7"
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "id",
+      "map": "",
+      "member": "ConversionCurrency.constant_years",
+      "read_by": "ai sdk-python website",
+      "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].constant_years",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.coverage; the constant years of a currency without base years have no home (route 7 offers that currency at current prices alone)",
+      "v2_path": "route 7"
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "id",
+      "map": "",
+      "member": "ConversionCurrency.current_years",
+      "read_by": "ai sdk-python website",
+      "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].current_years",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: current.coverage",
+      "v2_path": "route 7"
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "id",
+      "map": "",
+      "member": "ConversionCurrency.noun",
+      "read_by": "ai sdk-python website",
+      "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].noun",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: label",
+      "v2_path": "route 7"
     },
     {
       "blocked": "",
@@ -5356,8 +5335,8 @@
       "member": "EntityGroup.total",
       "read_by": "ai",
       "v1_paths": "parts[].entry.entity_groups{}.total",
-      "v2_home": "names[].node of the group's published total, or a warning",
-      "v2_path": "parts[].names[].node"
+      "v2_home": "names[].node of the name whose total_of is the group, the total its dataset publishes for it",
+      "v2_path": "parts[].names[total_of!=].node"
     },
     {
       "blocked": "",
@@ -6550,6 +6529,28 @@
     {
       "blocked": "",
       "class": "A",
+      "comparator": "map",
+      "map": "observationAbout=place origin=provider destination=recipient",
+      "member": "ResolvedScope.axis",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.scope.axis",
+      "v2_home": "entity_axes[].role",
+      "v2_path": "parts[].entity_axes[].role"
+    },
+    {
+      "blocked": "derived",
+      "class": "A",
+      "comparator": "",
+      "map": "",
+      "member": "ResolvedScope.members",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.scope.members",
+      "v2_home": "entity_axes[].members, the count of the members; tests/apis/v2/answer/test_projection.py::test_an_entity_axis_counts_only_the_members_its_scope_lists holds the cases",
+      "v2_path": ""
+    },
+    {
+      "blocked": "",
+      "class": "A",
       "comparator": "sequence",
       "map": "",
       "member": "ResolvedSpec.alternative_measures",
@@ -6659,6 +6660,17 @@
     },
     {
       "blocked": "",
+      "class": "A",
+      "comparator": "value",
+      "map": "",
+      "member": "ResolvedSpec.price_bases",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.price_bases[via!=served].prices",
+      "v2_home": "parts[].alternatives[relation=scope,axis=unit]: the served basis is the active row, and each basis a unit request or a unit alternative measure reaches is a row whose edit sets unit.prices, or an unavailable row with route 5's refusal",
+      "v2_path": "parts[].alternatives[relation=scope,axis=unit].edit.set.unit.prices"
+    },
+    {
+      "blocked": "",
       "class": "R",
       "comparator": "",
       "map": "",
@@ -6678,6 +6690,28 @@
       "v1_paths": "parts[].spec.resolved.rendered_sentence",
       "v2_home": "parts[].sentence; candidates[].sentence",
       "v2_path": "parts[].sentence"
+    },
+    {
+      "blocked": "",
+      "class": "A",
+      "comparator": "value",
+      "map": "",
+      "member": "ResolvedSpec.role_axis_facts",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.role_axis_facts",
+      "v2_home": "parts[].entity_axes: each open flow side as its role, with members its count",
+      "v2_path": "parts[].entity_axes[].role"
+    },
+    {
+      "blocked": "",
+      "class": "A",
+      "comparator": "value",
+      "map": "",
+      "member": "ResolvedSpec.scope",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.scope",
+      "v2_home": "parts[].entity_axes: the axis Search defaulted as its role, with members the count of the members it lists",
+      "v2_path": "parts[].entity_axes[].role"
     },
     {
       "blocked": "",
@@ -6724,6 +6758,17 @@
       "v2_path": "parts[].guides"
     },
     {
+      "blocked": "",
+      "class": "R",
+      "comparator": "",
+      "map": "",
+      "member": "ResolvedSpec.slot_options",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.slot_options",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=<slot property>: items (id, label)",
+      "v2_path": ""
+    },
+    {
       "blocked": "step 4 route 6",
       "class": "A",
       "comparator": "",
@@ -6747,6 +6792,17 @@
     },
     {
       "blocked": "",
+      "class": "R",
+      "comparator": "id",
+      "map": "",
+      "member": "ResolvedSpec.unit_conversion",
+      "read_by": "ai sdk-python website",
+      "v1_paths": "parts[].spec.resolved.unit_conversion",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency and role=base_year&currency=<code>",
+      "v2_path": "route 7"
+    },
+    {
+      "blocked": "",
       "class": "A",
       "comparator": "value",
       "map": "",
@@ -6755,6 +6811,17 @@
       "v1_paths": "parts[].spec.resolved.unresolved_slots",
       "v2_home": "parts[].departures",
       "v2_path": "parts[].departures[].about"
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "",
+      "map": "",
+      "member": "ResolvedSpec.years_with_data",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.years_with_data",
+      "v2_home": "route 8 GET /v2/datasets/{id}/versions/{cv} of a build over every year (window all): coverage.from and coverage.to; the answer's coverage.from and coverage.to bound the years served under the request's window",
+      "v2_path": ""
     },
     {
       "blocked": "",
@@ -6857,6 +6924,17 @@
     },
     {
       "blocked": "",
+      "class": "R",
+      "comparator": "",
+      "map": "",
+      "member": "RoleAxisFact.holds_multilaterals",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.role_axis_facts[].holds_multilaterals",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=provider: items, each a node whose kind route 14 GET /v2/graph/node/detail gives",
+      "v2_path": ""
+    },
+    {
+      "blocked": "",
       "class": "A",
       "comparator": "value",
       "map": "",
@@ -6865,6 +6943,17 @@
       "v1_paths": "parts[].spec.resolved.role_axis_facts[].member_count",
       "v2_home": "entity_axes[].members",
       "v2_path": "parts[].entity_axes[].members"
+    },
+    {
+      "blocked": "",
+      "class": "A",
+      "comparator": "map",
+      "map": "origin=provider destination=recipient",
+      "member": "RoleAxisFact.role",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.role_axis_facts[].role",
+      "v2_home": "entity_axes[].role",
+      "v2_path": "parts[].entity_axes[].role"
     },
     {
       "blocked": "",
@@ -7473,6 +7562,39 @@
     },
     {
       "blocked": "",
+      "class": "R",
+      "comparator": "id",
+      "map": "",
+      "member": "UnitConversion.currencies",
+      "read_by": "ai sdk-python website",
+      "v1_paths": "parts[].spec.resolved.unit_conversion.currencies",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: items",
+      "v2_path": "route 7"
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "id",
+      "map": "",
+      "member": "UnitConversion.default_base_year",
+      "read_by": "ai sdk-python website",
+      "v1_paths": "parts[].spec.resolved.unit_conversion.default_base_year",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_year (the default held to the currency's base years; a default outside them has no home)",
+      "v2_path": "route 7"
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "id",
+      "map": "",
+      "member": "UnitConversion.role_currencies",
+      "read_by": "ai website",
+      "v1_paths": "parts[].spec.resolved.unit_conversion.role_currencies",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: roles",
+      "v2_path": "route 7"
+    },
+    {
+      "blocked": "",
       "class": "A",
       "comparator": "map",
       "map": "unresolved=source_not_resolved/source_ambiguous/source_code_not_held/source_code_ambiguous/source_code_shares_variable/entity_not_resolved/entity_ambiguous/entity_set_too_large/entity_role_not_admitted/variable_not_resolved/role_not_resolved/unit_not_resolved/timed_out absent=rate_coverage_gap/no_matching_slice/binding_mismatch/denominator_not_available/no_observations/facet_not_available/role_incompatible/role_signature_incompatible/qualifier_not_bound/no_member_has_data_at_place/no_member_asserts_bound_properties/only_alternate_has_data",
@@ -7569,6 +7691,39 @@
       "v1_paths": "parts[].warnings[].spec_id",
       "v2_home": "parts[].warnings[].dataset; a warning about one candidate sits on it: parts[].candidates[].warnings[].dataset",
       "v2_path": "parts[].warnings[].dataset.id | parts[].candidates[].warnings[].dataset.id"
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "",
+      "map": "",
+      "member": "YearsWithData.end_year",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.years_with_data.end_year",
+      "v2_home": "route 8 GET /v2/datasets/{id}/versions/{cv} of a build over every year (window all): coverage.from and coverage.to; the answer's coverage.from and coverage.to bound the years served under the request's window",
+      "v2_path": ""
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "",
+      "map": "",
+      "member": "YearsWithData.gap_years",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.years_with_data.gap_years",
+      "v2_home": "route 8 GET /v2/datasets/{id}/versions/{cv} of a build over every year (window all): the years between coverage.from and coverage.to its rows hold none of",
+      "v2_path": ""
+    },
+    {
+      "blocked": "",
+      "class": "R",
+      "comparator": "",
+      "map": "",
+      "member": "YearsWithData.start_year",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.years_with_data.start_year",
+      "v2_home": "route 8 GET /v2/datasets/{id}/versions/{cv} of a build over every year (window all): coverage.from and coverage.to; the answer's coverage.from and coverage.to bound the years served under the request's window",
+      "v2_path": ""
     }
   ]
 }

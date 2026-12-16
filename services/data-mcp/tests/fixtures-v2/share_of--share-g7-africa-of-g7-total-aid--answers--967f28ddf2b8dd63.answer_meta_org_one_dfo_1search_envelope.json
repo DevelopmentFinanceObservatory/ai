@@ -18,6 +18,45 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_c7b5636b0b05e865a5b884eacf9cdf13",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "source",
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
@@ -106,14 +145,16 @@
           "kind": "recipient",
           "label": "Africa (DAC)",
           "node": "DACAfrica",
-          "role": "asked"
+          "role": "asked",
+          "total_of": "africa"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked"
+          "role": "asked",
+          "total_of": "GroupOfSeven"
         },
         {
           "about": "how:dac2aAidType",

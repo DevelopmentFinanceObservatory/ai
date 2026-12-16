@@ -9,6 +9,93 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "set": {
+              "unit": {
+                "currency": "GBP",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current British pounds",
+          "params": {
+            "unit": {
+              "currency": "GBP",
+              "noun": "British pounds",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GBP",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 British pounds",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GBP",
+              "noun": "British pounds",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "measure_basis",
           "id": "measure_basis:oecd_headline",
           "label": "OECD headline (net flows to 2017, grant equivalents from 2018)",
@@ -17,38 +104,58 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
           "id": "measure_basis:net",
           "label": "net disbursements, current USD",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "measure_basis:grant_equivalent"
+            ]
+          },
           "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
           "id": "measure_basis:commitments",
           "label": "commitments, current USD",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -62,11 +169,16 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "provider:bilateral"
+            ]
+          },
           "id": "provider:bilateral",
           "label": "bilateral flows only",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -83,11 +195,16 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_20bdd20a52e5f19f51a96c54bb40c2de",
+            "options": [
+              "provider:multilateral"
+            ]
+          },
           "id": "provider:multilateral",
           "label": "core contributions to multilaterals",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {

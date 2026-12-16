@@ -14,6 +14,99 @@
           "relation": "measure",
           "rows": 3029,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_186163be852a64d8da0369902c5db1b4",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_186163be852a64d8da0369902c5db1b4",
+            "set": {
+              "unit": {
+                "currency": "MWK",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Malawian kwachas",
+          "params": {
+            "unit": {
+              "currency": "MWK",
+              "noun": "Malawian kwachas",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "years": [
+            [
+              1980,
+              2024
+            ]
+          ]
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_186163be852a64d8da0369902c5db1b4",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "MWK",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Malawian kwachas",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "MWK",
+              "noun": "Malawian kwachas",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,

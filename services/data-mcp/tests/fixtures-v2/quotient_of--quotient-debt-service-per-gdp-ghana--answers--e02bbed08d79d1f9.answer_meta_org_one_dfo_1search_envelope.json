@@ -7,6 +7,71 @@
   ],
   "parts": [
     {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b5581dc262c8ff67c186b3e52b746f3a",
+            "set": {
+              "unit": {
+                "currency": "GHS",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Ghanaian cedis",
+          "params": {
+            "unit": {
+              "currency": "GHS",
+              "noun": "Ghanaian cedis",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b5581dc262c8ff67c186b3e52b746f3a",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GHS",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Ghanaian cedis",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GHS",
+              "noun": "Ghanaian cedis",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
       "assumptions": [
         {
           "about": "origin:",

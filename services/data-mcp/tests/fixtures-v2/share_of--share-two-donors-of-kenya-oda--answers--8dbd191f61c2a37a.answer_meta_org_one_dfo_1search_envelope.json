@@ -17,6 +17,109 @@
           "relation": "measure",
           "rows": 8,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_059c40d3e1d7382947e791c71bc621cd",
+            "set": {
+              "unit": {
+                "currency": "KES",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Kenyan shillings",
+          "params": {
+            "unit": {
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_059c40d3e1d7382947e791c71bc621cd",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "KES",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Kenyan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_059c40d3e1d7382947e791c71bc621cd",
+            "set": {
+              "unit": {
+                "currency": "GBP",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current British pounds",
+          "params": {
+            "unit": {
+              "currency": "GBP",
+              "noun": "British pounds",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_059c40d3e1d7382947e791c71bc621cd",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "GBP",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 British pounds",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "GBP",
+              "noun": "British pounds",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,

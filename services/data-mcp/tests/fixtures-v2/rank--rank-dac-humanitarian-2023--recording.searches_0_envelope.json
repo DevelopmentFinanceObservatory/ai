@@ -9,6 +9,45 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "sector",
           "id": "sector:720+730+740",
           "label": "humanitarian aid (CRS 720 + 730 + 740)",
@@ -17,29 +56,44 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "sector",
+          "edit": {
+            "base": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
+            "options": [
+              "sector:720"
+            ]
+          },
           "id": "sector:720",
           "label": "emergency response, CRS 720 alone",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "sector",
+          "edit": {
+            "base": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
+            "options": [
+              "sector:730"
+            ]
+          },
           "id": "sector:730",
           "label": "reconstruction and rehabilitation, CRS 730 alone",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "sector",
+          "edit": {
+            "base": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
+            "options": [
+              "sector:740"
+            ]
+          },
           "id": "sector:740",
           "label": "disaster preparedness, CRS 740 alone",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -104,11 +158,16 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
+            "options": [
+              "provider:inclusive"
+            ]
+          },
           "id": "provider:inclusive",
           "label": "bilateral plus imputed multilateral",
-          "reason": "provider_not_offered",
           "relation": "scope"
         },
         {
@@ -292,6 +351,7 @@
           "about": "origin:",
           "kind": "provider",
           "label": "the 32 OECD Development Assistance Committee members",
+          "node": "groups/OECD.DAC",
           "role": "asked"
         },
         {
@@ -322,192 +382,224 @@
         {
           "kind": "provider",
           "label": "Australia",
+          "member_of": "groups/OECD.DAC",
           "node": "country/AUS",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Austria",
+          "member_of": "groups/OECD.DAC",
           "node": "country/AUT",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Belgium",
+          "member_of": "groups/OECD.DAC",
           "node": "country/BEL",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Canada",
+          "member_of": "groups/OECD.DAC",
           "node": "country/CAN",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Switzerland",
+          "member_of": "groups/OECD.DAC",
           "node": "country/CHE",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Czech Republic",
+          "member_of": "groups/OECD.DAC",
           "node": "country/CZE",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Germany",
+          "member_of": "groups/OECD.DAC",
           "node": "country/DEU",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Denmark",
+          "member_of": "groups/OECD.DAC",
           "node": "country/DNK",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Spain",
+          "member_of": "groups/OECD.DAC",
           "node": "country/ESP",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Estonia",
+          "member_of": "groups/OECD.DAC",
           "node": "country/EST",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Finland",
+          "member_of": "groups/OECD.DAC",
           "node": "country/FIN",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "France",
+          "member_of": "groups/OECD.DAC",
           "node": "country/FRA",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "United Kingdom",
+          "member_of": "groups/OECD.DAC",
           "node": "country/GBR",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Greece",
+          "member_of": "groups/OECD.DAC",
           "node": "country/GRC",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Hungary",
+          "member_of": "groups/OECD.DAC",
           "node": "country/HUN",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Ireland",
+          "member_of": "groups/OECD.DAC",
           "node": "country/IRL",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Iceland",
+          "member_of": "groups/OECD.DAC",
           "node": "country/ISL",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Italy",
+          "member_of": "groups/OECD.DAC",
           "node": "country/ITA",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Japan",
+          "member_of": "groups/OECD.DAC",
           "node": "country/JPN",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "South Korea",
+          "member_of": "groups/OECD.DAC",
           "node": "country/KOR",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Lithuania",
+          "member_of": "groups/OECD.DAC",
           "node": "country/LTU",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Luxembourg",
+          "member_of": "groups/OECD.DAC",
           "node": "country/LUX",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Latvia",
+          "member_of": "groups/OECD.DAC",
           "node": "country/LVA",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Netherlands",
+          "member_of": "groups/OECD.DAC",
           "node": "country/NLD",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Norway",
+          "member_of": "groups/OECD.DAC",
           "node": "country/NOR",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "New Zealand",
+          "member_of": "groups/OECD.DAC",
           "node": "country/NZL",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Poland",
+          "member_of": "groups/OECD.DAC",
           "node": "country/POL",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Portugal",
+          "member_of": "groups/OECD.DAC",
           "node": "country/PRT",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Slovakia",
+          "member_of": "groups/OECD.DAC",
           "node": "country/SVK",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Slovenia",
+          "member_of": "groups/OECD.DAC",
           "node": "country/SVN",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "Sweden",
+          "member_of": "groups/OECD.DAC",
           "node": "country/SWE",
           "role": "asked"
         },
         {
           "kind": "provider",
           "label": "United States",
+          "member_of": "groups/OECD.DAC",
           "node": "country/USA",
           "role": "asked"
         }
@@ -609,6 +701,7 @@
         {
           "about": "origin:",
           "kind": "provider",
+          "node": "groups/OECD.DAC",
           "origin": "asked",
           "segment": "heading",
           "text": "the 32 OECD Development Assistance Committee members"

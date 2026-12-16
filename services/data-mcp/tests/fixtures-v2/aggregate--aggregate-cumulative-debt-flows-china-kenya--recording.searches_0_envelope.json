@@ -7,6 +7,112 @@
   ],
   "parts": [
     {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_e6bd3b4da126bdbba821db7e7a818c65",
+            "set": {
+              "unit": {
+                "currency": "KES",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Kenyan shillings",
+          "params": {
+            "unit": {
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_e6bd3b4da126bdbba821db7e7a818c65",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "KES",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Kenyan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_e6bd3b4da126bdbba821db7e7a818c65",
+            "set": {
+              "unit": {
+                "currency": "CNY",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Chinese yuan",
+          "params": {
+            "unit": {
+              "currency": "CNY",
+              "noun": "Chinese yuan",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_e6bd3b4da126bdbba821db7e7a818c65",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "CNY",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Chinese yuan",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "CNY",
+              "noun": "Chinese yuan",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
       "dataset": {
         "href": "/v2/datasets/spec_e6bd3b4da126bdbba821db7e7a818c65",
         "id": "spec_e6bd3b4da126bdbba821db7e7a818c65"

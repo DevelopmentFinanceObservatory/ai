@@ -17,6 +17,109 @@
           "relation": "measure",
           "rows": 7,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_60ebb3250cc64bcdd106f38ea5c8606e",
+            "set": {
+              "unit": {
+                "currency": "TZS",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Tanzanian shillings",
+          "params": {
+            "unit": {
+              "currency": "TZS",
+              "noun": "Tanzanian shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_60ebb3250cc64bcdd106f38ea5c8606e",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "TZS",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Tanzanian shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "TZS",
+              "noun": "Tanzanian shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_60ebb3250cc64bcdd106f38ea5c8606e",
+            "set": {
+              "unit": {
+                "currency": "EUR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current euros",
+          "params": {
+            "unit": {
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_60ebb3250cc64bcdd106f38ea5c8606e",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "EUR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 euros",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,

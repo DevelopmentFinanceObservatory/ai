@@ -17,6 +17,61 @@
           "relation": "measure",
           "rows": 867,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_e9ba5c64bec800a4b5a5e97fb84532ab",
+            "set": {
+              "unit": {
+                "currency": "UGX",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Ugandan shillings",
+          "params": {
+            "unit": {
+              "currency": "UGX",
+              "noun": "Ugandan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_e9ba5c64bec800a4b5a5e97fb84532ab",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "UGX",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Ugandan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "UGX",
+              "noun": "Ugandan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,

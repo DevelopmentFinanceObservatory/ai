@@ -9,6 +9,93 @@
         {
           "active": true,
           "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_f1f1964a62b29af0bdbe63543ff3ed21",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_f1f1964a62b29af0bdbe63543ff3ed21",
+            "set": {
+              "unit": {
+                "currency": "NGN",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Nigerian naira",
+          "params": {
+            "unit": {
+              "currency": "NGN",
+              "noun": "Nigerian naira",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_f1f1964a62b29af0bdbe63543ff3ed21",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "NGN",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Nigerian naira",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "NGN",
+              "noun": "Nigerian naira",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
           "axis": "measure_basis",
           "id": "measure_basis:net",
           "label": "net disbursements, current USD",
@@ -17,11 +104,16 @@
         },
         {
           "active": false,
-          "available": false,
+          "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_f1f1964a62b29af0bdbe63543ff3ed21",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -168,7 +260,8 @@
           "kind": "provider",
           "label": "official donors (DAC)",
           "node": "DACOfficialDonors",
-          "role": "asked"
+          "role": "asked",
+          "total_of": "DACOfficialDonors"
         },
         {
           "about": "how:dac2aAidType",

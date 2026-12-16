@@ -67,14 +67,16 @@
           "kind": "recipient",
           "label": "Africa (DAC)",
           "node": "DACAfrica",
-          "role": "asked"
+          "role": "asked",
+          "total_of": "africa"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked"
+          "role": "asked",
+          "total_of": "GroupOfSeven"
         },
         {
           "about": "how:dac2aAidType",

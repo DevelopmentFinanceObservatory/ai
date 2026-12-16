@@ -7,6 +7,64 @@
   ],
   "parts": [
     {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_23cca17b0de08940477d7e335d225896",
+            "set": {
+              "unit": {
+                "currency": "ZMW",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Zambian kwachas",
+          "params": {
+            "unit": {
+              "currency": "ZMW",
+              "noun": "Zambian kwachas",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_23cca17b0de08940477d7e335d225896",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "ZMW",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Zambian kwachas",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "ZMW",
+              "noun": "Zambian kwachas",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
       "assumptions": [
         {
           "about": "origin:",

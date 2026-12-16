@@ -19,6 +19,109 @@
           "relation": "measure",
           "rows": 7,
           "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1586dded7ed3ac3f2e79ae41497c5c2d",
+            "set": {
+              "unit": {
+                "currency": "IDR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Indonesian rupiahs",
+          "params": {
+            "unit": {
+              "currency": "IDR",
+              "noun": "Indonesian rupiahs",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1586dded7ed3ac3f2e79ae41497c5c2d",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "IDR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Indonesian rupiahs",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "IDR",
+              "noun": "Indonesian rupiahs",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1586dded7ed3ac3f2e79ae41497c5c2d",
+            "set": {
+              "unit": {
+                "currency": "JPY",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Japanese yen",
+          "params": {
+            "unit": {
+              "currency": "JPY",
+              "noun": "Japanese yen",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1586dded7ed3ac3f2e79ae41497c5c2d",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "JPY",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Japanese yen",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "JPY",
+              "noun": "Japanese yen",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,
@@ -197,6 +300,112 @@
       ]
     },
     {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1b72d4480643f7711ee5186f06e75ea4",
+            "set": {
+              "unit": {
+                "currency": "IDR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Indonesian rupiahs",
+          "params": {
+            "unit": {
+              "currency": "IDR",
+              "noun": "Indonesian rupiahs",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1b72d4480643f7711ee5186f06e75ea4",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "IDR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Indonesian rupiahs",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "IDR",
+              "noun": "Indonesian rupiahs",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1b72d4480643f7711ee5186f06e75ea4",
+            "set": {
+              "unit": {
+                "currency": "JPY",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Japanese yen",
+          "params": {
+            "unit": {
+              "currency": "JPY",
+              "noun": "Japanese yen",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1b72d4480643f7711ee5186f06e75ea4",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "JPY",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Japanese yen",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "JPY",
+              "noun": "Japanese yen",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
       "coverage": {
         "from": 2015,
         "kind": "exact",
