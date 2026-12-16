@@ -63,7 +63,12 @@ from harness.plan.search.alternatives import (
     answered_part,
     part_held,
 )
-from harness.plan.search.answer import answer_exact_codes, dataset_id, source_of_answer
+from harness.plan.search.answer import (
+    answer_exact_codes,
+    dataset_id,
+    role_column,
+    source_of_answer,
+)
 from harness.plan.search.envelope import readable_source
 from harness.plan.search.families import countries_apart, stat_var_reading_of
 from harness.plan.search.groups import is_country, mapping
@@ -502,9 +507,11 @@ def _definition_rank(definition: Mapping[str, Any] | None) -> int:
 
 
 def _definition_roles(definition: Mapping[str, Any] | None) -> dict[str, tuple[str, ...]]:
-    """The parties each role of `definition`, a `/v2` stored definition, binds."""
+    """The parties `definition`, a `/v2` stored definition, binds on each role column:
+    its `roles` are keyed by public role, each read as the column it fills
+    (`role_column`)."""
     return {
-        role: tuple(party for party in parties if isinstance(party, str))
+        role_column(role): tuple(party for party in parties if isinstance(party, str))
         for role, parties in mapping((definition or {}).get("roles")).items()
         if isinstance(parties, list)
     }
