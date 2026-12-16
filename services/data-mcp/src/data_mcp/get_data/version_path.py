@@ -5,8 +5,10 @@ version request (`POST /v2/datasets/{id}/versions`, route 8) answers the version
 facts, which link its Parquet file, and the rows route
 (`GET /v2/datasets/{id}/versions/{cv}/data?format=parquet`, route 11) answers 302 to a
 signed storage URL, whose GET is not a dfo-apis call. The facts carry the sentence,
-coverage and citation the digest names, so the call reads them in the same two calls
-and never asks route 8 for a `format=` redirect, which answers without them.
+coverage, series figures, citation and warnings the digest names, so the call reads them
+in the same two calls and never asks route 8 for a `format=` redirect, which answers
+without them. The result carries the frame's moves as a mint's does (`frame_moves_meta`),
+read from its row count alone, since the facts state no move facts.
 
 A version request that outlasts its `Prefer: wait` answers 202 with a job, which this
 module follows through the job read (route 12) until it succeeds, fails, or reaches the
@@ -51,6 +53,9 @@ from common.materialisation.stores.holder import get_store
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
+from common.mcp.warning_audience import for_model
+from common.reading.figures import SeriesPoint, UnitReading, series_summary
+from common.reading.lists import joined
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import RowBudgetExhausted, row_budget
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED, enrichment_role
@@ -69,7 +74,23 @@ from pydantic import ValidationError
 
 from data_mcp.frames.fetch import parquet_footer
 from data_mcp.frames.parse import observed_shape
+from data_mcp.get_data.digest import (
+    STATISTICS_SERIES_CAP,
+    budgeted_notes,
+    citation_line,
+    split_coverage_warnings,
+    split_line,
+)
+from data_mcp.get_data.manifest import (
+    CitationModel,
+    CitationSource,
+    CoverageDimension,
+    CoverageModel,
+    WarningModel,
+)
+from data_mcp.get_data.mint import frame_moves_meta
 from data_mcp.get_data.models import Breakdown, GetDataScope
+from data_mcp.get_data.statistics_digest import SECTION_BREAK, GetDataDigest, series_runs
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.settings import Settings
 from data_mcp.upstream.client import UpstreamClient
@@ -122,12 +143,13 @@ def serves(
     background: bool,
 ) -> bool:
     """Whether a `get_data` call asks for the stored dataset as it stands, the one
-    request the `/v2` version routes answer: no scope, one series per StatVar, no
-    breakdown, no party-total cut, and a foreground call. The places' types, which the
-    version's CSV file holds, are read on this path too. Every other call mints through
-    `/api/datasets`."""
+    request the `/v2` version routes answer: no scope, or one that sets no member, one
+    series per StatVar, no breakdown, no party-total cut, and a foreground call. The
+    places' types, which the version's CSV file holds, are read on this path too. Every
+    other call mints through `/api/datasets`. A member set to `{}`, such as `entities`
+    clearing the definition's entities, is set."""
     return (
-        scope is None
+        (scope is None or all(getattr(scope, name) is None for name in GetDataScope.model_fields))
         and stat_vars == "separate"
         and breakdown is None
         and not without_party_totals
@@ -561,33 +583,204 @@ async def _register(
         return (ref, *observed_shape(frame))
 
 
-def _digest(facts: Mapping[str, Any], *, ref: FrameRef) -> str:
-    """The digest of a version read from its facts: its sentence, coverage and sources."""
+def _digest(facts: Mapping[str, Any], *, ref: FrameRef, stat_var_count: int) -> GetDataDigest:
+    """The digest of a version read from its facts, in the order the mint digest
+    (`compose_get_data_digest`) prints the same parts: the sentence, the coverage, the
+    warnings that qualify it, one line per series of a version within
+    `STATISTICS_SERIES_CAP` series (`_series_lines`) or what a wider one is split by
+    (`split_line`), the source, the years held back, the group totals left out, and the
+    other warnings a model reads, all within `budgeted_notes`' budgets."""
     lines = [str(facts.get("sentence") or f"Retrieved dataset {ref.spec_id}.")]
     coverage = facts.get("coverage")
-    if isinstance(coverage, Mapping):
-        parts = []
-        if (places := coverage.get("places")) is not None:
-            parts.append(f"{places} places")
-        start, end = coverage.get("from"), coverage.get("to")
-        if start is not None and end is not None:
-            parts.append(f"{start} to {end}" if start != end else str(start))
-        if (series := coverage.get("series")) is not None:
-            parts.append(f"{series} series")
-        if (rows := coverage.get("rows")) is not None:
-            parts.append(f"{rows} rows")
-        if parts:
-            lines.append("Coverage: " + ", ".join(parts) + ".")
+    coverage = coverage if isinstance(coverage, Mapping) else {}
+    if (coverage_text := _coverage_line(coverage)) is not None:
+        lines.append(coverage_text)
+    coverage_warnings, other_warnings = split_coverage_warnings(for_model(_warnings(facts)))
+    notes = budgeted_notes(coverage=coverage_warnings, caveats=[], summed=[], other=other_warnings)
+    lines.extend(notes.coverage)
+    series = _series_lines(facts)
+    if series and (unit := _shared_unit(facts)) is not None:
+        lines.append(f"Values in {unit}.")
+    series_at = len(lines)
+    if series:
+        lines.append("\n".join(series))
+    elif (split := _split_line(facts, stat_var_count=stat_var_count)) is not None:
+        lines.append(split)
+    if (source := _source_line(facts)) is not None:
+        lines.append(source)
+    held_back = coverage.get("held_back")
+    if isinstance(held_back, list) and held_back:
+        lines.append(f"Held back from the frame: {joined([str(run) for run in held_back])}.")
+    if (left_out := _left_out_line(facts)) is not None:
+        lines.append(left_out)
+    lines.extend(notes.other)
+    if notes.rest is not None:
+        lines.append(notes.rest)
+    return GetDataDigest(
+        text=SECTION_BREAK.join(lines), list_lines=series_runs(lines, series_at, series)
+    )
+
+
+def _coverage_line(coverage: Mapping[str, Any]) -> str | None:
+    parts = []
+    if (places := coverage.get("places")) is not None:
+        parts.append(f"{places} places")
+    start, end = coverage.get("from"), coverage.get("to")
+    if start is not None and end is not None:
+        parts.append(f"{start} to {end}" if start != end else str(start))
+    if (series := coverage.get("series")) is not None:
+        parts.append(f"{series} series")
+    if (rows := coverage.get("rows")) is not None:
+        parts.append(f"{rows} rows")
+    return "Coverage: " + ", ".join(parts) + "." if parts else None
+
+
+def _warnings(facts: Mapping[str, Any]) -> list[WarningModel]:
+    """The facts' warnings that state a `detail`, as the mint digest reads a manifest's."""
+    stated = facts.get("warnings")
+    entries = stated if isinstance(stated, list) else []
+    return [
+        WarningModel(code=entry["code"], severity=str(entry.get("severity")), message=detail)
+        for entry in entries
+        if isinstance(entry, Mapping)
+        and isinstance(entry.get("code"), str)
+        and isinstance(detail := entry.get("detail"), str)
+        and detail
+    ]
+
+
+type _Points = tuple[SeriesPoint, SeriesPoint, SeriesPoint, SeriesPoint]
+
+
+def _listed_series(facts: Mapping[str, Any]) -> list[tuple[Mapping[str, Any], _Points]]:
+    """The facts' series the digest lists one line each, with each one's first, latest,
+    lowest and highest points: all of them, when the version holds at most
+    `STATISTICS_SERIES_CAP` and the facts state each one's points."""
+    series = facts.get("series")
+    if not isinstance(series, list) or not 0 < len(series) <= STATISTICS_SERIES_CAP:
+        return []
+    if facts.get("series_total") != len(series):
+        return []
+    listed = []
+    for entry in series:
+        points = _points(entry) if isinstance(entry, Mapping) else None
+        if points is None:
+            return []
+        listed.append((entry, points))
+    return listed
+
+
+def _points(entry: Mapping[str, Any]) -> _Points | None:
+    """A series' first, latest, lowest and highest points, `None` when one is missing."""
+    points = []
+    for key in ("first", "latest", "lowest", "highest"):
+        point = entry.get(key)
+        if not isinstance(point, Mapping):
+            return None
+        period, value = point.get("period"), point.get("value")
+        if not isinstance(period, str) or type(value) not in (int, float):
+            return None
+        points.append(SeriesPoint(period, float(value)))
+    first, latest, lowest, highest = points
+    return first, latest, lowest, highest
+
+
+def _series_lines(facts: Mapping[str, Any]) -> list[str]:
+    """One line per listed series (`_listed_series`) through
+    `common.reading.figures.series_summary`, headed by its label when the version holds
+    several, with its unit when the units differ (a unit every series shares is stated
+    once, `_shared_unit`). A lone series starts "First"."""
+    listed = _listed_series(facts)
+    several_units = len({entry.get("unit") for entry, _ in listed}) > 1
+    lines = []
+    for entry, (first, latest, lowest, highest) in listed:
+        unit = entry.get("unit")
+        label = str(entry.get("label") or "")
+        if several_units and isinstance(unit, str):
+            label = f"{label}, {unit}" if label else unit
+        text = series_summary(
+            first=first,
+            latest=latest,
+            lowest=lowest,
+            highest=highest,
+            # The facts state a unit by its label alone, which prints no symbol or scale.
+            unit=UnitReading(kind="other", label=unit) if isinstance(unit, str) else _NO_UNIT,
+            label=label if len(listed) > 1 and label else None,
+        )
+        lines.append(text if len(listed) > 1 else text[:1].upper() + text[1:])
+    return lines
+
+
+def _shared_unit(facts: Mapping[str, Any]) -> str | None:
+    """The unit every listed series states, `None` when they differ or state none."""
+    units = {entry.get("unit") for entry, _ in _listed_series(facts)}
+    unit = units.pop() if len(units) == 1 else None
+    return unit if isinstance(unit, str) else None
+
+
+_NO_UNIT = UnitReading(kind="none", label="")
+
+
+def _split_line(facts: Mapping[str, Any], *, stat_var_count: int) -> str | None:
+    """What a version too wide to list is split by (`split_line`), read off the facts'
+    `dimensions`, `None` for a version listed series by series or with no series."""
+    total = facts.get("series_total")
+    if type(total) is not int or not total or _listed_series(facts):
+        return None
+    coverage = facts.get("coverage")
+    stated = facts.get("dimensions")
+    entries = stated if isinstance(stated, list) else []
+    dimensions = [
+        CoverageDimension.model_validate({**entry, "label": entry["name"]})
+        for entry in entries
+        if isinstance(entry, Mapping)
+        and isinstance(entry.get("name"), str)
+        and type(entry.get("count")) is int
+    ]
+    rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
+    return split_line(
+        CoverageModel(rows=rows if type(rows) is int else 0, dimensions=dimensions),
+        description=None,
+        series_count=total,
+        measures=stat_var_count,
+    )
+
+
+def _source_line(facts: Mapping[str, Any]) -> str | None:
+    """The facts' cited sources as the mint digest's Source line (`citation_line`)."""
     citation = facts.get("citation")
-    if isinstance(citation, list):
-        sources = [
-            str(entry["source"])
-            for entry in citation
-            if isinstance(entry, Mapping) and entry.get("source")
-        ]
-        if sources:
-            lines.append("Source: " + "; ".join(dict.fromkeys(sources)) + ".")
-    return "\n".join(lines)
+    entries = citation if isinstance(citation, list) else []
+    sources = [
+        CitationSource(ref=str(entry["source"]), label=str(entry["source"]))
+        for entry in entries
+        if isinstance(entry, Mapping) and entry.get("source")
+    ]
+    if not sources:
+        return None
+    unique = list({source.label: source for source in sources}.values())
+    return citation_line(CitationModel(text="", sources=unique))
+
+
+def _left_out_line(facts: Mapping[str, Any]) -> str | None:
+    """The group totals a definition that leaves party totals out left out of the frame,
+    by label, counted alone past `_LEFT_OUT_TOTALS_CAP`."""
+    stated = facts.get("party_totals_left_out")
+    if not isinstance(stated, list) or not stated:
+        return None
+    totals = [
+        str(entry.get("label") or entry.get("id"))
+        for entry in stated
+        if isinstance(entry, Mapping) and (entry.get("label") or entry.get("id"))
+    ]
+    if not totals:
+        return None
+    noun = "group total" if len(totals) == 1 else "group totals"
+    names = f" ({joined(totals)})" if len(totals) <= _LEFT_OUT_TOTALS_CAP else ""
+    return f"Left out of the frame: {len(totals)} {noun}{names}."
+
+
+# At most this many left-out group totals are named; past it they are only counted.
+_LEFT_OUT_TOTALS_CAP = 10
 
 
 async def read_stored_version(
@@ -605,8 +798,10 @@ async def read_stored_version(
 
     The version request and the job read wait until the call's post-mint reserve
     (`CallBudget.post_mint_reserve_s`), which the version read, the file read, the
-    parse and the store write share. The result's text is the digest (`_digest`), its
-    `_meta` names the frame's pair under `FRAME_REF_META_KEY`, and its structured
+    parse and the store write share. The result's text is the digest (`_digest`), and
+    its `_meta` names the frame's pair under `FRAME_REF_META_KEY`, the digest's series
+    lines under `DIGEST_LIST_LINES_META_KEY`, and the frame's moves (`frame_moves_meta`),
+    which the combined server renders as the digest's `Next:` line, as a mint's. Its structured
     content holds the version's facts as `version`, the pair as `frame_ref`, the
     frame's `role_keys` and `stat_var_count`, and an empty `entity_labels`.
     """
@@ -641,8 +836,20 @@ async def read_stored_version(
     except UpstreamError as exc:
         return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
     pair = ref.model_dump(mode="json")
+    digest = _digest(facts, ref=ref, stat_var_count=stat_var_count)
+    coverage = facts.get("coverage")
+    rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
+    # The facts state no move facts, so the moves are those the frame's rows allow.
+    # Jev reads the result's text, which no label read follows.
+    moves = frame_moves_meta(
+        ref,
+        rows=rows if type(rows) is int else 0,
+        move_facts=None,
+        digest=None,
+        summarised=bool(_listed_series(facts)),
+    )
     return ToolResult(
-        content=[TextContent(type="text", text=_digest(facts, ref=ref))],
+        content=[TextContent(type="text", text=digest.text)],
         structured_content={
             "version": dict(facts),
             "frame_ref": pair,
@@ -651,5 +858,9 @@ async def read_stored_version(
             "entity_labels": {},
         },
         is_error=False,
-        meta={FRAME_REF_META_KEY: pair, DIGEST_LIST_LINES_META_KEY: []},
+        meta={
+            **(moves or {}),
+            FRAME_REF_META_KEY: pair,
+            DIGEST_LIST_LINES_META_KEY: [list(span) for span in digest.list_lines],
+        },
     )

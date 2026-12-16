@@ -24,6 +24,8 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 from common.materialisation.frame_name import frame_ref_for
+from common.materialisation.stores.holder import set_store as set_frame_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves import jev as jev_
 from common.moves import rules as next_moves
@@ -34,7 +36,7 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
-from data_mcp.get_data import mint
+from data_mcp.get_data import mint, version_path
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.get_data.statistics_digest import GetDataDigest
@@ -49,12 +51,14 @@ from ..support.get_data_tool import (
     _BACKGROUND_META,
     _SECTOR_BREAKDOWN,
     _SECTOR_BREAKDOWN_GROUPBY,
+    _WINDOWED,
     _as_the_harness,
     _call_get_data,
     _StubStore,
     mint_pair,
 )
 from ..support.upstream_client import text_of
+from . import test_version_path as version_routes
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _COMPOSITE = json.loads(
@@ -137,7 +141,8 @@ def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToolResult:
-    """`get_data` against a mint answering `manifest`, a recorded one."""
+    """`get_data` against a mint answering `manifest`, a recorded one. The call narrows
+    its window, so it mints."""
     identity = manifest["definition"]["identity"]
     canonical_bytes = canonicalize(identity)
     stored = StoredDefinition(
@@ -151,7 +156,7 @@ async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToo
         return httpx2.Response(404, json={})
 
     result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id, **arguments}
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED, **arguments}
     )
     assert result.is_error is False, result.structured_content
     # The call's lifespan closed the process lifecycle as it ended, which cancels any
@@ -276,6 +281,141 @@ async def test_a_background_mint_carries_no_moves(
     assert (result.structured_content or {}).get(BACKGROUND_OUTCOME_KEY) == "minted"
     assert MOVES_META_KEY not in (result.meta or {})
     assert not [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
+
+
+# The same claims for an unscoped call, which reads the stored version through the `/v2`
+# version routes (`data_mcp.get_data.version_path`). The version's facts state no move
+# facts, so its two-row frame offers only the moves its rows allow.
+_VERSION_LINE = "Next: filter, write_component"
+
+
+@pytest.fixture
+def stored_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    """dfo-apis' storage answers the version's Parquet file at its signed URL, and the
+    frame store is a fresh one."""
+    monkeypatch.setattr(
+        version_path,
+        "storage_transport",
+        httpx2.MockTransport(
+            lambda request: (
+                httpx2.Response(200, content=version_routes._PARQUET)
+                if str(request.url) == version_routes._SIGNED_URL
+                else httpx2.Response(404)
+            )
+        ),
+    )
+    set_frame_store(InMemoryMaterialisationStore())
+
+
+async def _get_version(
+    facts: Mapping[str, Any] | None = None, **arguments: object
+) -> CallToolResult:
+    """`get_data` with no scope, reading the stored version of `facts`."""
+    apis = version_routes._apis(
+        {
+            ("POST", version_routes._VERSIONS): [
+                httpx2.Response(200, json=dict(facts or version_routes._facts()))
+            ],
+            **version_routes._STORED_FILE,
+        }
+    )
+    result = await _call_get_data(
+        apis, _StubStore(None), {"spec_id": version_routes._DATASET, **arguments}
+    )
+    assert result.is_error is False, result.structured_content
+    LIFECYCLE.open()
+    goal = arguments.get("goal")
+    return await _served(result, goal=goal if isinstance(goal, str) else None)
+
+
+@pytest.mark.usefixtures("stored_version")
+async def test_an_unscoped_digest_ends_with_the_tier_one_line_of_its_version() -> None:
+    result = await _get_version()
+
+    assert text_of(result).endswith("\n\n" + _VERSION_LINE)
+    carried = frame_moves(result.meta)
+    assert carried is not None
+    assert (
+        carried.frame_ref.model_dump(mode="json") == (result.structured_content or {})["frame_ref"]
+    )
+
+
+@pytest.mark.usefixtures("stored_version")
+async def test_a_one_row_version_gets_no_line() -> None:
+    facts = version_routes._facts()
+    facts["coverage"] = {**facts["coverage"], "rows": 1}
+
+    assert "Next: " not in text_of(await _get_version(facts))
+
+
+@pytest.mark.usefixtures("stored_version")
+@pytest.mark.parametrize("blank", ["", "   "])
+async def test_a_blank_goal_on_a_version_gives_what_an_absent_goal_does(blank: str) -> None:
+    absent = await _get_version()
+    blanked = await _get_version(goal=blank)
+
+    assert text_of(blanked) == text_of(absent)
+    assert blanked.structured_content == absent.structured_content
+
+
+@pytest.mark.usefixtures("stored_version")
+async def test_a_goal_on_a_version_reaches_jev_and_appears_nowhere_in_the_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    goal = "which donor-xyzzy gave the most"
+    questions: list[dict[str, Any]] = []
+
+    def jev(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        questions.append(body)
+        return httpx2.Response(
+            200,
+            json={
+                "answers": {
+                    verb: {"noul": 0.9 if verb == "write_component" else 0.1}
+                    for verb in body["questions"]
+                }
+            },
+        )
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
+
+    async def shared() -> httpx2.AsyncClient:
+        return client
+
+    monkeypatch.setattr(jev_, "_shared_client", shared)
+    jev_.jev_settings.set(JevSettings(dfo_jev_api_key="test-key"))
+    plain = await _get_version()
+    asked = await _get_version(goal=goal)
+
+    assert len(questions) == 1
+    assert questions[0]["state"]["user_question"] == goal
+    assert goal not in text_of(asked)
+    assert goal not in json.dumps(asked.structured_content)
+    body, line = text_of(asked).rsplit("\n\n", 1)
+    assert body == text_of(plain).rsplit("\n\n", 1)[0]
+    assert line == "Next: write_component, filter"
+    assert asked.structured_content == plain.structured_content
+
+
+@pytest.mark.usefixtures("stored_version")
+async def test_a_fault_building_a_versions_line_leaves_the_call_answering_without_it(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    plain = await _get_version()
+
+    def broken(_facts: object) -> None:
+        raise TypeError("facts")
+
+    monkeypatch.setattr(mint, "moves_meta", broken)
+    with caplog.at_level(logging.WARNING, logger=mint.logger.name):
+        faulted = await _get_version()
+
+    assert text_of(faulted) == text_of(plain).rsplit("\n\n", 1)[0]
+    assert faulted.structured_content == plain.structured_content
+    assert MOVES_META_KEY not in (faulted.meta or {})
+    warnings = [r for r in caplog.records if r.getMessage() == mint.NEXT_LINE_FAILED]
+    assert len(warnings) == 1 and warnings[0].levelno == logging.WARNING
 
 
 def _engine_facts(
@@ -635,7 +775,9 @@ async def test_a_digest_that_cannot_render_carries_no_moves_and_logs_no_failure(
 
     monkeypatch.setattr(mint, "compose_get_data_digest", unusable)
     with caplog.at_level(logging.WARNING, logger=mint.logger.name):
-        result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+        result = await _call_get_data(
+            handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+        )
 
     assert result.is_error
     assert MOVES_META_KEY not in (result.meta or {})

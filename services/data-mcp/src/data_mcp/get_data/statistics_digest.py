@@ -232,22 +232,22 @@ def compose_get_data_digest(
     if notes.rest is not None:
         sections.append(notes.rest)
     return GetDataDigest(
-        text=_SECTION_BREAK.join(sections),
-        list_lines=_series_runs(sections, series_at, series),
+        text=SECTION_BREAK.join(sections),
+        list_lines=series_runs(sections, series_at, series),
     )
 
 
 # What separates two sections of the digest.
-_SECTION_BREAK = "\n\n"
+SECTION_BREAK = "\n\n"
 
 
-def _series_runs(
+def series_runs(
     sections: Sequence[str], index: int, series: Sequence[str]
 ) -> tuple[tuple[int, int], ...]:
     """The `[start, end)` lines of each entry of `series`, joined by newlines as
-    `sections[index]`, in the sections joined by `_SECTION_BREAK`, counted as
+    `sections[index]`, in the sections joined by `SECTION_BREAK`, counted as
     `str.splitlines` counts them."""
-    before = "".join(section + _SECTION_BREAK for section in sections[:index])
+    before = "".join(section + SECTION_BREAK for section in sections[:index])
     start = len(before.splitlines())
     runs = []
     for entry in series:
