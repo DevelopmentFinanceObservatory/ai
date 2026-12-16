@@ -3121,9 +3121,8 @@ def _converted_sum_plan(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="family_overlap_reads_v1_identity: harness.plan.search.families reads a v1 "
-    "identity's shape.kind and slots, so two /v2 definitions compile to "
-    "sum_overlap_undecided; then executor_reads_version_result_as_manifest",
+    reason="executor_reads_version_result_as_manifest: the sum compiles, and the "
+    "executor refuses it after reading each side's /v2 version",
 )
 @pytest.mark.parametrize("right_spec", [CRS_SPEC, IDS_SPEC], ids=["donor-donor", "donor-recipient"])
 async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_two(

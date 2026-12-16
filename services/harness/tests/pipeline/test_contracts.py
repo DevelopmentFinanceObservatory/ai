@@ -239,7 +239,7 @@ def test_a_stored_reading_keeps_a_set_without_its_members() -> None:
         },
     ]
     part = _definite("spec_a", names=names)
-    block = spec_block_view(part, part=part)
+    block = spec_block_view(part)
     block_read = block_groups(block)
 
     stored = reading_facts(block)["entity_groups"]
@@ -256,7 +256,7 @@ def test_a_stored_reading_keeps_a_set_without_its_members() -> None:
 def _held_back_block(coverage: dict[str, Any]) -> dict[str, Any]:
     """The spec block of a `definite` part whose coverage is `coverage`."""
     part = _definite("spec_a", coverage={"kind": "exact", **coverage})
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 _CRS_PARTIAL = {"partial": True, "source": "dfo/crs", "start_year": 2025, "end_year": 2025}

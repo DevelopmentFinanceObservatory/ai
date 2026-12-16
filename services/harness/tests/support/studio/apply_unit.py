@@ -725,7 +725,8 @@ class Answers:
     default `answer()`), digested as `harness.studio.clients.resolver.McpResolver`
     digests one, with the definition route 6 stores for each part's dataset and the
     currencies route 7 lists for it, as `search` holds them where given, else `SPEC`'s
-    `DEFINITION` and no currencies. `calls` records each call's arguments."""
+    `DEFINITION` and no currencies, each part's rows bound for the entity rows the call's
+    `parts` sent. `calls` records each call's arguments."""
 
     def __init__(self, *answers: Mapping[str, Any], search: Search | None = None) -> None:
         self._answers = [dict(one) for one in answers] or [answer()]
@@ -756,7 +757,11 @@ class Answers:
         answered = self._answers.pop(0)
         definitions, listed = self._records(list(answered["parts"]))
         return answer_digest(
-            answered, skill_descriptions={}, definitions=definitions, currencies=listed
+            answered,
+            skill_descriptions={},
+            request_parts=kwargs.get("parts"),
+            definitions=definitions,
+            currencies=listed,
         )
 
 
@@ -782,4 +787,4 @@ def spec_block(
 ) -> dict[str, Any]:
     """`SPEC`'s block as a search keeps it (`spec_block_view`) of its part `spec_part`."""
     part = spec_part(unit, converts=converts, measure=measure)
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)

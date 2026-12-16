@@ -118,7 +118,6 @@ from harness.plan.state.plan_slots import (
     WindowedPin,
     aligned_pins,
     coverage_history,
-    minted_window_key,
     record_optional_decline,
     record_spec_searched,
     record_unsupported,
@@ -127,7 +126,12 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.source_saves import save_read_sources
-from harness.plan.state.standing import compile_warnings, held_sources, standing_block
+from harness.plan.state.standing import (
+    DEFINITION_BLOCK_KEY,
+    compile_warnings,
+    held_sources,
+    standing_block,
+)
 from harness.plan.terms.records import (
     OpenPeriodFault,
 )
@@ -277,8 +281,11 @@ async def _edited_on(
     alternative carries (`harness.plan.search.dataset_edit.edited_answer`), one option
     at a time, each from the part describing the dataset the last edit stored. An
     option the part lists with no edit cannot serve it, and is refused as dfo-apis
-    refuses one (`requested_option_unavailable`).
+    refuses one (`requested_option_unavailable`). The compile is resolved when its
+    first edit is posted, as a window copy is (`mint_window`), so a compile made after
+    the executor refused its dataset is held as searched after that refusal.
     """
+    posted_at = datetime.now(UTC)
     answer: Mapping[str, Any] | None = None
     for option_id in option_ids:
         option = part_alternatives(part).option(option_id)
@@ -318,7 +325,7 @@ async def _edited_on(
         )
     spec_id = dataset_id(part)
     assert spec_id is not None, "a described part names its dataset"
-    return _Compiled(part=part, spec_id=spec_id, resolved_at=None, answer=answer)
+    return _Compiled(part=part, spec_id=spec_id, resolved_at=posted_at, answer=answer)
 
 
 def _alone_unanswered(realignment: Realignment, option_id: str, cause: str) -> SourceRead:
@@ -566,8 +573,9 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
 async def read_scope(
     surface: ToolSurface, read: ScopeRead, *, held: Mapping[str, PinSource], state: SessionState
 ) -> SourceRead:
-    """Read how `read`'s pin, a candidate Search offered with no scope choices,
-    is counted, and hold the block Search answers in its place.
+    """Read how `read`'s pin, a candidate Search offered with no scope choices or a
+    `/v2` dataset with no definition on record, is counted, and hold the block Search
+    answers in its place.
 
     `held` is the blocks on record (`harness.plan.state.standing.held_sources`), taken
     before any read of the refusal waits. Resolves the pin's identity once
@@ -614,10 +622,12 @@ async def _described_scope(read: ScopeRead, block: Mapping[str, Any]) -> SourceR
     """`read_scope` of `read`'s pin, a `/v2` dataset a candidate names (`block`): the
     route 4 answer describing it (`described_answer`), held in the found sources'
     blocks with its scope content standing in `block`
-    (`harness.plan.state.standing.standing_block`). It marks no axis as the
+    (`harness.plan.state.standing.standing_block`), and the definition route 6 stores
+    for the dataset held beside it (`DEFINITION_BLOCK_KEY`), which its measure is read
+    from (`harness.pipeline.prices.Parts.measure`). It marks no axis as the
     planner's: the dataset's own definition settled them."""
     try:
-        answer = await described_answer(read.spec_id)
+        described = await described_answer(read.spec_id)
     except EditNotAppliedError as exc:
         if exc.retryable:
             return _refusing(_scope_not_read(read, str(exc)))
@@ -628,8 +638,10 @@ async def _described_scope(read: ScopeRead, block: Mapping[str, Any]) -> SourceR
                 f"({exc.code})",
             )
         )
-    described = answer_digest(answer, skill_descriptions={})["spec_block"]
-    found = {read.spec_id: standing_block(block, described)}
+    answered = answer_digest(described.answer, skill_descriptions={})["spec_block"]
+    if described.definition is not None:
+        answered = {**answered, DEFINITION_BLOCK_KEY: described.definition}
+    found = {read.spec_id: standing_block(block, answered)}
     return lambda into: save_read_sources(into, found)
 
 
@@ -842,7 +854,9 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
 
     Posts route 5's edit `{base, set: {window}}`
     (`harness.plan.search.dataset_edit.edited_answer`), which replaces the dataset's
-    window whole and keeps every other choice, and holds the route 4 answer describing
+    window whole and keeps every other choice, with `party_totals` in the `set` where
+    `wanted` states it, so the copy's versions leave out the group totals a step ranks
+    or aggregates. It holds the route 4 answer describing
     the dataset it stored (`WindowedPin.block`) with the definition dfo-apis stores for
     it (`WindowedPin.identity`). Where dfo-apis refuses the edit, or its answer or
     definition cannot be read, it holds no copy and why, and the pin keeps its own
@@ -853,7 +867,10 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
     definition it stores now, which lifts an executor's refusal of the copy that a
     refreshed definition recovers from.
     """
-    edit = {"base": wanted.spec_id, "set": {"window": dict(wanted.window)}}
+    edit_set: dict[str, Any] = {"window": dict(wanted.window)}
+    if wanted.party_totals is not None:
+        edit_set["party_totals"] = wanted.party_totals
+    edit = {"base": wanted.spec_id, "set": edit_set}
     copy: WindowedPin | None = None
     reason: str | None = None
     posted_at = datetime.now(UTC)
@@ -880,7 +897,13 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
                 windowed_from=wanted.spec_id,
                 block=dict(block),
             )
-    minted = MintedWindow(origin=wanted.spec_id, window=wanted.window, windowed=copy, reason=reason)
+    minted = MintedWindow(
+        origin=wanted.spec_id,
+        window=wanted.window,
+        party_totals=wanted.party_totals,
+        windowed=copy,
+        reason=reason,
+    )
 
     def hold(into: SessionState) -> None:
         held = MINTED_WINDOWS_SLOT.read(into)
@@ -1195,7 +1218,7 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
         windows = windows_wanted(result)
         if windows:
             minted = MINTED_WINDOWS_SLOT.read(state)
-            if any(minted_window_key(item.spec_id, item.window) in minted for item in windows):
+            if any(item.key in minted for item in windows):
                 # Held and asked again: dfo-apis' answer will not change within the call.
                 return result
             await _held_in_order((mint_window(item) for item in windows), state=state)

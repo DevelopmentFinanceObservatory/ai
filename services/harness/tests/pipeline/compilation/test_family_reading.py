@@ -636,9 +636,7 @@ def test_chart_germany_s_bilateral_oda_sums_the_family_then_totals_each_year(
         sources={"oda": source},
     )
 
-    assert _step_args(result, "oda_op") == _retrieval(source, "sum") | {
-        "without_party_totals": True
-    }
+    assert _step_args(result, "oda_op") == _retrieval(source, "sum")
     assert _step_args(result, "yearly_total")["group_by"] == ["time_period"]
     assert result.workflow is not None
     (selected,) = result.workflow.sources
@@ -716,9 +714,7 @@ def test_total_education_grants_from_france_sum_the_family_then_total_each_year(
     )
 
     assert result.issues == ()
-    assert _step_args(result, "grants_op") == _retrieval(source, "sum") | {
-        "without_party_totals": True
-    }
+    assert _step_args(result, "grants_op") == _retrieval(source, "sum")
     assert _step_args(result, "yearly_total") == {
         "aggregation": "sum",
         "group_by": ["time_period"],
@@ -744,9 +740,7 @@ def test_chart_germany_s_oda_to_kenya_retrieves_the_sum_as_the_answer(
         answer_mode=AnswerMode.SERIES,
     )
 
-    assert _step_args(result, "oda_op") == _retrieval(source, "sum") | {
-        "without_party_totals": True
-    }
+    assert _step_args(result, "oda_op") == _retrieval(source, "sum")
 
 
 def _gross_and_net_kenya() -> SelectedSource:
@@ -871,7 +865,7 @@ def test_a_flow_search_serves_one_member_of_feeds_a_single_measure_verb(
 
     assert not is_family(source)
     assert result.issues == ()
-    assert _step_args(result, "oda_op") == _retrieval(source) | {"without_party_totals": True}
+    assert _step_args(result, "oda_op") == _retrieval(source)
 
 
 # How the planner is told to repair a family it cannot sum over one axis.
@@ -1259,7 +1253,6 @@ def test_a_breakdown_by_sector_retrieves_sector_totals_and_ranks_them_by_their_c
 
     assert _step_args(result, "oda_op") == _retrieval(source, "separate") | {
         "breakdown": {"code_system": "crsPurpose", "level": 0},
-        "without_party_totals": True,
     }
     assert _step_args(result, "by_sector_op")["group_by"] == ["time_period", "stat_var_crsPurpose"]
     assert _step_args(result, "top_op")["rank_by"] == ["stat_var_crsPurpose"]

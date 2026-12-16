@@ -9,13 +9,15 @@ through the process's dfo-apis client
 answer describing the dataset route 5 answered with (`{"base": id}`), which makes no
 model call. The harness builds no identity, entry or group for the switch.
 
-`described_answer` describes a stored dataset alone. `whole_answer` asks route 5 for the whole of a stored part on one axis
-(`{base, whole}`), with no model call, and describes the whole it answers with; the
-response's `whole` member states how that whole was taken (`DatasetWhole`).
+`described_answer` describes a stored dataset, with the definition route 6 stores for
+it. `whole_answer` asks route 5 for the whole of a stored part on one axis (`{base,
+whole}`), with no model call, and describes the whole it answers with; the response's
+`whole` member states how that whole was taken (`DatasetWhole`).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping
 from typing import Any, NamedTuple
@@ -26,6 +28,7 @@ from pydantic import ValidationError
 
 from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.answer import spec_block_view
+from harness.plan.search.dataset_definition import read_dataset_definition
 
 logger = logging.getLogger(__name__)
 
@@ -85,14 +88,44 @@ async def edited_answer(edit: Mapping[str, Any]) -> dict[str, Any]:
     return _one_definite(answer, str(dataset["id"]))
 
 
-async def described_answer(dataset: str) -> dict[str, Any]:
-    """The route 4 answer describing the stored dataset `dataset` (`{"base": id}`), one
-    `definite` part, read with no model call: how a dataset a candidate names is
-    counted.
+class DescribedAnswer(NamedTuple):
+    """A stored dataset as dfo-apis describes it: the route 4 `answer`, one `definite`
+    part, and the `definition` route 6 stores for the dataset, which the part's measure
+    is read from (`harness.pipeline.prices.Parts.measure`); `None` where route 6 served
+    none."""
+
+    answer: dict[str, Any]
+    definition: dict[str, Any] | None
+
+
+async def described_answer(
+    dataset: str, *, definition: Mapping[str, Any] | None = None
+) -> DescribedAnswer:
+    """The stored dataset `dataset` described (`{"base": id}`), read with no model call:
+    how a dataset a candidate names is counted, with the definition route 6 stores for
+    it (`read_dataset_definition`), read beside the describe. A caller already holding
+    that definition passes it as `definition`, and route 6 is not read.
 
     Raises:
         EditNotAppliedError: If the process holds no dfo-apis client, dfo-apis refused
             the describe, or it answered no `definite` part.
+    """
+    if definition is not None:
+        return DescribedAnswer(await _described(dataset), dict(definition))
+    reading = asyncio.ensure_future(read_dataset_definition(dataset))
+    try:
+        answer = await _described(dataset)
+    except BaseException:
+        reading.cancel()
+        raise
+    return DescribedAnswer(answer, await reading)
+
+
+async def _described(dataset: str) -> dict[str, Any]:
+    """The route 4 answer describing the stored dataset `dataset`, one `definite` part.
+
+    Raises:
+        EditNotAppliedError: As `described_answer` does.
     """
     client = record_lookup_client()
     if client is None:
@@ -115,15 +148,15 @@ async def described_count(count: str, offered: Mapping[str, Any]) -> Mapping[str
 
 async def described_count_block(count: str) -> Mapping[str, Any] | None:
     """The block of `count`, another count a part offers: the route 4 part describing its
-    dataset (`described_answer`), as a block states it (`spec_block_view`); `None` where
-    dfo-apis describes none."""
+    dataset, as a block states it (`spec_block_view`); `None` where dfo-apis describes
+    none. Its definition is the reader's to read (`harness.tools.fetch`)."""
     try:
-        answer = await described_answer(count)
+        answer = await _described(count)
     except EditNotAppliedError as exc:
         logger.info("count %s not described: code=%s: %s", count, exc.code, exc)
         return None
     part = answer["parts"][0]
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 class WholeAnswer(NamedTuple):

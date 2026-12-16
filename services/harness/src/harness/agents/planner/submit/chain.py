@@ -73,6 +73,7 @@ from harness.agents.planner.submit.alignment.bases import (
     origin_of,
     pin_block,
     pin_exact_codes,
+    scope_unread_problem,
     unsupported,
     windows_unminted,
 )
@@ -82,6 +83,7 @@ from harness.agents.planner.submit.alignment.pins import (
     PROVIDER_ALIGNED,
     SECTOR_AXIS,
     Realignment,
+    ScopeRead,
     WindowsUnminted,
     WindowWanted,
     searched_pins,
@@ -123,6 +125,7 @@ from harness.pipeline.prices import (
     base_year_refusal,
     part_readings,
     prices_decisions,
+    unread_measures,
     whole_unit_slots,
 )
 from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem
@@ -181,6 +184,7 @@ from harness.plan.model.requirements import (
     MAX_PLAN_ASKS,
     MAX_PLAN_DECISIONS,
     MAX_PLAN_REQUIREMENTS,
+    AggregateRequirement,
     AlignedInput,
     AskAnswer,
     DatasetRequirement,
@@ -188,12 +192,14 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     FirstYear,
     QuotientRequirement,
+    RankRequirement,
     UnsupportedOperation,
     UnsupportedPlanError,
     aligned_entry,
     answer_mode_of,
     check_acyclic,
     check_references,
+    inputs_of,
     open_window,
     opened_role,
     requirement_digest,
@@ -215,6 +221,8 @@ from harness.plan.search.alternatives import (
     held_scope,
     measure_named_by_words,
 )
+from harness.plan.search.answer import role_column
+from harness.plan.search.families import PARTY_TOTALS_LEFT_OUT, keeps_party_totals
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
 )
@@ -255,7 +263,6 @@ from harness.plan.state.plan_slots import (
     identity_on_record,
     identity_or_refusal,
     load_refused_specs,
-    minted_window_key,
     period_window,
 )
 from harness.plan.state.slot import SessionState
@@ -630,6 +637,16 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         definitions=definitions_on_record(view.state),
         compiled=compiled_counts(view.state),
     )
+    if unread := unread_measures(chosen, requirements_after, parts=shown_parts):
+        # A pin with no definition on record is read before the user's prices are
+        # weighed against it (`source_reads.read_scope`).
+        return scope_unread_problem(
+            [
+                ScopeRead(spec_id=item.pin, requirement_id=item.requirement_id, step_id=item.slot)
+                for item in unread
+            ],
+            proposer,
+        )
     priced = prices_decisions(
         chosen,
         evidence_requirements,
@@ -2003,6 +2020,16 @@ def _window_pins(
     One of a `latest` window is copied like any other: the edit replaces the
     window whole.
 
+    A pin whose definition keeps the group totals of its open party roles
+    (`keeps_party_totals`) is copied with `party_totals: left_out` in the same edit
+    wherever a rank or an aggregate reads its requirement, directly or through other
+    steps (`_ranked_or_aggregated`): a rank would place a group total among its
+    members, and an aggregate would count each member twice. The copy is wanted
+    even when the pin is over the requirement's period already, so the approved
+    plan names a dataset whose versions hold no group totals. A pin that keeps
+    them and that no rank or aggregate reads keeps them, and one that leaves them
+    out, dfo-apis' default, needs no edit for them.
+
     The pin of a requirement in `narrowed` answers a narrower question than
     the one asked (`_pin_verdicts`) and keeps its own window, since the
     translator honours no copy of it and searches. Such a pin costs no
@@ -2053,6 +2080,7 @@ def _window_pins(
             answer for, naming every such copy.
     """
     whole_history = split_of(plan).whole_history
+    collapsed = _ranked_or_aggregated(plan.evidence_requirements)
     wanted: dict[str, WindowWanted] = {}
     pinning: dict[str, str] = {}
     retrieved: dict[str, str] = {}
@@ -2085,16 +2113,25 @@ def _window_pins(
             window = period_window(requirement.period, include=include)
         stated = dataset_window(window)
         identity = recorded.identity
-        if identity.get("identity_version") == 2 and identity.get("window") == stated:
+        totals = (
+            PARTY_TOTALS_LEFT_OUT
+            if requirement.id in collapsed and keeps_party_totals(identity)
+            else None
+        )
+        if (
+            identity.get("identity_version") == 2
+            and identity.get("window") == stated
+            and totals is None
+        ):
             pinning[requirement.id] = pin
             retrieved[requirement.id] = pin
             continue
-        held = minted.get(minted_window_key(pin, stated))
+        copy_wanted = WindowWanted(
+            spec_id=pin, requirement_id=requirement.id, window=stated, party_totals=totals
+        )
+        held = minted.get(copy_wanted.key)
         if held is None:
-            wanted.setdefault(
-                minted_window_key(pin, stated),
-                WindowWanted(spec_id=pin, requirement_id=requirement.id, window=stated),
-            )
+            wanted.setdefault(copy_wanted.key, copy_wanted)
             continue
         if held.windowed is None:
             if requirement.period_end_open:
@@ -2159,6 +2196,29 @@ def _window_pins(
         update={"decisions": tuple(decisions), "evidence_requirements": tuple(requirements)}
     )
     return Plan.model_validate(moved.model_dump()), list(minted_copies.values())
+
+
+def _ranked_or_aggregated(requirements: Sequence[EvidenceRequirement]) -> frozenset[str]:
+    """The dataset requirements among `requirements` that a rank or an aggregate reads,
+    directly or through other steps (`inputs_of`)."""
+    by_id = {requirement.id: requirement for requirement in requirements}
+    found: set[str] = set()
+    seen: set[str] = set()
+    stack = [
+        input_id
+        for requirement in requirements
+        if isinstance(requirement, RankRequirement | AggregateRequirement)
+        for input_id in inputs_of(requirement)
+    ]
+    while stack:
+        step_id = stack.pop()
+        if step_id in seen or (step := by_id.get(step_id)) is None:
+            continue
+        seen.add(step_id)
+        if isinstance(step, DatasetRequirement):
+            found.add(step_id)
+        stack.extend(inputs_of(step))
+    return frozenset(found)
 
 
 def _measure_decisions(
@@ -3306,15 +3366,17 @@ def _providers_counted(whole: ScopeAlternative | None, part: ScopeAlternative | 
 def _dataset_holds(held: _HeldOrigin | None, name: str) -> bool:
     """Whether the dataset of the part `held`, as `held_origin` reads it, has what
     `name` of `_WHOLE_ALIKE` counts: a party side the part binds parties on
-    (`bound_parties`) or states open (its `/v2` definition's `open_roles`), or an axis
-    the part lists options on."""
+    (`bound_parties`) or states open (its `/v2` definition's `open_roles`, each a public
+    role, read as the column it fills by `role_column`), or an axis the part lists
+    options on."""
     column = _ALIKE_COLUMNS.get(name)
     if column is not None:
         if held is None:
             return False
         open_roles = (held.definition or {}).get("open_roles")
         return bool(bound_parties(held, column)) or (
-            isinstance(open_roles, list) and column in open_roles
+            isinstance(open_roles, list)
+            and column in {role_column(role) for role in open_roles if isinstance(role, str)}
         )
     return held is not None and _ALIKE_AXES[name] in held.axes
 

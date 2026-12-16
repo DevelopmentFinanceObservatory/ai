@@ -11430,7 +11430,7 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
     pins = _pin_sources(
         [SearchReading.model_validate(r) for r in ledger["readings"]],
         [gross],
-        blocks={gross: spec_block_view(gross_part, part=gross_part)},
+        blocks={gross: spec_block_view(gross_part)},
         earlier=(),
         warnings={},
     )

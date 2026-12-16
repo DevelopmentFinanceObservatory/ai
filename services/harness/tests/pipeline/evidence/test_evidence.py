@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +39,7 @@ from harness.pipeline.evidence.units import UNREADABLE_UNIT_CHARS
 from harness.pipeline.surface.retrieved import Retrieved
 from harness.plan.model.requirements import Coverage, DatasetRequirement, Entity, Unit, open_window
 from harness.plan.model.text import truncate
-from harness.plan.search.envelope import bound_refs, source_from_spec_block
+from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest, stat_var_reading
 from harness.plan.terms.records import (
     EvidenceIssue,
@@ -3213,7 +3213,7 @@ def test_a_summed_retrieval_that_dropped_its_donors_is_an_error(
 # --- Resolved binding membership: approved versus executed -----------------------
 
 
-_SCHEMA_IDENTITY = {"shape": {"kind": "statvar_schema", "measured_property": "amount"}}
+_SCHEMA_IDENTITY = {"identity_version": 2, "shape": {"measure": "amount"}}
 _POPULATION_FAMILY = ["Count_Person", "Count_Person_Female", "Count_Person_Male"]
 
 
@@ -3328,7 +3328,7 @@ def test_a_pinned_identity_is_held_to_the_dcid_it_names(
 ) -> None:
     """A pinned identity names its one dcid, so no digest is needed to check it."""
     approved = source(
-        identity={"shape": {"kind": "stat_var", "id": "dcid:DebtServicePaid"}},
+        identity={"identity_version": 2, "shape": {"variable": "dcid:DebtServicePaid"}},
         shape_member_digest=None,
     )
 
@@ -3949,14 +3949,27 @@ _COD = ResolvedEntity(role="origin", ref="country/COD", label="Congo, Dem. Rep."
 _COG = ResolvedEntity(role="destination", ref="country/COG", label="Congo")
 
 
+def _bound(
+    rows: Sequence[Mapping[str, Any]], refs: Sequence[Sequence[str]]
+) -> tuple[BoundEntity, ...]:
+    """The rows a search bound: each of `rows`, as it was sent, bound to its `refs`, known
+    by its `dcid`, else its `name`, else its words."""
+    return tuple(
+        BoundEntity(
+            identity=row.get("dcid") or row.get("name") or row["text"],
+            text=row["text"],
+            role=row.get("role_text"),
+            refs=tuple(row_refs),
+        )
+        for row, row_refs in zip(rows, refs, strict=True)
+    )
+
+
 def _congo_source(
     source: SourceFactory, rows: list[dict[str, str]], entities: tuple[ResolvedEntity, ...]
 ) -> SelectedSource:
-    part = {
-        "restatement": {"entities": rows},
-        "entity_refs": [{"text": "Congo", "refs": [entity.ref]} for entity in entities],
-    }
-    return source(entities=entities, bound_refs=bound_refs(part), identity=None)
+    bound = _bound(rows, [[entity.ref] for entity in entities])
+    return source(entities=entities, bound_refs=bound, identity=None)
 
 
 _PINNED_FROM_AND_TO = [
@@ -4075,13 +4088,9 @@ def test_each_entity_left_out_is_the_one_pinned_to_the_node_the_retrieval_lacks(
     # A donor the retrieval holds keeps each Congo it lacks a gap, not an error.
     usa = ResolvedEntity(role="origin", ref="country/USA", label="United States")
     cog = _COG.model_copy(update={"role": "origin"})
-    part = {
-        "restatement": {
-            "entities": [*_PINNED_BOTH_FROM, {"text": "United States", "role_text": "from"}]
-        },
-        "entity_refs": [{"text": one.label, "refs": [one.ref]} for one in (_COD, cog, usa)],
-    }
-    approved = source(entities=(_COD, cog, usa), bound_refs=bound_refs(part), identity=None)
+    rows = [*_PINNED_BOTH_FROM, {"text": "United States", "role_text": "from"}]
+    bound = _bound(rows, [[one.ref] for one in (_COD, cog, usa)])
+    approved = source(entities=(_COD, cog, usa), bound_refs=bound, identity=None)
     asked = requirement(
         entities=[
             Entity(name="Congo", role="donor", dcid="country/COD"),
@@ -4116,23 +4125,14 @@ def test_a_group_restated_by_its_registered_name_names_the_members_search_bound_
     bound: bool,
     named: tuple[ResolvedEntity, ...],
 ) -> None:
-    part = {
-        "restatement": {
-            "entities": [{"text": "Central Africa (UN)", "role_text": "to", "members": True}]
-        },
-        "entity_refs": [
-            {
-                "text": "Central Africa (UN)",
-                "refs": ["region/UN_CentralAfrica", "country/CMR", "country/TCD"],
-            }
-        ],
-    }
+    row = {"text": "Central Africa (UN)", "role_text": "to", "members": True}
+    refs = ["region/UN_CentralAfrica", "country/CMR", "country/TCD"]
     found = source(
         entities=_UN_MIDDLE_AFRICA,
         groups=(
             ResolvedGroup(role="destination", label="Middle Africa", ref="region/UN_CentralAfrica"),
         ),
-        bound_refs=bound_refs(part) if bound else (),
+        bound_refs=_bound([row], [refs]) if bound else (),
         identity=None,
     )
     restated = Entity(name="Central Africa (UN)", role="recipient", members=True)
@@ -4228,14 +4228,8 @@ def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
             "share-g7-africa-of-g7-total-aid",
             _whole_population,
             Entity(name="G7", role="donor"),
-            (None, None, None),
-            id="a-whole-population-by-its-parties",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="answer_total_not_a_party: harness.plan.search.answer._entities leaves "
-                "out a name stating total_of, so a set read as its published total binds no "
-                "party on its role and its parties cannot name it",
-            ),
+            None,
+            id="a-published-total-is-no-party-that-names-its-set",
         ),
         pytest.param(
             "series-france-oda-africa",
@@ -4263,7 +4257,10 @@ def test_a_named_set_is_the_one_the_rows_search_bound_are(
     # Development Assistance Committee", "Africa (DAC)"), so the refs its row
     # bound name the set: its ref, total or registry id, or the parties of its
     # role, whole or after the row's head. The DAC row leads with
-    # `DACCountriesTotal`, which the set read as its members does not state.
+    # `DACCountriesTotal`, which the set read as its members does not state. A set
+    # read as the total its dataset publishes ("G7" as `GroupOfSeven`) has no parties
+    # on its role: the total stands for its members and is no party the part counts
+    # (the contract's `total_of`), so with no ref, total or registry id it is unnamed.
     found = _searched(task)
     if view is not None:
         found = view(found)

@@ -1,7 +1,7 @@
 """Plans, planners and surfaces the plan-path tests share.
 
 `_planner_plan` is a real, translated plan over the real servers' schemas
-(`real_schemas` in each test module), `_scoped_plan` the same plan pinned to
+(`real_schemas` in each test module), `scoped_plan` the same plan pinned to
 a scope's compiled source, and `_row_id` a scope row's id on its card.
 `_Planner` hands back scripted plans, `_fixture_surface` answers the plan's
 `get_data` and analysis steps, and `ScriptedExecutor` describes the plan's
@@ -226,39 +226,6 @@ class _Planner:
         return self._plans[index]
 
 
-# The window the plan of `_scoped_plan` reads its dataset over.
-_PLAN_WINDOW = {"kind": "range", "start_year": 2015, "end_year": 2024}
-
-
-def _scoped_plan(
-    pin: str, scope: dict[str, Any], *, schemas: list[ToolSchema], version: int = 1
-) -> PlannerPlan:
-    """`_planner_plan` with its dataset pinned to `pin`, citing the scope
-    decisions a pin of `scope`'s part states."""
-    plan = _planner_plan(schemas=schemas)
-    block = {"spec_id": pin, "resolved": {"scope_choices": scope}}
-    scoped = scope_choice_decisions({pin: PinSource(block=block, settled=True)})[pin]
-    return PlannerPlan.model_validate(
-        {
-            **plan.model_dump(),
-            "version": version,
-            "previous_version": version - 1 if version > 1 else None,
-            "decisions": [*plan.decisions, *scoped],
-            "evidence_requirements": [
-                r.model_copy(
-                    update={
-                        "source_spec_id": pin,
-                        "decision_ids": (*r.decision_ids, *(d.slot for d in scoped)),
-                    }
-                )
-                if isinstance(r, DatasetRequirement)
-                else r
-                for r in plan.evidence_requirements
-            ],
-        }
-    )
-
-
 def _row_id(plan: PlannerPlan, axis: str) -> str:
     """The plan card's id for the row of `plan`'s one dataset's choice on `axis`
     (`harness.cards.plan_card.display.choice_id`)."""
@@ -275,7 +242,7 @@ def scoped_plan(
     `route5_wholes.described`)."""
     plan = _planner_plan(schemas=schemas)
     part = described({"spec_id": pin, "resolved": {"scope_choices": scope}})
-    source = PinSource(block=spec_block_view(part, part=part), answer=part, settled=True)
+    source = PinSource(block=spec_block_view(part), answer=part, settled=True)
     scoped = scope_choice_decisions({pin: source})[pin]
     return PlannerPlan.model_validate(
         {

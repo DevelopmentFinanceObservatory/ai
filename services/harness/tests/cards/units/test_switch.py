@@ -67,7 +67,7 @@ def _offering(*alternatives: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _block(part: Mapping[str, Any]) -> dict[str, Any]:
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 def _route_5_body(arguments: Mapping[str, Any]) -> dict[str, Any]:

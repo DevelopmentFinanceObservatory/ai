@@ -226,8 +226,7 @@ def test_a_retrieval_then_an_aggregate_compiles_to_two_bound_steps(
     assert workflow is not None
     retrieve, totals = workflow.steps
     assert (retrieve.tool.server, retrieve.tool.name) == ("data-mcp", "get_data")
-    # A flow source's frame holds its open sides' parties without their group totals.
-    assert retrieve.args == {"spec_id": SPEC_KENYA, "without_party_totals": True}
+    assert retrieve.args == {"spec_id": SPEC_KENYA}
     assert retrieve.bindings == {}
     assert (totals.tool.server, totals.tool.name) == ("analysis-mcp", "aggregate")
     # The compiler wrote the frame grammar's period column; the proposal said "period".
@@ -2094,7 +2093,7 @@ def test_a_translation_that_stops_at_the_retrieval_compiles(
     assert result.workflow.terminal_steps == ("debt",)
     (step,) = result.workflow.steps
     assert step.tool.name == "get_data"
-    assert step.args == {"spec_id": SPEC_KENYA, "without_party_totals": True}
+    assert step.args == {"spec_id": SPEC_KENYA}
 
 
 @pytest.mark.parametrize(
@@ -2115,8 +2114,7 @@ def test_a_retrieval_writes_the_spec_id_and_a_family_s_reading_alone(
 ) -> None:
     # The mint resolves the family's members itself, so a retrieval posts no
     # StatVar: a family states its reading. A source serving one StatVar states
-    # nothing beside its spec_id and, for a flow source, its party totals
-    # (`test_a_translation_that_stops_at_the_retrieval_compiles`).
+    # nothing beside its spec_id (`test_a_translation_that_stops_at_the_retrieval_compiles`).
     plan = _draft([decision()], [requirement()], answer_mode=AnswerMode.SERIES)
 
     result = build(
@@ -2128,14 +2126,7 @@ def test_a_retrieval_writes_the_spec_id_and_a_family_s_reading_alone(
     assert result.issues == ()
     assert result.workflow is not None
     (step,) = result.workflow.steps
-    assert (
-        step.args
-        == {
-            "spec_id": SPEC_KENYA,
-            "without_party_totals": True,
-        }
-        | expected
-    )
+    assert step.args == {"spec_id": SPEC_KENYA} | expected
 
 
 def test_an_operation_feeding_no_terminal_is_reported(
@@ -3612,8 +3603,11 @@ def test_a_sum_that_could_count_a_flow_twice_or_mix_units_is_refused(
 
 
 # The StatVar shape of a nominal series, as a definition's identity states it.
-_NOMINAL = {"shape": {"kind": "statvar_schema", "measurement_qualifier": "Nominal"}}
+_NOMINAL = {"identity_version": 2, "shape": {"measurement_qualifier": "Nominal"}}
 
+
+# A described definition stating no measurement qualifier, so no price basis.
+_NO_QUALIFIER = {"identity_version": 2, "shape": {"population_type": "FinancialFlow"}}
 
 # The unit WHO's domestic health spending is served in: constant US dollars
 # whose base year neither the id nor the label states.
@@ -3669,7 +3663,7 @@ _CURRENT_NO_CURRENCY = {
             id="another-currency-as-a-ref",
         ),
         pytest.param(
-            {"unit_ref": "CurrencyUSD", "identity": {"shape": {"kind": "statvar_schema"}}},
+            {"unit_ref": "CurrencyUSD", "identity": _NO_QUALIFIER},
             {},
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
@@ -3678,7 +3672,7 @@ _CURRENT_NO_CURRENCY = {
             id="a-ref-stating-no-price-basis",
         ),
         pytest.param(
-            {"unit_ref": "CurrencyUSD", "identity": {"shape": {"kind": "statvar_schema"}}},
+            {"unit_ref": "CurrencyUSD", "identity": _NO_QUALIFIER},
             _OWN_UNIT_PINNED,
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
@@ -3786,8 +3780,9 @@ def test_two_sides_whose_frames_state_their_units_differently_are_refused_before
         ] == named
 
 
-# A definition bound by request to constant 2024 US dollars, as `search` binds
-# OECD DAC2a for "constant prices", and a series in current US dollars.
+# A `/v2` definition bound by request to constant 2024 US dollars, as `search` binds
+# OECD DAC2a for "constant prices", and a series in current US dollars. `_pinned`
+# states the variable the definition pins.
 _CONSTANT_2024_BY_REQUEST = {
     "unit_ref": "CurrencyUSD",
     "identity": {
@@ -4238,43 +4233,40 @@ def test_a_total_of_two_sources_over_a_span_sums_the_yearly_series_then_the_year
     }
 
 
-# A described identity of gross ODA disbursements, the `shape` a family's
-# StatVars share.
-_ODA_SHAPE = {
-    "kind": "statvar_schema",
-    "population_type": "FinancialFlow",
-    "measured_property": "amount",
-    "stat_type": "measuredValue",
-}
+# The five-tuple of gross ODA disbursements, the `shape` a family's StatVars
+# share, and the family whose properties the CRS definitions list.
+_ODA_SHAPE = {"population_type": "FinancialFlow", "measure": "amount", "stat_type": "measuredValue"}
+_CRS_FAMILY = "oecd/crs"
 _EDUCATION = ("CRSPurposeCode110", "CRSPurposeCode112", "CRSPurposeCode11220")
 _HEALTH = ("CRSPurposeCode120", "CRSPurposeCode121", "CRSPurposeCode12220")
-
-
-# The properties the education family's identity lists; apis lists the what
-# and how slots alone, so a where-classed constraint such as
-# `comparisonRegion` is in no identity.
-_EDUCATION_SLOTS = ("crsCooperationModality", "crsPurpose", "crsTypeOfFlow")
+# Official development assistance: one flow type, every sector.
+_ODA_SLOTS = {"crsTypeOfFlow": "CRSTypeOfFlow10"}
+_ODA_CODES = {"crsTypeOfFlow": ("CRSTypeOfFlow10",)}
 
 
 def _family(
     digest: str,
     *,
+    slots: dict[str, object],
     slot_codes: dict[str, tuple[str, ...] | None] | None,
-    slots: tuple[str, ...] | None = None,
+    family: str | None = _CRS_FAMILY,
     **shape: object,
 ) -> dict:
-    """A family `search` states by member digest, its membership not served as one StatVar.
-
-    `slots` is the properties its identity lists, bound or not; `None` lists none.
-    """
-    identity: dict[str, object] = {"shape": _ODA_SHAPE | shape}
-    if slots is not None:
-        identity["slots"] = [{"property": prop, "binding": {"state": "unbound"}} for prop in slots]
+    """A family `search` states by member digest, its membership not served as one
+    StatVar, read from its `/v2` definition: the five-tuple, `slots` its `shape.slots`
+    and `family` its `family`. `slot_codes` are the codes each bound slot widens to
+    (`harness.plan.search.families.definition_slot_codes`)."""
+    definition: dict[str, object] = {
+        "identity_version": 2,
+        "shape": _ODA_SHAPE | shape | ({"slots": slots} if slots else {}),
+    }
+    if family is not None:
+        definition["family"] = family
     return {
         "served_count": None,
         "shape_member_digest": digest,
         "shape_member_count": 40,
-        "identity": identity,
+        "identity": definition,
         "slot_codes": slot_codes,
     }
 
@@ -4284,69 +4276,100 @@ def _family(
     [
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)}},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES},
             Code.SUM_SIDES_OVERLAP,
             id="all-sectors-holds-education",
         ),
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": _HEALTH}},
+            {
+                "slots": _ODA_SLOTS | {"crsPurpose": {"exact": "CRSPurposeCode110"}},
+                "slot_codes": _ODA_CODES,
+            },
+            Code.SUM_SIDES_OVERLAP,
+            id="education-holds-its-own-code-alone",
+        ),
+        pytest.param(
+            {},
+            {
+                "slots": _ODA_SLOTS | {"crsPurpose": "CRSPurposeCode120"},
+                "slot_codes": _ODA_CODES | {"crsPurpose": _HEALTH},
+            },
             None,
             id="education-and-health-share-no-code",
         ),
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)}, "measured_property": "count"},
+            {
+                "slots": _ODA_SLOTS | {"crsPurpose": {"absent": True}},
+                "slot_codes": _ODA_CODES,
+            },
+            None,
+            id="a-sector-against-no-sector",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "measure": "count"},
             None,
             id="another-measure",
         ),
         pytest.param(
             {},
-            {"slot_codes": {"crsCooperationModality": ("CRSModalityC01",)}},
+            {
+                "slots": {"crsCooperationModality": "CRSModalityC01"},
+                "slot_codes": {"crsCooperationModality": ("CRSModalityC01",)},
+            },
             Code.SUM_OVERLAP_UNDECIDED,
             id="each-binds-a-property-the-other-leaves-open",
         ),
         pytest.param(
             {},
             {
-                "slot_codes": {"crsCooperationModality": ("CRSModalityC01",)},
-                "slots": ("crsCooperationModality", "crsPurpose", "crsTypeOfFlow"),
+                "slots": _ODA_SLOTS | {"crsPurpose": None},
+                "slot_codes": _ODA_CODES,
             },
-            Code.SUM_OVERLAP_UNDECIDED,
-            id="the-other-lists-the-bound-properties-open",
+            Code.SUM_SIDES_OVERLAP,
+            id="an-unbound-slot-admits-every-code",
         ),
-        pytest.param(
-            {"slots": _EDUCATION_SLOTS},
-            {
-                "slot_codes": {"idsCreditorType": ("IDSCreditorTypeBilateral",)},
-                "slots": ("idsCreditorType", "financialFlowType"),
-            },
-            None,
-            id="the-other-lists-no-slot-for-a-bound-property",
-        ),
-        pytest.param(
-            {"slots": _EDUCATION_SLOTS},
-            {
-                "slot_codes": {
-                    "crsTypeOfFlow": ("CRSTypeOfFlow10",),
-                    "comparisonRegion": ("africa",),
-                },
-                "slots": _EDUCATION_SLOTS,
-            },
-            Code.SUM_OVERLAP_UNDECIDED,
-            id="a-bound-where-slot-no-identity-lists",
-        ),
-        pytest.param({}, {"slot_codes": None}, Code.SUM_OVERLAP_UNDECIDED, id="slots-unread"),
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": None}},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "family": "oecd/dac2a"},
+            Code.SUM_OVERLAP_UNDECIDED,
+            id="a-slot-left-out-of-another-family",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "family": None},
+            Code.SUM_OVERLAP_UNDECIDED,
+            id="no-family-stated",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS | {"crsPurpose": "CRSPurposeCode100"}, "slot_codes": None},
+            Code.SUM_OVERLAP_UNDECIDED,
+            id="widened-codes-unstated",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS, "slot_codes": None},
+            Code.SUM_SIDES_OVERLAP,
+            id="one-binding-on-both-sides-needs-no-codes",
+        ),
+        pytest.param(
+            {},
+            {
+                "slots": _ODA_SLOTS
+                | {"crsPurpose": {"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}},
+                "slot_codes": _ODA_CODES | {"crsPurpose": None},
+            },
             Code.SUM_OVERLAP_UNDECIDED,
             id="a-set-whose-codes-are-not-stated",
         ),
         pytest.param(
             {"measurement_denominator": {"ref": "Count_Person"}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Household"},
             },
             None,
@@ -4355,7 +4378,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"unresolved": True}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
             Code.SUM_OVERLAP_UNDECIDED,
@@ -4364,7 +4388,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"unresolved": True}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"unresolved": True},
             },
             Code.SUM_OVERLAP_UNDECIDED,
@@ -4373,7 +4398,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"ref": "Count_Person"}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
             Code.SUM_SIDES_OVERLAP,
@@ -4382,7 +4408,8 @@ def _family(
         pytest.param(
             {},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
             Code.SUM_OVERLAP_UNDECIDED,
@@ -4391,7 +4418,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"unresolved": True}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": _HEALTH},
+                "slots": _ODA_SLOTS | {"crsPurpose": "CRSPurposeCode120"},
+                "slot_codes": _ODA_CODES | {"crsPurpose": _HEALTH},
                 "measurement_denominator": {"unresolved": True},
             },
             None,
@@ -4399,7 +4427,7 @@ def _family(
         ),
     ],
 )
-def test_two_families_listed_by_digest_alone_are_summed_as_their_identities_allow(
+def test_two_families_listed_by_digest_alone_are_summed_as_their_definitions_allow(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -4408,16 +4436,22 @@ def test_two_families_listed_by_digest_alone_are_summed_as_their_identities_allo
     right_family: dict[str, Any],
     code: CompileIssueCode | None,
 ) -> None:
+    """Education aid, summed with another family of the same five-tuple: a sum of
+    nested families counts the inner one twice, one of disjoint families counts
+    nothing twice, and one the definitions cannot settle is refused undecided."""
     requirements, translation = _summed(requirement)
-    education = {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": _EDUCATION}
+    education = _family(
+        "d-education",
+        slots=_ODA_SLOTS | {"crsPurpose": "CRSPurposeCode110"},
+        slot_codes=_ODA_CODES | {"crsPurpose": _EDUCATION},
+        **left_shape,
+    )
 
     result = build(
         _draft([decision()], requirements),
         translation,
         discovered={
-            "annual_debt_service": source(
-                **_family("d-education", slot_codes=education, **left_shape)
-            ),
+            "annual_debt_service": source(**education),
             "multilateral": source(spec_id=SPEC_OTHER, **_family("d-other", **right_family)),
         },
     )
@@ -5558,13 +5592,12 @@ def test_a_total_over_ids_debtors_by_country_needs_no_level_filter(
     build: Callable[..., CompileResult], decision: DecisionFactory, source: SourceFactory
 ) -> None:
     # "country" covers the debtors' flow axis, which keeps its role: it holds
-    # parties, and the retrieval serves them without the World Bank group totals.
+    # parties, and the dataset's versions hold them without the World Bank group totals.
     result = _ids_debt_total(build, decision, source, level_filter=False)
 
     assert result.ok, result.issues
     assert result.workflow is not None
     retrieve, total = result.workflow.steps
-    assert retrieve.args["without_party_totals"] is True
     assert "place_types" not in retrieve.args
     assert total.args["group_by"] == ["time_period"]
 
@@ -5583,7 +5616,6 @@ def test_a_level_filter_over_ids_debtors_reads_the_debtors_type_column(
     retrieve, countries, _ = result.workflow.steps
     assert (retrieve.args["spec_id"] == SPEC_KENYA) is not windowed
     assert retrieve.args["place_types"] is True
-    assert retrieve.args["without_party_totals"] is True
     assert countries.args == {
         "predicates": [
             {
@@ -5714,7 +5746,6 @@ def test_top_donors_to_kenya_ranks_by_the_open_origin_axis(
     assert retrieve.args == {
         "spec_id": imported(role_open_block)[0],
         "stat_vars": "sum",
-        "without_party_totals": True,
     }
     assert result.workflow.sources[0].stat_var_reading_set_by is ReadingSetBy.RULE
     assert retrieve.expected_role_keys == _frame_role_columns(["destination", "origin"])
@@ -5931,7 +5962,6 @@ def test_a_rank_over_a_donor_family_the_plan_reads_summed_asks_for_the_sum(
     assert retrieve.args == {
         "spec_id": imported(role_open_block)[0],
         "stat_vars": "sum",
-        "without_party_totals": True,
     }
     assert result.workflow.sources[0].stat_var_reading_set_by is ReadingSetBy.PLAN
     assert rank.args == {"rank_by": ["origin"], "ascending": False, "aggregation": "mean"}
@@ -5939,15 +5969,16 @@ def test_a_rank_over_a_donor_family_the_plan_reads_summed_asks_for_the_sum(
 
 
 @pytest.mark.parametrize("reader", ["nothing", "filter", "growth", "join", "aggregate-by-party"])
-def test_a_flow_retrieval_leaves_out_party_totals_whatever_reads_it(
+def test_a_flow_retrieval_asks_get_data_for_no_party_totals_cut_whatever_reads_it(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
     source: SourceFactory,
     reader: str,
 ) -> None:
-    # The frame of a flow retrieval holds each open side's parties without their
-    # group totals for every verb that reads it, and for none at all.
+    # The dataset's definition states whether its versions hold the group totals of
+    # its open sides (`party_totals`), and admission moves a pin that keeps them where
+    # a step collapses it, so the retrieval writes its spec_id alone for every verb.
     debt = requirement()
     discovered = {"annual_debt_service": source()}
     operations: list[Operation] = [_retrieve()]
@@ -6021,7 +6052,7 @@ def test_a_flow_retrieval_leaves_out_party_totals_whatever_reads_it(
 
     assert result.ok, result.issues
     assert result.workflow is not None
-    assert result.workflow.steps[0].args == {"spec_id": SPEC_KENYA, "without_party_totals": True}
+    assert result.workflow.steps[0].args == {"spec_id": SPEC_KENYA}
 
 
 def test_grouping_by_entity_over_an_open_axis_naming_no_entity_is_refused(

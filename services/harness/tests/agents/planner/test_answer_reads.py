@@ -38,7 +38,7 @@ from harness.plan.search.alternatives import (
     answered_part,
     part_alternatives,
 )
-from harness.plan.search.answer import dataset_id, spec_block_view
+from harness.plan.search.answer import dataset_id, offered_block_view, spec_block_view
 from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
@@ -175,7 +175,7 @@ def test_a_v2_pin_states_a_scope_decision_per_rule_axis_with_other_options() -> 
 def test_an_axis_a_switch_moved_is_the_users_choice_on_the_plan() -> None:
     part = _scenario_part("choose-part-by-mention.exchanges_1")
     spec_id = part["dataset"]["id"]
-    block = {**spec_block_view(part, part=part), SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
+    block = {**spec_block_view(part), SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
 
     decisions = scope_choice_decisions({spec_id: PinSource(block=block, settled=True)})
 
@@ -461,26 +461,31 @@ def test_a_definite_part_states_its_scope_and_an_entry_it_offers_does_not() -> N
     (part,) = answer["parts"]
     entry = {"dataset": dict(part["dataset"])}
 
-    assert SCOPE_UNREAD_BLOCK_KEY not in scope_unread(spec_block_view(part, part=part))
-    assert scope_unread(spec_block_view(entry, part={"status": "candidates"}))[
-        SCOPE_UNREAD_BLOCK_KEY
-    ]
+    assert SCOPE_UNREAD_BLOCK_KEY not in scope_unread(spec_block_view(part))
+    assert scope_unread(offered_block_view(entry))[SCOPE_UNREAD_BLOCK_KEY]
 
 
 async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
     """A share input pinned to a `/v2` candidate, whose part states no scope
-    alternatives: its scope is read by describing the candidate's dataset on route 4,
-    with no other call, and the described part stands in its block, unmarked."""
+    alternatives: its scope is read by one describe of the candidate's dataset on
+    route 4 and one read of its definition on route 6, and the described part stands
+    in its block, unmarked, held with that definition."""
     candidate_id = f"spec_{'c' * 32}"
     entry = {"dataset": {"id": candidate_id, "href": f"/v2/datasets/{candidate_id}"}}
-    block = scope_unread(spec_block_view(entry, part={"status": "candidates"}))
+    block = scope_unread(offered_block_view(entry))
     described = json.loads(json.dumps(_definite(stated_drop=False)))
     (part,) = described["parts"]
     part["dataset"] = dict(entry["dataset"])
-    asked: list[tuple[str, Any]] = []
+    definition = {"identity_version": 2, "shape": {"family": "oda"}}
+    asked: list[tuple[str, str, Any]] = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:
-        asked.append((request.url.path, json.loads(request.content)))
+        if request.method == "GET":
+            asked.append((request.method, request.url.path, None))
+            return httpx2.Response(
+                200, json={"id": candidate_id, "definition": definition, "status": "ready"}
+            )
+        asked.append((request.method, request.url.path, json.loads(request.content)))
         return httpx2.Response(200, json=described)
 
     state: dict[str, Any] = {}
@@ -501,9 +506,14 @@ async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
     finally:
         await reset_record_lookup()
 
-    assert asked == [("/v2/search/resolve", {"base": candidate_id})]
+    assert sorted(asked) == [
+        ("GET", f"/v2/datasets/{candidate_id}", None),
+        ("POST", "/v2/search/resolve", {"base": candidate_id}),
+    ]
     assert read(cast(Any, state)) is None
-    stood = held_sources(cast(Any, state))[candidate_id].spec_block(candidate_id)
+    source = held_sources(cast(Any, state))[candidate_id]
+    stood = source.spec_block(candidate_id)
     assert stood is not None
     assert answered_part(stood) == part
     assert SCOPE_UNREAD_BLOCK_KEY not in stood
+    assert source.definition == definition

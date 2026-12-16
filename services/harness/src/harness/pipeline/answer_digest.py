@@ -33,10 +33,13 @@ from harness.pipeline.contracts import (
     measure_choice,
 )
 from harness.plan.search.answer import (
+    ENTITY_AMBIGUITY,
     SOURCE_AMBIGUITY_CODES,
+    ambiguous_entity_readings,
     ambiguous_source_readings,
     dataset_id,
     entry_sentence,
+    offered_block_view,
     offered_entries,
     part_warnings,
     served_years,
@@ -49,6 +52,7 @@ from harness.plan.search.dataset_definition import PartRecords, read_part_record
 from harness.plan.search.envelope import warning_code
 from harness.plan.search.groups import mapping, sequence, text
 from harness.plan.search.part_reads import asked_rows
+from harness.plan.terms.records import EntityKey
 
 # How a caller reacts to a declined answer, by the refusal's `action`.
 _RETRY_MODES = {
@@ -254,7 +258,9 @@ def _part_summary(
     `alternatives` (`harness.pipeline.contracts.measure_choice`), as the envelope's
     part does. A `no_data` part refused `source_ambiguous` or `source_code_ambiguous`
     lists each wording's sources under `ambiguous_sources`
-    (`harness.plan.search.answer.ambiguous_source_readings`).
+    (`harness.plan.search.answer.ambiguous_source_readings`), and one refused
+    `entity_ambiguous` each entity whose words could mean several nodes under
+    `ambiguous_entities` (`_ambiguous_entities`).
     """
     status = str(part.get("status") or "unsupported")
     warnings = _wire_warnings(part_warnings(answer, part))
@@ -262,10 +268,7 @@ def _part_summary(
     reason, message = text(refusal.get("code")), text(refusal.get("detail"))
     offered = offered_entries(part)
     mentions = source_mentions(part, sent=sent_sources)
-    rows = [
-        row.model_dump(mode="json")
-        for row in asked_rows(spec_block_view(part, part=part), sent=sent)
-    ]
+    rows = [row.model_dump(mode="json") for row in asked_rows(spec_block_view(part), sent=sent)]
     candidates = [
         {"spec_id": dataset_id(entry), "label": entry_sentence(entry) or dataset_id(entry)}
         for entry in offered
@@ -283,7 +286,7 @@ def _part_summary(
         definition = definitions.get(str(dataset_id(part)))
         if (window := answer_window(part, definition)) is not None:
             summary["window"] = window
-        summary["spec_block"] = _with_rows(spec_block_view(part, part=part), rows)
+        summary["spec_block"] = _with_rows(spec_block_view(part), rows)
         if mentions:
             summary["spec_block"]["_resolved_sources"] = mentions
         summary.update(measure_choice(summary["spec_block"]))
@@ -323,9 +326,10 @@ def _part_summary(
     if status == "no_data" and reason in SOURCE_AMBIGUITY_CODES:
         readings = ambiguous_source_readings(refusal)
         summary["ambiguous_sources"] = [reading.model_dump(mode="json") for reading in readings]
+    if status == "no_data" and reason == ENTITY_AMBIGUITY:
+        summary["ambiguous_entities"] = _ambiguous_entities(refusal, sent=sent)
     summary["candidate_blocks"] = {
-        str(dataset_id(entry)): _with_rows(spec_block_view(entry, part=part), rows)
-        for entry in offered
+        str(dataset_id(entry)): _with_rows(offered_block_view(entry), rows) for entry in offered
     }
     if status in ("definite", "candidates") and mentions:
         summary["resolved_sources"] = mentions
@@ -337,6 +341,38 @@ def _part_summary(
     if departures and not words_unread(part):
         summary["departures"] = departures
     return summary
+
+
+def _ambiguous_entities(
+    refusal: Mapping[str, Any], *, sent: Sequence[Mapping[str, object]]
+) -> list[dict[str, Any]]:
+    """Each entity an `entity_ambiguous` `refusal` could not tie to one node
+    (`harness.plan.search.answer.ambiguous_entity_readings`), as the search tool lists
+    it: its `text` and `role`, as the row at its position was sent, and the `label` and
+    `dcid` of each candidate. The rows are `sent`, the entity rows the part was asked
+    with, else those of the refusal's first `edit` re-ask, which keeps every row's words
+    and role."""
+    rows = sent or next(
+        (
+            sequence(parts[0].get("entities"))
+            for alternative in sequence(refusal.get("alternatives"))
+            if alternative.get("relation") == "edit"
+            and (parts := sequence(mapping(alternative.get("ask")).get("parts")))
+        ),
+        [],
+    )
+    keys = [EntityKey(name=text(row.get("text")) or "", role=text(row.get("role"))) for row in rows]
+    return [
+        {
+            "text": reading.text,
+            **({"role": reading.entity.role} if reading.entity.role else {}),
+            "candidates": [
+                {"label": candidate.label, "dcid": candidate.ref}
+                for candidate in reading.candidates
+            ],
+        }
+        for reading in ambiguous_entity_readings(refusal, entities=keys)
+    ]
 
 
 def _with_rows(block: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:

@@ -987,14 +987,19 @@ async def _described_count(
         SwitchFailedError: If dfo-apis did not describe it.
     """
     try:
-        answer = await described_answer(dataset)
+        described = await described_answer(dataset)
     except EditNotAppliedError as exc:
         logger.info("count switch not described: dataset=%s code=%s: %s", dataset, exc.code, exc)
         unanswered = exc.retryable or exc.code in (APIS_UNAVAILABLE, UPSTREAM_UNAVAILABLE)
         raise _compile_failed(
             "unanswered" if unanswered else "empty", label=label, code=exc.code
         ) from exc
-    digest = await recorded_answer_digest(answer, skill_descriptions={}, held=held)
+    held = held or PartRecords()
+    if described.definition is not None:
+        held = held.model_copy(
+            update={"definitions": {**held.definitions, dataset: described.definition}}
+        )
+    digest = await recorded_answer_digest(described.answer, skill_descriptions={}, held=held)
     if reading is not None:
         (summary,) = digest.get("part_digests") or [{}]
         summary["variable"] = reading.text

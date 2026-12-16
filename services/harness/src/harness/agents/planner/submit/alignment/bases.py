@@ -75,7 +75,6 @@ from harness.plan.search.groups import is_country, mapping
 from harness.plan.search.scope_choices import (
     ANY_REPORTERS,
     BILATERAL_REPORTERS,
-    MULTILATERAL_REPORTERS,
     PROVIDER_AXIS,
     ProviderMoney,
     option_axis,
@@ -317,7 +316,7 @@ def _answer_source(
     """The source `part`, a `/v2` part whose dataset's stored definition is `definition`,
     states; `None`, logged, when it is not readable."""
     try:
-        return source_of_answer(part, part=part, definition=definition)
+        return source_of_answer(part, definition=definition)
     except ValueError as exc:
         logger.warning("a /v2 part shown to the planner is not readable as a source: %s", exc)
         return None
@@ -555,7 +554,7 @@ class _Origin:
         donors = _definition_roles(self.definition).get("origin", ())
         if not donors:
             return ANY_REPORTERS
-        return frozenset().union(*(_donor_money(donor, None) for donor in donors))
+        return frozenset().union(*(_donor_money(donor) for donor in donors))
 
     @property
     def part(self) -> str:
@@ -704,16 +703,11 @@ def input_bases(inputs: Mapping[str, _Input], *, axis: str) -> dict[str, InputBa
     return bases
 
 
-def _donor_money(donor: str, entity: Mapping[str, Any] | None) -> frozenset[ProviderMoney]:
-    """The money the bound donor `donor`'s own flows count, `entity` its resolved
-    entity where Search states one (`_own_flows`): multilateral money where Search
-    marks it a multilateral, bilateral money where it is a country
-    (`is_country`), which Search never marks one, else either."""
-    if entity is not None and entity.get("multilateral") is True:
-        return MULTILATERAL_REPORTERS
-    if is_country(donor):
-        return BILATERAL_REPORTERS
-    return ANY_REPORTERS
+def _donor_money(donor: str) -> frozenset[ProviderMoney]:
+    """The money the bound donor `donor`'s own flows count: bilateral money where it is
+    a country (`is_country`), else either, since an organisation may be a multilateral
+    whose outflows spend the core contributions its funders paid it."""
+    return BILATERAL_REPORTERS if is_country(donor) else ANY_REPORTERS
 
 
 def stated_drop_held(pin: SearchedPin | None, *, state: SessionState) -> StatedDropAnswer | None:
@@ -1561,7 +1555,8 @@ def scope_unread_problem(reads: Sequence[ScopeRead], proposer: Proposer) -> dict
 
 def windows_unminted(wanted: Sequence[WindowWanted], proposer: Proposer) -> dict[str, object]:
     """Return the `WINDOW_UNMINTED` problem naming each copy of a `/v2` dataset over a
-    requirement's period that dfo-apis has not stored yet.
+    requirement's period, or without the group totals a rank or an aggregate reads,
+    that dfo-apis has not stored yet.
 
     `source_reads.with_source_reads` answers it by posting each to route 5
     (`source_reads.mint_window`) and proposing again, so the planner sees it only where
@@ -1571,9 +1566,9 @@ def windows_unminted(wanted: Sequence[WindowWanted], proposer: Proposer) -> dict
     named = "; ".join(f"{item.requirement_id!r} pins {item.spec_id}" for item in wanted)
     return problem(
         ProblemCode.WINDOW_UNMINTED,
-        f"These datasets are pinned over other years than the ones each read covers, and "
-        f"no copy over those years could be made here: {named}. Pin each to a dataset a "
-        "search answered over the years it reads.",
+        f"These datasets are pinned over other years than the ones each read covers, or "
+        f"with group totals a rank or an aggregate would count, and no copy could be made "
+        f"here: {named}. Pin each to a dataset a search answered over the years it reads.",
         outcome=Outcome.REFUSED,
         action=proposer.action(needs=("evidence_requirements",)),
         detail={

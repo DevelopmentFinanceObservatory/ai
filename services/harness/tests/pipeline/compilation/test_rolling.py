@@ -314,7 +314,7 @@ def test_a_rolling_growth_keeps_its_planned_years_and_adds_the_overlay(
         "rolling": {"window_start": FIVE_BACK, "window_end": LATEST, "population": KENYA_ALONE},
     }
     # The retrieval is of the open copy as approved: no scope is written.
-    assert _step(result, "debt").args == {"spec_id": SPEC_DEBT, "without_party_totals": True}
+    assert _step(result, "debt").args == {"spec_id": SPEC_DEBT}
     # The key names a resolution that exists only once the retrievals have run.
     assert ANCHOR_KEY_PARAMETER not in step.args
     assert is_rolling(step)
@@ -1675,12 +1675,12 @@ def _debt_against_gdp(
         discovered={
             # Two StatVars, so a sum of them counts no value twice.
             "annual_debt_service": source(
-                identity={"shape": {"kind": "stat_var", "id": "DebtServicePaid"}}
+                identity={"identity_version": 2, "shape": {"variable": "DebtServicePaid"}}
             ),
             "annual_gdp": source(
                 spec_id=SPEC_GDP,
                 shape_member_digest=member_digest(["Gdp"]),
-                identity={"shape": {"kind": "stat_var", "id": "Gdp"}},
+                identity={"identity_version": 2, "shape": {"variable": "Gdp"}},
             ),
         },
     )

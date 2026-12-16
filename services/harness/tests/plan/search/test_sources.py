@@ -18,7 +18,12 @@ from harness.plan.search.envelope import (
     source_from_spec_block,
     with_origin_showing_keys,
 )
-from harness.plan.search.families import is_family, pinned_stat_var, stat_var_count
+from harness.plan.search.families import (
+    definition_slot_codes,
+    is_family,
+    pinned_stat_var,
+    stat_var_count,
+)
 from harness.plan.search.groups import (
     Containment,
     WholeSide,
@@ -140,7 +145,7 @@ def test_a_readable_source_is_none_with_a_warning_for_an_unusable_block(
     """A caller naming by the source reads an unusable block, one keeping no `/v2`
     part, as none, logged once, and a usable one as `source_from_spec_block` reads it."""
     part = _definite()
-    block = spec_block_view(part, part=part)
+    block = spec_block_view(part)
     assert readable_source(block) == source_from_spec_block(block)
     with caplog.at_level("WARNING", logger="harness.plan.search.envelope"):
         assert readable_source({"spec_id": SPEC_KENYA, "resolved": {}}) is None
@@ -154,7 +159,7 @@ def test_a_block_carries_its_rows_back_into_the_source() -> None:
     ]
     part = _definite()
     block = {
-        **spec_block_view(part, part=part),
+        **spec_block_view(part),
         "_bound_refs": [row.model_dump(mode="json") for row in rows],
     }
 
@@ -164,7 +169,7 @@ def test_a_block_carries_its_rows_back_into_the_source() -> None:
 def test_a_block_holding_bound_refs_by_text_is_not_usable() -> None:
     part = _definite()
     block = {
-        **spec_block_view(part, part=part),
+        **spec_block_view(part),
         "_bound_refs": {"congo": ["country/COD", "country/COG"]},
     }
 
@@ -196,17 +201,99 @@ def test_a_source_is_one_statvar_exactly_when_search_states_it_serves_one(
 @pytest.mark.parametrize(
     ("identity", "pinned"),
     [
-        ({"shape": {"kind": "stat_var", "id": "Count_Person"}}, "Count_Person"),
-        ({"shape": {"kind": "statvar_schema", "population_type": "Person"}}, None),
-        ({"stat_var": "x"}, None),
+        ({"identity_version": 2, "shape": {"variable": "Count_Person"}}, "Count_Person"),
+        ({"identity_version": 2, "shape": {"population_type": "Person"}}, None),
+        ({"shape": {"kind": "stat_var", "id": "Count_Person"}}, None),
+        ({"identity_version": 2}, None),
         (None, None),
     ],
-    ids=["pinned-arm", "described-arm", "no-shape", "no-identity"],
+    ids=["pinned", "described", "version-1-pin", "no-shape", "no-identity"],
 )
 def test_only_a_pinned_identity_names_its_statvar(
     identity: dict[str, Any] | None, pinned: str | None
 ) -> None:
     assert pinned_stat_var(identity) == pinned
+
+
+# A part's `expanded_to_children` assumption, as route 4 states the codes the code
+# index widened a slot's named codes to.
+_HEALTH_WIDENED = {
+    "code": "expanded_to_children",
+    "about": "how:crsPurpose",
+    "value": [
+        {"id": "CRSPurposeCode121", "label": "general health"},
+        {"id": "CRSPurposeCode12220", "label": "basic health care"},
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("slots", "assumptions", "codes"),
+    [
+        pytest.param(
+            {"crsPurpose": "CRSPurposeCode120"},
+            [_HEALTH_WIDENED],
+            {"crsPurpose": ("CRSPurposeCode120", "CRSPurposeCode121", "CRSPurposeCode12220")},
+            id="a-node-and-its-widening",
+        ),
+        pytest.param(
+            {"crsTypeOfFlow": "CRSTypeOfFlow10"},
+            [_HEALTH_WIDENED],
+            {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+            id="a-node-nothing-widens",
+        ),
+        pytest.param(
+            {"crsPurpose": {"exact": "CRSPurposeCode120"}},
+            [_HEALTH_WIDENED],
+            {"crsPurpose": ("CRSPurposeCode120",)},
+            id="an-exact-code",
+        ),
+        pytest.param(
+            {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode110"]}},
+            [_HEALTH_WIDENED],
+            {
+                "crsPurpose": (
+                    "CRSPurposeCode110",
+                    "CRSPurposeCode120",
+                    "CRSPurposeCode121",
+                    "CRSPurposeCode12220",
+                )
+            },
+            id="a-set-and-its-widening",
+        ),
+        pytest.param(
+            {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode110"]}},
+            [],
+            {"crsPurpose": None},
+            id="a-set-no-assumption-widens",
+        ),
+        pytest.param(
+            {"crsPurpose": {"absent": True}, "crsChannel": None},
+            [_HEALTH_WIDENED],
+            {},
+            id="absent-and-unbound",
+        ),
+    ],
+)
+def test_a_definition_slot_admits_its_named_codes_and_their_widening(
+    slots: dict[str, Any], assumptions: list[dict[str, Any]], codes: dict[str, Any]
+) -> None:
+    definition = {"identity_version": 2, "shape": {"measure": "amount", "slots": slots}}
+
+    assert definition_slot_codes(definition, {"assumptions": assumptions}) == codes
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        {"identity_version": 2, "shape": {"variable": "Count_Person"}},
+        {"shape": {"kind": "statvar_schema", "slots": []}},
+        None,
+    ],
+    ids=["pinned", "version-1", "none"],
+)
+def test_only_a_described_definition_states_slot_codes(definition: dict[str, Any] | None) -> None:
+    assert definition_slot_codes(definition, {"assumptions": [_HEALTH_WIDENED]}) is None
 
 
 def test_a_resubmit_posts_each_set_without_its_total() -> None:

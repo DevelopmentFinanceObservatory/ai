@@ -377,7 +377,7 @@ def _pinned_plan(plan: Plan) -> tuple[Plan, DatasetRequirement, dict[str, PinSou
     # The blocks of the `/v2` parts route 4 describes each dataset with, listing its
     # scope choices as scope alternatives (`described`).
     blocks = {
-        spec_id: spec_block_view(part, part=part)
+        spec_id: spec_block_view(part)
         for spec_id, choices in ((_SPEC, scope), (_SPEC_NEW, switched))
         for part in [described({"spec_id": spec_id, "resolved": {"scope_choices": choices}})]
     }

@@ -58,7 +58,7 @@ class FlowDataset:
         holding the rows the question's words bound (`_bound_refs`), as a search's
         digest holds them (`harness.pipeline.answer_digest`)."""
         part = self.part
-        block = spec_block_view(part, part=part)
+        block = spec_block_view(part)
         if rows := asked_rows(block):
             block["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
         return PinSource(

@@ -99,10 +99,9 @@ def holds_streams(scope: ProviderScope, other: ProviderScope) -> bool:
 
 
 # The money a reporter's own flows count, the bilateral stream of every scope: a
-# country's bilateral aid, a multilateral organisation's outflows, which spend the
-# core contributions its funders paid it, or either where the reporters are not known.
+# country's bilateral aid, or either where the reporters may be multilateral
+# organisations, whose outflows spend the core contributions their funders paid them.
 BILATERAL_REPORTERS: frozenset[ProviderMoney] = frozenset({"bilateral"})
-MULTILATERAL_REPORTERS: frozenset[ProviderMoney] = frozenset({"multilateral"})
 ANY_REPORTERS: frozenset[ProviderMoney] = frozenset(get_args(ProviderMoney))
 
 

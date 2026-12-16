@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -146,7 +146,7 @@ from ....support.agents.planner_translation import (
 from ....support.agents.route5_wholes import (
     block_open_axes,
     compiled_answer,
-    described_v1,
+    described,
     held_part,
     through_route5,
 )
@@ -182,14 +182,14 @@ class _UnreadableSurface(FixtureSurface):
 
 def _grouped(block: dict[str, Any]) -> dict[str, Any]:
     """`block`, a spec block, keeping the `/v2` part route 4 describes its dataset with
-    (`described_v1`, stating the axes its family varies along) under
+    (`described`, stating the axes its family varies along) under
     `ANSWER_ENTRY_KEY`, with the member count of each entity axis it
     leaves open (`block_open_axes`), and naming each set `block` reads as dfo-apis does:
     the set's node (its `ref`, else its registry id), asked for on its column under the
     node's name (`_NODE_NAMES`, else the set's label), the name of the set's published
     total stating `total_of` that node, and each other name on the set's column
     `member_of` it."""
-    part = described_v1(block)
+    part = described(block)
     resolved = block.get("resolved") or {}
     part["entity_axes"] = part["entity_axes"] or [
         {"role": _PUBLIC_ROLES.get(axis.column, axis.column), "members": axis.member_count}
@@ -1423,23 +1423,6 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     assert context.state[PLAN_STATE_KEY] == translated
 
 
-# The surface answers a search again with the part recorded for other words, so the
-# set that part asks for binds whatever words the requirement sends
-# (`harness.plan.search.answer.bound_rows` pairs a sole asked set with the sole row
-# sent) and the requirement is named; these cases assert Search leaves the words unbound.
-_RESEARCH_ANSWERS_OTHER_WORDS = pytest.mark.xfail(
-    strict=True,
-    reason="research_answers_other_words: the search-again fixture answers the requirement's "
-    "words with a part recorded for other words, whose asked set the rows now pair with them",
-)
-_PIN_COMPILE_SOURCES_UNREAD = pytest.mark.xfail(
-    strict=True,
-    reason="pin_compile_sources_unread: discover_source's resolve-pin read takes the source "
-    "mentions of the pin a compile was made from off definition_on_record, and a /v2 "
-    "definition (answer_definition) holds no resolved_sources, so a confirmed source is lost",
-)
-
-
 # Dev Search's parts for named sets: each task's search part (`searches`) and
 # its answer to `resolve_definition` for an identity it minted (`replies`).
 _NAMED_SETS = json.loads(
@@ -1455,6 +1438,58 @@ def _searched(task: str) -> DiscoveryOutcome:
     return outcome_from_answer(
         (answer.meta or {})[SEARCH_ANSWER_META_KEY], request=RECORDED_SEARCH_PARTS[task]
     )
+
+
+def _recorded_task(words: Sequence[str]) -> str | None:
+    """The recorded eval task whose search sent the entity `words`, each matched,
+    case-folded, to the text or name of one of its entity rows in turn; `None` when no
+    recorded search sent them."""
+    asked = [word.casefold() for word in words]
+    for task, part in RECORDED_SEARCH_PARTS.items():
+        rows = part.get("entities", [])
+        if task in _NAMED_SETS["searches"] and len(rows) == len(asked):
+            said = [
+                {str(row[key]).casefold() for key in ("text", "name") if key in row} for row in rows
+            ]
+            if all(word in one for word, one in zip(asked, said, strict=True)):
+                return task
+    return None
+
+
+class _WordsSearchSurface(_SearchRecordingSurface):
+    """A `_SearchRecordingSurface` whose `search` answers as dev Search answered the
+    words it sends: the `/v2` part recorded for a search that sent the same entity words
+    (`_recorded_task`), else a `no_data` part refusing `entity_not_resolved`, Search's
+    answer to words it reads as no node."""
+
+    async def call_tool(
+        self,
+        *,
+        op: str,
+        arguments: dict[str, object],
+        on_progress: ProgressCallback | None = None,
+    ) -> ToolCallResult:
+        if op != "search":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        self.searched.append(arguments.get("parts"))
+        self.calls[op] = self.calls.get(op, 0) + 1
+        parts = arguments.get("parts")
+        (part,) = parts if isinstance(parts, list) else [{}]
+        words = [str(row.get("text")) for row in part.get("entities", [])]
+        task = _recorded_task(words)
+        if task is not None:
+            return _described(_NAMED_SETS["searches"][task]["spec"], self.definitions)
+        refused = {
+            "index": 0,
+            "status": "no_data",
+            "names": [],
+            "alternatives": [],
+            "refusal": {"code": "entity_not_resolved"},
+        }
+        return ToolCallResult(
+            is_error=False,
+            meta={SEARCH_ANSWER_META_KEY: {"release": "a" * 64, "parts": [refused]}},
+        )
 
 
 @pytest.mark.parametrize(
@@ -1477,7 +1512,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             None,
             True,
             id="dac-searched-again-by-the-label-of-a-reading-the-row-did-not-bind",
-            marks=_RESEARCH_ANSWERS_OTHER_WORDS,
         ),
         pytest.param(
             "dac-members",
@@ -1487,7 +1521,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             None,
             True,
             id="dac-searched-again-by-words-search-never-read",
-            marks=_RESEARCH_ANSWERS_OTHER_WORDS,
         ),
         pytest.param(
             "dac-members",
@@ -1605,7 +1638,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             None,
             True,
             id="africa-node-searched-again-by-the-label-of-its-dac-total",
-            marks=_RESEARCH_ANSWERS_OTHER_WORDS,
         ),
         pytest.param(
             "africa-total-windowed",
@@ -1659,7 +1691,10 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     binding the requirement's own words are read. A pin whose rows bind no row of
     a set the requirement reads as members is searched again with the
     requirement's own words (`searched_again`); its answer names the set where it
-    binds them."""
+    binds them. Search answers those words as it answered them live
+    (`_WordsSearchSurface`): "DAC countries" as the DAC members over another dataset,
+    and "DAC" and "Africa (DAC)" as no node, so the pin is not found again and the
+    planner is asked to choose (`pinned_source_not_found`, `named` `None`)."""
     recorded = _NAMED_SETS["replies"][case]
     spec_id = recorded["spec_id"]
     pinned = requirement(
@@ -1790,11 +1825,8 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
         save_log(context.state, log)
     definitions: dict[str, dict[str, Any]] = {}
     reply = _described(recorded["reply"]["spec"], definitions)
-    search = _described(_NAMED_SETS["searches"][recorded["task"]]["spec"], definitions)
-    surface = _SearchRecordingSurface(
-        schemas=real_schemas,
-        responses={"resolve_definition": reply, "search": search},
-        definitions=definitions,
+    surface = _WordsSearchSurface(
+        schemas=real_schemas, responses={"resolve_definition": reply}, definitions=definitions
     )
 
     answer = await through_route5(
@@ -1810,8 +1842,8 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     else:
         assert surface.calls == {"resolve_definition": 1}
     if named is None:
-        assert answer["outcome"] == Outcome.INVALID_INPUT.value, answer
-        assert answer["kind"] == "requirement_unmeetable", answer
+        assert answer["outcome"] == Outcome.CHOICE_REQUIRED.value, answer
+        assert answer["kind"] == "pinned_source_not_found", answer
         return
     assert answer["outcome"] == Outcome.OK.value, answer
     translated = Plan.model_validate_json(context.state[PLAN_STATE_KEY])
@@ -1891,7 +1923,7 @@ def _net_compile(spec: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     "source",
-    [None, pytest.param("the CRS", marks=_PIN_COMPILE_SOURCES_UNREAD)],
+    [None, "the CRS"],
     ids=["no-source", "source-stated"],
 )
 async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched_origin(

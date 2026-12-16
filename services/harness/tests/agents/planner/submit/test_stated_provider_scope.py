@@ -36,7 +36,7 @@ from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.agents.planner.reads.source_reads import _UNANSWERED
 from harness.agents.planner.submit.alignment.pins import save_aligned_pin, searched_pins
 from harness.agents.planner.submit.chain import _ALIGNED_REASONS, _scope_words
-from harness.agents.planner.tools import load_pending_ask, propose_reading_sources
+from harness.agents.planner.tools import load_pending_ask
 from harness.cards.plan_card.display import choice_id
 from harness.cards.plan_card.sentence_tables import FAILURE_CLASS, FailureClass
 from harness.graph.answer import stored_run_plan
@@ -83,7 +83,6 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.model.text import MAX_NAMED_YEARS
 from harness.plan.search.alternatives import SETTLED_AXES_BLOCK_KEY, SWITCHED, DatasetWhole
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import ProviderScope
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
@@ -113,7 +112,7 @@ from ....support.agents.basis_alignment import (
 from ....support.agents.minimal_planner import _Turn
 from ....support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, RERECORD
 from ....support.agents.planner_host import node_ctx, served_planner
-from ....support.agents.planner_tools import call_planner_tool, planner_tools, session_call
+from ....support.agents.planner_tools import call_planner_tool, planner_tools
 from ....support.agents.route5_wholes import (
     RELEASE,
     WHOLE_ANSWER_META_KEY,
@@ -122,8 +121,18 @@ from ....support.agents.route5_wholes import (
     held_part,
     minted,
     route5_wholes,
+    v1_block_source,
 )
 from ....support.agents.stated_drop_answers import stated_drop_answer
+
+# A provider read as its published total binds no party, and admission then refuses.
+_TOTAL_PARTY_UNBOUND = pytest.mark.xfail(
+    strict=True,
+    reason="total_party_unbound: a DAC1 row whose provider is the published DAC countries total names it "
+    "with total_of, which binds no provider entity (the contract's Name.total_of), and admission "
+    "then refuses the share or comparison bases_unaligned on provider:multilateral",
+)
+
 
 _FIXTURES = Path(__file__).parents[3] / "fixtures"
 _RECORDED: dict[str, Any] = json.loads(
@@ -363,11 +372,11 @@ async def _propose(
 ) -> dict[str, Any]:
     """`propose_plan` on `ctx` with the turn's words `words`, Search's compiles
     through `surface` and its reader of stated scope `reader`. With `apis` false the
-    process holds no dfo-apis client: the tool's function is called as the served
-    planner calls it, outside `call_planner_tool`, which installs one."""
+    process holds no dfo-apis client: the tool installs none (`planner_tools`'s
+    `apis`)."""
     surface = surface if surface is not None else _Search()
     reader = reader if reader is not None else _Reader()
-    tools = planner_tools(surface=surface, stated_scope=reader.reader())
+    tools = planner_tools(surface=surface, stated_scope=reader.reader(), apis=apis)
     arguments = {
         "question": question or words or _G7,
         "answer_mode": answer_mode,
@@ -379,12 +388,7 @@ async def _propose(
     try:
         if not apis:
             assert record_lookup_client() is None
-            return await propose_reading_sources(
-                session_call(ctx),
-                arguments,
-                surface=cast(ToolSurface, surface),
-                stated_scope=reader.reader(),
-            )
+            return await call_planner_tool(tools["propose_plan"], tool_context=ctx, **arguments)
         # dfo-apis serves the definition each compile stored (`surface.definitions`).
         async with route5_wholes(surface, cast(SessionState, ctx.state)):
             return await call_planner_tool(tools["propose_plan"], tool_context=ctx, **arguments)
@@ -801,10 +805,7 @@ def _dac1_row(spec_id: str, active: str) -> dict[str, Any]:
     return block
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="described() states no measure name or provider set for a DAC1 row, so alignment compiles the total",
-)
+@_TOTAL_PARTY_UNBOUND
 async def test_core_contributions_over_their_total_stay_two_rows() -> None:
     """ "What share of US ODA goes to multilaterals?": declaring nothing, the
     numerator on DAC1's multilateral row, as the words name it, and the total on total
@@ -2212,12 +2213,15 @@ async def test_words_naming_the_declared_option_clear_its_line() -> None:
 
 def _economic_activity(block: dict[str, Any]) -> dict[str, Any]:
     """A copy of `block` measuring economic activity, as GNI does, its donor still
-    bound on the giving side, as DAC1 reads GNI."""
+    bound on the giving side, as DAC1 reads GNI: its reading's shape and its identity's
+    shape, from which the definition dfo-apis stores reads it (`definition_of`), state
+    the population."""
     block = copy.deepcopy(block)
     block["resolved"]["shape"]["population_type"] = {
         "ref": "EconomicActivity",
         "label": "economic activity",
     }
+    block["definition"]["identity"]["shape"]["population_type"] = "EconomicActivity"
     return block
 
 
@@ -2238,18 +2242,11 @@ def _creditor_spelled(block: dict[str, Any]) -> dict[str, Any]:
     return block
 
 
-# `described()` states no measure name, so economic activity reads as a flow.
-_READS_AS_A_FLOW = pytest.mark.xfail(
-    strict=True,
-    reason="described() states no measure, so economic activity reads as a flow (providers_differ)",
-)
-
-
 @pytest.mark.parametrize(
     ("other", "caveats"),
     [
-        pytest.param(_economic_activity, [], id="gni-on-dac1", marks=_READS_AS_A_FLOW),
-        pytest.param(_without_scope, [], id="gni-with-no-scope", marks=_READS_AS_A_FLOW),
+        pytest.param(_economic_activity, [], id="gni-on-dac1"),
+        pytest.param(_without_scope, [], id="gni-with-no-scope"),
         pytest.param(_creditor_spelled, ["providers_differ"], id="flow-spelled-by-creditor"),
     ],
 )
@@ -2344,10 +2341,6 @@ async def test_words_naming_an_option_the_dataset_does_not_publish_read_so(
     assert caveat.chosen != caveat.options[1]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="described() drops conflicts_with, so the blocked option reads as unpublished",
-)
 async def test_words_naming_an_option_blocked_by_another_choice_offer_it() -> None:
     """G7 aid to Africa under words asking for imputed multilateral aid, on a part where
     that option is blocked only by another choice the user can change
@@ -2555,10 +2548,6 @@ async def test_a_stored_plan_with_a_sector_whole_is_planned_again() -> None:
     assert node.state == {"plan": None}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="route5_wholes.minted labels the whole's set from readable_groups of a version 1 block, which reads none",
-)
 async def test_a_provider_whole_search_moves_to_all_recipients_says_so() -> None:
     """France's bilateral ODA, on DAC2a to developing countries, as a share of its whole
     over every provider: Search's whole counts total ODA to all recipients (DAC)
@@ -2588,9 +2577,9 @@ async def test_a_provider_whole_search_moves_to_all_recipients_says_so() -> None
     read = whole_on_source(
         whole,
         part,
-        source_from_spec_block(recorded["whole"]),
+        v1_block_source(recorded["whole"]),
         summed=False,
-        part_source=source_from_spec_block(recorded["part"]),
+        part_source=v1_block_source(recorded["part"]),
     )
     assert [(e.role, e.dcid) for e in read.entities] == [
         ("donor", None),
