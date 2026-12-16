@@ -635,17 +635,15 @@ whatever a tool answers with.** Each retrieval named in the workflow's
 looked up by whatever `spec_id` the tool's own answer happens to carry. The
 manifest `get_data` returned is read into `RetrievalEvidence` and
 `check_evidence` runs it against that bound source: a manifest under another
-spec_id or another identity is `source_drift`, the required entities have to
+dataset id is `source_drift`, the required entities have to
 be present, the period covered, each series one observation per year, rows
 returned, and its statistics present -- missing per-series statistics, `None`
 or a table with no rows alike, always refuse, since a check that cannot run is
-not a passed one. Per-series figures live in the manifest's own statistics
-artifact: `FetchSeriesStats` (`harness.pipeline.execution.statistics.default_fetch_series_stats` by
-default) resolves the manifest's `series_count` and statistics-artifact
-reference into the Arrow table `evidence_from_manifest` reads column by
-column, through `data_mcp.frames.series_statistics.fetch_series_statistics_table`; at
-25,000 series that table holds about 8 MiB where one pydantic model a series
-held about 180 MiB. A caller whose tool surface allows no real
+not a passed one. Per-series figures are computed from the version's registered
+frame: `FetchSeriesStats` (`harness.pipeline.execution.statistics.default_fetch_series_stats` by
+default) reads the frame back from the materialisation store and computes the Arrow
+table `evidence_from_retrieved` reads column by column
+(`data_mcp.frames.frame_statistics.frame_series_statistics_table`). A caller whose tool surface allows no real
 upstream call, such as the scripted studio eval
 (`testkit.harness.scripted_plan.scripted_fetch_series_stats`), injects its own. A
 series short of its period, or missing years, keeps its entities and its

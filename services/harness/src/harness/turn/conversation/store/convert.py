@@ -43,7 +43,9 @@ become stubs, and every structured field of a turn record or the turn state that
 names it (a map keyed by it, a plan source or candidate naming it, an id in a list)
 leaves it out. Cards keep it. An open turn whose cursor holds a
 version 1 dataset is closed `abandoned` before the conversion, as `begin_turn` closes
-a turn left open: converting its pins would change a plan awaiting approval.
+a turn left open: converting its pins would change a plan awaiting approval. The
+datasets of its blocks (`StoredValues.open_turn`) are imported with the rest, so the
+readings its closing record keeps name `/v2` datasets.
 
 `canonical_in` is the one reader of `aliases` and the history stubs, called where an
 id enters from outside the harness's state: a client request (`canonical_id`), and a
@@ -138,6 +140,9 @@ async def converted(values: StoredValues) -> Conversion:
             *values.turns,
             *values.components.values(),
             *values.lineages.values(),
+            # The open turn's blocks: a turn they make close `abandoned` keeps its
+            # readings, which name their datasets by these blocks' ids.
+            *values.open_turn,
         ]
     )
     asked = list(identities)

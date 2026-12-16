@@ -12362,20 +12362,20 @@ async def test_a_recreated_edit_card_reaches_the_turn_record() -> None:
     ]
 
 
-# CRS 2025 partly reported, drawn by a card, as its freshness lists it.
-_PARTIAL_HELD = {
-    "status": "partial",
-    "start": "2025",
-    "end": "2025",
-    "served": True,
-    "source_name": "OECD CRS",
-    "share": 0.001,
-    "basis": "value",
-    "against": "2024",
+# CRS 2025 partly reported, drawn by a card, as its freshness lists it. A `/v2` run
+# names no source and no reported share, so neither the card nor its line names them.
+_PARTIAL_HELD = {"status": "partial", "start": "2025", "end": "2025", "served": True}
+_PARTIAL_HELD_LINE = "2025 is partly reported. The newest complete year is 2024."
+# The run a turn's card entry records for it, reached by the card.
+_PARTIAL_RUN = {
+    **_PARTIAL_HELD,
+    "source_name": None,
+    "share": None,
+    "basis": None,
+    "against": None,
+    "source": "dfo/crs",
+    "reached": True,
 }
-_PARTIAL_HELD_LINE = (
-    "2025 is partly reported: 0.1% of 2024's value so far. The newest complete year is 2024."
-)
 
 
 # The lineage of a card drawn from a CRS frame of 2018 to 2025 that served
@@ -12387,25 +12387,27 @@ _PARTIAL_LINEAGE = CardLineage(
         ProvenanceInput(
             SPEC_A,
             "v1",
-            {
-                **_lineage_manifest(
-                    "OECD CRS", {"spec_id": SPEC_A, "content_version": "cv_" + "e" * 32}
-                ),
-                "coverage": {
-                    "window": {"start_year": 2018, "end_year": 2025},
-                    "held_back": [
-                        {
-                            "kind": "partial",
-                            "served": True,
-                            "source": "dfo/crs",
-                            "source_name": "OECD CRS",
-                            "start_year": 2025,
-                            "end_year": 2025,
-                            "reported_share": {"basis": "value", "share": 0.001, "against": 2024},
-                        }
-                    ],
-                },
-            },
+            version_result(
+                version_facts(
+                    dataset=SPEC_A,
+                    version="cv_" + "e" * 32,
+                    citation=[{"source": "OECD CRS"}],
+                    coverage={
+                        "rows": 10,
+                        "from": 2018,
+                        "to": 2025,
+                        "held_back_runs": [
+                            {
+                                "start_year": 2025,
+                                "end_year": 2025,
+                                "partial": True,
+                                "served": True,
+                                "source": "dfo/crs",
+                            }
+                        ],
+                    },
+                )
+            ),
         ),
     ),
 )
@@ -12490,7 +12492,7 @@ async def test_an_edited_card_drawing_a_partial_year_says_so_and_records_its_run
     assert (turn["assistant"], turn["held_line"]) == (reply["text"], _PARTIAL_HELD_LINE)
     (card,) = turn["cards"]
     assert set(card) - {"component_id", "type", "title", "action", "window"} == {"runs", "specs"}
-    assert card["runs"] == [{**_PARTIAL_HELD, "source": "dfo/crs", "reached": True}]
+    assert card["runs"] == [_PARTIAL_RUN]
     assert card["specs"] == [SPEC_A]
 
 
@@ -12540,7 +12542,7 @@ async def test_an_edit_says_the_held_line_only_when_it_changes_what_the_card_rea
     turn = store.current(PRINCIPAL, CONVERSATION).turns[-1]
     assert turn.get("held_line") == (_PARTIAL_HELD_LINE if said else None)
     (card,) = turn["cards"]
-    assert card["runs"] == [{**_PARTIAL_HELD, "source": "dfo/crs", "reached": True}]
+    assert card["runs"] == [_PARTIAL_RUN]
 
 
 async def test_a_recreated_edit_cards_resolved_window_reaches_the_turn_record() -> None:

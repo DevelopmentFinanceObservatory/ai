@@ -26,7 +26,6 @@ from typing import Any, cast
 import pytest
 import rfc8785
 from evals.planner_entry import entry, recordings, validate
-from harness.agents.host.switch_outcome import program_of, user_picks
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.carried import lower_settling
 from harness.agents.planner.draft import model as draft_module
@@ -55,6 +54,7 @@ from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
 from harness.cards.records.text import SearchReading
+from harness.db.price_key_rewrite import ConversionOutcome, StoredValues
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.stated_scope import StatedOption
@@ -66,6 +66,7 @@ from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
 from harness.plan.terms.workflow import ResolvedEntity, ResolvedGroup, SelectedSource, Workflow
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.convert import converted, version_1_identities
 from harness.turn.slots.keys import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -77,8 +78,9 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.searches import conversation_readings, store_search
 from harness.turn.slots.units import definitions_on_record
 from pydantic import TypeAdapter
+from testkit.harness.data_mcp_definitions import SearchStub, recorded_imports, serving_apis
 
-from ....support.agents.planner_entry import _LEGACY_VIEWS, LEGACY_PLANS, TASKS
+from ....support.agents.planner_entry import LEGACY_PLANS, TASKS
 
 # The payloads that do not round-trip, each pinned with its cause: every other
 # payload projects to a draft that lowers to the workflow it compiles to itself.
@@ -2483,81 +2485,60 @@ def test_a_reading_with_no_settled_years_is_read_on_stated_years(
     assert (period["start"], period["end"]) == outcome
 
 
-# The legacy plans no draft states, and why. Each but the last three compiles to the
-# workflow of a draft that computes the same figures, which `_same_plan` refuses as
-# another plan.
-LEGACY_INEXPRESSIBLE = {
-    # A read states stat_vars 'sum', the reading's own default: the workflow differs
-    # only in who set the reading (`stat_var_reading_set_by`).
-    "aggregate-health-population-oda-germany-by-sector/reference": "series: .* stat_vars",
-    "aggregate-health-population-oda-kenya-by-sector/reference": "series: .* stat_vars",
-    "rank-dac-humanitarian-2019-and-2023/reference": "series: .* stat_vars",
-    "share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
-    "amend-plan-share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
-    # The plan pins spec_cab592, which the task's search stated when the plan was
-    # compiled; the search now states spec_de8a in its place, so no reading lists it.
-    "share-us-of-kenya-oda-scoped-pin/reference": "united_states.spec: unknown_spec",
-    # A pinned read names fewer parties or opens fewer sides than its reading: the
-    # retrieval is the spec's, and the workflow differs in its predicted role keys and
-    # the `scope_entities_wider` warning.
-    "rank-dac-humanitarian-2023/reference": "another plan: humanitarian_aid ",
-    "rank-france-oda-by-sector-2024/reference": "another plan: french_oda_by_sector ",
-    "amend-plan-rank-france-oda-by-sector-2024/reference": "another plan: french_oda_by_sector ",
-    "rank-top-donors-afghanistan-somalia-haiti-2020/reference": "another plan: aid_afghanistan ",
-    "share-saudi-arabia-of-all-donors-oda-2022/reference": "another plan: oda_saudi ",
-    # A comparison keys each side by an entity, which the draft states as a filter.
-    "comparison-oda-kenya-uganda/reference": "another plan: gap ",
-    "comparison-us-uk-oda-kenya/reference": "another plan: gap ",
-    # A one-year ranking by a side states no reduction, where the draft sums.
-    "rank-germany-aid-targeting-2024/reference": "another plan: top_10_recipients ",
-    "rank-us-top-recipients-2023/reference": "another plan: top_10_recipients ",
-    # No draft word: a share of a ranking, and a provider option per read.
-    "rank-france-bilateral-oda-recipients-2024/reference": "provider scope",
-    "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
-        "one provider option per figure"
-    ),
-    "amend-plan-share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
-        "one provider option per figure"
-    ),
-}
-# The inexpressible legacy plans holding a decision the user resolved, which an entry
-# refuses (`USER_PICK_NOT_HELD`) where the rest are redrafted from the card's words:
-# the prices the old planner recorded as the user's words, fixing the unit.
-LEGACY_PICKS_HELD = {
-    "amend-plan-share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": [
-        "price_basis"
-    ],
-}
+def _structured(value: Any) -> list[str]:
+    """Every string `value` holds as a value or a map key."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [*value, *(s for member in value.values() for s in _structured(member))]
+    if isinstance(value, list):
+        return [s for member in value for s in _structured(member)]
+    return []
 
 
 @pytest.mark.parametrize("legacy", LEGACY_PLANS, ids=[plan["id"] for plan in LEGACY_PLANS])
-async def test_every_legacy_plan_projects_to_a_program(legacy: dict[str, Any]) -> None:
-    """A plan the old planner left on an open conversation's card projects to the
-    program the minimal planner redrafts from, the user's picks on its steps
-    (`harness.agents.host.switch_outcome.program_of`), in the state its entry compiled it in,
-    or is pinned in `LEGACY_INEXPRESSIBLE` with why."""
-    entry.quiet_logs()
-    task_id, label = legacy["id"].split("/")
-    task = _LEGACY_VIEWS[task_id]
-    payload = next(p for p in validate.task_payloads(task) if p.label.replace(" ", "-") == label)
-    recording = recordings.load_recording(task.recording_id)
-    translation = entry.TranslationCalls(
-        recording.get("translation") or {}, schemas=await validate.tool_schemas()
+async def test_every_legacy_plan_on_a_card_converts_through_its_recorded_imports(
+    legacy: dict[str, Any],
+) -> None:
+    """A plan the old planner left on a card converts as its conversation loads
+    (`harness.turn.conversation.store.convert.converted`), dfo-apis answering each import
+    as its recorded answer does: every pin stating a version 1 identity names the `/v2`
+    dataset the import names, its identity the imported definition, and an id the plan
+    names only in free text stays as written."""
+    plan = legacy["plan"]
+    identities = version_1_identities([plan])
+    recorded = recorded_imports()
+    expected = {old: recorded["imports"][old]["dataset"] for old in identities}
+    assert all(recorded["imports"][old]["status"] == 201 for old in identities)
+    values = StoredValues(
+        turn_state={"turn_index": 1, "turn_recorded": True},
+        components={"card": {"type": "plan", "plan": plan}},
     )
-    run = await validate.accepted_run(task, recording, payload, translation)
-    assert run.error is None, run.error
-    state = run.state
 
-    plan = Plan.model_validate(legacy["plan"])
-    try:
-        program_of(plan, state)
-    except InexpressibleError as exc:
-        assert legacy["id"] in LEGACY_INEXPRESSIBLE, f"{legacy['id']}: {exc}"
-        assert re.search(LEGACY_INEXPRESSIBLE[legacy["id"]], str(exc)), f"{legacy['id']}: {exc}"
-        # Only a plan holding no pick of the user's is redrafted from the card's words.
-        assert user_picks(plan) == LEGACY_PICKS_HELD.get(legacy["id"], [])
-        return
-    assert legacy["id"] not in LEGACY_INEXPRESSIBLE, f"{legacy['id']} now projects"
+    async with serving_apis(SearchStub()):
+        conversion = await converted(values)
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    assert conversion.aliases == expected
+    assert conversion.refused == {}
+    moved = conversion.values.components["card"]["plan"]
+    Plan.model_validate(moved)
+    assert version_1_identities([moved]) == {}
+    sources = moved["workflow"]["sources"]
+    assert sources
+    for source in sources:
+        assert source["spec_id"] in expected.values()
+        assert source["identity"] == recorded["datasets"][source["spec_id"]]
+    structured = _structured(moved)
+    assert not set(expected) & set(structured)
+    named = {
+        spec_id
+        for text in _structured(plan)
+        for spec_id in re.findall(r"spec_[0-9a-f]{32}", text)
+        if text != spec_id
+    }
+    for spec_id in named - set(expected):
+        assert any(spec_id in text and text != spec_id for text in structured), spec_id
 
 
 # The readings and pin sources of an entry over many earlier turns, resolved

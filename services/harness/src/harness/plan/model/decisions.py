@@ -560,8 +560,8 @@ def settle_decisions(
     `Decision` with no `fixes`.
 
     A field the citing requirements disagree on is dropped because its
-    readers (`harness.cards.records.text.periods`, `harness.graph.answer._reading_set_by`) only
-    describe the plan and fall back to their default wording.
+    reader (`harness.cards.records.text.periods`) only describes the plan and falls
+    back to its default wording.
 
     Args:
         drafts: The decisions as `propose_plan` took them.

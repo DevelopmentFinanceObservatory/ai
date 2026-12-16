@@ -27,7 +27,6 @@ from harness.graph.answer import (
     store_run_plan,
 )
 from harness.graph.nodes.plan_done import StepSummary, authored_report, shown_stop
-from harness.pipeline.evidence.check import errors
 from harness.pipeline.execution.classify import (
     Disposition,
     candidates_of,
@@ -70,7 +69,6 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
 from harness.plan.state.plan_slots import windowed_origins
-from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
     APPROVED_RUN_SLOT,
@@ -126,9 +124,9 @@ def _is_dead_end(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> b
     """Whether no replan in this turn can get past `outcome` or any stop in its wave.
 
     The wave's other stops are `outcome.also_stopped`. A stop is a dead end when a tool
-    refused it in a way `classify_refusal` calls `Disposition.STOP`, when its errors
-    are a moved family (`_family_moved`), or when the tool surface failed it for a fault no
-    later attempt gets past (`permanent_transport_stop`). A wave with any other stop replans.
+    refused it in a way `classify_refusal` calls `Disposition.STOP`, or when the tool
+    surface failed it for a fault no later attempt gets past
+    (`permanent_transport_stop`). A wave with any other stop replans.
 
     It answers another question than the wave's remedy
     (`harness.pipeline.execution.outcomes.remedy`). A dead end is a wave the planner cannot
@@ -148,33 +146,7 @@ def _stop_is_dead_end(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) ->
         return False
     if permanent_transport_stop(stop):
         return True
-    if stop.payload is not None:
-        return classify_refusal(stop.payload) is Disposition.STOP
-    return _family_moved(errors(list(stop.issues)))
-
-
-def _family_moved(failing: list[EvidenceIssue]) -> bool:
-    """Whether `failing`, a stop's errors, hold a `stat_var_family_moved` that explains them all.
-
-    Every other error has to be `stat_var_membership_drift` on a requirement
-    whose family moved: a family grown from one member to several also
-    fails the single-series check. The turn holds each definition it
-    resolved with the time Search answered it, so a replan in the same turn
-    approves the digest that moved again, and the next turn resolves afresh.
-    """
-    moved = {
-        issue.requirement_id
-        for issue in failing
-        if issue.code is EvidenceIssueCode.STAT_VAR_FAMILY_MOVED
-    }
-    return bool(moved) and all(
-        issue.code is EvidenceIssueCode.STAT_VAR_FAMILY_MOVED
-        or (
-            issue.code is EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT
-            and issue.requirement_id in moved
-        )
-        for issue in failing
-    )
+    return stop.payload is not None and classify_refusal(stop.payload) is Disposition.STOP
 
 
 def _refusal_shape(
@@ -474,10 +446,7 @@ def execute_node(
         is a dead end no replan reaches (`_is_dead_end`): a plain `Refused`
         whose own `payload` is a `ToolFailure`
         `harness.pipeline.execution.classify.classify_refusal` calls
-        `Disposition.STOP`, or an evidence stop failing on
-        `stat_var_family_moved` and nothing that move does not explain
-        (`_family_moved`), whose family a replan in this turn would approve
-        again as it was. The other is a wave whose remedy
+        `Disposition.STOP`. The other is a wave whose remedy
         (`harness.pipeline.execution.outcomes.remedy` of its `failed_step`,
         decided by its most severe stop) is anything but `REPLAN`: a service
         that did not answer, a fact the user decides on, or a fault of the

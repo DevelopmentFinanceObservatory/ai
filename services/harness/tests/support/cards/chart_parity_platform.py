@@ -51,7 +51,6 @@ from analysis_mcp.runner import derived
 from analysis_mcp.runner.derived import runner_holder
 from common.materialisation.stores.holder import set_store as set_frame_store
 from data_mcp.definitions.holder import set_store as set_definition_store
-from data_mcp.frames.series_statistics import clear_series_statistics_cache
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.holder import set_client as set_data_client
@@ -266,7 +265,6 @@ def _fresh_state() -> None:
     set_data_client(None)
     set_frame_store(None)
     set_definition_store(None)
-    clear_series_statistics_cache()
     runner_holder.set(None)
 
 

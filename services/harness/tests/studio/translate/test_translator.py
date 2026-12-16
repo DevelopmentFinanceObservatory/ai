@@ -4803,67 +4803,71 @@ def _held_card(number: int, runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
     }
 
 
+# The source each kind of run below comes from: CRS's partly reported years, IDS's
+# projections.
+_RUN_SOURCES = {"partial": "dfo/crs", "projected": "dfo/ids"}
+
+
+def _held_version(number: int, runs: Sequence[Mapping[str, Any]], **years: int) -> dict[str, Any]:
+    """The version result of `spec_{number}`, whose coverage states `runs`, each a
+    `coverage.held_back_runs` entry, over the first and last years `years` gives
+    (`from`, `to`), none by default."""
+    return version_result(
+        version_facts(
+            dataset=f"spec_{number:032x}",
+            version=f"cv_{number:032x}",
+            coverage={"rows": 10, **years, "held_back_runs": list(runs)},
+        )
+    )
+
+
+def _ids_run(*, served: bool, end: int = 2030) -> dict[str, Any]:
+    """IDS's projections for 2026 to `end`, served or left out."""
+    return {
+        "start_year": 2026,
+        "end_year": end,
+        "partial": False,
+        "served": served,
+        "source": "dfo/ids",
+    }
+
+
 def _held_lineage(number: int, runs: Sequence[Mapping[str, Any]]) -> CardLineage:
-    """The lineage of card `number`: one retrieval whose manifest states
-    `runs`, wire `HeldPeriod` dicts, as `coverage.held_back` runs of the
-    source each names, with no window, so the card reaches every one."""
-    held_back = [
+    """The lineage of card `number`: one retrieval whose version states `runs`, wire
+    `HeldPeriod` dicts, as `coverage.held_back_runs` of the source each kind comes
+    from (`_RUN_SOURCES`), with no first or last year, so the card reaches every one."""
+    held_back_runs = [
         {
-            "kind": run["status"],
-            "served": run["served"],
-            "source": run["source_name"],
-            "source_name": run["source_name"],
             "start_year": int(run["start"]),
             "end_year": int(run["end"]),
-            "reported_share": (
-                {"basis": run["basis"], "share": run["share"], "against": int(run["against"])}
-                if run.get("share") is not None
-                else None
-            ),
+            "partial": run["status"] == "partial",
+            "served": run["served"],
+            "source": _RUN_SOURCES[run["status"]],
         }
         for run in runs
     ]
     return CardLineage(
         component_id=f"cmp_held_{number}",
         frame=(f"spec_{number}", "v1"),
-        lineage=(ProvenanceInput(f"spec_{number}", "v1", {"coverage": {"held_back": held_back}}),),
+        lineage=(ProvenanceInput(f"spec_{number}", "v1", _held_version(number, held_back_runs)),),
     )
 
 
 # CRS 2025 partly reported, drawn by the card.
-_PARTIAL_DRAWN = {
-    "status": "partial",
-    "start": "2025",
-    "end": "2025",
-    "served": True,
-    "source_name": "OECD CRS",
-    "share": 0.001,
-    "basis": "value",
-    "against": "2024",
-}
+_PARTIAL_DRAWN = {"status": "partial", "start": "2025", "end": "2025", "served": True}
 # CRS 2025 partly reported, left out of the card.
 _PARTIAL_LEFT = {**_PARTIAL_DRAWN, "served": False}
 # IDS projections for 2026 to 2030, left out of the card.
-_PROJECTED_LEFT = {
-    "status": "projected",
-    "start": "2026",
-    "end": "2030",
-    "served": False,
-    "source_name": "World Bank IDS",
-}
+_PROJECTED_LEFT = {"status": "projected", "start": "2026", "end": "2030", "served": False}
 _PROJECTED_DRAWN = {**_PROJECTED_LEFT, "served": True}
-_PARTIAL_DRAWN_LINE = (
-    "2025 is partly reported: 0.1% of 2024's value so far. The newest complete year is 2024."
-)
-_PARTIAL_LEFT_LINE = (
-    "2025 is partly reported (0.1% of 2024's value so far) and is left out of these"
-    " figures, which end in 2024."
-)
+# A `/v2` run names no source and no reported share, so the lines name neither.
+_PARTIAL_DRAWN_LINE = "2025 is partly reported. The newest complete year is 2024."
+_PARTIAL_LEFT_LINE = "2025 is partly reported and is left out of these figures, which end in 2024."
 _PROJECTED_LEFT_LINE = (
-    "World Bank IDS also publishes projections for 2026 to 2030, which these figures leave out."
+    "The source also publishes projections for 2026 to 2030, which these figures leave out."
 )
 _PROJECTED_DRAWN_LINE = (
-    "Figures for 2026 to 2030 are World Bank IDS projections. The latest reported year is 2025."
+    "Figures for 2026 to 2030 are the source's projections. The latest reported year is 2025."
 )
 
 
@@ -4892,7 +4896,9 @@ async def test_a_two_card_turn_says_each_cards_runs_once_and_offers_one_chip() -
     stored = translator._conversation.turns[-1]
     assert (stored["assistant"], stored["held_line"]) == ("The US gave $7.9bn.", line)
     assert _closed_turn(1, translator._conversation).reply == complete.text
-    assert "World Bank IDS" not in json.dumps(translator._conversation.conversation_digest_state())
+    digest = json.dumps(translator._conversation.conversation_digest_state())
+    assert "partly reported" not in digest
+    assert "projections" not in digest
 
 
 async def test_a_replanned_turn_says_the_runs_of_the_cards_drawn_before_and_after() -> None:
@@ -5000,36 +5006,9 @@ async def test_the_data_holds_no_projections_only_when_this_turn_asked_and_no_ca
 
 
 # An IDS frame serving projections for 2026 to 2030.
-_IDS_SERVED = {
-    "citation": {"sources": [{"ref": "dfo/ids", "label": "World Bank IDS"}]},
-    "incomplete_after": [{"source": "dfo/ids", "status": "projected", "partial_period": "2026"}],
-    "coverage": {
-        "held_back": [
-            {
-                "kind": "projected",
-                "served": True,
-                "source": "dfo/ids",
-                "source_name": "World Bank IDS",
-                "start_year": 2026,
-                "end_year": 2030,
-            }
-        ]
-    },
-}
+_IDS_SERVED = _held_version(0, [_ids_run(served=True)])
 # An IDS frame leaving its projections for 2026 to 2030 out.
-_IDS_LEFT = {
-    "coverage": {
-        "held_back": [
-            {
-                "kind": "projected",
-                "source": "dfo/ids",
-                "source_name": "World Bank IDS",
-                "start_year": 2026,
-                "end_year": 2030,
-            }
-        ]
-    }
-}
+_IDS_LEFT = _held_version(0, [_ids_run(served=False)])
 
 
 def _land_drawn(
@@ -5093,7 +5072,7 @@ async def test_a_card_drawing_part_of_a_projected_run_names_the_runs_own_reporte
     drawn = conversation.turns[-1]["cards"][0]
     assert [(run["start"], run["end"]) for run in drawn["runs"]] == [years]
     assert text == (
-        f"Debt service rises.\n\nFigures for {years[0]} to {years[1]} are World Bank IDS"
+        f"Debt service rises.\n\nFigures for {years[0]} to {years[1]} are the source's"
         " projections. The latest reported year is 2025."
     )
     assert chips == []
@@ -5101,9 +5080,7 @@ async def test_a_card_drawing_part_of_a_projected_run_names_the_runs_own_reporte
 
 # An IDS frame leaving its projections for 2026 to 2028 out, of an indicator
 # projected over fewer years.
-_IDS_LEFT_TO_2028 = {
-    "coverage": {"held_back": [{**_IDS_LEFT["coverage"]["held_back"][0], "end_year": 2028}]}
-}
+_IDS_LEFT_TO_2028 = _held_version(0, [_ids_run(served=False, end=2028)])
 
 
 @pytest.mark.parametrize(
@@ -5131,28 +5108,16 @@ async def test_the_projection_chip_offers_the_years_the_closing_line_names(
     assert [chip.label for chip in chips] == ["Show projections for 2026 to 2030"]
 
 
-async def test_a_run_one_card_drew_and_another_left_out_is_said_once_whatever_the_citation_names() -> (
-    None
-):
-    """Card A draws IDS's projections from a frame whose citation names no
-    source for the composite component that marks them. Card B leaves the
-    same run out. The reply states the run once, by the catalogue name the
-    run carries, and offers no chip for years already on the canvas."""
-    name = "World Bank International Debt Statistics"
-    run = {**_IDS_SERVED["coverage"]["held_back"][0], "source_name": name}
-    drew = {
-        "citation": {"sources": [{"ref": "dfo/ids", "label": "World Bank IDS"}]},
-        "incomplete_after": [
-            {"source": "dfo/ids/component", "status": "projected", "partial_period": "2026"}
-        ],
-        "coverage": {"held_back": [run]},
-    }
-    left_out = {"coverage": {"held_back": [{**run, "served": False}]}}
+async def test_a_run_one_card_drew_and_another_left_out_is_said_once() -> None:
+    """Card A draws IDS's projections and card B leaves the same run out. The reply
+    states the run once and offers no chip for years already on the canvas."""
+    drew = _held_version(0, [_ids_run(served=True)])
+    left_out = _held_version(1, [_ids_run(served=False)])
 
     text, chips, _ = await _closed_on([(drew, ("2015", "2030")), (left_out, ("2015", "2025"))])
 
     assert text == (
-        f"Debt service rises.\n\nFigures for 2026 to 2030 are {name} projections."
+        "Debt service rises.\n\nFigures for 2026 to 2030 are the source's projections."
         " The latest reported year is 2025."
     )
     assert chips == []
@@ -5194,10 +5159,7 @@ async def test_a_table_whose_reads_stop_short_of_a_run_left_out_says_nothing_of_
     manifest's window. An IDS read of 2000 to 2010 leaving 2026 to 2030 out
     gets no sentence and no chip, while a turn asking about the future is
     still told the projections exist."""
-    manifest = {
-        **_IDS_LEFT,
-        "coverage": {**_IDS_LEFT["coverage"], "window": {"start_year": 2000, "end_year": 2010}},
-    }
+    manifest = _held_version(0, [_ids_run(served=False)], **{"from": 2000, "to": 2010})
 
     async def closed(*, asked: bool) -> tuple[str, list[SuggestionItem]]:
         current_conversation_id.set("c1")

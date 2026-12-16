@@ -113,9 +113,8 @@ def compose_get_data_digest(
             `"store_unchecked"` outcome read no rows, so its note says the columns are
             unconfirmed. A `"store_write"` outcome read the frame and renders no note,
             as does `None` (the default).
-        series_stats: The rows `data_mcp.frames.series_statistics.fetch_series_statistics`
-            read off `manifest`'s own statistics artifact, already fetched by the
-            caller. Read only when `statistics_needs_fetch(manifest.series_count)` was
+        series_stats: The rows of `manifest`'s own statistics artifact, already
+            fetched by the caller. Read only when `statistics_needs_fetch(manifest.series_count)` was
             true.
         statistics_fetch_failed: The caller tried the fetch `statistics_needs_fetch`
             called for and it failed. The digest says so in place of the series lines.

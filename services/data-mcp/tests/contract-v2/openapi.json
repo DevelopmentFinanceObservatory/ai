@@ -8717,13 +8717,33 @@
       "description": "Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components (C3 ruling 13).",
       "items": {
        "type": "object",
+       "required": [
+        "name"
+       ],
        "properties": {
         "name": {
          "type": "string"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0,
+         "x-provisional": true,
+         "x-note": "Not yet settled."
+        },
+        "axis": {
+         "type": "string",
+         "enum": [
+          "origin",
+          "destination"
+         ],
+         "description": "The side of the flow the dimension counts members on, origin or destination. Absent for a dimension on no flow side, such as years."
+        },
+        "noun": {
+         "type": "object",
+         "x-provisional": true,
+         "x-note": "Not yet settled."
         }
-       },
-       "x-provisional": true,
-       "x-note": "Members other than name are to be settled from today's code in step 2."
+       }
       }
      },
      "trace": {

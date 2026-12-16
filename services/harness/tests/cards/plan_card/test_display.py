@@ -2794,12 +2794,8 @@ def test_a_breakdown_by_sector_reads_on_the_retrieval_the_total_and_the_rank(
 # infrastructure (100) at the top level.
 _HEALTH_AND_POPULATION: dict[str, Any] = {
     "identity": {
-        "slots": [
-            {
-                "property": "crsPurpose",
-                "binding": {"state": "set", "refs": ["CRSPurposeCode120", "CRSPurposeCode130"]},
-            }
-        ]
+        "identity_version": 2,
+        "shape": {"slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}},
     },
     "code_paths": {
         "CRSPurposeCode120": ("CRSPurposeCode100", "CRSPurposeCode120"),

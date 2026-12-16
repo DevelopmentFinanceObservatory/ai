@@ -3714,15 +3714,8 @@ def _health_and_population_source() -> SelectedSource:
         sentence="ODA to Kenya for health and population",
         has_data=True,
         identity={
-            "slots": [
-                {
-                    "property": "crsPurpose",
-                    "binding": {
-                        "state": "set",
-                        "refs": ["CRSPurposeCode120", "CRSPurposeCode130"],
-                    },
-                }
-            ]
+            "identity_version": 2,
+            "shape": {"slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}},
         },
     )
 
@@ -3786,15 +3779,10 @@ async def test_a_named_code_with_no_children_link_reads_as_a_leaf() -> None:
     named = _health_and_population_source().model_copy(
         update={
             "identity": {
-                "slots": [
-                    {
-                        "property": "crsPurpose",
-                        "binding": {
-                            "state": "set",
-                            "refs": ["CRSPurposeCode120", "CRSPurposeCode12220"],
-                        },
-                    }
-                ]
+                "identity_version": 2,
+                "shape": {
+                    "slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode12220"]}}
+                },
             }
         }
     )

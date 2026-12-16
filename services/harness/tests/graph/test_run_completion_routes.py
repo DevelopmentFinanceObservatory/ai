@@ -71,7 +71,7 @@ async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_led
     its own, completes it and hands the agent its frames and the notes read
     from the plan stored with the ledger."""
     total = "The figures are the sum of 3 indicators."
-    monkeypatch.setattr(answer_module, "_stat_var_totals", lambda *a, **k: [total])
+    monkeypatch.setattr(answer_module, "_group_reading_sentences", lambda *a, **k: [total])
     store = StudioStore(pg_engine)
     ledger = StudioRunLedger(store)
     publisher = FlakyPublisher()
