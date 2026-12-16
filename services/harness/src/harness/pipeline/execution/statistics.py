@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 
 import pyarrow as pa
+from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
+from common.materialisation.stores.holder import get_store
 from common.reading.breakdown_labels import Cell, breakdown_axis, code_label
+from common.service.row_budget import RowBudgetExhausted, row_budget
+from data_mcp.frames.frame_statistics import frame_series_statistics_table
 from data_mcp.frames.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA
 from data_mcp.upstream.graph_wire import NotHeldEntry
 from data_mcp.upstream.nodes import describe_nodes
+from dfo_frame_grammar import FrameError
 
 from harness.pipeline.surface.retrieved import Retrieved
 
@@ -79,18 +85,48 @@ async def frame_series_statistics(retrieved: Retrieved) -> pa.Table:
     """The per-series statistics of the frame `retrieved.frame_ref` names, with the
     StatVar and the entities of each series, in `SERIES_STATISTICS_ARROW_SCHEMA`.
 
-    The version result states none: `version.series` names each series by its label
-    alone. data-mcp registers the frame once its rows hash to the version's
-    `rows_sha256`, so the frame is where they are read from, and nothing reads them
-    there yet: every version that holds series is refused.
+    data-mcp registers that frame in the materialisation store once its rows hash to
+    the version's `rows_sha256` (`data_mcp.get_data.version_path`), so this reads it
+    back from the store under a claim on the row budget and computes the table from its
+    rows (`data_mcp.frames.frame_statistics.frame_series_statistics_table`) in a worker
+    thread.
 
     Raises:
-        StatisticsUnusableError: Always, naming the version.
+        StatisticsUnreachableError: The store failed to serve the frame, or the row
+            budget has no room for it this time.
+        StatisticsUnusableError: The store holds no frame under the pair, states no row
+            count for it, or holds one that fails its checks or does not compute.
     """
-    raise StatisticsUnusableError(
-        f"the version {retrieved.version.dataset}/{retrieved.version.id} states no "
-        "per-series statistics with StatVar and entity ids, which the evidence check reads"
-    )
+    ref = retrieved.frame_ref
+    named = f"{ref.spec_id}/{ref.content_version}"
+    try:
+        held = await get_store().open(ref)
+    except Exception as exc:
+        raise StatisticsUnreachableError(f"the frame {named} could not be opened: {exc}") from exc
+    if held is None or held.num_rows is None:
+        state = "holds no frame" if held is None else "states no row count for the frame"
+        raise StatisticsUnusableError(f"the store {state} under {named}")
+    try:
+        claim = row_budget().claim(held.num_rows)
+    except RowBudgetExhausted as exc:
+        raise StatisticsUnreachableError(
+            f"the row budget has no room for the {held.num_rows} rows of {named}"
+        ) from exc
+    with claim:
+        try:
+            frame, _ = await claim.hold_through(held.read(max_rows=held.num_rows))
+        except PERMANENT_STORE_ERRORS as exc:
+            raise StatisticsUnusableError(f"the frame {named} cannot be read: {exc}") from exc
+        except FrameExpired as exc:
+            raise StatisticsUnusableError(f"the frame {named} has expired") from exc
+        except Exception as exc:
+            raise StatisticsUnreachableError(f"the frame {named} could not be read: {exc}") from exc
+        try:
+            return await claim.hold_through(asyncio.to_thread(frame_series_statistics_table, frame))
+        except (pa.ArrowException, FrameError, ValueError, TypeError) as exc:
+            raise StatisticsUnusableError(
+                f"the per-series statistics of {named} do not compute: {exc}"
+            ) from exc
 
 
 async def default_label_refs(cells: Sequence[Cell]) -> Mapping[Cell, str]:

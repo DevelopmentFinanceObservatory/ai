@@ -190,13 +190,10 @@ async def test_a_run_binds_the_retrieved_frame_into_the_verb_and_is_accepted(
     assert evidence.frame_ref.spec_id == SPEC_KENYA
     assert evidence.stat_vars == ("DebtServicePaid",)
     assert evidence.citation.startswith("World Bank")
-    # A version states no StatVar binding, so membership is unconfirmed, and the
-    # source's unit states a currency and no price basis: the run records both as
+    # The version's dataset is the approved one, which proves its membership, and the
+    # source's unit states a currency and no price basis: the run records the basis as
     # what it could not confirm.
-    assert [gap.code.value for gap in evidence.gaps] == [
-        "stat_var_membership_drift",
-        "unit_price_basis_unverified",
-    ]
+    assert [gap.code.value for gap in evidence.gaps] == ["unit_price_basis_unverified"]
 
 
 class _JsonLedger(InMemoryRunLedger):
@@ -2581,15 +2578,15 @@ async def test_a_version_holding_no_rows_has_no_series_to_read(
     assert table.num_rows == 0
 
 
-async def test_a_version_whose_series_statistics_are_not_read_stops_the_step_unusable(
+async def test_a_version_whose_frame_the_store_does_not_hold_stops_the_step_unusable(
     approved_plan: PlanFactory,
     manifest: ManifestFactory,
     real_schemas: list[ToolSchema],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A version names its series by label alone, so their StatVars and entities are read
-    from the frame (`frame_series_statistics`). Until that read exists, a version holding
-    series cannot be checked, which is no fact of the data."""
+    from the frame data-mcp registered (`frame_series_statistics`). A frame the store does
+    not hold leaves the series unchecked, which is no fact of the data."""
     monkeypatch.setattr(
         "harness.pipeline.execution.statistics.frame_series_statistics",
         _frame_series_statistics,
@@ -2604,4 +2601,3 @@ async def test_a_version_whose_series_statistics_are_not_read_stops_the_step_unu
         RefusalKind.STEP_RESULT_UNUSABLE,
         StopCause.HARNESS,
     )
-    assert "per-series statistics" in outcome.detail
