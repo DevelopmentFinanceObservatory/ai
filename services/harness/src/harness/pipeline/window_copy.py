@@ -9,17 +9,27 @@ both take it here.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any
+from typing import Any, Final
 
+from common.apis.errors import RESPONSE_INVALID, ROUTE_GROUP_ABSENT
 from common.mcp.refusal import RetryMode
-from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import HarnessCode
 from harness.plan.search.answer import dataset_id
-from harness.plan.search.dataset_definition import read_dataset_definition
-from harness.plan.search.dataset_edit import EditNotAppliedError, edited_answer
+from harness.plan.search.dataset_definition import (
+    APIS_UNAVAILABLE,
+    DefinitionNotReadError,
+    read_dataset_definition,
+    stored_definition,
+)
+from harness.plan.search.dataset_edit import (
+    UPSTREAM_UNAVAILABLE,
+    EditNotAppliedError,
+    edited_answer,
+)
 from harness.plan.state.plan_slots import (
     WindowedPin,
     dataset_window,
@@ -27,16 +37,32 @@ from harness.plan.state.plan_slots import (
     requested_window,
 )
 
+logger = logging.getLogger(__name__)
+
+# The codes a copy fails under where the deployment, not the data, is at fault: the
+# process holds no dfo-apis client, or dfo-apis mounts no `/v2` route the copy needs.
+CONFIGURATION_FAULTS: Final = frozenset({APIS_UNAVAILABLE, ROUTE_GROUP_ABSENT})
+
+# The codes route 5 refuses a window with that a fetch over another window, or over
+# none, can mend: a range it does not read, or one the dataset does not offer.
+_WINDOW_REFUSALS: Final = frozenset({"request_invalid", "requested_option_unavailable"})
+
 
 class WindowNotCopiedError(Exception):
-    """dfo-apis stored no readable copy: it refused the edit (`code` is its code, and
-    `retryable` whether the same edit can succeed later), or the route 4 answer or
-    route 6 definition of the copy could not be read (`code` is `None`)."""
+    """dfo-apis stored no readable copy: it refused the edit, or the route 6 definition of
+    the copy, `code` its code and `retryable` whether the same ask can succeed later, or
+    its route 4 answer states no spec block (`code` is `response_invalid`).
+    `configuration_fault` says whether the deployment is at fault
+    (`CONFIGURATION_FAULTS`)."""
 
-    def __init__(self, detail: str, *, code: str | None = None, retryable: bool = False) -> None:
+    def __init__(self, detail: str, *, code: str, retryable: bool = False) -> None:
         super().__init__(detail)
         self.code = code
         self.retryable = retryable
+
+    @property
+    def configuration_fault(self) -> bool:
+        return self.code in CONFIGURATION_FAULTS
 
 
 async def window_copy(
@@ -66,15 +92,27 @@ async def window_copy(
         ) from exc
     (part,) = answer["parts"]
     copied = dataset_id(part)
-    definition = await read_dataset_definition(copied) if copied is not None else None
-    digest = answer_digest(
-        answer,
-        skill_descriptions={},
-        definitions={copied: definition} if copied and definition else None,
-    )
+    if copied is None:
+        raise WindowNotCopiedError(
+            f"dfo-apis' copy of {spec_id} over its window names no dataset",
+            code=RESPONSE_INVALID,
+        )
+    try:
+        definition = await stored_definition(copied)
+    except DefinitionNotReadError as exc:
+        raise WindowNotCopiedError(
+            f"dfo-apis did not serve the definition of {spec_id}'s copy over its window "
+            f"({exc.code})",
+            code=exc.code or UPSTREAM_UNAVAILABLE,
+            retryable=exc.retryable,
+        ) from exc
+    digest = answer_digest(answer, skill_descriptions={}, definitions={copied: definition})
     block = digest.get("spec_block")
-    if not isinstance(block, Mapping) or copied is None or definition is None:
-        raise WindowNotCopiedError(f"dfo-apis' copy of {spec_id} over its window could not be read")
+    if not isinstance(block, Mapping):
+        raise WindowNotCopiedError(
+            f"dfo-apis' copy of {spec_id} over its window is described with no spec block",
+            code=RESPONSE_INVALID,
+        )
     return WindowedPin(
         spec_id=copied, identity=dict(definition), windowed_from=spec_id, block=dict(block)
     )
@@ -99,8 +137,7 @@ async def read_as_stored(
 
     A refusal of the copy names the dataset `sent` asked for, as a refusal of it would.
     Where dfo-apis stores no readable copy, the answer is a refusal, as `get_data`
-    states one: `transient_unavailable` where the same call can succeed later, else
-    `derived_dataset_unavailable`.
+    states one (`_uncopied`).
     """
     spec_id = str(sent["spec_id"])
     scope = sent.get("scope")
@@ -143,23 +180,44 @@ def _renamed(value: Any, old: str, new: str) -> Any:
 
 
 def _uncopied(exc: WindowNotCopiedError) -> dict[str, Any]:
-    """The refusal `read_as_stored` answers where dfo-apis stored no readable copy."""
+    """The refusal `read_as_stored` answers where dfo-apis stored no readable copy:
+    `transient_unavailable` where the same call can succeed later,
+    `tool_not_configured` where the deployment is at fault (logged as an error), and
+    otherwise dfo-apis' own code, `correct_and_retry` for a window route 5 refused
+    (`_WINDOW_REFUSALS`), else `do_not_retry`."""
     if exc.retryable:
-        return {
-            "outcome": "refusal",
-            "refusal": {
-                "code": HarnessCode.TRANSIENT_UNAVAILABLE.value,
-                "message": f"Search could not copy this data over the window asked just now "
-                f"({exc}). Fetch it again, or answer without it.",
-                "retry_mode": RetryMode.RETRY_AFTER_DELAY.value,
-            },
-        }
+        return _refused(
+            HarnessCode.TRANSIENT_UNAVAILABLE.value,
+            f"Search could not copy this data over the window asked just now ({exc}). "
+            "Fetch it again, or answer without it.",
+            RetryMode.RETRY_AFTER_DELAY,
+        )
+    if exc.configuration_fault:
+        logger.error("window copy: dfo-apis is not configured for it: %s", exc)
+        return _refused(
+            HarnessCode.TOOL_NOT_CONFIGURED.value,
+            f"Search cannot copy data over a window on this server ({exc}). Fetch it with "
+            "no window to read it over its own years, or answer without it.",
+            RetryMode.DO_NOT_RETRY,
+        )
+    if exc.code in _WINDOW_REFUSALS:
+        return _refused(
+            exc.code,
+            f"Search does not read this data over the window asked ({exc}). Fetch it over "
+            "years the dataset covers, or with no window to read it over its own years.",
+            RetryMode.CORRECT_AND_RETRY,
+        )
+    return _refused(
+        exc.code,
+        f"Search could not copy this data over the window asked ({exc}). Fetch it with no "
+        "window to read it over its own years, or answer without it.",
+        RetryMode.DO_NOT_RETRY,
+    )
+
+
+def _refused(code: str, message: str, retry_mode: RetryMode) -> dict[str, Any]:
+    """`get_data`'s refusal under `code`, saying `message`."""
     return {
         "outcome": "refusal",
-        "refusal": {
-            "code": ToolErrorCode.DERIVED_DATASET_UNAVAILABLE.value,
-            "message": f"This data cannot be read over the window asked ({exc}). Fetch it "
-            "with no window to read it over its own years, or answer without it.",
-            "retry_mode": RetryMode.DO_NOT_RETRY.value,
-        },
+        "refusal": {"code": code, "message": message, "retry_mode": retry_mode.value},
     }

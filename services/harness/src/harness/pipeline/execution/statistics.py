@@ -7,6 +7,7 @@ import logging
 from collections.abc import Mapping, Sequence
 
 import pyarrow as pa
+from common.materialisation.frame_ref import FrameRef
 from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
 from common.materialisation.stores.holder import get_store
 from common.reading.breakdown_labels import Cell, breakdown_axis, code_label
@@ -17,6 +18,7 @@ from data_mcp.upstream.graph_wire import NotHeldEntry
 from data_mcp.upstream.nodes import describe_nodes
 from dfo_frame_grammar import FrameError
 
+from harness.pipeline.execution.records import EVIDENCE_ALLOWANCE_S, current_step_deadline
 from harness.pipeline.surface.retrieved import Retrieved
 
 logger = logging.getLogger(__name__)
@@ -89,25 +91,54 @@ async def frame_series_statistics(retrieved: Retrieved) -> pa.Table:
     the version's `rows_sha256` (`data_mcp.get_data.version_path`), so this reads it
     back from the store under a claim on the row budget and computes the table from its
     rows (`data_mcp.frames.frame_statistics.frame_series_statistics_table`) in a worker
-    thread.
+    thread. The whole read runs under its own deadline: what remains of the step's
+    budget (`current_step_deadline`), capped at `EVIDENCE_ALLOWANCE_S` and less
+    `EVIDENCE_DEADLINE_MARGIN_S`, so it gives up before the step's budget does and its
+    failure is reported as its own.
 
     Raises:
-        StatisticsUnreachableError: The store failed to serve the frame, or the row
-            budget has no room for it this time.
+        StatisticsUnreachableError: The store failed to serve the frame, the read ran
+            past its deadline, or the row budget has no room for the frame this time.
         StatisticsUnusableError: The store holds no frame under the pair, states no row
-            count for it, or holds one that fails its checks or does not compute.
+            count for it, holds one that fails its checks, has expired, does not
+            compute, or holds more rows than the process's row budget ever admits.
     """
     ref = retrieved.frame_ref
     named = f"{ref.spec_id}/{ref.content_version}"
+    step_deadline = current_step_deadline.get()
+    remaining_s = step_deadline.remaining() if step_deadline is not None else EVIDENCE_ALLOWANCE_S
+    seconds = max(0.0, min(remaining_s, EVIDENCE_ALLOWANCE_S) - EVIDENCE_DEADLINE_MARGIN_S)
+    try:
+        async with asyncio.timeout(seconds):
+            return await _read_statistics(ref, named)
+    except TimeoutError as exc:
+        raise StatisticsUnreachableError(
+            f"the frame {named} was not read within {seconds:.1f} s"
+        ) from exc
+
+
+async def _read_statistics(ref: FrameRef, named: str) -> pa.Table:
+    """`frame_series_statistics` of the frame `ref`, `named` in its errors, with no
+    deadline of its own."""
     try:
         held = await get_store().open(ref)
+    except PERMANENT_STORE_ERRORS as exc:
+        raise StatisticsUnusableError(f"the frame {named} cannot be read: {exc}") from exc
+    except FrameExpired as exc:
+        raise StatisticsUnusableError(f"the frame {named} has expired") from exc
     except Exception as exc:
         raise StatisticsUnreachableError(f"the frame {named} could not be opened: {exc}") from exc
     if held is None or held.num_rows is None:
         state = "holds no frame" if held is None else "states no row count for the frame"
         raise StatisticsUnusableError(f"the store {state} under {named}")
+    budget = row_budget()
+    if held.num_rows > budget.max_rows:
+        raise StatisticsUnusableError(
+            f"the {held.num_rows} rows of {named} exceed the {budget.max_rows} rows this "
+            "process reads at once"
+        )
     try:
-        claim = row_budget().claim(held.num_rows)
+        claim = budget.claim(held.num_rows)
     except RowBudgetExhausted as exc:
         raise StatisticsUnreachableError(
             f"the row budget has no room for the {held.num_rows} rows of {named}"

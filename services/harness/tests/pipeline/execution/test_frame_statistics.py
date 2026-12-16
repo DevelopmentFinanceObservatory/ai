@@ -3,6 +3,7 @@ data-mcp registered for its version."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 from typing import Any
 
@@ -12,9 +13,18 @@ import pytest
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import get_store
 from common.materialisation.trace import MaterialisationTrace
+from common.service.call_limit import CallDeadline
+from common.service.row_budget import RowBudget, set_row_budget
 from data_mcp.frames import parse
 from dfo_frame_grammar import frame_sha256, mint_content_version
-from harness.pipeline.execution.statistics import StatisticsUnusableError, frame_series_statistics
+from harness.pipeline.execution import statistics
+from harness.pipeline.execution.records import current_step_deadline
+from harness.pipeline.execution.statistics import (
+    EVIDENCE_DEADLINE_MARGIN_S,
+    StatisticsUnreachableError,
+    StatisticsUnusableError,
+    frame_series_statistics,
+)
 from harness.pipeline.surface.retrieved import parse_retrieved
 
 from ...support.pipeline.version_results import RECORDED_VERSION, version_result
@@ -114,3 +124,37 @@ async def test_a_frame_the_store_does_not_hold_is_unusable() -> None:
 
     with pytest.raises(StatisticsUnusableError):
         await frame_series_statistics(retrieved)
+
+
+async def test_a_frame_over_the_process_row_budget_is_unusable() -> None:
+    """The recorded version's three rows on a process that reads at most two at once:
+    no later try reads them, so the statistics are unusable, not unreachable."""
+    retrieved = parse_retrieved(version_result(RECORDED_VERSION))
+    await _register(_recorded_frame_rows(), retrieved.frame_ref)
+    set_row_budget(RowBudget(max_rows=2))
+    try:
+        with pytest.raises(StatisticsUnusableError, match="exceed the 2 rows"):
+            await frame_series_statistics(retrieved)
+    finally:
+        set_row_budget(None)
+
+
+async def test_a_store_read_past_the_step_deadline_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A store that does not answer within what remains of the step's budget, less the
+    margin, ends the read as unreachable before the step's own budget runs out."""
+
+    class _Stalled:
+        async def open(self, ref: FrameRef) -> None:
+            del ref
+            await asyncio.sleep(60)
+
+    monkeypatch.setattr(statistics, "get_store", _Stalled)
+    retrieved = parse_retrieved(version_result(RECORDED_VERSION))
+    token = current_step_deadline.set(CallDeadline.after(EVIDENCE_DEADLINE_MARGIN_S + 0.05))
+    try:
+        with pytest.raises(StatisticsUnreachableError, match="not read within"):
+            await frame_series_statistics(retrieved)
+    finally:
+        current_step_deadline.reset(token)

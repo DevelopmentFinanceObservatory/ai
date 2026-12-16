@@ -202,16 +202,25 @@ _DEFINITION = {
 class _Route5:
     """dfo-apis answering route 5 with `minted`, or `refused` (a `/v2` problem), route
     4's describe of the dataset with `part` (`_WHOLE_PART` unless set), and route 6 with
-    `_DEFINITION`, recording each request."""
+    `_DEFINITION`, or `definition_refused` (a `/v2` problem), recording each request."""
 
-    def __init__(self, *, refused: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        refused: dict[str, Any] | None = None,
+        definition_refused: dict[str, Any] | None = None,
+    ) -> None:
         self.refused = refused
+        self.definition_refused = definition_refused
         self.requests: list[tuple[str, Any]] = []
         self.part: dict[str, Any] = _WHOLE_PART
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content) if request.content else None
         self.requests.append((request.url.path, body))
+        if request.method == "GET" and self.definition_refused is not None:
+            refused = self.definition_refused
+            return httpx2.Response(refused["status"], json=refused)
         if request.method == "GET":
             dataset = request.url.path.removeprefix("/v2/datasets/")
             return httpx2.Response(200, json={"id": dataset, "definition": _DEFINITION})
@@ -386,6 +395,58 @@ async def test_a_window_copy_posts_route_5s_window_edit_and_holds_the_dataset_it
     assert held.windowed.identity == _DEFINITION
     assert held.windowed.block is not None
     assert held.windowed.block["spec_id"] == _COPY_ID
+
+
+_UNAVAILABLE = {"status": 503, "code": "upstream_unavailable", "action": "retry"}
+
+
+@pytest.mark.parametrize(
+    ("refused", "definition_refused", "code"),
+    [
+        (_UNAVAILABLE, None, "upstream_unavailable"),
+        (None, _UNAVAILABLE, "upstream_unavailable"),
+        ({"status": 404, "code": "not_found", "action": "stop"}, None, "route_group_absent"),
+    ],
+    ids=["edit-unavailable", "definition-unavailable", "route-group-absent"],
+)
+async def test_a_window_copy_not_stored_just_now_or_on_this_deployment_is_not_held(
+    refused: dict[str, Any] | None,
+    definition_refused: dict[str, Any] | None,
+    code: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Route 5 or route 6 is unavailable just now, or the deployment mounts no route 5:
+    the proposal is refused `surface_unavailable` naming the requirement and
+    dfo-apis' code, and no copy is held, so a later proposal asks for it again. The
+    deployment's fault is logged as an error."""
+    apis = _Route5(refused=refused, definition_refused=definition_refused)
+    apis.part = {**_WHOLE_PART, "dataset": {"id": _COPY_ID, "href": f"/v2/datasets/{_COPY_ID}"}}
+    state = cast(SessionState, {})
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
+        )
+    )
+    try:
+        read = await planner_source_reads.mint_window(
+            WindowWanted(
+                spec_id=_ORIGIN_ID,
+                requirement_id="whole",
+                window={"kind": "range", "from": 2022, "to": 2022},
+            )
+        )
+    finally:
+        await reset_record_lookup()
+
+    refusal = read(state)
+
+    assert refusal is not None
+    assert refusal["code"] == ProblemCode.SURFACE_UNAVAILABLE.value
+    stated = cast(dict[str, Any], refusal["detail"])["window"]
+    assert (stated["requirement_id"], stated["code"]) == ("whole", code)
+    assert MINTED_WINDOWS_SLOT.read(state) == {}
+    errors = [record for record in caplog.records if record.levelname == "ERROR"]
+    assert bool(errors) == (code == "route_group_absent")
 
 
 _ORIGIN_ID = f"spec_{'0' * 32}"

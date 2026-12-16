@@ -29,21 +29,59 @@ logger = logging.getLogger(__name__)
 CURRENCY_OFFER_UNREAD: Final = "currency_offer_unread"
 
 
-async def read_dataset_definition(dataset_id: str) -> dict[str, Any] | None:
-    """The definition dfo-apis stores for the `/v2` dataset `dataset_id`, which states
-    `"identity_version": 2`.
+# The code a read of dfo-apis fails under when the process holds no dfo-apis client.
+APIS_UNAVAILABLE = "apis_unavailable"
 
-    `None` when the process holds no dfo-apis client, or dfo-apis refused the read or
-    answered outside the contract, each logged as a warning: the dataset then has no
-    definition on record, as a resolve block with no identity has none.
+
+class DefinitionNotReadError(Exception):
+    """Route 6 served no definition of a dataset: `code` is dfo-apis' refusal's code
+    (`dataset_unknown`, `route_group_absent`, `response_invalid`, ...), `None` where no
+    answer arrived, or `APIS_UNAVAILABLE` where the process holds no dfo-apis client,
+    and `retryable` whether the same read can succeed later."""
+
+    def __init__(self, detail: str, *, code: str | None, retryable: bool) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.retryable = retryable
+
+
+async def stored_definition(dataset_id: str) -> dict[str, Any]:
+    """The definition dfo-apis stores for the `/v2` dataset `dataset_id`, which states
+    `"identity_version": 2`, read from route 6.
+
+    Raises:
+        DefinitionNotReadError: If the process holds no dfo-apis client, or dfo-apis
+            refused the read, failed to answer, or answered outside the contract.
     """
     client = record_lookup_client()
     if client is None:
-        return None
+        raise DefinitionNotReadError(
+            "no dfo-apis client is installed", code=APIS_UNAVAILABLE, retryable=False
+        )
     try:
         return await client.read_dataset_definition(dataset_id=dataset_id)
     except LiveApisError as exc:
-        logger.warning("dfo-apis did not serve the definition of %s: %r", dataset_id, exc)
+        raise DefinitionNotReadError(
+            f"dfo-apis did not serve the definition of {dataset_id}: "
+            f"{exc.detail or exc.code or 'no answer'}",
+            code=exc.code,
+            retryable=exc.retryable,
+        ) from exc
+
+
+async def read_dataset_definition(dataset_id: str) -> dict[str, Any] | None:
+    """The definition dfo-apis stores for the `/v2` dataset `dataset_id`, which states
+    `"identity_version": 2` (`stored_definition`).
+
+    `None` when the process holds no dfo-apis client, or dfo-apis refused the read or
+    answered outside the contract, each but the first logged as a warning: the dataset
+    then has no definition on record, as a resolve block with no identity has none.
+    """
+    try:
+        return await stored_definition(dataset_id)
+    except DefinitionNotReadError as exc:
+        if exc.code != APIS_UNAVAILABLE:
+            logger.warning("%s (%s)", exc, exc.code)
         return None
 
 

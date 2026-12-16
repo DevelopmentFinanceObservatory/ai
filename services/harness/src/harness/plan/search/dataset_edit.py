@@ -28,15 +28,17 @@ from pydantic import ValidationError
 
 from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.answer import spec_block_view
-from harness.plan.search.dataset_definition import read_dataset_definition
+from harness.plan.search.dataset_definition import (
+    APIS_UNAVAILABLE,
+    DefinitionNotReadError,
+    stored_definition,
+)
 
 logger = logging.getLogger(__name__)
 
 # The code dfo-apis refuses an option it cannot apply with, and the one an option a
 # part lists with no edit is refused under.
 OPTION_UNAVAILABLE = "requested_option_unavailable"
-# The code an edit fails under when the process holds no dfo-apis client.
-APIS_UNAVAILABLE = "apis_unavailable"
 # The code an edit fails under when no answer arrived from dfo-apis.
 UPSTREAM_UNAVAILABLE = "upstream_unavailable"
 # The code an edit fails under when its describe answers no definite part.
@@ -91,8 +93,8 @@ async def edited_answer(edit: Mapping[str, Any]) -> dict[str, Any]:
 class DescribedAnswer(NamedTuple):
     """A stored dataset as dfo-apis describes it: the route 4 `answer`, one `definite`
     part, and the `definition` route 6 stores for the dataset, which the part's measure
-    is read from (`harness.pipeline.prices.Parts.measure`); `None` where route 6 served
-    none."""
+    is read from (`harness.pipeline.prices.Parts.measure`); `None` where route 6
+    refused it for a reason no later read mends."""
 
     answer: dict[str, Any]
     definition: dict[str, Any] | None
@@ -103,22 +105,34 @@ async def described_answer(
 ) -> DescribedAnswer:
     """The stored dataset `dataset` described (`{"base": id}`), read with no model call:
     how a dataset a candidate names is counted, with the definition route 6 stores for
-    it (`read_dataset_definition`), read beside the describe. A caller already holding
+    it (`stored_definition`), read beside the describe. A caller already holding
     that definition passes it as `definition`, and route 6 is not read.
 
     Raises:
         EditNotAppliedError: If the process holds no dfo-apis client, dfo-apis refused
-            the describe, or it answered no `definite` part.
+            the describe, or it answered no `definite` part, or route 6 did not serve
+            the definition just now (`retryable`, with route 6's code).
     """
     if definition is not None:
         return DescribedAnswer(await _described(dataset), dict(definition))
-    reading = asyncio.ensure_future(read_dataset_definition(dataset))
+    reading = asyncio.ensure_future(stored_definition(dataset))
     try:
         answer = await _described(dataset)
     except BaseException:
         reading.cancel()
+        # The read's own failure is moot once the describe failed: retrieve it unraised.
+        reading.add_done_callback(lambda done: done.cancelled() or done.exception())
         raise
-    return DescribedAnswer(answer, await reading)
+    try:
+        held = await reading
+    except DefinitionNotReadError as exc:
+        if exc.retryable:
+            raise EditNotAppliedError(
+                str(exc), code=exc.code or UPSTREAM_UNAVAILABLE, retryable=True
+            ) from exc
+        logger.warning("%s (%s)", exc, exc.code)
+        return DescribedAnswer(answer, None)
+    return DescribedAnswer(answer, held)
 
 
 async def _described(dataset: str) -> dict[str, Any]:

@@ -43,6 +43,7 @@ from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search import dataset_edit
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import block_source, outcome_from_answer, spec_block_view
+from harness.plan.search.dataset_definition import DefinitionNotReadError
 from harness.plan.search.envelope import DiscoveryOutcome, DiscoveryStatus
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan
@@ -753,23 +754,28 @@ def _re_pin(**extra: Any) -> dict[str, Any]:
     return arguments
 
 
-@pytest.mark.parametrize("served", [True, False], ids=["route-6-served", "route-6-unserved"])
+@pytest.mark.parametrize(
+    ("refused", "retryable"),
+    [(None, False), ("dataset_unknown", False), (None, True)],
+    ids=["route-6-served", "route-6-refused", "route-6-unavailable"],
+)
 def test_a_comparison_whose_other_input_carries_no_choice_reads_no_candidate(
-    served: bool, monkeypatch: pytest.MonkeyPatch
+    refused: str | None, retryable: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The share becomes `FOUND`, a candidate stating no scope choices, minus
     the UK's in-donor refugee costs, here a part offering no choice on a rule axis.
     Alignment needs two inputs carrying a choice, so nothing moves. Whether `FOUND`
     measures what the part the user priced measures is unknown until its definition
     is read, so it is described once, and the plan is recorded pinning `FOUND` with no
-    edit posted. Where route 6 serves no definition of it, `FOUND` stays unread: the
-    re-pin is refused naming it, and the user's prices do not read as dropped."""
-    if not served:
+    edit posted. Where route 6 refuses the definition of it, `FOUND` stays unread: the
+    re-pin is refused naming it, and the user's prices do not read as dropped. Where
+    route 6 is unavailable just now, the re-pin is refused as one to propose again."""
+    if refused is not None or retryable:
 
-        async def unserved(dataset_id: str) -> None:
-            del dataset_id
+        async def unserved(dataset_id: str) -> dict[str, Any]:
+            raise DefinitionNotReadError(dataset_id, code=refused, retryable=retryable)
 
-        monkeypatch.setattr(dataset_edit, "read_dataset_definition", unserved)
+        monkeypatch.setattr(dataset_edit, "stored_definition", unserved)
     apis = recorded_apis()
     tools, ctx = after_hand_back(answer=as_candidates(), apis=apis)
     shown = PIN_SOURCES_SLOT.read(ctx.state)
@@ -794,7 +800,11 @@ def test_a_comparison_whose_other_input_carries_no_choice_reads_no_candidate(
 
     assert apis.described() == [FOUND]
     assert apis.edited() == []
-    if not served:
+    if retryable:
+        assert (answer["outcome"], answer["code"]) == ("refused", "surface_unavailable")
+        assert answer["detail"]["read"]["spec_id"] == FOUND
+        return
+    if refused is not None:
         assert (answer["outcome"], answer["code"]) == ("unsupported", "operation_unsupported")
         assert answer["detail"]["basis"]["spec_id"] == FOUND
         return
