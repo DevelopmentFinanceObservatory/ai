@@ -18,7 +18,6 @@ developing countries each year from 1970 to 2024, including imputed multilateral
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import hashlib
 import json
@@ -32,11 +31,12 @@ from typing import Any, cast, get_args
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
+from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.agents.planner.reads.source_reads import _UNANSWERED
 from harness.agents.planner.submit.alignment.pins import save_aligned_pin, searched_pins
 from harness.agents.planner.submit.chain import _ALIGNED_REASONS, _scope_words
-from harness.agents.planner.tools import load_pending_ask
+from harness.agents.planner.tools import load_pending_ask, propose_reading_sources
 from harness.cards.plan_card.display import choice_id
 from harness.cards.plan_card.sentence_tables import FAILURE_CLASS, FailureClass
 from harness.graph.answer import stored_run_plan
@@ -82,7 +82,7 @@ from harness.plan.model.requirements import (
     whole_on_source,
 )
 from harness.plan.model.text import MAX_NAMED_YEARS
-from harness.plan.search.alternatives import DatasetWhole
+from harness.plan.search.alternatives import SETTLED_AXES_BLOCK_KEY, SWITCHED, DatasetWhole
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import ProviderScope
 from harness.plan.state.held_plan import load_plan
@@ -113,7 +113,7 @@ from ....support.agents.basis_alignment import (
 from ....support.agents.minimal_planner import _Turn
 from ....support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, RERECORD
 from ....support.agents.planner_host import node_ctx, served_planner
-from ....support.agents.planner_tools import call_planner_tool, planner_tools
+from ....support.agents.planner_tools import call_planner_tool, planner_tools, session_call
 from ....support.agents.route5_wholes import (
     RELEASE,
     WHOLE_ANSWER_META_KEY,
@@ -337,6 +337,17 @@ def _show(ctx: _Context, *blocks: Mapping[str, Any]) -> None:
     PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held_part(block) for block in blocks})
 
 
+def _show_switched(ctx: _Context, block: Mapping[str, Any]) -> None:
+    """Record the dataset of `block` as the `/v2` part a switch of its provider row on
+    the plan card stored: its block records the provider axis as switched
+    (`SETTLED_AXES_BLOCK_KEY`), as `harness.graph.nodes.switch` marks the digest of
+    the dataset its edit stored."""
+    held = held_part(block)
+    assert held.block is not None
+    view = {**held.block, SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
+    PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held.model_copy(update={"block": view})})
+
+
 async def _propose(
     ctx: _Context,
     requirements: list[dict[str, Any]],
@@ -352,29 +363,31 @@ async def _propose(
 ) -> dict[str, Any]:
     """`propose_plan` on `ctx` with the turn's words `words`, Search's compiles
     through `surface` and its reader of stated scope `reader`. With `apis` false the
-    process holds no dfo-apis client."""
+    process holds no dfo-apis client: the tool's function is called as the served
+    planner calls it, outside `call_planner_tool`, which installs one."""
     surface = surface if surface is not None else _Search()
     reader = reader if reader is not None else _Reader()
     tools = planner_tools(surface=surface, stated_scope=reader.reader())
-    amends = {} if amends_version is None else {"amends_version": amends_version}
+    arguments = {
+        "question": question or words or _G7,
+        "answer_mode": answer_mode,
+        "decisions": list(decisions),
+        "evidence_requirements": requirements,
+        **({} if amends_version is None else {"amends_version": amends_version}),
+    }
     token = current_user_message.set(words)
     try:
-        # dfo-apis serves the definition each compile stored (`surface.definitions`).
-        served = (
-            route5_wholes(surface, cast(SessionState, ctx.state))
-            if apis
-            else contextlib.nullcontext()
-        )
-        async with served:
-            return await call_planner_tool(
-                tools["propose_plan"],
-                question=question or words or _G7,
-                answer_mode=answer_mode,
-                decisions=list(decisions),
-                evidence_requirements=requirements,
-                tool_context=ctx,
-                **amends,
+        if not apis:
+            assert record_lookup_client() is None
+            return await propose_reading_sources(
+                session_call(ctx),
+                arguments,
+                surface=cast(ToolSurface, surface),
+                stated_scope=reader.reader(),
             )
+        # dfo-apis serves the definition each compile stored (`surface.definitions`).
+        async with route5_wholes(surface, cast(SessionState, ctx.state)):
+            return await call_planner_tool(tools["propose_plan"], tool_context=ctx, **arguments)
     finally:
         current_user_message.reset(token)
 
@@ -854,7 +867,7 @@ async def test_a_row_the_user_switched_reads_no_line(declares: str | None) -> No
     that the words name another option, or that bilateral is not named."""
     ctx = _Context()
     switched = _block("africa_switched_bilateral")
-    _show(ctx, switched)
+    _show_switched(ctx, switched)
     requirement = _dataset(
         "aid", switched["spec_id"], "net ODA", recipient="Africa", declares=declares
     )
@@ -865,9 +878,6 @@ async def test_a_row_the_user_switched_reads_no_line(declares: str | None) -> No
     assert _notes(ctx) == {}
 
 
-@pytest.mark.xfail(
-    strict=True, reason="the card switch is not kept as the pin through the amendment on a /v2 part"
-)
 async def test_a_switch_on_the_plan_card_stands_through_an_amendment() -> None:
     """The user switched G7 aid to Africa to bilateral flows on the plan card, though
     the requirement still declares imputed multilateral aid as their words ask. The
@@ -875,7 +885,7 @@ async def test_a_switch_on_the_plan_card_stands_through_an_amendment() -> None:
     it."""
     ctx = _Context()
     switched = _block("africa_switched_bilateral")
-    _show(ctx, switched)
+    _show_switched(ctx, switched)
     surface = _Search(switched)
     requirement = _dataset(
         "aid", switched["spec_id"], "net ODA", recipient="Africa", declares=_INCLUSIVE
@@ -1050,10 +1060,6 @@ async def test_a_stated_compile_with_no_part_records_routes_5s_refusal() -> None
     assert stated_uncompiled(ctx.state) == {(africa["spec_id"], _INCLUSIVE): "upstream_error"}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="with no dfo-apis client the declared option is never compiled and the plan is admitted",
-)
 async def test_a_stated_compile_that_cannot_reach_search_ends_the_entry() -> None:
     """G7 aid to Africa declaring imputed multilateral aid, whose compile counted that
     way cannot reach dfo-apis, the process holding no client for it: a fault of the
@@ -1467,14 +1473,11 @@ class _NoRevision:
         return {"plan": kwargs["prior_plan"], "summary": "revised"}
 
 
-@pytest.mark.xfail(
-    strict=True, reason="the card switch posts no scope option for the row's line on a /v2 part"
-)
 async def test_a_row_reading_a_line_switches_on_the_plan_card() -> None:
     """The G7 share planned with no declaration reads a line on Africa's provider row.
-    Switching that row to the inclusive count the words name describes Africa's pin,
-    then posts the edit counting it on that option, as a switch of any pin's own row
-    does."""
+    Switching that row to the inclusive count the words name posts the ready edit
+    counting Africa's pin on that option, as a switch of any pin's own row does: the
+    pin holds its `/v2` part, so it is described no more."""
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -1506,7 +1509,6 @@ async def test_a_row_reading_a_line_switches_on_the_plan_card() -> None:
             )
 
     assert [(call["spec_id"], list(call.get("scope_options") or ())) for call in surface.calls] == [
-        (_spec("africa_bilateral"), []),
         (_spec("africa_bilateral"), [_INCLUSIVE]),
     ]
 
