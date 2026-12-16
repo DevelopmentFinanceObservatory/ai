@@ -56,10 +56,12 @@ from typing import Any
 from common.apis.held_back import HeldBack, reaches_left_out
 from common.mcp.warning_audience import for_model
 
-from data_mcp.search.answer import CANDIDATE_CAP, CHOICE_AXIS_LEADS, NEAREST_REAL_CAP
 from data_mcp.search.digest import (
     _DIRECTION_DISCARDED,
     _DISCLOSED_BY,
+    CANDIDATE_CAP,
+    CHOICE_AXIS_LEADS,
+    NEAREST_REAL_CAP,
     AmbiguousEntity,
     CandidatesEntry,
     DefiniteEntry,

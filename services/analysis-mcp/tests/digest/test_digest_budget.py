@@ -1,8 +1,6 @@
 """The digest budget: a committed baseline, a size ceiling, and two named
-size-regression checks -- scaled down from `services/data-mcp/tests/search/test_digest_budget.py`'s
-own three-gate shape to what `render_aggregate_digest`'s single, undiscriminated
-digest shape needs (no status/candidate-sweep machinery, since `aggregate` has
-neither).
+size-regression checks, for `render_aggregate_digest`'s single, undiscriminated
+digest shape (no status or candidate sweep, since `aggregate` has neither).
 
 Failure messages naming `just analysis-digest-baseline` mean a deliberate
 digest change, not a regression: the recipe re-measures the corpus and
