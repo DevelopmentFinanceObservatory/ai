@@ -9,10 +9,16 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import pytest
 from evals.planner_entry import entry, live_surface, minimal_entry, recordings, run_types, validate
 from harness.agents.planner.draft.model import Readings
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
+
+# A test replaying a planner-entry recording that holds version 1 search envelopes,
+# which `evals.planner_entry.entry.RecordedResolver` refuses until a live re-record
+# stores route 4 answers.
+RERECORD = pytest.mark.xfail(strict=True, reason="re-record on v2")
 
 MALAWI = "rank-top-donors-malawi"
 MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"

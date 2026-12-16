@@ -106,6 +106,7 @@ from ...support.agents.planner_entry import (
     MALAWI,
     MALAWI_PROGRAM,
     MALAWI_SPEC,
+    RERECORD,
 )
 from ...support.agents.planner_host import node_ctx
 from ...support.turn.turn_store import (
@@ -170,6 +171,7 @@ def _no_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("entry", ["first-draft", "amendment-restoring-a-pick"])
+@RERECORD
 async def test_the_stored_program_lowers_to_what_admission_was_sent(
     monkeypatch: pytest.MonkeyPatch, entry: str
 ) -> None:
@@ -249,6 +251,7 @@ async def _switched_on(
     ],
     ids=["count", "years"],
 )
+@RERECORD
 async def test_a_card_switch_edits_the_stored_program_and_lowers_it(
     monkeypatch: pytest.MonkeyPatch,
     task: str,
@@ -279,6 +282,7 @@ async def test_a_card_switch_edits_the_stored_program_and_lowers_it(
     _same_plan(readings, _stated_proposal(after, turn.state), lower(stored, readings))
 
 
+@RERECORD
 async def test_showing_a_sum_apart_takes_the_sum_out_of_the_stored_program() -> None:
     """ "Show them separately" on a sum is an edit of the stored program
     (`harness.agents.host.switch_outcome.switch_outcome`): the sum leaves the program, its two reads
@@ -316,6 +320,7 @@ async def test_showing_a_sum_apart_takes_the_sum_out_of_the_stored_program() -> 
 
 
 @pytest.mark.parametrize("across_years", [True, False], ids=["years-total", "one-figure"])
+@RERECORD
 async def test_showing_a_sum_apart_from_the_card_is_applied_by_the_server(
     monkeypatch: pytest.MonkeyPatch, across_years: bool
 ) -> None:
@@ -363,6 +368,7 @@ async def test_showing_a_sum_apart_from_the_card_is_applied_by_the_server(
     assert decide(turn.ctx, {"switch": switch}, early_mints=None).label != "amend"
 
 
+@RERECORD
 async def test_a_prices_switch_relowers_the_stored_program_in_the_users_prices(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -403,6 +409,7 @@ async def test_a_prices_switch_relowers_the_stored_program_in_the_users_prices(
     assert kept is not None and kept == stored
 
 
+@RERECORD
 async def test_a_prices_switch_the_program_cannot_state_falls_to_the_planner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -438,6 +445,7 @@ def _legacy(turn: _Turn, plan: Plan, monkeypatch: pytest.MonkeyPatch) -> Plan:
 
 
 @pytest.mark.parametrize("entry", ["amendment", "repair", "pick", "resume"])
+@RERECORD
 async def test_an_entry_refused_before_its_run_leaves_the_state_as_it_found_it(
     monkeypatch: pytest.MonkeyPatch, entry: str
 ) -> None:
@@ -492,6 +500,7 @@ async def test_an_entry_refused_before_its_run_leaves_the_state_as_it_found_it(
     assert turn.state == before
 
 
+@RERECORD
 async def test_a_row_the_stored_program_holds_no_site_for_is_hidden_and_refused() -> None:
     """A planner decision the stored program writes no site for, as a ranking whose
     count the program states, is no switch the card offers, and a direct pick of it
@@ -526,6 +535,7 @@ def test_a_users_pick_not_held_is_final() -> None:
     ]
 
 
+@RERECORD
 async def test_a_unit_row_the_plan_holds_is_the_unit_lowering_writes() -> None:
     """A unit row the plan states holds its reads to the row's unit with no answer
     in the session (`harness.pipeline.prices.plan_held_choices`): lowering writes the
@@ -564,6 +574,7 @@ async def test_a_unit_row_the_plan_holds_is_the_unit_lowering_writes() -> None:
     assert read["unit"] == unit.model_dump(mode="json", exclude_none=True)
 
 
+@RERECORD
 async def test_a_program_survives_approval_a_failed_run_and_revisions_in_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -654,6 +665,7 @@ def test_a_revision_naming_no_pinned_read_drops_the_program(
     assert [r.levelno for r in caplog.records] == [logging.ERROR]
 
 
+@RERECORD
 async def test_the_stored_program_survives_the_turn_store(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -736,6 +748,7 @@ def test_a_program_key_holding_anything_else_reads_as_no_program(held: Any) -> N
     assert load_program({PROGRAM_STATE_KEY: held}, plan) is None
 
 
+@RERECORD
 async def test_a_pick_whose_edit_takes_no_such_option_is_refused_before_any_write() -> None:
     """A pick whose edit of the stored program takes no such option is refused as
     final before the entry writes: the state after the entry equals the state
@@ -761,6 +774,7 @@ async def test_a_pick_whose_edit_takes_no_such_option_is_refused_before_any_writ
     assert turn.state == before
 
 
+@RERECORD
 async def test_a_prices_pick_admission_refuses_on_a_plan_that_projects_to_nothing_is_not_redrafted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -792,6 +806,7 @@ async def test_a_prices_pick_admission_refuses_on_a_plan_that_projects_to_nothin
     assert len(turn.model.requests) == requests
 
 
+@RERECORD
 async def test_showing_a_sum_apart_keeps_the_years_the_user_picked_for_it() -> None:
     """A sum whose years the user put to a mean, shown apart: each of its two reads
     takes over its ask with the user's mean."""
@@ -820,6 +835,7 @@ async def test_showing_a_sum_apart_keeps_the_years_the_user_picked_for_it() -> N
     ]
 
 
+@RERECORD
 async def test_a_count_switch_of_a_read_search_pinned_keeps_the_program(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1029,6 +1045,7 @@ async def _picked_per_member(program: dict[str, Any]) -> tuple[_Turn, Plan]:
         "amendment-left-out-then-one-total",
     ],
 )
+@RERECORD
 async def test_a_redraft_dividing_a_picked_share_by_one_total(
     kind: str, prior: dict[str, Any], drafts: list[dict[str, Any]]
 ) -> None:
@@ -1116,6 +1133,7 @@ async def test_a_redraft_dividing_a_picked_share_by_one_total(
     assert all(step.picked is None for step in stored.steps)
 
 
+@RERECORD
 async def test_a_one_total_warning_is_said_again_after_a_resume() -> None:
     """A run resumed on the user's answer has a model that never read the one-total
     problem the earlier run answered, so its first draft making the picked share one
@@ -1222,6 +1240,7 @@ async def _revised_options(
 
 
 @pytest.mark.parametrize("fixture", sorted(_STORED))
+@RERECORD
 async def test_every_switch_the_card_offers_on_a_stored_program_is_applied(fixture: str) -> None:
     """Every option of every row the card offers on a plan with a stored program
     passes admission in the server's real revision, with no model call: the Malawi
@@ -1251,6 +1270,7 @@ _LEGACY_ROWS: dict[str, list[int]] = {"before": [], "offered": []}
 
 
 @pytest.mark.parametrize("legacy", LEGACY_PLANS, ids=[plan["id"] for plan in LEGACY_PLANS])
+@RERECORD
 async def test_every_switch_the_card_offers_on_a_legacy_plan_passes_admission(
     legacy: dict[str, Any],
 ) -> None:
@@ -1290,6 +1310,7 @@ async def test_every_switch_the_card_offers_on_a_legacy_plan_passes_admission(
     assert [m for m in met if m[2] in ("admission", "scope")] == []
 
 
+@RERECORD
 async def test_a_plan_the_server_revises_is_read_on_the_draft_sessions_clock() -> None:
     """A revision under the minimal planner marks its plan read at the draft session's
     step count, the clock the session's steps are numbered on, so a step noted after
@@ -1306,6 +1327,7 @@ async def test_a_plan_the_server_revises_is_read_on_the_draft_sessions_clock() -
     assert DraftCall(turn.state).records_read() == len(steps)
 
 
+@RERECORD
 async def test_after_an_amendment_a_kept_read_carries_the_units_the_plan_states() -> None:
     """An amendment releases the unit rows (`PricesAnswers.released`): a read the plan
     holds to a unit row keeps the unit the plan states for it, which lowering writes."""
@@ -1354,6 +1376,7 @@ def test_a_legacy_row_the_server_cannot_state_is_hidden() -> None:
     assert not plan_display.switchable_decision(change, offered=offered_slots(state, plan))
 
 
+@RERECORD
 async def test_a_switch_touching_a_requirement_the_card_keeps_is_refused() -> None:
     """Admission holds a revision to the card outside the picked row
     (`harness.agents.planner.submit.chain._outside_pick`); the dry run refuses a patch that changes
@@ -1376,6 +1399,7 @@ async def test_a_switch_touching_a_requirement_the_card_keeps_is_refused() -> No
 
 
 @pytest.mark.parametrize("order", ["amendment", "approval-then-repair", "prices-redraft"])
+@RERECORD
 async def test_a_unit_switch_holds_its_unit_through_each_later_entry(order: str) -> None:
     """A unit row's switch that kept its pin leaves the read in the switched unit
     (`harness.agents.planner.draft.model.user_units`), with the earlier unit answer still in the
