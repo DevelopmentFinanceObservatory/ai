@@ -40,6 +40,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavai
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
 from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.search.envelope import with_origin_showing_keys
 from harness.plan.search.scope_choices import mark_planner_axes
 from harness.studio.edit.events import CardSwap, EditClosed, EditEvent, SwapLanded
@@ -334,26 +335,28 @@ def read_again(move: UnitMove, resubmitted: UnitResubmitted) -> list[dict[str, A
     )
 
 
-def served_retrieval(lineage: CardLineage | None) -> tuple[str, Mapping[str, Any]] | None:
-    """The spec_id the one retrieval a written card's `lineage` reads is
-    served under, and its identity, as `harness.cards.units.card.unit_card` reads
-    them: the member's served spec_id and its manifest's
-    `definition.identity`. `None` for a card on more than one retrieval, and
-    for a member that states either not at all, since a served spec with no
-    identity on record cannot be read again or resubmitted later."""
+async def served_retrieval(
+    lineage: CardLineage | None,
+) -> tuple[str, Mapping[str, Any]] | None:
+    """The dataset the one retrieval a written card's `lineage` reads is served under,
+    and the definition dfo-apis stores for it (route 6, `read_dataset_definition`): the
+    member's served spec_id, the dataset route 5 stored for the card's scope
+    (`harness.pipeline.window_copy.read_as_stored`). `None` for a card on more than one
+    retrieval, and for a dataset route 6 serves no definition of, since a served
+    dataset with no definition on record cannot be read again or resubmitted later."""
     if lineage is None or len(lineage.lineage) != 1:
         return None
     (member,) = lineage.lineage
     spec_id = member.served_ref["spec_id"]
     if not isinstance(spec_id, str) or not spec_id:
         return None
-    identity = (member.manifest.get("definition") or {}).get("identity")
-    if not isinstance(identity, Mapping):
+    definition = await read_dataset_definition(spec_id)
+    if definition is None:
         logger.info(
-            "the lineage of %s states no identity, so the turn names the card's own spec", spec_id
+            "dfo-apis serves no definition of %s, so the turn names the card's own spec", spec_id
         )
         return None
-    return spec_id, identity
+    return spec_id, definition
 
 
 # How long the read again of a changed card's retrieval may take. The card has
@@ -362,51 +365,28 @@ def served_retrieval(lineage: CardLineage | None) -> tuple[str, Mapping[str, Any
 DRAWN_READ_DEADLINE_S = 10.0
 
 
-def drawn_edit(*, spec_id: str, identity: Mapping[str, Any], base: str | None) -> dict[str, Any]:
-    """The route 5 edit that stores the retrieval `spec_id` a changed card drew, served
-    with `identity`, from `base`, the dataset of the card's own block: `base` with the
-    retrieval's `window`, `roles` and `open_roles` set, which is what a change of years
-    or places moves. A retrieval served under a version 1 identity, or a card with no
-    block dataset, is the stored dataset `spec_id` alone, which route 4 describes."""
-    if identity.get("identity_version") != 2 or base is None:
-        return {"base": spec_id}
-    edit_set: dict[str, Any] = {
-        "window": dict(identity.get("window") or {"kind": "all"}),
-        "open_roles": list(identity.get("open_roles") or ()),
-    }
-    if roles := identity.get("roles"):
-        edit_set["roles"] = {role: list(refs) for role, refs in roles.items()}
-    return {"base": base, "set": edit_set}
-
-
 async def drawn_readings(
     surface: ToolSurface,
     *,
     spec_id: str,
-    identity: Mapping[str, Any],
     origin: Mapping[str, Any],
     reading: Callable[[], SearchReading | None],
     variable: str,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
     """The readings, as JSON, and the block of the part Search answers for the
-    retrieval a changed card drew, served under `spec_id` with `identity`: one
-    `resolve_definition` call within `DRAWN_READ_DEADLINE_S` posting `drawn_edit` from
-    `origin`, the block of the card's own spec, its part read as `_part_readings` reads
-    one, named `variable` and asked as `reading` gives. The block keeps the rows of
-    `origin`'s search that still name the parties the drawn part binds
-    (`harness.plan.search.envelope.with_origin_showing_keys`). `None`, with a warning naming
-    `spec_id` and the reason, when Search refuses it, cannot answer in time, or answers
-    a part that is not `definite` under `spec_id` (`resolved_spec`), or when anything
-    else raises: the card has landed, so no fault here fails the turn. A retrieval
-    edited from a version 1 dataset is described under the id dfo-apis names for it."""
-    base = origin.get("spec_id")
-    edit = drawn_edit(
-        spec_id=spec_id, identity=identity, base=base if isinstance(base, str) else None
-    )
+    retrieval a changed card drew, the stored dataset `spec_id`: one
+    `resolve_definition` call within `DRAWN_READ_DEADLINE_S` describing it (route 4's
+    `{"base": spec_id}`), its part read as `_part_readings` reads one, named `variable`
+    and asked as `reading` gives. The block keeps the rows of `origin`'s search, the
+    block of the card's own spec, that still name the parties the drawn part binds
+    (`harness.plan.search.envelope.with_origin_showing_keys`). `None`, with a warning
+    naming `spec_id` and the reason, when Search refuses it, cannot answer in time, or
+    answers a part that is not `definite` under `spec_id` (`resolved_spec`), or when
+    anything else raises: the card has landed, so no fault here fails the turn."""
     try:
         async with asyncio.timeout(DRAWN_READ_DEADLINE_S):
-            part = await resolve_definition(surface, spec_id=edit["base"], set=edit.get("set"))
-        resolved = resolved_spec(part, spec_id=spec_id if "set" in edit else None)
+            part = await resolve_definition(surface, spec_id=spec_id)
+        resolved = resolved_spec(part, spec_id=spec_id)
         block = with_origin_showing_keys(resolved, origin=origin)
         return _part_readings(part, reading=reading(), variable=variable), block
     except TimeoutError:
@@ -499,7 +479,7 @@ def swapped(
     can change carries its `unit_change` and `card_changes` and keeps its
     `UnitCard` with its entry (`harness.cards.units.card`), its Search block read
     from `specs` and else from the conversation, places among its offers
-    where `places` says Search's places door is on. `card` is the `UnitCard` a
+    where `places` says the places read (route 7) is on. `card` is the `UnitCard` a
     change fetched the new card as, or the old card's for an Edit Card
     rebuild, which draws the same frame. Without it the card is read off its
     frame (`unit_card`). Its encoding follows `intent`, the new card's

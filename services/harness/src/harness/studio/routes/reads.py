@@ -14,7 +14,7 @@ from fastapi import Header, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from harness.cards.units.changes import effective_identity, stored_card_changes, stored_unit_change
+from harness.cards.units.changes import picker_scope, stored_card_changes, stored_unit_change
 from harness.cards.units.moves import PLACES_UNREAD_NOTE, changeable
 from harness.cards.units.place_options import (
     PlaceOptionsReader,
@@ -247,8 +247,8 @@ def _conversation_read(
 ) -> ConversationRead:
     """`GET /api/studio/state`'s answer for `stored`: the turn, the closed
     turns after `since` (none when it is `None`), the open pause, and the
-    canvas, its cards offering their places where `places` says Search's
-    places door is on. A conversation's records are kept one per turn in turn order
+    canvas, its cards offering their places where `places` says places are
+    offered. A conversation's records are kept one per turn in turn order
     (`ConversationState.close_turn`), so record `n - 1` is turn `n`'s."""
     state = stored.state
     standing = _stored_standing(stored) if state.turn_index else None
@@ -344,21 +344,20 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         authorization: str | None = Header(default=None),
     ) -> Response:
         """The places role `role` of card `component_id` can change to
-        (`harness.wire.PlacesOptions`), read from Search's places door
-        (`harness.place_options.read_role_places`) for the identity the card
-        reads now, its Search block's with the places and years its scope names
-        (`harness.card_unit.effective_identity`), read with no lock and no
+        (`harness.wire.PlacesOptions`), read from route 7 for the card's dataset under
+        the places, years and facets it shows
+        (`harness.cards.units.place_options.read_role_places`), with no lock and no
         lease, as `/state` reads.
 
         An unknown conversation answers 404 `not_found`; a card off the
         canvas or offering no change 422 `scope_choice_stale`, pointer
         `/component_id`; a role the card does not offer 422
         `change_not_offered`, pointer `/role`, and so does a role whose
-        places Search refuses to list (a 400 or 422); a door that fails or
+        places route 7 refuses to list (a 400, 404 or 422); a read that fails or
         misses its deadline 503 `transient_unavailable`
-        (`place_options_unavailable`), to retry; and an apis learnt to serve
-        no options door (`harness.place_options.places_offered`), 503
-        `capability_unavailable`."""
+        (`place_options_unavailable`), to retry; and an apis learnt to mount no
+        `/v2` datasets routes (`harness.cards.units.place_options.places_offered`),
+        503 `capability_unavailable`."""
         principal = principal_for(authorization, settings=settings)
         stored = await studio.store.peek(principal, conversation_id)
         if stored is None:
@@ -386,10 +385,13 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                 "The places of this card cannot change there.",
                 pointer="/role",
             )
+        definition = state.held_definition(card.spec_id)
         try:
             listed = await read_role_places(
                 reader,
-                identity=effective_identity(card, state.held_definition(card.spec_id)),
+                dataset_id=card.spec_id,
+                scope=picker_scope(card, definition),
+                definition=definition,
                 role=role,
                 conversation_id=conversation_id,
                 component_id=component_id,

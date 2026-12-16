@@ -340,7 +340,7 @@ class Translator:
         self._recorder = recorder
         self._surface_recorder = surface_recorder
         # Whether a card offers a change of the places its roles bind, which
-        # Search's places door serves (`harness.cards.units.place_options`).
+        # the places read (route 7) serves (`harness.cards.units.place_options`).
         self._places = places
         # The cards `make_charts` cut to their largest members, by id, as
         # the latest answered tools' state names them (`cut_cards`).

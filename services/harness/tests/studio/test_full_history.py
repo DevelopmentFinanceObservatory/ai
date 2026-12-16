@@ -20,6 +20,7 @@ conversations on `digest` and only whole turns show it.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -57,6 +58,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.usage import RequestUsage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.data_mcp_definitions import serving_apis
 from testkit.harness.scripted_genai import (
     Reply,
     Request,
@@ -83,6 +85,7 @@ from ..support.studio.apply_unit import (
     Changer,
     Places,
     Search,
+    WindowCopies,
     apply_body,
     change_body,
     first_turn,
@@ -865,12 +868,6 @@ def _edit_card_app(engine: AsyncEngine) -> tuple[Any, Any, Any, Any]:
             "previous_turn_card_change",
             "country/UGA",
             id="apply-change-places",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="derived datasets (route 5 derive): a card's change of places reads "
-                "a scoped get_data, which /v2 refuses, over the served identity its scope "
-                "is matched against, which a version result does not state",
-            ),
         ),
         pytest.param(
             lambda engine: _card_change_app(
@@ -901,12 +898,14 @@ async def test_a_question_after_a_card_change_or_an_edit_card_on_the_full_arm_op
     the ledger the next turn's planner pins from offers the retrieval the
     changed card drew, over its new `place`."""
     app, model, middle, changer = build(pg_engine)
+    # A change of places reads route 5's copy of the card's dataset under the new roles.
+    copies = serving_apis(WindowCopies()) if place is not None else contextlib.nullcontext()
     with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(app, "Aid to Kenya", conversation_id=_FULL_ID)
         assert (await _stored(pg_engine, _FULL_ID, "carried_history"))["tokens"] == 9_040
         if changer is not None:
             app.state.studio.recorder._executor = changer
-        async with studio_client(app) as client:
+        async with copies, studio_client(app) as client:
             frames = await stream(client, "/api/studio/turn", middle)
         assert frames[-1]["event"] == "done"
         assert await _stored(pg_engine, _FULL_ID, "carried_history") is None
@@ -937,7 +936,7 @@ async def test_a_question_after_a_card_change_or_an_edit_card_on_the_full_arm_op
         assert newest != SPEC
         recorded = conversation.recorded_identity(newest)
         assert recorded is not None
-        assert recorded.identity["entities"]["financingRecipient"] == [place]
+        assert recorded.identity["roles"]["recipient"] == [place]
 
 
 async def test_each_turn_s_spans_and_line_name_its_own_conversation_s_arm(

@@ -127,8 +127,8 @@ async def gated_fetch(
     change's record writes it (`ConversationState.user_prices`). A change of
     years or places reads the card's own spec, or the part a default's
     series stood for, over the series' facets (`ConversationState.unit_defaults`),
-    and decides nothing. A scope setting a window reads route 5's copy of that
-    dataset over it as stored (`harness.pipeline.window_copy.read_as_stored`), as
+    and decides nothing. A scope reads route 5's copy of that dataset under it as
+    stored (`harness.pipeline.window_copy.read_as_stored`), as
     Studio's `fetch` does. Returns the answer with `read`
     naming the series that served it, or the sentence the user reads for
     the gate's refusal (`failure_detail`)."""
@@ -167,7 +167,8 @@ async def gated_fetch(
         return await recorder(tool="get_data", args=sent)
 
     async def get_data(sent: dict[str, Any], _seconds: float | None) -> dict[str, Any]:
-        # A change of years reads the dataset's copy over them (`read_as_stored`).
+        # A change of years or places reads the dataset's copy under them
+        # (`read_as_stored`).
         data, _ = await read_as_stored(
             sent, stored, definition=conversation.held_definition(str(sent["spec_id"]))
         )

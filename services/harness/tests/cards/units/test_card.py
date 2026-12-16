@@ -11,8 +11,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
-from common.apis.errors import LiveApisError
+from common.apis.client import LiveApisClient
+from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
@@ -31,7 +33,6 @@ from harness.cards.units.moves import retitled
 from harness.db import version_1
 from harness.pipeline.surface.retrieved import Retrieved
 from harness.plan.search.answer import spec_block_view
-from harness.plan.state.plan_slots import dataset_window
 from harness.studio.routes.reads import _read_card_change
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
@@ -487,17 +488,20 @@ def test_a_card_offers_the_places_it_draws_of_its_frame() -> None:
     assert moves._places_refusal(offer, both) is None
 
 
+_DATASET = f"spec_{'f' * 32}"
+
+
 class _Door:
-    """Search's places door: lists `listed` places, fails with `fail`, and
-    with `stall` waits past the deadline."""
+    """Route 7's places: lists `listed` places, fails with `fail`, and with `stall`
+    waits past the deadline."""
 
     def __init__(self, listed: int = 2, *, fail: bool = False, stall: bool = False) -> None:
         self.listed, self.fail, self.stall = listed, fail, stall
 
     async def __call__(
-        self, *, identity: Mapping[str, Any], role: str
+        self, *, dataset_id: str, role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        del identity, role
+        del dataset_id, role
         if self.stall:
             await asyncio.sleep(60)
         if self.fail:
@@ -517,7 +521,7 @@ async def test_a_place_read_that_fails_or_misses_its_deadline_is_unavailable(
     with caplog.at_level(logging.WARNING), pytest.raises(place_options.PlacesUnavailableError):
         await place_options.read_role_places(
             door,
-            identity=_BASE_DEFINITION,
+            dataset_id=_DATASET,
             role="destination",
             conversation_id="conv_1",
             component_id="cmp_1",
@@ -529,31 +533,33 @@ async def test_a_place_read_that_fails_or_misses_its_deadline_is_unavailable(
 
 async def test_a_place_read_keeps_the_cap_and_says_it_cut_the_list() -> None:
     read = await place_options.read_role_places(
-        _Door(place_options.PLACE_OPTIONS_CAP + 1), identity=_BASE_DEFINITION, role="destination"
+        _Door(place_options.PLACE_OPTIONS_CAP + 1), dataset_id=_DATASET, role="destination"
     )
 
     assert (len(read.places), read.truncated) == (place_options.PLACE_OPTIONS_CAP, True)
 
 
 class _Client:
-    """A `LiveApisClient` stand-in: Search's options for any identity, or the
-    failure `fails` names, and the doors its capabilities document lists."""
+    """A `LiveApisClient` stand-in serving route 7's places, `items` for any dataset
+    and role, or the failure `fails` names."""
 
-    def __init__(self, doors: frozenset[str] = frozenset({"options"})) -> None:
-        self.doors = doors
+    def __init__(self) -> None:
+        self.items: list[dict[str, Any]] = [{"id": "country/UGA", "label": "Uganda"}]
         self.fails: BaseException | None = None
         self.asked = 0
+        # The dataset and role of each read, in order.
+        self.asked_for: list[tuple[str, str]] = []
         # Set, a read waits for it before it answers.
         self.held: asyncio.Event | None = None
         # The reads running now, and how many were running at each close.
         self.reading = 0
         self.reading_at_close: list[int] = []
 
-    async def read_entity_options(
-        self, *, identity: Mapping[str, Any], role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        del identity, role
+    async def read_place_options(
+        self, *, dataset_id: str, role: str, limit: int
+    ) -> tuple[list[dict[str, Any]], bool]:
         self.asked += 1
+        self.asked_for.append((dataset_id, role))
         self.reading += 1
         try:
             if self.held is not None:
@@ -562,10 +568,7 @@ class _Client:
             self.reading -= 1
         if self.fails is not None:
             raise self.fails
-        return (("country/UGA", "Uganda"),), False
-
-    async def read_search_doors(self) -> frozenset[str]:
-        return self.doors
+        return self.items[:limit], len(self.items) > limit
 
     async def aclose(self) -> None:
         self.reading_at_close.append(self.reading)
@@ -577,13 +580,13 @@ _NOT_FOUND = LiveApisError(status=404, code="not_found", retryable=False)
 def _reader(client: _Client, now: list[float]) -> place_options.ApisPlaceOptions:
     return place_options.ApisPlaceOptions(
         base_url="http://apis.test",
-        client=client,  # ty: ignore[invalid-argument-type] -- the two reads the reader makes
+        client=client,  # ty: ignore[invalid-argument-type] -- the one read the reader makes
         clock=lambda: now[0],
     )
 
 
 async def _read(reader: place_options.ApisPlaceOptions, role: str = "destination") -> object:
-    return await place_options.read_role_places(reader, identity=_BASE_DEFINITION, role=role)
+    return await place_options.read_role_places(reader, dataset_id=_DATASET, role=role)
 
 
 async def test_the_shutdown_ends_the_place_lookups_before_the_client_closes() -> None:
@@ -633,13 +636,14 @@ async def test_a_read_that_meets_the_closed_place_reader_is_places_not_read(
     ]
 
 
-async def test_an_apis_serving_no_options_door_stops_the_offers_until_the_ttl_runs_out() -> None:
-    """The first 404 reads the capabilities document. With no door listed the
-    offers stop and reads are refused without a call, until the TTL runs out
-    and the next read finds the door back."""
+async def test_an_apis_mounting_no_datasets_routes_stops_the_offers_until_the_ttl_runs_out() -> (
+    None
+):
+    """A `route_group_absent` stops the offers, and reads are refused without a call,
+    until the TTL runs out and the next read finds the routes back."""
     now = [0.0]
-    client = _Client(doors=frozenset({"stated_scope"}))
-    client.fails = _NOT_FOUND
+    client = _Client()
+    client.fails = LiveApisError(status=404, code=ROUTE_GROUP_ABSENT, retryable=False)
     reader = _reader(client, now)
 
     with pytest.raises(place_options.PlacesNotServedError):
@@ -649,12 +653,80 @@ async def test_an_apis_serving_no_options_door_stops_the_offers_until_the_ttl_ru
         await _read(reader, "origin")
     asked_while_off = client.asked
     now[0] = place_options.PLACE_OPTIONS_TTL_S + 1
-    client.fails, client.doors = None, frozenset({"options"})
+    client.fails = None
     offered_after_ttl = place_options.places_offered(reader)
     read = await _read(reader)
 
     assert (offered_after_404, asked_while_off, offered_after_ttl) == (False, 1, True)
     assert read == place_options.RolePlaces(places=(("country/UGA", "Uganda"),), truncated=False)
+
+
+class _Route7:
+    """dfo-apis' route 7 as the contract serves a bound role: two pages of same-type
+    places with data, each with its coverage and the route 5 edit picking it. Any other
+    request, the version 1 options door's body among them, answers 422."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx2.Request] = []
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        if request.method != "GET" or request.url.path != f"/v2/datasets/{_DATASET}/options":
+            return httpx2.Response(422, json={"code": "request_invalid", "action": "fix"})
+        role = request.url.params["role"]
+
+        def item(ref: str, label: str) -> dict[str, Any]:
+            edit = {"base": _DATASET, "set": {"roles": {role: [ref]}}}
+            return {"id": ref, "label": label, "coverage": {"from": 2000, "to": 2023}, "edit": edit}
+
+        if "page_token" not in request.url.params:
+            page = {"items": [item("country/UGA", "Uganda")], "next_page_token": "p2"}
+        else:
+            page = {"items": [item("country/KEN", "Kenya")]}
+        return httpx2.Response(200, json=page)
+
+
+async def test_a_roles_places_are_read_from_route_7_by_the_cards_dataset() -> None:
+    """The reader asks route 7 for the card's dataset and the role's definition noun,
+    page by page, and posts nothing to the version 1 options door."""
+    apis = _Route7()
+    reader = place_options.ApisPlaceOptions(
+        base_url="http://apis.test",
+        client=LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
+        ),
+    )
+    try:
+        read = await _read(reader)
+    finally:
+        await reader.aclose()
+
+    assert read == place_options.RolePlaces(
+        places=(("country/KEN", "Kenya"), ("country/UGA", "Uganda")), truncated=False
+    )
+    assert [(r.method, r.url.path, r.url.params["role"]) for r in apis.requests] == [
+        ("GET", f"/v2/datasets/{_DATASET}/options", "recipient")
+    ] * 2
+
+
+async def test_a_role_is_read_from_route_7_under_its_definition_noun() -> None:
+    """A card's role key is asked under the noun the dataset's definition names it by,
+    and an item outside the contract is left out while the rest stay readable."""
+    client = _Client()
+    client.items = [
+        {"id": "country/UGA", "label": "Uganda"},
+        {"id": "", "label": "No node"},
+        {"id": "country/TZA", "label": 7},
+        {"id": "country/RWA"},
+    ]
+    reader = _reader(client, [0.0])
+
+    read = await _read(reader)
+
+    assert client.asked_for == [(_DATASET, "recipient")]
+    assert read == place_options.RolePlaces(
+        places=(("country/RWA", "country/RWA"), ("country/UGA", "Uganda")), truncated=False
+    )
 
 
 @pytest.mark.parametrize(
@@ -682,15 +754,24 @@ async def test_an_apis_unreachable_at_first_costs_nothing_once_it_is_back(
     assert read.places == (("country/UGA", "Uganda"),)
 
 
-async def test_a_404_with_the_options_door_listed_is_refused_to_retry() -> None:
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        LiveApisError(status=404, code="not_found", retryable=False),
+        LiveApisError(status=400, code="request_invalid", retryable=False),
+    ],
+    ids=["derived-dataset", "role-not-taken"],
+)
+async def test_a_route_7_refusal_is_refused_for_good_and_leaves_the_offers_on(
+    refusal: LiveApisError,
+) -> None:
     client = _Client()
-    client.fails = _NOT_FOUND
+    client.fails = refusal
     reader = _reader(client, [0.0])
 
-    with pytest.raises(place_options.PlacesUnavailableError) as refused:
+    with pytest.raises(place_options.PlacesRefusedError):
         await _read(reader)
 
-    assert not isinstance(refused.value, place_options.PlacesNotServedError)
     assert place_options.places_offered(reader)
 
 
@@ -700,19 +781,19 @@ async def test_a_lookup_reads_join_holds_nothing_of_the_read_that_started_it() -
     seen: list[tuple[bool, object, bool]] = []
 
     class Seen(_Client):
-        async def read_entity_options(
-            self, *, identity: Mapping[str, Any], role: str
-        ) -> tuple[tuple[tuple[str, str], ...], bool]:
+        async def read_place_options(
+            self, *, dataset_id: str, role: str, limit: int
+        ) -> tuple[list[dict[str, Any]], bool]:
             span = trace.get_current_span().get_span_context()
             seen.append((in_shared_work(), current_call_deadline(), span.is_valid))
-            return await super().read_entity_options(identity=identity, role=role)
+            return await super().read_place_options(dataset_id=dataset_id, role=role, limit=limit)
 
     reader = _reader(Seen(), [0.0])
     with (
         use_call_deadline(CallDeadline.after(30.0)),
         trace.get_tracer(__name__).start_as_current_span("turn"),
     ):
-        await reader(identity=_BASE_DEFINITION, role="destination")
+        await reader(dataset_id=_DATASET, role="destination")
 
     assert seen == [(True, None, False)]
 
@@ -724,7 +805,7 @@ def test_a_roles_places_are_read_once_a_minute() -> None:
     reader = _reader(client, now)
 
     async def read(role: str = "destination") -> object:
-        return await reader(identity=_BASE_DEFINITION, role=role)
+        return await reader(dataset_id=_DATASET, role=role)
 
     async def reads() -> None:
         await read()
@@ -747,12 +828,10 @@ async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
     client = _Client()
     client.held = asyncio.Event()
     client.fails = _NOT_FOUND if fails else None
-    client.doors = frozenset({"options"})
     reader = _reader(client, [0.0])
 
     reads = [
-        asyncio.create_task(reader(identity=_BASE_DEFINITION, role="destination"))
-        for _ in range(20)
+        asyncio.create_task(reader(dataset_id=_DATASET, role="destination")) for _ in range(20)
     ]
     await asyncio.sleep(0)
     client.held.set()
@@ -762,7 +841,7 @@ async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
     if fails:
         assert all(isinstance(a, LiveApisError) for a in answers)
         client.fails = None
-        await reader(identity=_BASE_DEFINITION, role="destination")
+        await reader(dataset_id=_DATASET, role="destination")
         assert client.asked == 2
     else:
         assert answers == [((("country/UGA", "Uganda"),), False)] * 20
@@ -841,13 +920,13 @@ async def test_a_read_arriving_as_a_lookup_fails_starts_a_lookup_of_its_own() ->
     client.held = asyncio.Event()
     client.fails = _NOT_FOUND
     reader = _reader(client, [0.0])
-    first = asyncio.create_task(reader(identity=_BASE_DEFINITION, role="destination"))
+    first = asyncio.create_task(reader(dataset_id=_DATASET, role="destination"))
     await asyncio.sleep(0)
 
     async def late() -> object:
         assert client.held is not None
         await client.held.wait()
-        return await reader(identity=_BASE_DEFINITION, role="destination")
+        return await reader(dataset_id=_DATASET, role="destination")
 
     second = asyncio.create_task(late())
     await asyncio.sleep(0)
@@ -1070,19 +1149,18 @@ _PROJECTED = {"kind": "all", "include": ["projected"]}
         "line-chart-reads-the-blocks-window",
     ],
 )
-def test_the_picker_and_a_change_of_places_read_one_scope(
+def test_a_change_of_places_reads_the_year_the_card_draws(
     drawn: dict[str, Any],
     years: tuple[int, int] | None,
     block_window: dict[str, Any] | None,
     scope_window: dict[str, Any] | None,
     window: tuple[int, list[str] | None] | None,
 ) -> None:
-    """The places a card's picker lists and the fetch a change of places makes both
-    read the card's drawn year, the `include` of the window it reads, and the
-    source and unit it was drawn in, over the `/v2` definition on record for its
-    dataset. A key number fetches the year it shows even where its data holds
-    that year alone, so a place's figure for another year never shows under
-    its title."""
+    """The fetch a change of places makes reads the card's drawn year and the `include`
+    of the window it reads, over the `/v2` definition on record for its dataset, and
+    the places picked beside the other role's. A key number fetches the year it shows
+    even where its data holds that year alone, so a place's figure for another year
+    never shows under its title."""
     block = _france_kenya_block(years or (1978, 2024))
     definition = {**_FK_DEFINITION, **({"window": block_window} if block_window else {})}
     card = card_unit.encoded(
@@ -1101,12 +1179,10 @@ def test_the_picker_and_a_change_of_places_read_one_scope(
     listed = place_options.RolePlaces(places=(("country/UGA", "Uganda"),), truncated=False)
     change = PlacesChange(kind="places", role="destination", entities=["country/UGA"])
 
-    picker = changes.effective_identity(card, definition)
     moved = moves._places_move(
         "cmp_1", "Aid to Kenya", card, block, definition, offer, change, listed
     )
     assert isinstance(moved, moves.ChangeMove)
-    moved_picker = changes.effective_identity(replace(card, scope=moved.scope), definition)
 
     expected = (
         None
@@ -1119,15 +1195,10 @@ def test_the_picker_and_a_change_of_places_read_one_scope(
         }
     )
     assert moved.scope.get("window") == expected
-    assert picker["window"] == (dataset_window(expected) if expected else definition["window"])
-    fetched = {a: b["ref"] for a, b in (card_unit.bound_facets(card, definition) or {}).items()}
-    assert (
-        picker["facets"]
-        == moved_picker["facets"]
-        == fetched
-        == {"provenance": "dcid:CRS", "unit": "dcid:USD"}
-    )
-    assert moved_picker["roles"] == {"provider": ["country/FRA"], "recipient": ["country/UGA"]}
+    assert moved.scope["entities"] == {
+        "destination": ["dcid:country/UGA"],
+        "origin": ["dcid:country/FRA"],
+    }
 
 
 def test_a_single_window_naming_a_range_is_refused_on_the_wire() -> None:
@@ -1151,7 +1222,7 @@ async def test_a_roles_places_are_listed_by_label() -> None:
     async def door(**_: Any) -> tuple[tuple[tuple[str, str], ...], bool]:
         return listed, False
 
-    read = await place_options.read_role_places(door, identity={}, role="destination")
+    read = await place_options.read_role_places(door, dataset_id=_DATASET, role="destination")
 
     assert [label for _, label in read.places] == [
         "Afghanistan",

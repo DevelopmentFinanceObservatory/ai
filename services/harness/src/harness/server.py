@@ -288,13 +288,10 @@ def _postgres_database(settings: Settings) -> DatabaseHandle:
 
 
 def log_place_options() -> None:
-    """Log that cards offer a change of places. Whether apis serves the options
-    door is learnt when the door is read (`harness.cards.units.place_options.ApisPlaceOptions`),
-    so startup reads nothing."""
-    logger.info(
-        "studio place options: on (apis' options door is checked when it answers "
-        "404 or outside its contract)"
-    )
+    """Log that cards offer a change of places. Whether apis mounts the `/v2` datasets
+    routes is learnt when route 7 is read
+    (`harness.cards.units.place_options.ApisPlaceOptions`), so startup reads nothing."""
+    logger.info("studio place options: on (route 7 is checked when it answers route_group_absent)")
 
 
 @asynccontextmanager

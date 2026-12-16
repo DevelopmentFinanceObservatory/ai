@@ -1128,7 +1128,7 @@ def revised_card(
     was stored as, encoded again from the revised card, so its offers name
     the places and years the revision draws, and a card cut to its largest
     members stays cut. The card is stored by `kept_card`, as a written or
-    swapped card is, and `places` (Search's places door) applies only to
+    swapped card is, and `places` (the places read (route 7)) applies only to
     the offers served. A revised card that cannot be read as one that
     offers changes offers none, since the offers the old card held describe
     a card the canvas no longer shows. `cut` says whether the edit cut the card to

@@ -73,8 +73,8 @@ _SCOPE_REPLACES = {"entities": "roles", "window": "window", "facets": "facets"}
 class FetchScope(GetDataScope):
     """How a fetch narrows or widens the searched data. Each member given,
     `entities`, `window` or `facets`, replaces that whole member of the
-    searched definition; a member left out stays as searched. A `window`
-    reads a copy of the dataset over those years."""
+    searched definition; a member left out stays as searched. A scope reads
+    route 5's copy of the dataset under it (`read_as_stored`)."""
 
 
 def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | None:
@@ -534,7 +534,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         def read_earlier(sent: dict[str, Any], key_block: Mapping[str, Any] | None) -> Any:
             return answered_earlier(key_of(sent, key_block))
 
-        # Each copy over a window a read was answered from (`read_as_stored`), and the
+        # Each copy under a scope a read was answered from (`read_as_stored`), and the
         # dataset it copies, which the frames it served are named as.
         copies: dict[str, str] = {}
 
@@ -545,7 +545,16 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             held = definition if sent["spec_id"] == spec_id else None
             data, copied = await within(read_as_stored(sent, stored, definition=held), seconds)
             if copied is not None:
-                copies[copied] = sent["spec_id"]
+                copies[copied.spec_id] = sent["spec_id"]
+                # The copy's definition is kept as a fetched dataset's is, so a card
+                # drawn on the copy reads it (`ConversationBlocks.definition`).
+                ORCHESTRATOR_DEFINITIONS_SLOT.write(
+                    call.state,
+                    {
+                        **ORCHESTRATOR_DEFINITIONS_SLOT.read(call.state),
+                        copied.spec_id: copied.identity,
+                    },
+                )
             return data
 
         gated = await serve_part(

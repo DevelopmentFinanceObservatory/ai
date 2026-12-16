@@ -10,7 +10,6 @@ asserts the entry's closed answer, an empty record, and no call to a client.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from collections import OrderedDict
@@ -153,15 +152,14 @@ async def _parked() -> Any:
 
 async def _place_read(scene: _Scene) -> None:
     reader = ApisPlaceOptions(base_url="http://apis.test", client=scene.no_calls("apis"))
-    identity = {"spec_id": "spec_a"}
-    key = (json.dumps(identity, sort_keys=True, default=str), "destination")
+    key = ("spec_a", "recipient")
     reader._kept[key] = (time.monotonic() + 600, ((("country/UGA", "Uganda"),), False))
     reader._running.start(key, _parked)
     scene.record(reader)
     scene.shut()
 
     with pytest.raises(PlacesUnavailableError) as raised:
-        await reader(identity=identity, role="destination")
+        await reader(dataset_id="spec_a", role="destination")
 
     assert type(raised.value) is PlacesUnavailableError
 

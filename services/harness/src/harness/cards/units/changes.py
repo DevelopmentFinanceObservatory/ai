@@ -14,14 +14,12 @@ from harness.cards.units.card import (
     definition_role,
     drawn_places,
     role_column,
-    roles_left_open,
     stored_block,
     year,
 )
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
 from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
 from harness.plan.search.part_reads import served_places, served_span
-from harness.plan.state.plan_slots import dataset_window
 from harness.wire.units import (
     CardChanges,
     PlaceOption,
@@ -87,7 +85,7 @@ def card_changes(
     (`years_held`), widened to the years the card draws. A card whose scope names other places than the
     block offers the years Search stated for them (`UnitCard.years`), and
     none while it states none for its spec and places. With `places`
-    (Search's places door is on), `places` holds each role whose places the
+    (the places read (route 7) is on), `places` holds each role whose places the
     card draws. A card cut to its largest members at one period
     (`UnitCard.cut`) offers neither, since other years or places have other
     largest members, and nor does a card stored with no encoding
@@ -115,7 +113,7 @@ def kept_card(
     currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> bool:
     """Whether a written card's entry keeps `card`: when the card converts
-    its unit, offers years or places with Search's places door on, or is cut
+    its unit, offers years or places with the places read (route 7) on, or is cut
     to its largest members (`UnitCard.cut`), which a later revise or swap
     reads back so the card offers no years or places. The door's state
     applies when an offer is served, so a card written while Places is down
@@ -321,32 +319,23 @@ def _period_year(period: Any, *, end: int, first_year: int | None) -> int | None
     return max(end + offset, min(first_year, end))
 
 
-def effective_identity(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The definition `card` reads, which the picker's search states: `definition`,
-    the `/v2` definition on record for its dataset, with the places its scope names
-    on their roles, each keyed by the noun the definition names it under
-    (`definition_role`), every role it leaves open that they bind closed, the window
-    it draws (`drawn_window`), and the facets a change's fetch binds
-    (`bound_facets`), each by its ref, in place of the definition's own, as the data
-    API reads `get_data`'s scope over it. With no definition on record it holds
-    only what the card sets."""
-    own = definition or {}
-    identity = dict(own)
-    scoped = _scoped_entities(card)
-    if scoped is not None:
-        roles = {definition_role(role): refs for role, refs in scoped.items()}
-        identity["roles"] = roles
-        left = roles_left_open(own.get("open_roles") or (), roles)
-        identity.pop("open_roles", None)
-        if left:
-            identity["open_roles"] = left
+def picker_scope(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The `get_data` scope the places `card` can change to are listed under, over
+    `definition`, the `/v2` definition on record for its dataset: the places its scope
+    names, the window it draws (`drawn_window`), and the facets a change's fetch binds
+    (`bound_facets`), so route 7 lists the places with data in what the card shows
+    (`harness.pipeline.window_copy.scoped_dataset`)."""
+    scope: dict[str, Any] = {}
+    entities = (card.scope or {}).get("entities")
+    if isinstance(entities, Mapping):
+        scope["entities"] = dict(entities)
     window = drawn_window(card, definition)
     if window is not None:
-        identity["window"] = dataset_window(window)
+        scope["window"] = window
     facets = bound_facets(card, definition)
     if facets is not None:
-        identity["facets"] = {axis: binding["ref"] for axis, binding in facets.items()}
-    return identity
+        scope["facets"] = dict(facets)
+    return scope
 
 
 def _window_offer(

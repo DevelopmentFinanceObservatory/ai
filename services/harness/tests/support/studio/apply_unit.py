@@ -422,6 +422,7 @@ class Search:
     ) -> None:
         self._currencies = currencies
         self.identities: dict[str, dict[str, Any]] = {SPEC: copy.deepcopy(dict(SERVED_IDENTITY))}
+        self.definitions: dict[str, dict[str, Any]] = {SPEC: copy.deepcopy(DEFINITION)}
         self.search = _ServingStub(
             edits=self._edit, describe=self.part_for, imports=self._imports()
         )
@@ -442,6 +443,7 @@ class Search:
         imported = recorded_import(SERVED_IDENTITY)
         assert isinstance(imported, StubDataset)
         self.identities[imported.id] = copy.deepcopy(dict(SERVED_IDENTITY))
+        self.definitions[imported.id] = copy.deepcopy(DEFINITION)
         if self._currencies is not None:
             imported = replace(imported, currencies=self._currencies(imported.id))
         return {SPEC: imported}
@@ -453,6 +455,12 @@ class Search:
     def stored(self, body: Mapping[str, Any]) -> str:
         """The id route 5 stored the edit `body` under."""
         return stored_id(body)
+
+    def definition(self, spec_id: str) -> Mapping[str, Any] | None:
+        """The `/v2` definition route 6 stores for the dataset `spec_id`: `DEFINITION`
+        for France's aid to Kenya, under each edit that stored it (`_edited`); `None`
+        for one it does not hold."""
+        return self.definitions.get(spec_id)
 
     def identity(self, spec_id: str) -> Mapping[str, Any] | None:
         """The identity the dataset `spec_id` stands for, a retrieval a `Changer` served
@@ -470,10 +478,12 @@ class Search:
             return None
         stored = self.stored(body)
         self.identities[stored] = _edited_identity(base, body)
+        if (held := self.definitions.get(str(body.get("base")))) is not None:
+            self.definitions[stored] = _edited(body, held)
         part = self.part_for(self.identities[stored], stored)
         return StubDataset(
             part=part,
-            definition={"base": stored},
+            definition=self.definitions.get(stored) or {"base": stored},
             made_by=(dict(body),),
             currencies=self._currencies(stored) if self._currencies is not None else (),
         )
@@ -556,15 +566,16 @@ class Changer:
     as the next id, drawing the years the fetch's scope names, else the years
     the card drew.
 
-    A fetch of a copy over a window `WindowCopies` stored is served as a fetch of
-    the dataset it copies over that window (`WINDOW_COPIES`, `asked`). A fetch of a
+    A fetch of a copy `WindowCopies` stored is served under the copy's own spec_id,
+    as a fetch of the dataset it copies over the scope its edit set
+    (`WINDOW_COPIES`, `asked`). A fetch of a
     spec whose identity it knows (the first card's, or a dataset
     `search` stores) is served under that identity with the fetch's scope
     bound (`_served_identity`), whose spec_id it hashes to, as a recorded mint
     manifest's does, and every `Search` describes it as a dataset of its own
     (`_SERVED`); the redrawn card's lineage states that identity. A
     fetch of any other spec is served under a spec_id of its own, with no
-    identity. A fetch of a spec in `stale` is refused once as a definition
+    identity. A fetch of a spec in `stale`, or of a copy of one, is refused once as a definition
     data-mcp does not hold."""
 
     def __init__(self, *, rows: int = 12, search: Search | None = None) -> None:
@@ -592,13 +603,14 @@ class Changer:
             return described_component(args["component_id"], REF, self.title, self.type)
         if tool == "describe_frame":
             return VIEW
-        if tool == "get_data" and args["spec_id"] in self.stale:
-            self.stale.discard(args["spec_id"])
+        if tool == "get_data" and (asked := as_asked(args)["spec_id"]) in self.stale:
+            self.stale.discard(asked)
             return {
                 "outcome": "refused",
                 "refusal": {"code": "definition_not_held", "message": "not held"},
             }
         if tool == "get_data":
+            copied = args["spec_id"] if args["spec_id"] in WINDOW_COPIES else None
             args = as_asked(args)
             window = (args.get("scope") or {}).get("window")
             if window is not None:
@@ -606,7 +618,7 @@ class Changer:
             known = self._identity(args["spec_id"])
             if known is not None:
                 served = _served_identity(known, args.get("scope"))
-                spec_id = spec_id_for(canonicalize(served))
+                spec_id = copied or spec_id_for(canonicalize(served))
                 self.served[spec_id] = served
                 _SERVED[spec_id] = served
             else:
@@ -673,8 +685,8 @@ def change_move(title: str, change: Any) -> ChangeMove:
 
 
 class Places:
-    """Search's options door: the places of the kind each role binds, a
-    failure when `down`, or a refusal of the posted places when `refuses`."""
+    """Route 7's places: the places of the kind each role binds, a failure when
+    `down`, or a refusal of the dataset and role when `refuses`."""
 
     def __init__(self, *, down: bool = False, refuses: bool = False) -> None:
         self.asked: list[str] = []
@@ -682,14 +694,14 @@ class Places:
         self.refuses = refuses
 
     async def __call__(
-        self, *, identity: Mapping[str, Any], role: str
+        self, *, dataset_id: str, role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        del identity
+        del dataset_id
         self.asked.append(role)
         if self.down:
             raise LiveApisError(status=503, code=None, retryable=True)
         if self.refuses:
-            raise LiveApisError(status=400, code="unsupported_peers_anchor_type", retryable=False)
+            raise LiveApisError(status=400, code="request_invalid", retryable=False)
         listed = {
             "destination": (("country/KEN", "Kenya"), ("country/UGA", "Uganda")),
             "origin": (("country/FRA", "France"), ("country/DEU", "Germany")),
@@ -803,58 +815,120 @@ def spec_block(
 # window, as a `get_data` scope states one.
 WINDOW_COPIES: dict[str, tuple[str, dict[str, Any]]] = {}
 
+# The role key a `get_data` scope names each `/v2` definition role noun's places under.
+_SCOPE_ROLES = {"provider": "origin", "recipient": "destination", "place": "observationAbout"}
+
 
 def as_asked(args: Mapping[str, Any]) -> dict[str, Any]:
-    """`args`, a `get_data` call's arguments, where it reads a copy over a window
-    `WindowCopies` stored, as the read of the dataset it copies over that window; else
-    `args` as they stand."""
+    """`args`, a `get_data` call's arguments, where it reads a copy `WindowCopies`
+    stored, as the read of the dataset it copies under the scope the copy's edit set;
+    else `args` as they stand."""
     copied = WINDOW_COPIES.get(str(args.get("spec_id")))
     if copied is None:
         return dict(args)
-    base, window = copied
-    return {**args, "spec_id": base, "scope": {**(args.get("scope") or {}), "window": window}}
+    base, scope = copied
+    return {**args, "spec_id": base, "scope": {**(args.get("scope") or {}), **scope}}
+
+
+def _edit_scope(edit_set: Mapping[str, Any]) -> dict[str, Any]:
+    """The `get_data` scope a route 5 `set` stands for: its roles as `entities` under
+    their scope role keys, `dcid:`-marked, its facets by ref and its window as a
+    requested window."""
+    scope: dict[str, Any] = {}
+    if roles := edit_set.get("roles"):
+        scope["entities"] = {
+            _SCOPE_ROLES.get(role, role): [f"dcid:{ref}" for ref in refs]
+            for role, refs in roles.items()
+        }
+    if facets := edit_set.get("facets"):
+        scope["facets"] = {axis: {"ref": node} for axis, node in facets.items()}
+    if (window := edit_set.get("window")) is not None:
+        scope["window"] = requested_window(window) or {}
+    return scope
+
+
+def _edited(edit: Mapping[str, Any], base: Mapping[str, Any] = DEFINITION) -> dict[str, Any]:
+    """`base`, a `/v2` definition, by default `DEFINITION`, under the route 5 `edit`:
+    `set` merging roles and facets by key and replacing the window and unit, a unit
+    dropping `facets.unit`, and `clear` returning the paths it names to unstated."""
+    definition = copy.deepcopy(dict(base))
+    edit_set = edit.get("set") or {}
+    for member in ("roles", "facets"):
+        if member in edit_set:
+            definition[member] = {**(definition.get(member) or {}), **edit_set[member]}
+    if "window" in edit_set:
+        definition["window"] = dict(edit_set["window"])
+    if "unit" in edit_set:
+        definition["unit"] = dict(edit_set["unit"])
+        (definition.get("facets") or {}).pop("unit", None)
+    for path in edit.get("clear") or ():
+        member, key = path.split(".", 1)
+        if member == "open_roles":
+            definition["open_roles"] = [r for r in definition.get("open_roles") or () if r != key]
+        else:
+            (definition.get(member) or {}).pop(key, None)
+    return definition
 
 
 class WindowCopies:
-    """dfo-apis' `/v2` routes a Studio window change reads
+    """dfo-apis' `/v2` routes a Studio change of years or places reads
     (`harness.pipeline.window_copy.read_as_stored`): route 6 serves `DEFINITION`, over
-    every year, for each dataset but a copy; route 5 stores the edit `{base, set:
-    {window}}` as a copy under an id hashing the body (`WINDOW_COPIES`), which route 6
-    serves `DEFINITION` over that window for and route 4 describes as France's aid to
-    Kenya over its years (`_part_for`). `posted` holds each route 5 body, in order."""
+    every year, for each dataset but a copy; route 5 stores an edit setting `roles`,
+    `facets` or `window`, with any `clear`, as a copy under an id hashing the body
+    (`WINDOW_COPIES`), which route 6 serves `DEFINITION` under that edit for and route
+    4 describes as France's aid to the places it binds over its years (`_part_for`).
+    Any other edit answers 422. `posted` holds each route 5 body, in order.
+    `definitions`, where given, is route 6's definition of each dataset it holds, which
+    route 6 serves in place of `DEFINITION` and route 5 copies from (`Search.definition`).
+    """
 
-    def __init__(self) -> None:
+    def __init__(
+        self, definitions: Callable[[str], Mapping[str, Any] | None] | None = None
+    ) -> None:
         self.posted: list[dict[str, Any]] = []
-        self._windows: dict[str, dict[str, Any]] = {}
+        self._edits: dict[str, dict[str, Any]] = {}
+        self._definitions = definitions
+
+    def _held(self, dataset: str) -> Mapping[str, Any]:
+        """Route 6's definition of `dataset`: a copy's under its edit, else the one
+        `definitions` holds, else `DEFINITION`."""
+        if (edit := self._edits.get(dataset)) is not None:
+            return _edited(edit, self._held(str(edit["base"])))
+        held = self._definitions(dataset) if self._definitions is not None else None
+        return held if held is not None else DEFINITION
 
     async def __call__(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
         if request.method == "POST" and path == "/v2/datasets":
             body = json.loads(request.content)
-            window = (body.get("set") or {}).get("window")
-            if set(body) != {"base", "set"} or set(body["set"]) != {"window"}:
+            edit_set = body.get("set") or {}
+            if (
+                "base" not in body
+                or not set(body) <= {"base", "set", "clear"}
+                or not set(edit_set) <= {"roles", "facets", "window"}
+            ):
                 return httpx2.Response(422, json={"code": "request_invalid"})
             self.posted.append(body)
             digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
             copied = "spec_" + digest[:32]
-            self._windows[copied] = dict(window)
-            WINDOW_COPIES[copied] = (str(body["base"]), requested_window(window) or {})
-            return httpx2.Response(201, json={"id": copied, "kind": "edit"})
+            self._edits[copied] = body
+            WINDOW_COPIES[copied] = (str(body["base"]), _edit_scope(edit_set))
+            return httpx2.Response(201, json={"id": copied, "kind": "base"})
         if request.method == "POST" and path == ANSWER_PATH:
             copied = str(json.loads(request.content).get("base"))
-            if copied not in self._windows:
+            if copied not in self._edits:
                 return httpx2.Response(404, json={"code": "dataset_unknown"})
-            window = self._windows[copied]
+            definition = self._held(copied)
+            window = definition["window"]
             years = (window.get("from") or 2010, window.get("to") or 2024)
-            part = _part_for(SERVED_IDENTITY, copied, years)
+            identity = {**SERVED_IDENTITY, **_edit_scope({"roles": definition.get("roles") or {}})}
+            part = _part_for(identity, copied, years)
             return httpx2.Response(
                 200, json={"status": "definite", "release": RELEASE, "parts": [part]}
             )
         if request.method == "GET" and path.startswith("/v2/datasets/"):
             dataset = path.removeprefix("/v2/datasets/")
-            window = self._windows.get(dataset, DEFINITION["window"])
-            definition = {**DEFINITION, "window": dict(window)}
             return httpx2.Response(
-                200, json={"id": dataset, "kind": "base", "definition": definition}
+                200, json={"id": dataset, "kind": "base", "definition": self._held(dataset)}
             )
         return httpx2.Response(404, json={"code": "route_unknown"})

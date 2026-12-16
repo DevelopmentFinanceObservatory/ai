@@ -77,6 +77,7 @@ from harness.cards.charts.binding import chart_draws, window_period_bound
 from harness.cards.frames.derived import derived_recipe
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.pipeline.surface.retrieved import Retrieved, parse_retrieved
+from harness.plan.search.dataset_definition import DEFINITION_ROLES, definition_role
 from harness.plan.search.part_reads import served_places
 from harness.plan.state.plan_slots import definition_unit_request, requested_window
 
@@ -234,20 +235,6 @@ def role_column(role: str) -> str:
     if axis == "place":
         return PLACE_ROLE
     return FLOW_ROLE_COLUMNS[axis] if axis is not None else role
-
-
-# The role noun a `/v2` definition names the places on each axis under, as dfo-apis
-# writes a stored definition's `roles` from an identity's entity keys.
-_DEFINITION_ROLES = {"origin": "provider", "destination": "recipient", "place": "place"}
-
-
-def definition_role(role: str) -> str:
-    """The role a `/v2` definition's `roles`, and route 5's `set.roles`, name the places
-    of `role`, a card's or an identity's role key, under: `provider` on the origin
-    axis, `recipient` on the destination axis, `place` for the place a measure is
-    about, and any other role as it is named."""
-    axis = IDENTITY_KEY_AXES.get(role)
-    return _DEFINITION_ROLES[axis] if axis is not None else role
 
 
 @dataclass(frozen=True)
@@ -1028,7 +1015,7 @@ _SCOPE_MEMBERS = frozenset({"roles", "window", "open_roles"})
 
 # The role a block keys the places of each `/v2` definition role noun under where the
 # block binds no place on that role, the inverse of `definition_role`.
-_NOUN_ROLES = {noun: role for role, noun in _DEFINITION_ROLES.items()}
+_NOUN_ROLES = {noun: role for role, noun in DEFINITION_ROLES.items()}
 
 
 def roles_left_open(open_roles: Iterable[str], places: Mapping[str, Any]) -> list[str]:

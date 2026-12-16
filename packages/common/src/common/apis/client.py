@@ -63,7 +63,7 @@ import random
 import re
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from typing import Any, Self
 
 import httpx2
@@ -129,7 +129,6 @@ _CAPABILITIES_PATH = "/api/datasets/capabilities"
 _STATED_SCOPE_PATH = "/api/search/stated-scope"
 _STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
 _SEARCH_CAPABILITIES_PATH = "/api/search/capabilities"
-_SEARCH_OPTIONS_PATH = "/api/search/options"
 
 # The capabilities field naming the engine apis' analysis runner computes with.
 _EXECUTION_IDENTITY_FIELD = "analysis_execution_identity"
@@ -469,14 +468,43 @@ class LiveApisClient:
         """
         return await self._read_options(dataset_id, {"role": "base_year", "currency": currency})
 
+    async def read_place_options(
+        self, *, dataset_id: str, role: str, limit: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """The places the dataset `dataset_id` can bind on `role` (`provider`, `recipient`
+        or `place`), read from `/v2` route 7 (`GET /v2/datasets/{id}/options?role=`) page
+        by page until `limit` are read, and whether more were listed. Each item is
+        `{id, label}`, the node and its label, with `coverage` (`from`, `to`) over the
+        dataset's window and the route 5 `edit` that picks it with the dataset as base;
+        route 7 lists only places with data there. A version 1 id the id map holds
+        answers 308 to its version 2 dataset, which the call follows.
+
+        Raises:
+            LiveApisError: apis refused the call, `request_invalid` for a role the
+                dataset does not take and `not_found` for a derived dataset included,
+                or answered a body outside the contract (`response_invalid`).
+        """
+        items: list[dict[str, Any]] = []
+        async with aclosing(self._option_pages(dataset_id, {"role": role})) as pages:
+            async for page, more in pages:
+                items.extend(page)
+                if len(items) > limit or not more:
+                    return items[:limit], len(items) > limit or more
+        return items[:limit], False
+
     async def _read_options(
         self, dataset_id: str, query: Mapping[str, str]
     ) -> list[dict[str, Any]]:
-        """Every item of route 7 for `dataset_id` asked with `query`, page by page. A page
-        naming a page token an earlier page named is outside the contract, since reading
-        on would ask for the same pages without end."""
+        """Every item of route 7 for `dataset_id` asked with `query`, page by page."""
+        return [item async for page, _ in self._option_pages(dataset_id, query) for item in page]
+
+    async def _option_pages(
+        self, dataset_id: str, query: Mapping[str, str]
+    ) -> AsyncGenerator[tuple[list[dict[str, Any]], bool]]:
+        """Each page of route 7 for `dataset_id` asked with `query`, in order, with
+        whether another follows it. A page naming a page token an earlier page named is
+        outside the contract, since reading on would ask for the same pages without end."""
         path = _DATASET_OPTIONS_PATH.format(dataset_id=segment(dataset_id))
-        items: list[dict[str, Any]] = []
         token: str | None = None
         seen: set[str] = set()
         while True:
@@ -488,13 +516,14 @@ class LiveApisClient:
             listed = page.get("items")
             if not isinstance(listed, list) or not all(isinstance(i, dict) for i in listed):
                 raise invalid(response, "options page")
-            items.extend(listed)
             token = text(page.get("next_page_token"))
+            if token is not None:
+                if token in seen:
+                    raise invalid(response, "options page")
+                seen.add(token)
+            yield listed, token is not None
             if token is None:
-                return items
-            if token in seen:
-                raise invalid(response, "options page")
-            seen.add(token)
+                return
 
     async def post_dataset_edit(self, *, edit: Mapping[str, Any]) -> dict[str, Any]:
         """The dataset `edit` stores, posted as it is to `/v2` route 5
@@ -712,68 +741,6 @@ class LiveApisClient:
         if any(reading is None for reading in read):
             raise invalid(response, "stated scope answer")
         return tuple(reading for reading in read if reading is not None)
-
-    async def read_entity_options(
-        self, *, identity: Mapping[str, Any], role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        """The places of the same kind Search lists for role `role` of
-        `identity` (`POST /api/search/options`, `for: {role, scope: peers}`),
-        each as `(ref, label)`, in the order Search lists them, and whether
-        Search capped the list (`truncated`). Search lists every place with
-        data at any date, so when the window `identity` asks for is a range (a
-        version 1 identity's `requested_window`, a `/v2` definition's `window`)
-        the call asks for each place's coverage (`include_coverage`), which
-        Search counts over that range, and a place whose coverage says it
-        holds no data there is left out. One listed with no coverage, which
-        Search answers when its coverage read fails, is kept. Under any other
-        window every listed place holds data in it, so the call asks for no
-        coverage. Asking for it adds up to about 1 s to a first read. A listed
-        entry whose value names no ref is left out, and so is one outside the
-        contract (an item or `value` that is no object, or a `ref` that is no
-        object naming a ref with a text label), which is logged, so one bad
-        entry leaves the rest of the list readable.
-
-        Raises:
-            LiveApisError: apis refused the call, or answered a body with no
-                `options.items` list (`response_invalid`).
-        """
-        window = identity.get("requested_window") or identity.get("window")
-        ranged = isinstance(window, Mapping) and window.get("kind") == "range"
-        response = await self._send(
-            "POST",
-            _SEARCH_OPTIONS_PATH,
-            json={
-                "schema_version": 1,
-                "identity": dict(identity),
-                "for": {"role": role, "scope": "peers"},
-                "include_coverage": ranged,
-            },
-        )
-        options = json_object(response, "options answer").get("options")
-        items = options.get("items") if isinstance(options, dict) else None
-        if not isinstance(items, list):
-            raise invalid(response, "options answer")
-        listed = []
-        for index, item in enumerate(items):
-            value = item.get("value") if isinstance(item, dict) else None
-            if isinstance(value, dict) and value.get("ref") is None:
-                continue
-            coverage = item.get("coverage") if isinstance(item, dict) else None
-            if isinstance(coverage, dict) and coverage.get("has_data") is False:
-                continue
-            ref: object = value.get("ref") if isinstance(value, dict) else None
-            named = ref.get("ref") if isinstance(ref, dict) else None
-            label = ref.get("label") if isinstance(ref, dict) else None
-            if not isinstance(named, str) or not named or not isinstance(label, str | None):
-                logger.warning(
-                    "options answer item %d is outside the contract and is left out: %.200r",
-                    index,
-                    item,
-                )
-                continue
-            listed.append((named, label or named))
-        assert isinstance(options, dict)
-        return tuple(listed), options.get("truncated") is True
 
     # Wire.
 

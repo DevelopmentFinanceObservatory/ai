@@ -1046,107 +1046,57 @@ async def test_a_refusal_with_no_problem_document_is_retryable_where_it_can_pass
     )
 
 
-# read_entity_options
+# read_place_options
 
 
 @pytest.mark.parametrize(
-    ("window", "coverage"),
+    ("limit", "pages", "listed", "truncated"),
     [
-        ({"kind": "range", "start_year": 2015, "end_year": 2023}, True),
-        ({"kind": "all"}, False),
-        ({"kind": "latest"}, False),
+        (5, 2, ["country/KEN", "country/UGA", "country/TZA"], False),
+        (2, 2, ["country/KEN", "country/UGA"], True),
+        (1, 1, ["country/KEN"], True),
     ],
-    ids=["range", "all", "latest"],
+    ids=["every-page", "cut-on-the-second-page", "cut-on-the-first-page"],
 )
-async def test_read_entity_options_posts_the_identity_and_role_and_reads_each_place(
-    window: dict[str, Any], coverage: bool
+async def test_read_place_options_reads_route_7_for_the_role_until_its_limit(
+    limit: int, pages: int, listed: list[str], truncated: bool
 ) -> None:
-    """Coverage is asked for under a range alone. A place whose coverage
-    holds no data in the window is left out, and one listed with no coverage
-    is kept."""
-    identity = {
-        "stat_var": "dcid:Aid",
-        "entities": {"destination": ["country/KEN"]},
-        "requested_window": window,
+    """Route 7 is read page by page for the role, and stops once more places than
+    `limit` are listed, which it reports as truncated."""
+    first = {
+        "items": [
+            {"id": "country/KEN", "label": "Kenya", "coverage": {"from": 2000, "to": 2023}},
+            {"id": "country/UGA", "label": "Uganda"},
+        ],
+        "next_page_token": "t",
     }
-    answer = {
-        "options": {
-            "items": [
-                {"value": {"ref": {"ref": "country/KEN", "label": "Kenya"}}},
-                {"value": {"ref": {"ref": "country/UGA"}}, "coverage": None},
-                {"value": {"text": "no ref"}},
-                {
-                    "value": {"ref": {"ref": "country/TZA", "label": "Tanzania"}},
-                    "coverage": {"kind": "exact", "has_data": False, "observation_count": 0},
-                },
-                {
-                    "value": {"ref": {"ref": "country/RWA", "label": "Rwanda"}},
-                    "coverage": {"kind": "exact", "has_data": True, "observation_count": 9},
-                },
-            ],
-            "truncated": True,
-        }
-    }
-    calls = Calls(ok(answer))
+    calls = Calls(ok(first), ok({"items": [{"id": "country/TZA", "label": "Tanzania"}]}))
 
     async with make_client(calls) as client:
-        listed = await client.read_entity_options(identity=identity, role="destination")
+        items, more = await client.read_place_options(
+            dataset_id=SPEC, role="recipient", limit=limit
+        )
 
-    (request,) = calls.requests
-    assert (request.method, request.url.path) == ("POST", "/api/search/options")
-    assert body_of(request) == {
-        "schema_version": 1,
-        "identity": identity,
-        "for": {"role": "destination", "scope": "peers"},
-        "include_coverage": coverage,
-    }
-    assert listed == (
-        (("country/KEN", "Kenya"), ("country/UGA", "country/UGA"), ("country/RWA", "Rwanda")),
-        True,
-    )
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"value": "country/KEN"},
-        {"value": {"ref": "country/KEN"}},
-        "country/KEN",
-        {"value": {"ref": {"ref": "country/TZA", "label": 7}}},
-    ],
-    ids=["value-text", "ref-text", "item-text", "label-number"],
-)
-async def test_read_entity_options_leaves_out_an_item_outside_the_contract(
-    bad: object, caplog: pytest.LogCaptureFixture
-) -> None:
-    """One bad item leaves the rest of the list readable, and is logged."""
-    answer = {
-        "options": {
-            "items": [bad, {"value": {"ref": {"ref": "country/KEN", "label": "Kenya"}}}],
-            "truncated": False,
-        }
-    }
-    calls = Calls(ok(answer))
-
-    async with make_client(calls) as client:
-        with caplog.at_level("WARNING"):
-            listed = await client.read_entity_options(identity={}, role="destination")
-
-    assert listed == ((("country/KEN", "Kenya"),), False)
-    assert [r.name for r in caplog.records if r.levelname == "WARNING"] == ["common.apis.client"]
+    assert ([item["id"] for item in items], more) == (listed, truncated)
+    assert len(calls.requests) == pages
+    for request in calls.requests:
+        assert (request.method, request.url.path) == ("GET", f"/v2/datasets/{SPEC}/options")
+        assert request.url.params["role"] == "recipient"
+    if pages == 2:
+        assert calls.requests[1].url.params["page_token"] == "t"
 
 
 @pytest.mark.parametrize(
     "answer",
-    [{"options": {}}, {"items": []}, {"options": {"items": "country/KEN"}}],
-    ids=["no-items", "no-options", "items-text"],
+    [{"options": {"items": []}}, {"items": "country/KEN"}, {"items": ["country/KEN"]}],
+    ids=["v1-options", "items-text", "item-text"],
 )
-async def test_read_entity_options_answer_outside_the_contract_is_invalid(answer: object) -> None:
+async def test_read_place_options_page_outside_the_contract_is_invalid(answer: object) -> None:
     calls = Calls(ok(answer))
 
     async with make_client(calls) as client:
         with pytest.raises(LiveApisError) as raised:
-            await client.read_entity_options(identity={}, role="destination")
+            await client.read_place_options(dataset_id=SPEC, role="recipient", limit=10)
 
     assert raised.value.code == RESPONSE_INVALID
 

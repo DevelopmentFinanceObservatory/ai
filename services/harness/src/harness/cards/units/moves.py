@@ -22,7 +22,7 @@ from harness.cards.units.changes import (
     card_changes,
     card_unit_change,
     drawn_window,
-    effective_identity,
+    picker_scope,
     window_include,
 )
 from harness.cards.units.offer import offered_unit_refusal, unit_words
@@ -170,7 +170,7 @@ class ChangeMove:
     replaced), its words (`words`: "2010 to 2024", "Uganda"), the offer it
     was checked against (`offer`) and the Search block of its spec. A change
     of places carries the labels of the places it leaves and shows (`old` and
-    `new`) and the places Search listed for its role (`listed`). `drawn` are
+    `new`) and the places route 7 listed for its role (`listed`). `drawn` are
     the first and last year the card draws, as its fact summary states them,
     `None` when it states none."""
 
@@ -196,13 +196,13 @@ CHANGE_UNOFFERED = ("change_not_offered", "This card's years and places cannot c
 PLACES_UNOFFERED = ("scope_choice_stale", CHANGE_STALE_NOTE)
 
 
-# The refusal of a change of places on a deployment whose apis serves no
-# places door (`harness.cards.units.place_options.PlacesNotServedError`), which the route
+# The refusal of a change of places on a deployment whose apis mounts no /v2
+# datasets routes (`harness.cards.units.place_options.PlacesNotServedError`), which the route
 # answers as `/places` does, 503 `capability_unavailable`.
 PLACES_NOT_SERVED = "places_not_served"
 
 
-# The `detail` of a change refused because Search's places door could not be read.
+# The `detail` of a change refused because route 7's places could not be read.
 PLACES_UNREAD_NOTE = "The places this card can show cannot be read now."
 
 
@@ -225,7 +225,7 @@ def changeable(
     canvas or reads a spec other than `spec_id` (any, with `None`), and
     `unoffered` when it offers no change (`/places` answers that
     `scope_choice_stale` too, as its contract states, and `change_move` answers
-    `CHANGE_UNOFFERED`). `places` says whether Search's places door is on."""
+    `CHANGE_UNOFFERED`). `places` says whether places are offered."""
     held = _admitted(
         composition,
         components,
@@ -264,15 +264,14 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     `change_not_offered` for a card that offers no change, years or places
     outside the card's offer, or the ones it shows; `change_no_data` for years
     its data holds none of. A change
-    of places reads the places its role can change to from Search through
-    `reader` (the places door, `None` when off), or takes them from `listed`
+    of places reads the places its role can change to from route 7 through
+    `reader` (`None` when off), or takes them from `listed`
     when the route read them already, and is refused
     `place_options_unavailable` when they cannot be read, and
-    `change_not_offered` when Search refuses to list them (a 400 or 422).
+    `change_not_offered` when route 7 refuses to list them (a 400, 404 or 422).
     `definitions` looks up the `/v2` definition on record for the card's dataset
     (`harness.turn.conversation.state.ConversationState.held_definition`), which
-    states the window and facets the change keeps and the definition the places
-    are read for."""
+    states the window and facets the change keeps and the places are listed under."""
     held = changeable(
         composition,
         components,
@@ -308,7 +307,9 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
         try:
             listed = await read_role_places(
                 reader,
-                identity=effective_identity(card, definition),
+                dataset_id=card.spec_id,
+                scope=picker_scope(card, definition),
+                definition=definition,
                 role=change.role,
                 conversation_id=conversation_id,
                 component_id=pick.component_id,
@@ -358,7 +359,7 @@ def _window_move(
 
 
 def _places_refusal(offer: CardChanges, change: PlacesChange) -> tuple[str, str] | None:
-    """Why `change` is refused before Search is read: a role the card does not
+    """Why `change` is refused before route 7 is read: a role the card does not
     offer, a count its `multiple` or `max` does not allow, or the places it
     shows."""
     places = next((p for p in offer.places or () if p.role == change.role), None)

@@ -34,6 +34,7 @@ from common.http import default_sleep, parse_problem_json
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import frame_verdict
 from common.materialisation.rendering import record_bare_read
+from common.materialisation.stores.holder import StoreUnread, stored_version
 from common.mcp.refusal import RetryMode
 from common.service.caller import WEBSITE_CALLER, current_caller, vouched_caller_headers
 from opentelemetry import trace
@@ -860,16 +861,35 @@ class PlatformAssembler:
         not be read refuses retryably, and a file or version dfo-apis no longer serves
         refuses before the platform is called. A frame of a `/v2` dataset version, held
         in the store or served by dfo-apis, goes as that version's pair
-        (`RecordVerdict.version`). Any other pair, and one whose stored record does not
-        decode, goes to the platform as given, which refuses it `frame_unavailable` when
-        it does not hold it; `get_frame_view` and `create_component` with
-        `rebuild_lost_frames` then build it again.
+        (`RecordVerdict.version`), and a version 1 pair route 10 redirects to its kept
+        `cv_` goes as that version's pair too. A rendering of a version, the frame
+        `get_data` reads with `place_types` and the store's trace names under the
+        version's pair (`common.materialisation.stores.holder.stored_version`), refuses
+        `rendering_not_recorded`: the platform holds the version's canonical frame
+        alone, which lacks the places' type columns. Any other pair, and one whose
+        stored record does not decode, goes to the platform as given, which refuses it
+        `frame_unavailable` when it does not hold it; `get_frame_view` and
+        `create_component` with `rebuild_lost_frames` then build it again.
         """
         read = await frame_verdict(spec_id, content_version, logger=logger)
         if (refusal := verdict_refusal(spec_id, content_version, read)) is not None:
             return refusal
         if read.version is not None:
-            return Sent(pair=(read.version.spec_id, read.version.content_version), read=read)
+            version = (read.version.spec_id, read.version.content_version)
+            if version != (spec_id, content_version):
+                # A version 1 pair route 10 answers 308 to its kept `cv_` holds the
+                # version's data; a frame the store's trace names under another pair is a
+                # rendering of the version, read with `place_types`.
+                rendering = await stored_version(spec_id, content_version, logger=logger)
+                if isinstance(rendering, StoreUnread):
+                    return retry_shortly(
+                        f"The frame {spec_id}, {content_version} could not be read just now."
+                    )
+                if rendering is not None:
+                    return rendering_not_recorded(
+                        spec_id, content_version, options=("place_types",)
+                    )
+            return Sent(pair=version, read=read)
         return Sent(pair=read.held or (spec_id, content_version), read=read)
 
     async def request(

@@ -12,7 +12,7 @@ The routes (`docs/studio-contract-v1.md`):
   new manifest as plain JSON.
 * `GET /api/studio/state`: the conversation as stored, read with no lease.
 * `GET /api/studio/places`: the places one role of a card can change to,
-  read from Search's options door (`harness.cards.units.place_options`), with no lease.
+  read from route 7 (`harness.cards.units.place_options`), with no lease.
 
 A turn runs on the turn loop (`harness.turn`) over the graph
 `harness.graph.workflow.studio_graph` builds: `/turn` opens it at the

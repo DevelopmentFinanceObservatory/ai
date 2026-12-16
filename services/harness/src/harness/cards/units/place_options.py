@@ -1,4 +1,4 @@
-"""The places of the same kind a card's role can change to, read from Search.
+"""The places of the same kind a card's role can change to, read from dfo-apis' route 7.
 
 A card offers a change of places for each role it binds
 (`harness.cards.units.changes.card_changes`), and the places a role can change to are
@@ -7,39 +7,34 @@ role's picker, and once more when a change of places is applied, to check
 every place it names is listed and to take their labels. Nothing is read
 when a card is drawn, and nothing is stored.
 
-Search's options door lists the places of the type the role binds that hold
-data in the years the card reads (`POST /api/search/options`,
-`for: {role, scope: "peers"}`, read through
-`common.apis.client.LiveApisClient.read_entity_options`, which asks for each
-place's coverage when the identity's `requested_window` is a range; under
-`all` or `latest` every listed place holds data in it). It reads no model and
-answers from the posted identity. On a local Search over the dev catalogue a
-first read of an identity took 0.25 to 1.3 s with coverage and 0.01 to 1.1 s
-without, and a repeat, which Search answers from its cache, about 10 ms.
+Route 7 lists the places of a dataset on a role, read for the dataset route 5 stores
+for the card's dataset under the places, years and facets the card shows
+(`harness.pipeline.window_copy.scoped_dataset`)
+(`GET /v2/datasets/{id}/options?role=`, read through
+`common.apis.client.LiveApisClient.read_place_options`): for a role the dataset binds,
+the places of the same type with data over the dataset's window, each with its
+coverage and the route 5 edit that picks it. The role is asked under the noun the
+dataset's definition names it by (`definition_role`). It reads no model.
 `read_role_places` waits at most `PLACE_OPTIONS_DEADLINE_S` and keeps at most
 `PLACE_OPTIONS_CAP` places, sorted by label. `ApisPlaceOptions` keeps a
 role's places for `PLACE_OPTIONS_TTL_S`, so a picker's read and the change
-applied from it make one call.
+applied from it make one call. The change itself reads route 5's copy of the
+dataset under the places picked (`harness.pipeline.window_copy.read_as_stored`).
 
-Search refuses a request it cannot answer for the posted identity, as one for
-the peers of places of more than one place type, with a 400 or a 422, which
-`read_role_places` raises as `PlacesRefusedError`. Asking again gets the same
-answer.
+Route 7 refuses a role the dataset does not take with a 400 `request_invalid`, and a
+derived dataset, which lists no options, with a 404 `not_found`; `read_role_places`
+raises either as `PlacesRefusedError`. Asking again gets the same answer.
 
-Places are offered only where dfo-apis serves the door, learnt when it is
-read, as the stated-scope reader learns its own door
-(`harness.pipeline.stated_scope.ApisStatedScopeReader`): a 404 or an answer outside
-the contract makes `ApisPlaceOptions` read Search's capabilities document,
-and a document listing no live `options` door stops the offers for
-`PLACE_OPTIONS_TTL_S` (`ApisPlaceOptions.offering`), after which the next
-read tries the door again. Nothing is read at startup, so an apis that
-cannot be reached then costs nothing once it is back.
+Places are offered only where dfo-apis mounts the `/v2` datasets routes, learnt when
+route 7 is read: a 404 `route_group_absent` stops the offers for
+`PLACE_OPTIONS_TTL_S` (`ApisPlaceOptions.offering`), after which the next read tries
+again. Nothing is read at startup, so an apis that cannot be reached then costs
+nothing once it is back.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 import unicodedata
@@ -49,50 +44,50 @@ from typing import Any, Protocol
 
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
-from common.apis.errors import RESPONSE_INVALID, LiveApisError
+from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
 from common.service.caller import shared_work_context
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
 
+from harness.pipeline.window_copy import scoped_dataset
+from harness.plan.search.dataset_definition import definition_role
+from harness.plan.search.dataset_edit import EditNotAppliedError
+
 logger = logging.getLogger(__name__)
 
-# How long a places read waits for Search.
+# How long a places read waits for route 7.
 PLACE_OPTIONS_DEADLINE_S = 2.0
 # The most places one role lists; a longer list is cut and marked `truncated`.
 PLACE_OPTIONS_CAP = 300
 # How long `ApisPlaceOptions` keeps a role's places.
 PLACE_OPTIONS_TTL_S = 60.0
-# The door Search's capabilities document lists when apis serves the options route.
-OPTIONS_DOOR = "options"
-# The status apis answers a route it does not serve with.
-_NOT_SERVED_STATUS = 404
-# The statuses of Search's deterministic input refusals, such as
-# `unsupported_peers_anchor_type`, which asking again cannot change.
-_REFUSED_STATUSES = frozenset({400, 422})
+# The statuses of route 7's refusals of a dataset and role, `request_invalid` for a
+# role the dataset does not take and `not_found` for a derived dataset, which asking
+# again cannot change.
+_REFUSED_STATUSES = frozenset({400, 404, 422})
 
 
 class PlaceOptionsReader(Protocol):
-    """Reads the places of the same kind as those role `role` of `identity`
-    binds, each as `(ref, label)`, and whether Search capped the list."""
+    """Reads the places the dataset `dataset_id` can bind on role `role`, a card's role
+    key, each as `(ref, label)`, and whether more were listed."""
 
     async def __call__(
-        self, *, identity: Mapping[str, Any], role: str
+        self, *, dataset_id: str, role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]: ...
 
 
 class PlacesUnavailableError(Exception):
-    """Search's options door failed or missed `PLACE_OPTIONS_DEADLINE_S`, or the
-    reader had closed."""
+    """Route 7 failed or missed `PLACE_OPTIONS_DEADLINE_S`, or the reader had
+    closed."""
 
 
 class PlacesNotServedError(PlacesUnavailableError):
-    """apis answered the options route 404 or outside its contract and its
-    capabilities document lists no live `options` door."""
+    """apis answered route 7 `route_group_absent`: it mounts no `/v2` datasets routes."""
 
 
 class PlacesRefusedError(Exception):
-    """Search's options door refused the identity and role it was asked for
-    with a 400 or a 422, which it answers again for the same request."""
+    """Route 7 refused the dataset and role it was asked for with a 400, 404 or 422,
+    which it answers again for the same request."""
 
 
 @dataclass(frozen=True)
@@ -110,12 +105,11 @@ class ApisPlaceOptions:
     with the Cloud Run ID token `common.apis.auth.apis_auth_provider` mints.
     Build it once for the process and close it at shutdown (`aclose`).
 
-    Each answer is kept for `PLACE_OPTIONS_TTL_S` by the identity's canonical
-    JSON and the role, read by `clock`. Reads of one key while its lookup runs
-    wait on that lookup, so concurrent reads make one call; a lookup that
-    fails is kept for no one and raises its failure in every read waiting on
-    it. A door apis does not serve stops the offers for `PLACE_OPTIONS_TTL_S`
-    (`offering`)."""
+    Each answer is kept for `PLACE_OPTIONS_TTL_S` by the dataset and the role, read by
+    `clock`. Reads of one key while its lookup runs wait on that lookup, so concurrent
+    reads make one call; a lookup that fails is kept for no one and raises its failure
+    in every read waiting on it. An apis that mounts no `/v2` datasets routes stops the
+    offers for `PLACE_OPTIONS_TTL_S` (`offering`)."""
 
     def __init__(
         self,
@@ -131,7 +125,7 @@ class ApisPlaceOptions:
             max_attempts=1,
         )
         self._clock = clock
-        # Until when the door counts as not served, on `clock`.
+        # Until when the routes count as not served, on `clock`.
         self._unserved_until = float("-inf")
         self._kept: dict[
             tuple[str, str], tuple[float, tuple[tuple[tuple[str, str], ...], bool]]
@@ -144,19 +138,20 @@ class ApisPlaceOptions:
         )
 
     async def __call__(
-        self, *, identity: Mapping[str, Any], role: str
+        self, *, dataset_id: str, role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        """The places `role` can change to for `identity`, and whether more were listed.
+        """The places the dataset `dataset_id` can bind on `role`, and whether more were
+        listed.
 
         Raises:
             PlacesUnavailableError: The process lifecycle's gate is shut, checked before
                 any kept answer is read, or the lookup failed or was ended.
-            PlacesNotServedError: apis serves no options door.
+            PlacesNotServedError: apis mounts no `/v2` datasets routes.
         """
         if not LIFECYCLE.admitting:
             logger.warning("places not read: role=%s: the place reader is closed", role)
             raise PlacesUnavailableError(role)
-        key = (json.dumps(identity, sort_keys=True, default=str), role)
+        key = (dataset_id, definition_role(role))
         kept = self._kept.get(key)
         if kept is not None and self._clock() < kept[0]:
             return kept[1]
@@ -170,7 +165,7 @@ class ApisPlaceOptions:
         try:
             return await self._running.join(
                 key,
-                lambda: self._read(key, identity=identity, role=role),
+                lambda: self._read(key),
                 context=lambda: shared_work_context(surface=None),
             )
         except FlightClosedError:
@@ -179,56 +174,34 @@ class ApisPlaceOptions:
             logger.warning("places not read: role=%s: the place reader is closed", role)
             raise PlacesUnavailableError(role) from None
 
-    async def _read(
-        self, key: tuple[str, str], *, identity: Mapping[str, Any], role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        """Read `role`'s places of `identity` from apis and keep them under
-        `key`."""
+    async def _read(self, key: tuple[str, str]) -> tuple[tuple[tuple[str, str], ...], bool]:
+        """Read the places of `key`, a dataset and a definition role, from route 7 and
+        keep them under `key`."""
         now = self._clock()
+        dataset_id, role = key
         try:
-            answer = await self._client.read_entity_options(identity=identity, role=role)
+            items, truncated = await self._client.read_place_options(
+                dataset_id=dataset_id, role=role, limit=PLACE_OPTIONS_CAP
+            )
         except LiveApisError as exc:
-            if (exc.status == _NOT_SERVED_STATUS or exc.code == RESPONSE_INVALID) and not (
-                await self._door_listed()
-            ):
+            if exc.code == ROUTE_GROUP_ABSENT:
                 self._unserved_until = self._clock() + PLACE_OPTIONS_TTL_S
-                logger.warning(
-                    "studio place options not served: apis answered %s %s and lists no "
-                    "live %s door; cards offer no places for %.0f s",
-                    exc.status,
-                    exc.code,
-                    OPTIONS_DOOR,
+                logger.error(
+                    "studio place options not served: apis mounts no /v2 datasets routes; "
+                    "cards offer no places for %.0f s",
                     PLACE_OPTIONS_TTL_S,
                 )
                 raise PlacesNotServedError(role) from exc
             raise
+        answer = (_listed(items), truncated)
         self._kept = {k: v for k, v in self._kept.items() if now < v[0]}
         self._kept[key] = (now + PLACE_OPTIONS_TTL_S, answer)
         return answer
 
     def offering(self) -> bool:
         """Whether cards offer places: false for `PLACE_OPTIONS_TTL_S` after a
-        read learnt apis serves no options door."""
+        read learnt apis mounts no `/v2` datasets routes."""
         return self._clock() >= self._unserved_until
-
-    async def _door_listed(self) -> bool:
-        """Whether Search's capabilities document lists a live options door.
-        A document that cannot be read raises a retryable failure, so the read
-        ends on a retryable refusal and the offers stay. Any other failure
-        reads as listed, so the read's own failure stands."""
-        try:
-            doors = await self._client.read_search_doors()
-        except LiveApisError as exc:
-            logger.error(
-                "places door answered outside its contract and the search capabilities "
-                "document could not be read: status=%s code=%s",
-                exc.status,
-                exc.code,
-            )
-            if exc.retryable:
-                raise
-            return True
-        return OPTIONS_DOOR in doors
 
     async def aclose(self) -> None:
         """Close the client the lookups read through. The process lifecycle's shutdown
@@ -237,29 +210,51 @@ class ApisPlaceOptions:
         await self._client.aclose()
 
 
+def _listed(items: list[dict[str, Any]]) -> tuple[tuple[str, str], ...]:
+    """Each route 7 item as `(ref, label)`, in the order listed. An item naming no node
+    or with a label that is no text is outside the contract and is left out, logged, so
+    one bad item leaves the rest of the list readable."""
+    listed = []
+    for index, item in enumerate(items):
+        ref, label = item.get("id"), item.get("label")
+        if not isinstance(ref, str) or not ref or not isinstance(label, str | None):
+            logger.warning(
+                "options item %d is outside the contract and is left out: %.200r", index, item
+            )
+            continue
+        listed.append((ref, label or ref))
+    return tuple(listed)
+
+
 async def read_role_places(
     reader: PlaceOptionsReader,
     *,
-    identity: Mapping[str, Any],
+    dataset_id: str,
     role: str,
+    scope: Mapping[str, Any] | None = None,
+    definition: Mapping[str, Any] | None = None,
     conversation_id: str = "",
     component_id: str = "",
 ) -> RolePlaces:
-    """The places role `role` of `identity`, a card's Search block identity,
-    can change to, read under `PLACE_OPTIONS_DEADLINE_S`. A failed read logs
+    """The places role `role` of the dataset `dataset_id`, a card's, can change to under
+    `scope` (`harness.cards.units.changes.picker_scope`), over `definition`, the `/v2`
+    definition on record for the dataset: route 7's places of the dataset route 5
+    stores for that scope (`scoped_dataset`), or of `dataset_id` where the scope
+    restates its definition, read under `PLACE_OPTIONS_DEADLINE_S`. A failed read logs
     the conversation and the card it was read for.
 
     Raises:
-        PlacesNotServedError: apis serves no options door (`ApisPlaceOptions`).
-        PlacesRefusedError: the door refused the identity and role for good.
-        PlacesUnavailableError: the door failed or missed the deadline, or the
-            reader had closed.
+        PlacesNotServedError: apis mounts no `/v2` datasets routes (`ApisPlaceOptions`).
+        PlacesRefusedError: route 7 refused the dataset and role for good.
+        PlacesUnavailableError: route 7 failed or missed the deadline, or the reader
+            had closed.
     """
     started = time.monotonic()
     try:
         async with asyncio.timeout(PLACE_OPTIONS_DEADLINE_S):
-            listed, truncated = await reader(identity=identity, role=role)
-    except (LiveApisError, OSError, TimeoutError) as exc:
+            dataset = await scoped_dataset(dataset_id, scope or {}, definition)
+            listed, truncated = await reader(dataset_id=dataset, role=role)
+    except (LiveApisError, EditNotAppliedError, OSError, TimeoutError) as exc:
         if isinstance(exc, LiveApisError) and exc.status in _REFUSED_STATUSES:
             logger.warning(
                 "places refused: conversation=%s component=%s role=%s status=%s code=%s",
@@ -300,7 +295,8 @@ def _label_key(label: str) -> str:
 
 def places_offered(reader: PlaceOptionsReader | None) -> bool:
     """Whether cards offer a change of places through `reader`: one is set,
-    and, for `ApisPlaceOptions`, apis has not been learnt to serve no door."""
+    and, for `ApisPlaceOptions`, apis has not been learnt to mount no `/v2` datasets
+    routes."""
     if reader is None:
         return False
     return not isinstance(reader, ApisPlaceOptions) or reader.offering()

@@ -155,12 +155,12 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
         def __init__(self) -> None:
             self.reads = 0
 
-        async def read_entity_options(
-            self, *, identity: Any, role: str
-        ) -> tuple[tuple[tuple[str, str], ...], bool]:
-            del identity, role
+        async def read_place_options(
+            self, *, dataset_id: str, role: str, limit: int
+        ) -> tuple[list[dict[str, Any]], bool]:
+            del dataset_id, role, limit
             self.reads += 1
-            return ((("country/USA", "United States"),), False)
+            return [{"id": "country/USA", "label": "United States"}], False
 
         async def aclose(self) -> None:
             pass
@@ -170,15 +170,13 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
     built = app.state.place_options
     places = ApisPlaceOptions(base_url="http://apis.test", client=cast(LiveApisClient, apis))
     app.state.place_options = places
-    identity = {"spec_id": "spec_a"}
-
     async with run_lifespan(app):
-        kept = await places(identity=identity, role="recipient")
+        kept = await places(dataset_id="spec_a", role="recipient")
     await built.aclose()
 
     assert kept == ((("country/USA", "United States"),), False)
     with pytest.raises(PlacesUnavailableError):
-        await places(identity=identity, role="recipient")
+        await places(dataset_id="spec_a", role="recipient")
     assert apis.reads == 1
 
 

@@ -123,7 +123,7 @@ async def change_events(
     (`harness.cards.units.moves.retitled`). A change of years or places builds its
     title again from its parts and drops the meta words that may name the
     old ones (`redrawn_intent`). The new card carries fresh offers, places
-    among them where `places` says Search's places door is on, and the scope
+    among them where `places` says the places read (route 7) is on, and the scope
     it was fetched over, so a later change keeps this one.
 
     A card on a sum of its retrieval (`harness.cards.units.card.UnitCard.total`)
@@ -396,7 +396,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     # card's arguments, and the turn keeps its identity, as the card is
     # written, so a turn cut after the card lands still names it.
     served = (
-        served_retrieval(recorder.card_lineage(written["component"]))
+        await served_retrieval(recorder.card_lineage(written["component"]))
         if read.scope is not None and read.part is None
         else None
     )
@@ -491,7 +491,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     yield swap
     if landed is None or served is None:
         return
-    spec_id, identity = served
+    spec_id, _ = served
     # The card's frames are sent before the read below starts, and a card
     # that never landed is not read.
     if await landed is SwapLanded.GONE:
@@ -501,7 +501,6 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     drawn = await drawn_readings(
         surface,
         spec_id=spec_id,
-        identity=identity,
         origin=move.block,
         reading=lambda: (
             move.reading
