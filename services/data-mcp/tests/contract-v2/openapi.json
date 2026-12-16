@@ -901,7 +901,7 @@
      "answers"
     ],
     "summary": "Route 4. Interpret a question or parts, or describe a dataset",
-    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base. Only a question body takes route. A base returns a one-part answer that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.",
+    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base. Only a question body takes route. A base returns a one-part answer that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, like route 7. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.",
     "x-route": 4,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -1405,7 +1405,16 @@
       "name": "role",
       "in": "query",
       "required": true,
-      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
+      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "currency",
+      "in": "query",
+      "required": false,
+      "description": "The ISO 4217 code of a currency role=currency lists, whose base years role=base_year lists. Required with role=base_year and refused with any other role, each 400 request_invalid, as is a currency the dataset does not convert to.",
       "schema": {
        "type": "string"
       }
@@ -3441,7 +3450,7 @@
     "name": "id",
     "in": "path",
     "required": true,
-    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset on routes 6, 8 and 9. Routes 10 and 11 read the version first. Old ids have the same grammars.",
+    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset on routes 6, 7, 8 and 9. Routes 10 and 11 read the version first. Old ids have the same grammars.",
     "schema": {
      "$ref": "#/components/schemas/DatasetOrOldId"
     }
@@ -4086,7 +4095,7 @@
     }
    },
    "AnswerDeclined": {
-    "summary": "A question that is not a data lookup. The answer has a refusal and no parts.",
+    "summary": "A question that asks for analysis. The answer has a refusal and no parts.",
     "value": {
      "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
      "question": "Is aid to Kenya working?",
@@ -4095,7 +4104,7 @@
      "refusal": {
       "code": "requires_analysis",
       "action": "fix",
-      "detail": "Whether aid works is a question of analysis, not a lookup.",
+      "detail": "Whether aid works is a question for analysis.",
       "next": [
        {
         "tool": "run_steps",
@@ -4154,7 +4163,7 @@
     "pattern": "^cv_[0-9a-f]{32}$"
    },
    "DatasetOrOldId": {
-    "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+    "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/SpecId"
@@ -4233,7 +4242,7 @@
      },
      "params": {
       "type": "object",
-      "description": "The values the problem names, read by the same parser as a refusal's params. No problem code fills it yet."
+      "description": "The values the problem names, read by the same parser as a refusal's params. No problem code carries it."
      },
      "pointer": {
       "type": "string"
@@ -4850,7 +4859,7 @@
     "required": [
      "mode"
     ],
-    "description": "The Studio offer. With route true in the request the answer and the interpretation event have it, so the website can move to the Studio early. probability is the router's when it gives one; without it, mode is the engine's.",
+    "description": "The Studio offer. With route true in the request the answer and the interpretation event have it, so the website can move to the Studio early. probability is the router's when it gives one. Without it, mode is the engine's.",
     "properties": {
      "mode": {
       "type": "string",
@@ -4983,7 +4992,7 @@
      "text",
      "segment"
     ],
-    "description": "A stretch of the part's sentence. A text token holds the words between the names; any other token holds words that name something, and that thing is also among the part's names.",
+    "description": "A stretch of the part's sentence. A text token holds the words between the names. Any other token holds words that name something, and that thing is also among the part's names.",
     "x-provisional": true,
     "x-note": "The kind enum is guessed beyond the values named under x-values.",
     "x-values": {
@@ -5011,7 +5020,7 @@
        "assumed",
        "provider_reported"
       ],
-      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A measure token is asked where the part offers no other count of the flow, or where the request named, for each count it offers (each `measure` alternative of axis `what`), a value that sets the measure apart from that count (\"commitments\" names a commitment, which gross disbursements are not); it is assumed where DFO elected it among them. A text token has no origin."
+      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A measure token is asked where the part offers no other count of the flow, or where the request named, for each count it offers (each `measure` alternative of axis `what`), a value that sets the measure apart from that count (\"commitments\" names a commitment, which gross disbursements are not). It is assumed where DFO elected it among them. A text token has no origin."
      },
      "about": {
       "type": "string",
@@ -5066,7 +5075,7 @@
          "excluded",
          "provider_reported"
         ],
-        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A measure is asked where the part offers no other count of the flow, or where the request named, for each `measure` alternative of axis `what` the part offers, a value that sets the measure apart from it; it is assumed where DFO elected it among them. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
+        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A measure is asked where the part offers no other count of the flow, or where the request named, for each `measure` alternative of axis `what` the part offers, a value that sets the measure apart from it. It is assumed where DFO elected it among them. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
        },
        "about": {
         "type": "string",
@@ -5074,7 +5083,11 @@
        },
        "member_of": {
         "$ref": "#/components/schemas/NodeId",
-        "description": "The group whose members the part reads in its place, on the name of each member, where the part expands a named group (\"the 7 Group of Seven members\"). Absent on a member of a set the question named one by one, and on a group read as the total its dataset publishes."
+        "description": "The group whose members the part reads in its place, on the name of each member, where the part expands a named group (\"the 7 Group of Seven members\"). The group is named by its graph node or, where the graph has none, by its membership registry id (groups/OECD.DAC), which routes 13 to 15 read as a node. Absent on a member of a set the question named one by one, and on a group read as the total its dataset publishes."
+       },
+       "total_of": {
+        "$ref": "#/components/schemas/NodeId",
+        "description": "The group a name's node is the published total of, on the name of the total a dataset publishes for a group the part resolved (\"DAC countries, total\" for DAC countries). The group is named by its graph node or, where the graph has none, by its membership registry id (groups/OECD.DAC), which routes 13 to 15 read as a node. Where the dataset publishes the total under the group's own node, as for the Group of Seven, total_of is that node, as it is on a total no group names, the whole population of its side (\"Official Donors, Total\"). The total stands for the group's members, so it is not one of the parties the part counts. Absent on every other name."
        }
       }
      },
@@ -5742,7 +5755,7 @@
      "axis",
      "label"
     ],
-    "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The sources of a part are scope alternatives on the source axis; an available source that is not active has its edit, or its dataset where reading from it changes the family, measure or shape. The way back to the default source is the edit of the part's source departure (I-25).",
+    "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The unit axis lists the unit the part serves, active, then each other unit its binding can serve, in this order. They are the other price basis in the served currency where a conversion reaches it, each definition of the measure counted in another unit, and the national currency of each entity the part binds at each price basis that currency converts. A price or currency option's edit sets unit (currency, prices, and at constant prices the conversion's default base year inside the currency's base years), and its years are the years the conversion serves where they are fewer than the part's. A part with no other unit lists no unit option. The sources of a part are scope alternatives on the source axis. An available source that is not active has its edit, or its dataset where reading from it changes the family, measure or shape. The way back to the default source is the edit of the part's source departure (I-25).",
     "properties": {
      "relation": {
       "const": "scope"
@@ -5773,7 +5786,7 @@
        "assumed",
        "held"
       ],
-      "description": "On the active option of a rule axis, what settled it. asked is the question's words or a switch, carried an entry carried from an earlier turn, assumed the axis's default rule, and held the option a described dataset has."
+      "description": "On the active option of a rule axis or of the unit axis, what settled it. asked is the question's words or a switch, carried an entry carried from an earlier turn, assumed the axis's default rule, and held the option a described dataset has. On the unit axis, asked means the question's words fixed the price basis, as \"in current dollars\" or \"in constant 2015 dollars\" do; a currency alone, as in \"in euros\", leaves the price basis open, so the unit is assumed, or held on a described dataset."
      },
      "concept": {
       "type": "string",
@@ -5783,13 +5796,63 @@
       "type": "boolean"
      },
      "reason": {
-      "type": "string"
+      "type": "string",
+      "description": "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family or pinned_variable. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
      },
      "params": {
       "type": "object",
-      "description": "The reason's parameters, such as why for provider_not_offered (constant_prices) or entry and cause for conflicts_with.",
+      "description": "The reason's parameters. On a rule axis: why for provider_not_offered (such as constant_prices), with slot where why is slot_not_served and pointer where why is composite_not_servable; source for source_excluded; dataset for basis_not_published and contributions_counted; destination for multilateral_destination; total, the group total, for option_not_covered and coverage_unknown on a donor or recipient option, with outside, the members it leaves out, for part_outside_whole; and entry and cause for conflicts_with. On a unit or source switch route 5 refuses, cause, which only route 4 sends: shape or family for edit_changes_shape, the identity rules' category for placement_error, and no_change, unit_not_clearable or party_totals_not_clearable for request_invalid. On the unit axis, unit states the option's unit.",
       "additionalProperties": {
        "type": "string"
+      },
+      "properties": {
+       "unit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "currency",
+         "prices",
+         "noun"
+        ],
+        "description": "The unit a unit-axis option serves, the active one included: the definition's unit member (currency, prices and, at constant prices, base_year) and the noun its label is built from, such as US dollars. The label is \"Current {noun}\" at current prices and \"Constant {base_year} {noun}\" at constant prices. Absent where the label is not built from them: a definition of the measure counted in another unit, labelled by that definition, and a served unit whose currency or price basis the part does not state, labelled by its own name.",
+        "properties": {
+         "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+         },
+         "prices": {
+          "enum": [
+           "current",
+           "constant"
+          ]
+         },
+         "base_year": {
+          "type": "integer"
+         },
+         "noun": {
+          "type": "string"
+         }
+        },
+        "if": {
+         "properties": {
+          "prices": {
+           "const": "constant"
+          }
+         }
+        },
+        "then": {
+         "required": [
+          "base_year"
+         ]
+        },
+        "else": {
+         "not": {
+          "required": [
+           "base_year"
+          ]
+         }
+        }
+       }
       }
      },
      "years": {
@@ -5940,7 +6003,7 @@
     "required": [
      "base"
     ],
-    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on, compiling the base's scope with every axis it does not name kept on the option the base has, with no model call. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid.",
+    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on with no model call. Every axis the options do not name keeps the option the base has, and is re-elected as a default is when that option conflicts with a switched one. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, with the cause option_not_applicable for options the base's definition cannot take together, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid. An unknown base, an unmapped ops_ id among them, answers 404 dataset_unknown. A derived base, or one whose definition the service does not read, answers 400 request_invalid at /base in every edit form, whole included.",
     "properties": {
      "base": {
       "$ref": "#/components/schemas/DatasetOrOldId"
@@ -6021,7 +6084,7 @@
     "required": [
      "axis"
     ],
-    "description": "The base's whole on one axis, the same figure with every other choice of the base kept. The provider axis widens to the option that counts every stream the base counts, and a flow side (donor, recipient) to its published total or its members summed. option names an option the axis offers as its whole or in its place, and its absence the whole the axis declares. A whole the base does not have answers 422 requested_option_unavailable or conflicting_requested_options with a cause, such as part_is_whole, whole_ambiguous, not_a_whole, part_outside_whole, option_not_covered, coverage_unknown, axis_absent or whole_moves_<axis>, and as alternatives an edit for each whole the base has in its place.",
+    "description": "The base's whole on one axis, the same figure with every other choice of the base kept. The provider axis widens to the option that counts every stream the base counts, and a flow side (donor, recipient) to its published total or its members summed. option names an option the axis offers as its whole or in its place, and its absence the whole the axis declares. A whole the base does not have answers 422 requested_option_unavailable or conflicting_requested_options with a cause, such as part_is_whole, whole_ambiguous, not_a_whole, part_outside_whole, option_not_covered, option_not_applicable, coverage_unknown, axis_absent or whole_moves_<axis>, and as alternatives an edit for each whole the base has in its place.",
     "properties": {
      "axis": {
       "type": "string",
@@ -6100,7 +6163,7 @@
     }
    },
    "AnswerRequest": {
-    "description": "A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base returns a one-part answer that describes that dataset, with no model call, no spend reservation, and metering as read-heavy instead of answer. A base with text answers 400 request_invalid at /text.",
+    "description": "A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base returns a one-part answer that describes that dataset, with no model call and no spend reservation, metered as read-heavy. A base with text answers 400 request_invalid at /text.",
     "oneOf": [
      {
       "type": "object",
@@ -8284,7 +8347,7 @@
      "inputs",
      "steps"
     ],
-    "description": "An unversioned derive request. The stored definition also carries identity_version.",
+    "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer.",
     "x-bounds": "Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.",
     "properties": {
      "inputs": {
@@ -8421,7 +8484,87 @@
      },
      "edit": {
       "$ref": "#/components/schemas/Edit",
-      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit."
+      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit. A base_year item's edit states constant prices in its currency at that base year."
+     },
+     "active": {
+      "type": "boolean",
+      "description": "On a base_year item, whether it is the base year of the unit in force, which the dataset's definition states as constant prices in this currency at that base year. A definition that states constant prices always states a base year, so a stated constant-price unit in this currency marks its base year active where role=base_year lists it. A constant-price unit the dataset serves natively, with no unit stated, marks none, and every other base_year item has active false. Absent on the items of every other role."
+     },
+     "roles": {
+      "type": "array",
+      "items": {
+       "enum": [
+        "provider",
+        "recipient",
+        "place"
+       ]
+      },
+      "description": "On a currency item, the roles whose one bound entity has this currency as its national currency. Absent when none has."
+     },
+     "current": {
+      "$ref": "#/components/schemas/ConversionPrices",
+      "description": "On a currency item, its conversion at current prices. Absent when no year converts."
+     },
+     "constant": {
+      "$ref": "#/components/schemas/ConversionPrices",
+      "description": "On a currency item, its conversion at constant prices, with base_years and base_year. Absent when no year or no base year converts."
+     }
+    }
+   },
+   "ConversionPrices": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "coverage",
+     "active"
+    ],
+    "description": "One price basis a currency converts the dataset at, on a currency item of route 7, whose id is the currency's ISO 4217 code and label its plural noun, such as euros.",
+    "properties": {
+     "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "from",
+       "to"
+      ],
+      "description": "The first and last years a request at this price basis shows, the longest run of consecutive years the dataset serves that the conversion tables convert.",
+      "properties": {
+       "from": {
+        "type": "integer"
+       },
+       "to": {
+        "type": "integer"
+       }
+      }
+     },
+     "base_years": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "from",
+       "to"
+      ],
+      "description": "At constant prices, the first and last base years a request converts at. role=base_year with this currency lists each.",
+      "properties": {
+       "from": {
+        "type": "integer"
+       },
+       "to": {
+        "type": "integer"
+       }
+      }
+     },
+     "base_year": {
+      "type": "integer",
+      "description": "At constant prices, the base year a request that names none completes to, within base_years, and the one edit states."
+     },
+     "edit": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "The edit that states this currency at this price basis (at constant prices, at base_year) as the dataset's unit, ready to post to route 5. Absent when route 5 refuses it, the unit the dataset already states included."
+     },
+     "active": {
+      "type": "boolean",
+      "description": "Whether this currency at this price basis is the unit in force, as route 4's active unit option states it. The currency and price basis are the ones the definition's unit states, a role's national currency read as the code the conversion gives that role, and where the definition states none, the unit facet's currency and the price basis the dataset serves. At most one price basis of one currency item is active. At constant prices role=base_year with this currency marks the stated base year active, which can differ from base_year."
      }
     }
    },

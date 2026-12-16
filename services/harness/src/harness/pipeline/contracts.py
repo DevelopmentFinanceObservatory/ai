@@ -13,13 +13,18 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
+from common.apis.held_back import HeldBack, reaches_left_out
 from common.mcp.refusal import RetryMode
+from common.reading.held_note import pertinent
 
 from harness.plan.search.alternatives import answered_part, settled_alternatives
 from harness.plan.search.answer import (
     entry_sentence,
     measure_alternatives,
     measure_label,
+    part_entity_roles,
+    part_open_entity_axes,
+    pin_block_held_back,
     served_years,
 )
 from harness.plan.search.envelope import warning_code
@@ -250,7 +255,9 @@ def _stated_part(block: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return entry if entry is not None and entry.get("status") is not None else None
 
 
-def reading_facts(block: Mapping[str, Any]) -> dict[str, Any]:
+def reading_facts(
+    block: Mapping[str, Any], *, definition: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """What a stored search reading holds of a `definite` part's spec block beyond its
     summary.
 
@@ -261,13 +268,24 @@ def reading_facts(block: Mapping[str, Any]) -> dict[str, Any]:
     (`harness.plan.search.scope_choices.PLANNER_AXES_BLOCK_KEY`). `entity_groups` are
     the named sets the part's places were asked for as, each holding only what a
     resubmit posts of it (`harness.plan.search.groups.block_wire_groups`), which a
-    later resubmit of the reading, such as a chip's, posts again. These are keys
-    `harness.cards.records.text.SearchReading.from_part` reads, and the orchestrator's
-    search result shows the model none of them.
+    later resubmit of the reading, such as a chip's, posts again.
+
+    For a block keeping a `/v2` part, `entity_roles` are the role columns its names bind
+    (`harness.plan.search.answer.part_entity_roles`) and `open_entity_axes` the axes it
+    leaves open, each by column with the members it counts there, read with
+    `definition`, the definition dfo-apis stores for its dataset, where given
+    (`harness.plan.search.answer.part_open_entity_axes`). `held_back` is each run of
+    partial or projected years its coverage states (`coverage.held_back_runs`) that its
+    served years reach and the definition's window bears on, served or left out, a
+    served run ending where the served years do (`_held_runs`), as JSON, and is left out
+    when there are none.
+
+    These are keys `harness.cards.records.text.SearchReading.from_part` reads, and the
+    orchestrator's search result shows the model none of them.
     """
     part = _stated_part(block)
     options = settled_alternatives(block)
-    return {
+    facts: dict[str, Any] = {
         "coverage_kind": text(mapping(part.get("coverage")).get("kind"))
         if part is not None
         else None,
@@ -277,6 +295,44 @@ def reading_facts(block: Mapping[str, Any]) -> dict[str, Any]:
         "planner_axes": sorted(planner_axes(block)),
         "entity_groups": [group.model_dump(mode="json") for group in block_wire_groups(block)],
     }
+    if part is None:
+        return facts
+    facts["entity_roles"] = list(part_entity_roles(part))
+    facts["open_entity_axes"] = [
+        {"column": axis.column, "members": axis.member_count}
+        for axis in part_open_entity_axes(part, definition)
+    ]
+    if runs := _held_runs(block, part, definition):
+        facts["held_back"] = [run.model_dump(mode="json") for run in runs]
+    return facts
+
+
+def _held_runs(
+    block: Mapping[str, Any], part: Mapping[str, Any], definition: Mapping[str, Any] | None
+) -> list[HeldBack]:
+    """The partial or projected runs `part`'s coverage states
+    (`harness.plan.search.answer.pin_block_held_back`) that its served years reach,
+    every served run and each left-out run starting at most a year after them
+    (`common.apis.held_back.reaches_left_out`), and that bear on the window
+    `definition` asks for (`common.reading.held_note.pertinent`); a served run ends
+    where the served years do."""
+    years = served_years(part)
+    last = years[1] if years is not None else None
+    window = mapping((definition or {}).get("window"))
+    asked = (
+        {"kind": "range", "start_year": window.get("from"), "end_year": window.get("to")}
+        if window.get("kind") == "range"
+        else None
+    )
+    runs = []
+    for run in pin_block_held_back(block):
+        if not (run.served or reaches_left_out(run.start_year, last_year=last)):
+            continue
+        if not pertinent(run, asked):
+            continue
+        cut = run.served and last is not None and run.start_year <= last < run.end_year
+        runs.append(run.model_copy(update={"end_year": last}) if cut else run)
+    return runs
 
 
 def chosen_part(block: Mapping[str, Any], *, variable: str | None) -> dict[str, Any]:

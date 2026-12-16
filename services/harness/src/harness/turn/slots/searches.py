@@ -59,7 +59,9 @@ def store_search(
     `ORCHESTRATOR_DEFINITIONS_KEY` and, for each dataset the conversation holds none
     for, `ORCHESTRATOR_CURRENCIES_KEY` (`hold_currencies`), by dataset id: the
     conversation's one copy of each dataset's currencies, which no block holds. Each part joins
-    `ORCHESTRATOR_SEARCHES_KEY` as a `SearchReading` from `origin`. `asked`
+    `ORCHESTRATOR_SEARCHES_KEY` as a `SearchReading` from `origin`, a `definite` part's
+    facts read with its dataset's definition from the digest where it holds one
+    (`harness.pipeline.contracts.reading_facts`). `asked`
     holds each part's asked flow parties by position, and `held_open` those it
     asked to hold open. Each is empty when no part's are known. A `definite`
     part whose prices are open over several years reads with `open_prices` (`harness.cards.units.prices.open_prices`), which tells the
@@ -100,7 +102,9 @@ def store_search(
         if part.get("spec_block") and part.get("spec_id"):
             blocks[part["spec_id"]] = part["spec_block"]
             own.add(part["spec_id"])
-            facts = reading_facts(part["spec_block"])
+            facts = reading_facts(
+                part["spec_block"], definition=(definitions or {}).get(part["spec_id"])
+            )
             if part["spec_id"] not in unit_settled(state) and (
                 prices := open_prices(
                     part["spec_block"], window=part.get("window"), currencies=currencies

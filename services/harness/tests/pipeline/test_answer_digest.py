@@ -8,9 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness.cards.records.text import SearchReading
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import NO_DATA_WARNING, UNSUPPORTED_WARNING, ResolverError
 from harness.plan.search.answer import ANSWER_ENTRY_KEY
+from harness.turn.slots.searches import store_search
 
 _FIXTURES = Path(__file__).parents[3] / "data-mcp/tests/fixtures-v2"
 
@@ -224,3 +226,48 @@ def test_a_definite_parts_window_is_its_definitions_completed_from_coverage(
     )
 
     assert digest["window"] == expected
+
+
+@pytest.mark.parametrize(
+    ("fixture", "open_roles", "expected"),
+    [
+        (
+            "rank--rank-gdp-every-country-2022--recording.searches_0",
+            ["place"],
+            [{"column": "observationAbout", "members": 210}],
+        ),
+        (
+            "rank--rank-donor-each-year-kenya--recording.searches_0",
+            ["provider"],
+            [{"column": "origin", "members": 143}],
+        ),
+        ("rank--rank-donor-each-year-kenya--recording.searches_0", [], []),
+        (
+            "rank--rank-donor-each-year-kenya--recording.searches_0",
+            None,
+            [{"column": "origin", "members": 143}],
+        ),
+    ],
+    ids=["every-place", "every-provider", "none-open", "unread"],
+)
+def test_a_stored_definite_reading_holds_the_axes_its_part_leaves_open(
+    fixture: str, open_roles: list[str] | None, expected: list[dict[str, Any]]
+) -> None:
+    """A recorded definite part, digested with its dataset's definition and stored,
+    reads as open each role the definition leaves open, by the column it fills, with
+    the members the part counts there; with no definition read, each role the part
+    counts members on that its names do not bind."""
+    answer = json.loads((_FIXTURES / f"{fixture}_envelope.json").read_text())
+    (part,) = answer["parts"]
+    dataset = part["dataset"]["id"]
+    definitions = (
+        None
+        if open_roles is None
+        else {dataset: {"identity_version": 2, "roles": {}, "open_roles": open_roles}}
+    )
+    state: dict[str, Any] = {}
+
+    store_search(state, answer_digest(answer, skill_descriptions={}, definitions=definitions))
+
+    (stored,) = (SearchReading.model_validate(row) for row in state["orchestrator:searches"])
+    assert [axis.model_dump() for axis in stored.open_axes] == expected

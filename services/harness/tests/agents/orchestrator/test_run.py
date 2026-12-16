@@ -58,8 +58,9 @@ from testkit.harness.scripted_genai import (
     text_part,
     thought_part,
 )
+from testkit.harness.scripted_tools import CannedSearch, definite_envelope
 
-from ...support.agents.pai_runs import TODAY, CannedSearch, definite_envelope
+from ...support.agents.pai_runs import TODAY
 
 _STALL = object()
 _SEARCH = call_part("search", {"parts": [{"variable": "life expectancy"}]})
@@ -108,13 +109,10 @@ def _streams(scripted: ScriptedGenai, *scripts: list[Any]) -> list[Any]:
 
 
 class _Searches(CannedSearch):
+    """Two definite answers for life expectancy in Kenya; `calls` records each search."""
+
     def __init__(self) -> None:
         super().__init__(definite_envelope(), definite_envelope())
-        self.calls = 0
-
-    async def __call__(self, **kwargs: Any) -> dict[str, Any]:
-        self.calls += 1
-        return await super().__call__(**kwargs)
 
 
 async def _run(
@@ -184,7 +182,7 @@ async def test_a_cut_after_a_function_call_streamed_runs_no_tool() -> None:
     events, _ = await _run(scripted, budget=_budget(model_time_s=0.1), searches=searches)
 
     sentence = refusal_sentence({"code": StopCode.TURN_MODEL_TIME_SPENT})
-    assert searches.calls == 0
+    assert searches.calls == []
     assert _texts(events) == [sentence]
     assert not any(isinstance(event, ToolsAnswered) for event in events)
     assert events[-1] == Answered(text=sentence)
@@ -804,7 +802,10 @@ class _DrawingSearches(_Searches):
         self.drawn = drawn
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
-        self.drawn[f"card-{self.calls}"] = {"component_id": f"cmp_{self.calls}", "revision": 1}
+        self.drawn[f"card-{len(self.calls)}"] = {
+            "component_id": f"cmp_{len(self.calls)}",
+            "revision": 1,
+        }
         return await super().__call__(**kwargs)
 
 

@@ -279,6 +279,36 @@ def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
     }
 
 
+def part_entity_roles(part: Mapping[str, object]) -> tuple[str, ...]:
+    """The role columns `part`, a definite `/v2` part, binds parties or places on
+    (`origin`, `destination`, `observationAbout`), sorted."""
+    return tuple(sorted({entity["role"] for entity in _entities(part)}))
+
+
+def part_open_entity_axes(
+    part: Mapping[str, object], definition: Mapping[str, Any] | None
+) -> tuple[OpenEntityAxis, ...]:
+    """The entity axes `part`, a definite `/v2` part, leaves open, sorted by column,
+    each with the members the part's `entity_axes` count on it (`None` where they count
+    none). Read with `definition`, its dataset's stored definition, they are the roles
+    the definition asks for member by member, as `source_of_answer` reads them; with no
+    definition read, the roles the part's `entity_axes` count. A column the part's names
+    bind (`part_entity_roles`) is not open."""
+    bound = set(part_entity_roles(part))
+    if definition is not None:
+        return _open_entity_axes(part, definition, bound=bound)
+    counts: dict[str, int | None] = {}
+    for axis in sequence(part.get("entity_axes")):
+        column = _ROLE_COLUMNS.get(str(axis.get("role")))
+        if column is not None and column not in bound:
+            members = axis.get("members")
+            counts[column] = members if whole(members) else None
+    return tuple(
+        OpenEntityAxis(column=column, member_count=count)
+        for column, count in sorted(counts.items())
+    )
+
+
 def _open_entity_axes(
     part: Mapping[str, object], definition: Mapping[str, Any], *, bound: Collection[str]
 ) -> tuple[OpenEntityAxis, ...]:

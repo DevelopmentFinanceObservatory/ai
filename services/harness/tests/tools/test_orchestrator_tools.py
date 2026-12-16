@@ -1207,12 +1207,6 @@ async def test_search_stores_a_reading_for_every_part_and_warnings_for_every_spe
     assert set(ctx.state["orchestrator:specs"]) == {ROLE_OPEN_ID, SPEC_LIFE}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="reading_facts drops a part's entity roles and open axes: "
-    "harness.pipeline.contracts.reading_facts reads neither off the /v2 part's names and "
-    "entity_axes, so SearchReading.roles and open_axes stay empty",
-)
 async def test_search_stores_the_roles_a_part_binds_and_the_axes_it_leaves_open():
     """Education aid to Kenya, every donor open: the reading holds the recipient side
     bound and the donor side open with its 55 members, which a loose match's note reads

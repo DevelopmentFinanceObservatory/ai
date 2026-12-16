@@ -644,11 +644,6 @@ def test_reading_reads_the_structured_fields_a_part_adds() -> None:
     assert lines[-1] == "   fetch refused: frame_too_large"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="reading_facts drops held_back: harness.pipeline.contracts.reading_facts no longer "
-    "reads the /v2 part's coverage.held_back_runs into the stored reading",
-)
 def test_a_reading_keeps_and_renders_the_years_its_read_held_back() -> None:
     """The held-back runs on a block's coverage reach the stored reading and its
     rendering, so a later turn's model sees projections exist, and whether the

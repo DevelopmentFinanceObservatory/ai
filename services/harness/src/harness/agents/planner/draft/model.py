@@ -330,9 +330,10 @@ class Reading:
     # breakdown, by label: possibly not every sector, since a block may cut the list.
     sector: bool = False
     sectors: tuple[str, ...] = ()
-    # The source the spec block states (`harness.plan.search.envelope.readable_source`), which
-    # resolves a read's party names to graph refs, and the party word of each of its
-    # role columns.
+    # The source the spec block states, read with the definition on record for its
+    # dataset (`harness.plan.search.envelope.readable_source`), which resolves a read's
+    # party names to graph refs and states the entity axes it leaves open, and the party
+    # word of each of its role columns.
     source: SelectedSource | None = None
     words: Mapping[str, str] = field(default_factory=dict)
 
@@ -580,7 +581,8 @@ def _reading(
     """What lowering reads of `reading`, its spec block and `definition`, the
     definition on record for its dataset
     (`harness.turn.slots.units.definitions_on_record`): the window the definition asks
-    for, the parties and sets the source the block keeps binds, the unit the part is
+    for, the parties and sets the source the block keeps binds, read with the
+    definition so it states the entity axes the part leaves open, the unit the part is
     served in (`harness.plan.search.part_reads.served_unit_facts`), and the party
     words the definition's slots call for (`_party_words`). A `/v2` part states no
     open CRS purpose and no sector options, so a reading leaves `sector` and `sectors`
@@ -591,7 +593,7 @@ def _reading(
     asked = (definition or {}).get("window")
     asked = asked if isinstance(asked, Mapping) else {}
     words = _party_words(definition)
-    source = readable_source(block)
+    source = readable_source(block, definition=definition)
     return Reading(
         spec_id=str(reading.spec_id),
         text=reading.text,

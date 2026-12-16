@@ -31,8 +31,8 @@ For each conversation:
    read).
 4. Compute each spec_id's old keys (`old_keys`) from the conversation before the
    conversion, and its new key (`new_key`) from it after: a version 1 dataset's
-   old keys, and the key its block gave with the imported definition, move to the
-   new key of the dataset it converted to. An old key held in a decision map that
+   old keys, and the key its block gave with the imported definition
+   (`imported_part_key`), move to the new key of the dataset it converted to. An old key held in a decision map that
    maps to two outcomes (two new keys, or a new key and none) is a `collision`:
    the conversation stays as it is.
 5. Rewrite the keys of each decision map. A key with one new key moves to it.
@@ -83,7 +83,6 @@ convert.
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import hashlib
 import importlib
 import json
@@ -114,6 +113,7 @@ from harness.pipeline.evidence.units import (
     read_unit_currency,
     read_unit_dcid,
 )
+from harness.pipeline.prices import identity_measure_key
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import source_of_answer
 from harness.plan.search.groups import ANSWER_ENTRY_KEY
@@ -229,6 +229,29 @@ def old_part_key(
     if key is None:
         return spec_id
     return _PART_PREFIX + hashlib.sha256(key.encode()).hexdigest()[:32]
+
+
+def imported_part_key(*, block: Mapping[str, Any], definition: Mapping[str, Any]) -> str | None:
+    """The part key a decision on a version 1 dataset was written under while the
+    harness read it through its import: what `definition`, the identity version 2
+    definition dfo-apis imports it to, measures, with the currency the source `block`,
+    the dataset's version 1 block, states (`identity_measure_key`). `None` when
+    `definition` states no measure."""
+    key = identity_measure_key(definition, version_1.readable_source(block))
+    if key is None:
+        return None
+    return _PART_PREFIX + hashlib.sha256(key.encode()).hexdigest()[:32]
+
+
+def imported_keys(recorded: Recorded, definition: Mapping[str, Any]) -> list[str]:
+    """`imported_part_key` of each version 1 block of `recorded` read with
+    `definition`, once each."""
+    keys = (
+        imported_part_key(block=block, definition=definition)
+        for block in recorded.blocks
+        if answered_part(block) is None
+    )
+    return [key for key in dict.fromkeys(keys) if key is not None]
 
 
 def old_keys(recorded: Recorded) -> list[str]:
@@ -402,8 +425,8 @@ def key_map(
     """The key map of `on_record`, what a conversation holds after `conversion`.
 
     Each version 1 dataset `conversion` converted keeps, as old keys, those its
-    records `before` the conversion give (`old_keys`) and the key its block gives
-    with the definition of the dataset it became, the key a decision written while
+    records `before` the conversion give (`old_keys`) and the key its blocks give
+    with the definition of the dataset it became (`imported_keys`), the key a decision written while
     it was imported at read was stored under; each moves to that dataset's new key.
     Each one refused keeps its old keys, with no new key."""
     outcomes: dict[str, set[str | None]] = defaultdict(set)
@@ -425,12 +448,10 @@ def key_map(
         if recorded is None or converted is None:
             continue
         new = new_key(new_id, converted)
-        definitions = [one for one in converted.definitions if _is_v2_definition(one)]
-        imported = dataclasses.replace(
-            recorded, definitions=(*recorded.definitions, *definitions[:1])
-        )
-        for old in (*old_keys(recorded), new_key(old_id, imported)):
-            if old is not None and old != new:
+        definition = next((one for one in converted.definitions if _is_v2_definition(one)), None)
+        imported = imported_keys(recorded, definition) if definition is not None else []
+        for old in (*old_keys(recorded), *imported):
+            if old != new:
                 outcomes[old].add(new)
     for old_id in refused:
         if (recorded := held.get(old_id)) is not None:

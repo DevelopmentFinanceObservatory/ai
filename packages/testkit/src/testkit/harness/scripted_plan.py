@@ -20,7 +20,8 @@ table exists to hold against the real servers.
 
 from __future__ import annotations
 
-from typing import Any
+import copy
+from typing import Any, Final
 
 import pyarrow as pa
 from data_mcp.frames.series_statistics import series_statistics_table
@@ -117,6 +118,29 @@ _SCRIPTED_CAPABILITIES: tuple[ToolCapability, ...] = tuple(
 )
 
 
+# The identity version 2 definition the scripted dataset is: dfo-apis' recorded import
+# of WDI life expectancy at birth (`spec_061d2667f65bcde9c4d7aabd9b8475f7` in
+# `services/data-mcp/tests/fixtures-v2/imports.json`), stated for Kenya over the years
+# the scripted series covers. The approved source and the manifest a retrieval of it
+# answers both state it, so a scripted run finds no drift between them.
+SCRIPTED_DEFINITION: Final[dict[str, Any]] = {
+    "family": "@Person|lifeExpectancy|measuredValue||",
+    "identity_version": 2,
+    "roles": {"place": ["country/KEN"]},
+    "shape": {
+        "measure": "lifeExpectancy",
+        "population_type": "Person",
+        "slots": {
+            "age": {"absent": True},
+            "gender": {"absent": True},
+            "residentStatus": {"absent": True},
+        },
+        "stat_type": "measuredValue",
+    },
+    "window": {"from": 1960, "kind": "range", "to": 2023},
+}
+
+
 def _scripted_source(spec_id: str) -> SelectedSource:
     """The discovered source `scripted_plan` compiles its retrieval against."""
     return SelectedSource(
@@ -127,7 +151,7 @@ def _scripted_source(spec_id: str) -> SelectedSource:
         served_count=1,
         entities=(ResolvedEntity(role="country", ref="country/KEN", label="Kenya"),),
         coverage_window=Period(start=1960, end=2023),
-        identity={"stat_var": "LifeExpectancy_Person"},
+        identity=copy.deepcopy(SCRIPTED_DEFINITION),
     )
 
 
@@ -162,7 +186,7 @@ def scripted_manifest(spec_id: str) -> dict[str, Any]:
         "definition": {
             "schema_version": 1,
             "spec_id": spec_id,
-            "identity": {"stat_var": "LifeExpectancy_Person"},
+            "identity": copy.deepcopy(SCRIPTED_DEFINITION),
         },
         "content_version": _MANIFEST_CONTENT_VERSION,
         "coverage": {"rows": 64, "dimensions": []},

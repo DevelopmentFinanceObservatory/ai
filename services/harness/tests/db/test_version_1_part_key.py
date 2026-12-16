@@ -2,14 +2,15 @@
 
 `harness.cards.units.price_decisions.part_key` keys a decision on prices by what a part's
 identity version 2 definition measures. A version 1 block keys only through the definition
-dfo-apis' route 5 imports its identity to (`part_key_of_record`), here dfo-apis' recorded
-answer (`testkit.harness.data_mcp_definitions.recorded_import_definition`), with its source
-read as the conversion reads a version 1 block (`harness.db.version_1.source`). Over every
-spec block the recorded fixtures hold that dfo-apis imports, the block, the source read
-from it, the imported definition over other years and in constant prices of its own
-currency, and each reading Search offers of it in another unit, read through its own
-import, all key the same. A block dfo-apis refuses to import, or one read with no import,
-keys as its spec_id.
+dfo-apis' route 5 imports its identity to, here dfo-apis' recorded answer
+(`testkit.harness.data_mcp_definitions.recorded_import_definition`), with its source read
+as the conversion reads a version 1 block (`harness.db.version_1.source`): the key
+`harness.db.price_key_rewrite.imported_part_key` gives, which stored decisions on it hold.
+Over every spec block the recorded fixtures hold that dfo-apis imports, that key, the
+imported definition read with the block's source over other years and in constant prices
+of its own currency, and each reading Search offers of it in another unit, read through
+its own import, all key the same. A block dfo-apis refuses to import, or one read with no
+import, keys as its spec_id.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import pytest
 from harness.cards.units.offer import ref_unit
 from harness.cards.units.price_decisions import part_key, part_key_of_record
 from harness.db import version_1
-from harness.db.price_key_rewrite import Recorded
+from harness.db.price_key_rewrite import Recorded, imported_part_key
 from harness.pipeline.prices import source_unit
 from harness.plan.search.answer import spec_block_view
 from testkit.harness.data_mcp_definitions import described_part, recorded_import_definition
@@ -94,12 +95,15 @@ def _readings(block: Mapping[str, Any], imported: Mapping[str, Any]) -> Iterator
     source = version_1.source(block)
     yield "source", part_key(spec_id, source=source, definition_of={spec_id: imported}.get)
     window = {**imported, "window": _WINDOW}
-    yield "window", part_key(spec_id, block=block, definition_of={spec_id: window}.get)
+    yield "window", part_key(spec_id, source=source, definition_of={spec_id: window}.get)
     currency = source_unit(source).currency
     if currency is not None:
         unit = {"currency": currency, "prices": "constant", "base_year": 2022}
         series = {**imported, "unit": unit}
-        yield "unit-request", part_key(spec_id, block=block, definition_of={spec_id: series}.get)
+        yield (
+            "unit-request",
+            part_key(spec_id, source=source, definition_of={spec_id: series}.get),
+        )
     for sibling, definition in _priced_siblings(block).items():
         offered = recorded_import_definition(definition["identity"])
         assert offered is not None, f"dfo-apis imports no reading {sibling} of {spec_id}"
@@ -107,7 +111,7 @@ def _readings(block: Mapping[str, Any], imported: Mapping[str, Any]) -> Iterator
             f"sibling {sibling}",
             part_key(
                 sibling,
-                block=_as(block, definition["identity"]),
+                source=version_1.source(_as(block, definition["identity"])),
                 definition_of={sibling: offered}.get,
             ),
         )
@@ -127,7 +131,7 @@ def test_the_recordings_hold_the_blocks_read() -> None:
 @pytest.mark.parametrize("spec_id", list(_IMPORTED))
 def test_every_reading_of_a_part_keys_as_the_part(spec_id: str) -> None:
     block, imported = _BLOCKS[spec_id], _IMPORTED[spec_id]
-    key = part_key_of_record(spec_id, Recorded(spec_id, blocks=(block,), definitions=(imported,)))
+    key = imported_part_key(block=block, definition=imported)
     assert key is not None and key.startswith("part_")
 
     assert {name: reading for name, reading in _readings(block, imported) if reading != key} == {}
@@ -179,9 +183,8 @@ def test_a_v1_identity_and_a_v2_copy_of_its_import_key_as_one_part() -> None:
     window_copy = {**imported, "window": {"kind": "range", "from": 2010, "to": 2023}}
     gross = copy.deepcopy(window_copy)
     gross["shape"]["slots"]["nettingBasis"] = "Gross"
-    spec_id = block["spec_id"]
 
-    key = part_key_of_record(spec_id, Recorded(spec_id, blocks=(block,), definitions=(imported,)))
+    key = imported_part_key(block=block, definition=imported)
 
     assert key is not None and key.startswith("part_")
     assert part_key(copied, block=_v2_view(copied), definition_of={copied: window_copy}.get) == key

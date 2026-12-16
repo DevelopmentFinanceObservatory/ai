@@ -237,12 +237,15 @@ def source_from_spec_block(
     return source.model_copy(update=update)
 
 
-def readable_source(block: Mapping[str, object]) -> SelectedSource | None:
-    """The source `block` states (`source_from_spec_block`), `None` with a warning
-    logged where it is not usable as one, for a caller that names or labels by the
-    source and falls back to other words without it."""
+def readable_source(
+    block: Mapping[str, object], *, definition: Mapping[str, Any] | None = None
+) -> SelectedSource | None:
+    """The source `block` states, read with `definition`, the definition dfo-apis
+    stores for its dataset, where given (`source_from_spec_block`); `None` with a
+    warning logged where it is not usable as one, for a caller that names or labels by
+    the source and falls back to other words without it."""
     try:
-        return source_from_spec_block(block)
+        return source_from_spec_block(block, definition=definition)
     except ValueError as exc:
         logger.warning("spec block %s is not readable as a source: %s", block.get("spec_id"), exc)
         return None
