@@ -38,6 +38,7 @@ from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.turn.conversation.approval import ApprovalDecision
 from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
 from harness.turn.conversation.state import ConversationState, tool_error_response
+from harness.turn.conversation.store.convert import HistoryOnlyError, canonical_id
 from harness.turn.slots.asks import CarriedRef, TurnInput
 from harness.turn.slots.keys import (
     APPLY_CHOICE_SLOT,
@@ -501,6 +502,53 @@ def change_request_line(move: UnitMove | ChangeMove) -> str:
         return f"Change {move.title} to {move.words}."
     words = unit_words(move.unit, move.offer)
     return f"Change {move.title} to {words[:1].lower()}{words[1:]}."
+
+
+def canonical_request(
+    conversation: ConversationState, body: TurnRequest
+) -> TurnRequest | JSONResponse:
+    """`body` with each dataset id its chip, unit change or card change names as the
+    dataset `conversation` holds under it (`canonical_id`): a version 1 id its records
+    were converted from names the `/v2` dataset they hold. An id naming a dataset the
+    conversation holds as history only is refused 422 `dataset_history_only`, at the
+    member's pointer: the client searches again."""
+    updates: dict[str, Any] = {}
+    try:
+        if (pick := body.apply_choice) is not None:
+            spec_id = canonical_id(conversation, pick.spec_id)
+            head, sep, axis = pick.choice_id.partition(":")
+            updates["apply_choice"] = pick.model_copy(
+                update={
+                    "spec_id": spec_id,
+                    "choice_id": f"{canonical_id(conversation, head)}{sep}{axis}",
+                    "option_id": canonical_id(conversation, pick.option_id),
+                }
+            )
+        if (unit := body.apply_unit) is not None:
+            updates["apply_unit"] = unit.model_copy(
+                update={"spec_id": canonical_id(conversation, unit.spec_id)}
+            )
+        if (change := body.apply_change) is not None:
+            updates["apply_change"] = change.model_copy(
+                update={"spec_id": canonical_id(conversation, change.spec_id)}
+            )
+    except HistoryOnlyError as exc:
+        member = next(
+            name
+            for name in ("apply_choice", "apply_unit", "apply_change")
+            if getattr(body, name) is not None
+        )
+        return tool_error_response(
+            ToolError(
+                error=ErrorCode.CONSTRAINT_VIOLATION,
+                retry=RetryMode.DO_NOT_RETRY,
+                constraint_id=exc.code,
+                detail="That data is no longer available here. Search for it again.",
+                pointer=f"/{member}",
+            ),
+            status_code=422,
+        )
+    return body.model_copy(update=updates) if updates else body
 
 
 def turn_refusal_or_chip(

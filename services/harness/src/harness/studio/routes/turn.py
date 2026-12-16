@@ -24,6 +24,7 @@ from harness.pipeline.surface.context import (
 )
 from harness.settings import Settings
 from harness.studio.answers import (
+    canonical_request,
     card_move,
     change_request_line,
     turn_opening,
@@ -165,6 +166,12 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                     )
                 conversation = await studio.store.load(principal, body.conversation_id)
                 assert conversation is not None
+            # Every dataset id the request names enters through `canonical_request`.
+            canonical = canonical_request(conversation, body)
+            if isinstance(canonical, JSONResponse):
+                hold.release()
+                return canonical
+            body = canonical
             # Checked again on the conversation reloaded under the claim
             # below, which is what the turn begins on.
             checked = turn_refusal_or_chip(conversation, body)

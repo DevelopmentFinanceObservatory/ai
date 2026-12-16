@@ -391,6 +391,15 @@ class ConversationState:
     # turn that assigned it, the first to begin under `split`. None until
     # then. A forced `STUDIO_HISTORY` leaves it as it is (`fix_history`).
     history_assignment: dict[str, Any] | None = None
+    # Each version 1 dataset the conversation's records held, by its id, to the
+    # `/v2` dataset its conversion replaced it with
+    # (`harness.turn.conversation.store.convert.converted`). Read only where an id enters
+    # from outside the harness's state (`harness.turn.conversation.store.convert.canonical_id`).
+    aliases: dict[str, str] = field(default_factory=dict)
+    # Whether the conversation's records hold `/v2` datasets only: set by its
+    # conversion, and on a conversation this release creates, which holds none
+    # other. `StudioStore.load` converts a conversation stored without it.
+    converted: bool = True
     # The open turn's record-in-progress, replaced by `begin_turn`.
     turn: TurnDraft = field(default_factory=TurnDraft)
 

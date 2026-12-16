@@ -19,7 +19,15 @@ from typing import Any, Final
 
 import pytest
 from harness.db import plan_rewrite, price_key_rewrite
-from harness.db.price_key_rewrite import Mode, Recorded, old_part_key
+from harness.db.price_key_rewrite import (
+    Conversion,
+    ConversionOutcome,
+    Mode,
+    Recorded,
+    StoredValues,
+    old_part_key,
+    wired_convert,
+)
 from harness.plan.search.answer import spec_block_view
 from harness.turn.conversation.store.serialize import KEY_TURN_PRICE_DECISIONS
 from harness.turn.slots.keys import ORCHESTRATOR_PRICE_DECISIONS_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
@@ -27,7 +35,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import (
     SearchStub,
-    recorded_import_definition,
+    StubDataset,
+    problem,
+    recorded_import,
     serving_apis,
 )
 
@@ -210,10 +220,21 @@ async def _snapshot(engine: AsyncEngine) -> dict[str, list[Any]]:
         }
 
 
+async def _stamped(values: StoredValues) -> Conversion:
+    """A conversation stamped already: the key rewrite alone."""
+    return Conversion(ConversionOutcome.STAMPED, values)
+
+
 async def _run(engine: AsyncEngine, mode: Mode, **kw: Any) -> tuple[int, _Json, list[_Json]]:
     out = io.StringIO()
     status = await price_key_rewrite.run(
-        engine, mode=mode, new_key=kw.pop("new_key", _new), time_sql=StoreClock.SQL, out=out, **kw
+        engine,
+        mode=mode,
+        new_key=kw.pop("new_key", _new),
+        convert=kw.pop("convert", _stamped),
+        time_sql=StoreClock.SQL,
+        out=out,
+        **kw,
     )
     lines = [json.loads(line) for line in out.getvalue().splitlines()]
     assert lines[0]["event"] == "price_key_rewrite_start"
@@ -361,33 +382,101 @@ async def test_a_key_whose_spec_id_has_no_new_key_stays(
     assert (await _decisions(pg_engine))[0] == {_OLD_V1: _DEFAULT, _new_of(_V2): _USER}
 
 
-@pytest.mark.parametrize("served", [True, False], ids=["imported", "no-client"])
-async def test_the_harness_key_reads_a_version_1_dataset_through_its_import(
-    pg_engine: AsyncEngine, clock: StoreClock, served: bool
+async def test_a_conversion_moves_a_version_1_decision_to_its_v2_part_key(
+    pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    """The harness's own key (`NEW_KEY_FUNCTION`) keys the version 1 block by the
-    definition dfo-apis' route 5 imports its identity to, asked once; with no dfo-apis
-    client the block has no new key and its decisions stay."""
-    await _seed(pg_engine, "conv-import")
+    """The version 1 block converts to the part of the dataset dfo-apis imports it to,
+    and the decision stored under its old key moves, in the same transaction, to the key
+    the harness gives a fresh `/v2` part of that dataset; a second run changes nothing."""
+    pk = await _seed(pg_engine, "conv-convert")
     new_key = price_key_rewrite.wired_new_key()
     search = SearchStub()
-    imported = recorded_import_definition(_DAC2A["definition"]["identity"])
-    assert imported is not None
-    v1_key = new_key(_V1, Recorded(_V1, blocks=(_DAC2A,), definitions=(imported,)))
-    v2_key = new_key(_V2, Recorded(_V2, blocks=(_v2_view(_V2),), definitions=(_V2_DEFINITION,)))
-    assert v1_key is not None and v2_key is not None
+    imported = recorded_import(_DAC2A["definition"]["identity"])
+    assert isinstance(imported, StubDataset)
+    part = dict(imported.part)
+    fresh = new_key(
+        imported.id,
+        Recorded(
+            imported.id,
+            blocks=(spec_block_view(part, part=part),),
+            definitions=(dict(imported.definition),),
+        ),
+    )
+    assert fresh is not None
 
-    async with serving_apis(search) if served else contextlib.nullcontext():
-        status, _, (line,) = await _run(pg_engine, Mode.APPLY, new_key=new_key)
+    async with serving_apis(search):
+        status, summary, (line,) = await _run(
+            pg_engine, Mode.APPLY, new_key=new_key, convert=wired_convert()
+        )
 
     assert status == 0
-    if served:
-        assert search.imported == [_V1]
-        assert line["moved"] == {_OLD_V1: v1_key, _OLD_V2: v2_key}
-        assert "no_new_key" not in line
-    else:
-        assert line["moved"] == {_OLD_V2: v2_key}
-        assert line["no_new_key"] == [_OLD_V1]
+    assert line["outcome"] == "rewritten"
+    assert line["aliases"] == {_V1: imported.id}, line
+    assert line["moved"].get(_OLD_V1) == fresh, line
+    assert summary["converted"] == 1
+    async with pg_engine.connect() as conn:
+        record = (await conn.execute(text("SELECT record FROM conversation_turns"))).scalar_one()
+        state = (
+            await conn.execute(
+                text("SELECT turn_state FROM conversations WHERE id = :pk"), {"pk": pk}
+            )
+        ).scalar_one()
+        images = (
+            (
+                await conn.execute(
+                    text(
+                        f"SELECT row::text FROM {plan_rewrite.BACKUP_TABLE} "
+                        "WHERE table_name = 'conversation_turns'"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert record["price_decisions"] == {fresh: _DEFAULT, _UNMAPPED: _DEFAULT}
+    assert set(record["specs"]) == {imported.id}
+    assert state["aliases"] == {_V1: imported.id}
+    assert state["v2_converted"] is True
+    assert state["turn_price_decisions"][fresh] == _DEFAULT
+    assert json.loads(images[0])["record"]["specs"][_V1] == _DAC2A
+
+    before = await _snapshot(pg_engine)
+    async with serving_apis(search):
+        status, summary, lines = await _run(
+            pg_engine, Mode.APPLY, new_key=new_key, convert=wired_convert()
+        )
+    assert status == 0
+    assert summary["rewritten"] == 0
+    assert all(line["outcome"] == "unchanged" for line in lines)
+    assert await _snapshot(pg_engine) == before
+    assert search.imported == [_V1]
+
+
+@pytest.mark.parametrize("refusal", ["no-client", "refused-describe"])
+async def test_a_transient_conversion_leaves_the_conversation_as_stored(
+    pg_engine: AsyncEngine, clock: StoreClock, refusal: str
+) -> None:
+    pk = await _seed(pg_engine, "conv-transient")
+    before = await _snapshot(pg_engine)
+    imported = recorded_import(_DAC2A["definition"]["identity"])
+    assert isinstance(imported, StubDataset)
+    search = SearchStub(
+        refuse={imported.id: problem(503, "upstream_unavailable", "retry", "later")}
+    )
+
+    async with serving_apis(search) if refusal != "no-client" else contextlib.nullcontext():
+        status, summary, (line,) = await _run(
+            pg_engine,
+            Mode.APPLY,
+            new_key=price_key_rewrite.wired_new_key(),
+            convert=wired_convert(),
+        )
+
+    assert status == 3
+    assert line["outcome"] == "transient"
+    assert summary["left"] == {"transient": [pk]}
+    assert summary["transient"] == 1
+    assert await _snapshot(pg_engine) == before
 
 
 def test_the_command_line_refuses_without_a_database(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -400,6 +489,7 @@ def test_the_maps_are_where_the_live_writers_store_decisions() -> None:
     assert price_key_rewrite._MAPS == {
         "conversations": ((KEY_TURN_PRICE_DECISIONS,),),
         "conversation_turns": (("price_decisions",),),
+        "conversation_components": (),
         "turn_cursors": (
             (ORCHESTRATOR_PRICE_DECISIONS_KEY,),
             (ORCHESTRATOR_PRIOR_LEDGER_KEY, "price_decisions"),
