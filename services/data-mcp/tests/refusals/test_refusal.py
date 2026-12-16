@@ -2078,6 +2078,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "provenance_unavailable": ("export_data", {"spec_id": _SPEC}),
     "licence_not_redistributable": ("export_data", {"detail": "the upstream detail"}),
+    "derived_dataset_unavailable": ("get_data", {"asks": ["scope", "stat_vars"]}),
     "rendering_not_recorded": (
         "export_data",
         {"spec_id": _SPEC, "content_version": "cv_1", "options": ["currency"]},

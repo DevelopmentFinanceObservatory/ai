@@ -51,6 +51,8 @@ A refusal keeps its own structured content, the teaching payload `code`, `retry_
 
 The `get_data` tool retrieves the dataset behind a specified definition identifier. It applies optional scope overrides, requests dataset minting from the upstream platform, fetches the resulting parquet artifact, materialises a frame into the shared store, and returns a frame reference for analysis tools.
 
+A foreground call that asks for the dataset as stored reads its latest version through dfo-apis' `/v2` version routes (`data_mcp.get_data.version_path`). A call that sets a `scope` member, `stat_vars` `"sum"`, a `breakdown` or `without_party_totals` asks for a derived dataset, which those routes do not build and dfo-apis' v1 mint door refuses for a `/v2` dataset id. It refuses `derived_dataset_unavailable` (`do_not_retry`) before any request, with the arguments that asked in `fix.asks`. The message points to reading the stored dataset with the `spec_id` alone, or to a dataset that holds what was asked, found by `search` or edited with `resolve_definition`. A background call from the harness (`data_mcp.get_data.admission`) for the dataset as stored posts its mint to the v1 mint door. The parameters below describe the mint request each argument builds.
+
 #### Parameters
 
 - `spec_id`: String matching the pattern `^spec_[0-9a-f]{32}$`.

@@ -38,6 +38,7 @@ class ToolErrorCode(StrEnum):
     LICENCE_NOT_REDISTRIBUTABLE = "licence_not_redistributable"
     FRAME_UNAVAILABLE = "frame_unavailable"
     RENDERING_NOT_RECORDED = "rendering_not_recorded"
+    DERIVED_DATASET_UNAVAILABLE = "derived_dataset_unavailable"
 
 
 # Locked table: two upstream `retryable: false` codes land on different modes
@@ -75,6 +76,9 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     # then retries with the frame_ref that fetch returns.
     ToolErrorCode.FRAME_UNAVAILABLE: RetryMode.REFRESH_THEN_RETRY,
     ToolErrorCode.RENDERING_NOT_RECORDED: RetryMode.CORRECT_AND_RETRY,
+    # The same call refuses the same way; a different call (the stored dataset, or a
+    # dataset that holds what was asked) is the caller's to choose.
+    ToolErrorCode.DERIVED_DATASET_UNAVAILABLE: RetryMode.DO_NOT_RETRY,
 }
 if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
     # A plain `raise` rather than `assert` — `python -O` strips asserts, and

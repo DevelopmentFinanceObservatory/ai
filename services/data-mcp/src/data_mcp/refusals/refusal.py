@@ -2,7 +2,7 @@
 
 `ToolRefusal` is the stable code/retry-mode/fix/message contract a tool
 returns via `to_tool_result` instead of letting a raw `UpstreamError`
-propagate. Twenty-six codes span four retry modes (`RetryMode`), most with a
+propagate. Twenty-seven codes span four retry modes (`RetryMode`), most with a
 typed factory whose `fix` payload is the machine-readable detail a calling
 model needs to correct and retry, wait, refresh, or give up.
 
@@ -1181,6 +1181,25 @@ class ToolRefusal:
                 "options and pass that frame_ref."
             ),
             fix={"next_step": "get_data", "options": list(options)},
+        )
+
+    @classmethod
+    def derived_dataset_unavailable(cls, *, asks: Sequence[str]) -> Self:
+        """`get_data` reads a stored dataset as it stands, and the call `asks` for a
+        derived one: a changed `scope`, a sum (`stat_vars`), a `breakdown` or a cut of
+        party totals (`without_party_totals`), each named by its argument. No service
+        builds a derived dataset for this deployment yet, so the call makes no request."""
+        named = list(asks)
+        return cls(
+            code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
+            message=(
+                f"This call sets {', '.join(named)}, which needs a derived dataset, and "
+                "this deployment cannot build one yet. Call get_data with the spec_id "
+                "alone to read the dataset as stored, or first get a dataset that holds "
+                "what you want, by search or by editing this one with resolve_definition "
+                "where it is offered, and read that."
+            ),
+            fix={"asks": named},
         )
 
     @classmethod

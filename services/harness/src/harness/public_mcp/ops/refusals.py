@@ -262,6 +262,11 @@ _DATA_MESSAGES: dict[str, str | Row] = {
     "licence_not_redistributable": (
         "A licence behind this frame forbids redistribution, so no file is served."
     ),
+    "derived_dataset_unavailable": (
+        "{name} asked for a sum, a breakdown, a cut of totals or a changed scope, which "
+        "needs a derived dataset this deployment cannot build yet. Call get_data with the "
+        "spec_id alone to read the dataset as stored."
+    ),
 }
 
 _ANALYSIS_MESSAGES: dict[str, str | Row] = {

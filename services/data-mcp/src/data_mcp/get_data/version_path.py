@@ -1,6 +1,7 @@
 """`get_data` on a stored dataset through dfo-apis' `/v2` version routes.
 
-A call that asks for the dataset as it stands (`serves`) reads the latest version in two API calls when it is stored: the
+A call that asks for the dataset as it stands, one `derived_asks` finds nothing in,
+reads the latest version in two API calls when it is stored: the
 version request (`POST /v2/datasets/{id}/versions`, route 8) answers the version's
 facts, which link its Parquet file, and the rows route
 (`GET /v2/datasets/{id}/versions/{cv}/data?format=parquet`, route 11) answers 302 to a
@@ -134,27 +135,30 @@ class _Refused(Exception):  # noqa: N818 -- carries a refusal, not an error of t
         self.refusal = refusal
 
 
-def serves(
+def derived_asks(
     *,
     scope: GetDataScope | None,
     stat_vars: str,
     breakdown: Breakdown | None,
     without_party_totals: bool,
-    background: bool,
-) -> bool:
-    """Whether a `get_data` call asks for the stored dataset as it stands, the one
-    request the `/v2` version routes answer: no scope, or one that sets no member, one
-    series per StatVar, no breakdown, no party-total cut, and a foreground call. The
-    places' types, which the version's CSV file holds, are read on this path too. Every
-    other call mints through `/api/datasets`. A member set to `{}`, such as `entities`
-    clearing the definition's entities, is set."""
-    return (
-        (scope is None or all(getattr(scope, name) is None for name in GetDataScope.model_fields))
-        and stat_vars == "separate"
-        and breakdown is None
-        and not without_party_totals
-        and not background
-    )
+) -> list[str]:
+    """The arguments of a `get_data` call that ask for a derived dataset, in argument
+    order: a `scope` that sets a member, `stat_vars` other than one series per StatVar,
+    a `breakdown`, and a party-total cut. Empty for a call that asks for the stored
+    dataset as it stands, the one request the `/v2` version routes answer. A member set
+    to `{}`, such as `entities` clearing the definition's entities, is set."""
+    asks: list[str] = []
+    if scope is not None and any(
+        getattr(scope, name) is not None for name in GetDataScope.model_fields
+    ):
+        asks.append("scope")
+    if stat_vars != "separate":
+        asks.append("stat_vars")
+    if breakdown is not None:
+        asks.append("breakdown")
+    if without_party_totals:
+        asks.append("without_party_totals")
+    return asks
 
 
 def refusal_for_problem(
