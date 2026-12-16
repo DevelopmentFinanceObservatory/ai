@@ -42,6 +42,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Final, Literal, NamedTuple
 
+from common.apis.identity_window import without_window
 from pydantic import ValidationError
 
 from harness.pipeline.evidence.series import requested_unit as requested_unit_of
@@ -780,7 +781,7 @@ def _priceless(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
     identity = ((block or {}).get("definition") or {}).get("identity")
     if not isinstance(identity, Mapping):
         return None
-    kept = {k: v for k, v in identity.items() if k != "requested_window"}
+    kept = without_window(identity)
     facets = kept.pop("facets", None)
     if isinstance(facets, Mapping) and (others := {k: v for k, v in facets.items() if k != "unit"}):
         kept["facets"] = others

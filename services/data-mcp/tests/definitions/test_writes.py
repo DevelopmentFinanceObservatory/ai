@@ -298,20 +298,34 @@ def test_an_edit_of_a_version_2_identity_needs_the_server(
 
 
 @pytest.mark.parametrize(
-    ("name", "window"),
+    ("identity", "window"),
     [
-        ("no-family", {"kind": "all"}),
+        (identity_v2.vector("no-family"), {"kind": "all"}),
         (
-            "conversion-and-window",
+            identity_v2.vector("conversion-and-window"),
+            {"kind": "range", "start_year": 2020, "include": ["partial", "projected"]},
+        ),
+        (
+            identity_v2.vector("conversion-and-window"),
             {"kind": "range", "start_year": 2020, "include": ["projected", "partial"]},
         ),
+        (
+            identity_v2.edited("no-family", window={"kind": "all", "include": []}),
+            {"kind": "all"},
+        ),
+        # dfo-apis reads a version 2 identity stating no window as one over every year.
+        (
+            {k: v for k, v in identity_v2.vector("no-family").items() if k != "window"},
+            {"kind": "all"},
+        ),
     ],
-    ids=["all", "range"],
+    ids=["all", "range", "range-include-as-posted", "empty-include", "no-window"],
 )
 def test_a_version_2_identity_already_over_the_window_is_the_same(
-    name: str, window: dict[str, Any]
+    identity: dict[str, Any], window: dict[str, Any]
 ) -> None:
-    assert window_edit(identity_v2.vector(name), window) == Same()
+    identity_v2.validate(identity)
+    assert window_edit(identity, window) == Same()
 
 
 def test_a_version_2_identity_over_other_years_needs_the_server() -> None:

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import rfc8785
-from common.apis.identity_window import identity_window, with_window
+from common.apis.identity_window import same_window, with_window
 from fastmcp.tools import ToolResult
 
 from data_mcp.definitions.holder import get_store
@@ -277,7 +277,7 @@ def window_edit(identity: Mapping[str, Any], window: Mapping[str, Any]) -> Same 
     Raises:
         WindowEditNeedsServer: If `identity` is a version 2 identity not over `window`.
     """
-    if identity_window(identity) == dict(window):
+    if same_window(identity, window):
         return Same()
     return edit_of(with_window(identity, window))
 

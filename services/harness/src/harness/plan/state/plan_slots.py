@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
-from common.apis.identity_window import identity_window
+from common.apis.identity_window import identity_window, without_window
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import (
     Copy,
@@ -923,7 +923,7 @@ def compiled_pin(state: SessionState, entry: AlignedInput) -> AlignedPin | None:
 
 def dataset_of(identity: Mapping[str, Any]) -> dict[str, Any]:
     """`identity` without its years: what a dataset and every copy of it over another window share."""
-    return {key: value for key, value in identity.items() if key != "requested_window"}
+    return without_window(identity)
 
 
 def clear_plan(state: MutableMapping[str, Any]) -> None:

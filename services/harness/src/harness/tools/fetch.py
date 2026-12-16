@@ -11,6 +11,7 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx2
+from common.apis.identity_window import identity_window, without_window
 from data_mcp.get_data.models import Breakdown, GetDataScope
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.tool import SearchPart
@@ -62,8 +63,9 @@ _FETCHES_KEY = "orchestrator:fetches"
 _FETCHES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_FETCHES_KEY, load=view_of_dict)
 
 
-# The identity member each `get_data` scope member replaces.
-_SCOPE_REPLACES = {"entities": "entities", "window": "requested_window", "facets": "facets"}
+# The identity member each `get_data` scope member replaces, but for the window, which
+# replaces the identity's years in either version (`common.apis.identity_window`).
+_SCOPE_REPLACES = {"entities": "entities", "facets": "facets"}
 
 
 class FetchScope(GetDataScope):
@@ -355,8 +357,8 @@ def _fetch_key(args: Mapping[str, Any], block: Mapping[str, Any] | None) -> str:
     identity = ((block or {}).get("definition") or {}).get("identity")
     if not isinstance(identity, Mapping):
         return json.dumps(args, sort_keys=True)
-    standing = dict(identity)
     scope = args.get("scope") or {}
+    standing = without_window(identity) if "window" in scope else dict(identity)
     for member, field in _SCOPE_REPLACES.items():
         if member in scope:
             standing.pop(field, None)
@@ -441,9 +443,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         window = (
             scope.window
             if scope is not None and scope.window is not None
-            else (((block or {}).get("definition") or {}).get("identity") or {}).get(
-                "requested_window"
-            )
+            else identity_window(((block or {}).get("definition") or {}).get("identity") or {})
         )
         window_note: dict[str, str] = {}
         if isinstance(window, Mapping):
