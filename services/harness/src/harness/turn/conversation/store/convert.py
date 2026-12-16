@@ -5,7 +5,14 @@ and spec ids in its turn records, its open turn's draft and its cards. `converte
 rewrites them once, durably, so every turn after it reads `/v2` parts only: for each
 version 1 dataset whose identity the records hold, it asks dfo-apis' route 5 for the
 dataset it imports the identity to (`import_definition`) and route 4 to describe that
-dataset (`described_answer`), once each per conversation, every dataset at once.
+dataset (`described_answer`), once each per conversation, at most
+`REMOTE_CONCURRENCY` calls in flight across the process.
+
+The sweep (`python -m harness.db.price_key_rewrite --apply`) is the primary path that
+runs it, at the `/v2` turn-on; a load runs it on a conversation the sweep has not
+stamped, within `harness.turn.conversation.store.store.CONVERSION_DEADLINE_S`, and
+answers `conversation_converting` past it. `harness.db.conversion_restore` puts a
+converted conversation back for a rollback.
 
 The described part is the dataset as stored, which no words of the planner's chose: it
 has no word roles and marks no axis as the planner's, as a dataset handed over from
@@ -94,6 +101,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import weakref
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
@@ -452,8 +460,9 @@ async def _drawn_card(  # noqa: PLR0911 -- one outcome per way a card draws no c
     if client is None:
         return _Failed(APIS_UNAVAILABLE)
     try:
-        copy = str((await client.post_dataset_edit(edit=edit))["id"])
-        copied = await stored_definition(copy)
+        async with _remote_permits():
+            copy = str((await client.post_dataset_edit(edit=edit))["id"])
+            copied = await stored_definition(copy)
     except LiveApisError as exc:
         if exc.status in _REFUSED_STATUSES and not exc.retryable:
             logger.info("a converted card of %s keeps no change: route 5 refused %s", spec_id, exc)
@@ -494,8 +503,33 @@ def version_1_identities(values: Iterable[object]) -> dict[str, Mapping[str, Any
     return found
 
 
+# The most dfo-apis calls the conversions of one process have in flight at once: each
+# dataset's import and describe, and each card's route 5 copy and route 6 read, hold
+# one permit (`_remote_permits`), so a large history waits its turn within the load's
+# deadline rather than sending every import at once.
+REMOTE_CONCURRENCY: Final = 8
+_REMOTE_PERMITS: Final[weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _remote_permits() -> asyncio.Semaphore:
+    """The running loop's permits for the conversions' dfo-apis calls, made on first use."""
+    loop = asyncio.get_running_loop()
+    permits = _REMOTE_PERMITS.get(loop)
+    if permits is None:
+        permits = _REMOTE_PERMITS[loop] = asyncio.Semaphore(REMOTE_CONCURRENCY)
+    return permits
+
+
 async def _import(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Refused | _Failed:
-    """The `/v2` dataset dfo-apis imports `spec_id` to and its describe, or why not."""
+    """The `/v2` dataset dfo-apis imports `spec_id` to and its describe, or why not,
+    asked under one of the process's remote permits (`_remote_permits`)."""
+    async with _remote_permits():
+        return await _imported(spec_id, identity)
+
+
+async def _imported(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Refused | _Failed:
     link = await import_definition(spec_id, identity)
     if link is None:
         return _Failed(IMPORT_UNAVAILABLE)

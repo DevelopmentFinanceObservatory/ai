@@ -12,6 +12,7 @@ import asyncio
 import copy
 import json
 import logging
+import weakref
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -39,6 +40,7 @@ from harness.plan.search.envelope import ANSWER_ENTRY_KEY
 from harness.studio.answers import _chip_label, canonical_request
 from harness.studio.clients.summaries import retrieval_summary
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store import convert as convert_module
 from harness.turn.conversation.store import store as store_module
 from harness.turn.conversation.store.convert import (
     HISTORY_ONLY,
@@ -376,6 +378,27 @@ async def test_two_version_1_datasets_imported_to_one_name_it_once() -> None:
     assert moved["pinned"] == [_IMPORTED.id]
     assert moved["unit_defaults"] == {_IMPORTED.id: [{"part": "first"}]}
     assert list(moved["specs"]) == [_IMPORTED.id]
+
+
+async def test_the_conversions_hold_at_most_the_process_s_remote_permits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two version 1 datasets convert one after the other when the process holds one
+    permit: their describes never overlap."""
+    monkeypatch.setattr(convert_module, "REMOTE_CONCURRENCY", 1)
+    monkeypatch.setattr(convert_module, "_REMOTE_PERMITS", weakref.WeakKeyDictionary())
+    other = copy.deepcopy(_DAC2A)
+    identity = other["definition"]["identity"]
+    identity["requested_window"] = {"end_year": 2020, "kind": "range", "start_year": 2018}
+    other["spec_id"] = other["definition"]["spec_id"] = v1_id(identity)
+    search = SearchStub(imports={other["spec_id"]: _IMPORTED}, delay_s={_IMPORTED.id: 0.05})
+
+    async with serving_apis(search):
+        conversion = await converted(_values(_record(_DAC2A, other)))
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    assert len(search.spans) == 2
+    assert search.peak == 1
 
 
 async def test_a_refused_dataset_leaves_every_structured_field_of_the_records() -> None:
