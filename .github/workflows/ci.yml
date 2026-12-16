@@ -286,6 +286,24 @@ jobs:
       - name: zizmor
         run: pipx run --spec zizmor==1.33.1 zizmor --offline .github
 
+  # A pull request from v2 into dev or main turns on Studio's /v2 reads in
+  # production, which has no setting to turn them off, so its body must hold
+  # the ticked release 11 checklist (.github/scripts/release_checklist_gate.py).
+  # Every other event passes. The script reads the event payload, so a body
+  # edit, which fires `edited`, reruns it.
+  release-checklist:
+    if: >-
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Release 11 checklist
+        run: python3 .github/scripts/release_checklist_gate.py "$GITHUB_EVENT_PATH"
+
   # The check the dev ruleset requires under the name `test`, which the
   # unsharded test job held before. A skipped required check counts as
   # passed, so this job carries no condition beyond the draft and closed
@@ -296,7 +314,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [lint, pytest, browser, docker, workflow-lint]
+    needs: [lint, pytest, browser, docker, workflow-lint, release-checklist]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

@@ -1,7 +1,8 @@
 """Rewrites the keys of the price decisions a conversation stores when part keys change.
 
-`python -m harness.db.price_key_rewrite [--apply] [--conversation PK ...]`
-walks the harness's conversations one transaction each.
+`python -m harness.db.price_key_rewrite [--restore | --reopen] [--apply] [--conversation PK ...]`
+walks the harness's conversations one transaction each. `--restore` and `--reopen`
+run the conversion's restore (`harness.db.conversion_restore`) instead of the sweep.
 
 A decision on a part's prices is stored by its part key, `part_<32 hex>`
 (`harness.cards.units.price_decisions.part_key`), in four maps: the open turn's
@@ -45,18 +46,26 @@ For each conversation:
 6. Write the converted and rekeyed rows together. A `json` column is re-encoded only where its stored
    text is what its writer's encoder (`harness.db.jsonb.to_json_param`) gives
    for its value (`not_round_trip` otherwise). Record the conversation in
-   `plan_rewrite_conversations` under targets `price_key_rewrite` and the
-   before-image of every changed row, the conversation's own included, in
-   `plan_rewrite_backup`; bump the conversation's `version` and each changed
-   cursor's, and clear a lapsed lease so a stalled holder's writes fail.
+   `plan_rewrite_conversations` and keep before-images in `plan_rewrite_backup`. A
+   write that converts records targets `v2_conversion`
+   (`conversion_restore.CONVERSION_TARGETS`) and keeps every row the conversation
+   holds (`conversion_restore.read_image`), which `--restore` puts back; any other
+   write records targets `price_key_rewrite` and keeps the before-image of every
+   changed row, the conversation's own included. Bump the conversation's
+   `version` and each changed cursor's, and clear a lapsed lease so a stalled
+   holder's writes fail.
 
 The job shares `harness.db.plan_rewrite`'s session lock, so the two never run
 together, and takes the migrations' advisory lock in each transaction. The tables
 it records in are the migrations' (`0007_rewrite_record_tables.sql`), created
 again where `--drop-backup` dropped them.
-`plan_rewrite --drop-backup` drops the tables it writes. It has no restore.
+`plan_rewrite --drop-backup --rollback-window-closed` drops the tables it writes,
+and refuses while a conversation lacks the stamp.
 
 Modes: the default dry run does every write and rolls back. `--apply` commits.
+`--restore` puts each converted conversation back as it was before its conversion
+and closes each stamped one with no whole image; `--reopen` undoes the closes. Both
+are dry runs without `--apply`.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation with a change or a problem, naming its row id and public id, the
@@ -103,7 +112,7 @@ from common.materialisation.records.record_lookup import (
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from harness.db import plan_rewrite
+from harness.db import conversion_restore, plan_rewrite
 from harness.db.engine import DATABASE_NOW, run_job
 from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
@@ -747,23 +756,30 @@ async def _write(
     conversation: Conversation,
     texts: Mapping[int, str],
     rewrite_id: str,
+    converts: bool,
 ) -> None:
-    """Write the changed rows `texts` names, after their before-images and the
-    conversation's own, and bump the versions."""
+    """Write the changed rows `texts` names and bump the versions, after keeping
+    the before-images: every row of the conversation when the write `converts`,
+    else the changed rows' and the conversation's own."""
     await plan_rewrite.record(
-        conn, pk=pk, revisions={}, rewrite_id=rewrite_id, targets=TARGETS_NAME
+        conn,
+        pk=pk,
+        revisions={},
+        rewrite_id=rewrite_id,
+        targets=conversion_restore.CONVERSION_TARGETS if converts else TARGETS_NAME,
     )
-    changed = [conversation.rows[index] for index in sorted(texts)]
-    images = [
-        conversation.rows[0],
-        *(row for row in changed if row.table != "conversations" and not row.added),
-    ]
-    await conn.executemany(
-        f"INSERT INTO {plan_rewrite.BACKUP_TABLE} (rewrite_id, conversation, table_name, row) "
-        "VALUES ($1, $2, $3, $4::text::json)",
-        [(rewrite_id, pk, row.table, row.whole) for row in images],
-        timeout=MIGRATION_CALL_TIMEOUT_S,
-    )
+    if converts:
+        images = await conversion_restore.read_image(conn, pk)
+    else:
+        changed = [conversation.rows[index] for index in sorted(texts)]
+        images = [
+            (row.table, row.whole)
+            for row in (
+                conversation.rows[0],
+                *(row for row in changed if row.table != "conversations" and not row.added),
+            )
+        ]
+    await conversion_restore.keep_image(conn, pk, rewrite_id=rewrite_id, image=images)
     for index in sorted(texts):
         row = conversation.rows[index]
         cast = "jsonb" if row.jsonb else "json"
@@ -893,6 +909,7 @@ async def rewrite_conversation(
         conversation=conversation,
         texts=texts,
         rewrite_id=rewrite_id,
+        converts=conversion.outcome is ConversionOutcome.CONVERTED,
     )
     return Rewritten(Outcome.REWRITTEN, plan, conversion)
 
@@ -1136,7 +1153,19 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         description="Rewrite the keys of stored price decisions to the part keys this "
         "release computes. A dry run, rolled back, unless --apply is given.",
     )
-    parser.add_argument("--apply", action="store_true", help="commit each conversation's rewrite")
+    parser.add_argument("--apply", action="store_true", help="commit each conversation's write")
+    restores = parser.add_mutually_exclusive_group()
+    restores.add_argument(
+        "--restore",
+        action="store_true",
+        help="put each converted conversation back as it was before its conversion, "
+        "and close each one born on /v2, instead of sweeping",
+    )
+    restores.add_argument(
+        "--reopen",
+        action="store_true",
+        help="reopen each conversation --restore closed, instead of sweeping",
+    )
     parser.add_argument(
         "--conversation",
         type=int,
@@ -1151,6 +1180,25 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the chosen mode and print its report. Returns the exit status."""
     arguments = _arguments(argv)
+    if arguments.restore or arguments.reopen:
+        action = (
+            conversion_restore.Action.RESTORE
+            if arguments.restore
+            else conversion_restore.Action.REOPEN
+        )
+        return run_job(
+            f"{TARGETS_NAME} --{action.value}",
+            lambda engine: conversion_restore.run(
+                engine,
+                action=action,
+                mode=(
+                    conversion_restore.Mode.APPLY
+                    if arguments.apply
+                    else conversion_restore.Mode.DRY_RUN
+                ),
+                conversations=arguments.conversation,
+            ),
+        )
     mode = Mode.APPLY if arguments.apply else Mode.DRY_RUN
     new_key = wired_new_key()
     convert = wired_convert()

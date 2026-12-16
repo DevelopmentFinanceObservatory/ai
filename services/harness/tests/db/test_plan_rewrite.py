@@ -801,8 +801,14 @@ async def test_drop_backup_removes_the_tables_and_refuses_one_conversation(
     assert (await run_rewrite(pg_engine, Mode.APPLY, targets=MOVED))[0] == 0
     assert await plan_rewrite.run(pg_engine, mode=Mode.DROP_BACKUP, conversations=[1]) == 2
     assert plan_rewrite.main(["--drop-backup", "--conversation", "1"]) == 2
+    assert await plan_rewrite.run(pg_engine, mode=Mode.DROP_BACKUP) == 2
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE conversations SET turn_state = turn_state || CAST(:stamp AS jsonb)"),
+            {"stamp": json.dumps({plan_rewrite.CONVERSION_STAMP: True})},
+        )
 
-    assert (await run_rewrite(pg_engine, Mode.DROP_BACKUP))[0] == 0
+    assert (await run_rewrite(pg_engine, Mode.DROP_BACKUP, rollback_window_closed=True))[0] == 0
 
     for name in (BACKUP_TABLE, MAP_TABLE, CONVERSATIONS_TABLE):
         assert (await _one(pg_engine, "SELECT to_regclass(:n)", n=name))[0] is None

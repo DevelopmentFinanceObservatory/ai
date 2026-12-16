@@ -1,6 +1,6 @@
 """Rewrites the plan revisions a conversation stores when the stored plans' form changes.
 
-`python -m harness.db.plan_rewrite [--count | --apply | --drop-backup] [--conversation PK ...]`
+`python -m harness.db.plan_rewrite [--count | --apply | --drop-backup --rollback-window-closed] [--conversation PK ...]`
 walks the harness's conversations one transaction each.
 
 A plan's revision is the hash of the plan as stored (`harness.plan.model.plan.plan_revision`).
@@ -64,9 +64,12 @@ Modes: `--count` reads every conversation in a read-only transaction and locks
 no row; like every mode it takes this tool's session advisory lock and, per
 conversation, the migrations' advisory lock (`bound_and_lock`), so it waits out
 a migration. The default dry run does every write, checks the deferred constraints,
-and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables.
+and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables. It
+needs `--rollback-window-closed` and refuses while any conversation lacks the
+conversion stamp (`CONVERSION_STAMP`), since the tables hold the before-images the
+conversion's restore (`harness.db.conversion_restore`) puts back.
 
-The tool has no restore. The before-images are for inspection, and
+This tool has no restore of its own. Its before-images are for inspection, and
 `plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply
 wrote. A faulty apply is fixed forward.
 
@@ -150,6 +153,10 @@ type Rewrite = Callable[[Json], Json]
 BACKUP_TABLE: Final = "plan_rewrite_backup"
 MAP_TABLE: Final = "plan_rewrite_maps"
 CONVERSATIONS_TABLE: Final = "plan_rewrite_conversations"
+# The key of the stamp a conversation's `turn_state` holds once its records are
+# converted to `/v2` datasets (`harness.turn.conversation.store.serialize.KEY_CONVERTED`),
+# named as stored, since `harness.db` imports no `harness.turn`.
+CONVERSION_STAMP: Final = "v2_converted"
 # A fixed 64-bit number that names this tool's session lock in `pg_locks`.
 RUN_LOCK_KEY: Final = 0x706C616E5F7277  # "plan_rw"
 # A revision is a SHA-256 hex digest, named in model-facing text by its first 12.
@@ -1709,6 +1716,7 @@ async def run(
     targets: Targets = CURRENT_TARGETS,
     time_sql: str = DATABASE_NOW,
     out: TextIO = sys.stdout,
+    rollback_window_closed: bool = False,
 ) -> int:
     """Run `mode` over `conversations` (every conversation when empty) on `engine`,
     print its report to `out`, and return the exit status.
@@ -1716,10 +1724,15 @@ async def run(
     `targets` is the form a rewrite moves stored plans to. `time_sql` is the SQL
     expression a lease's expiry is compared with, the store's clock
     (`harness.db.engine.DATABASE_NOW`). The summary line prints however the
-    run ends.
+    run ends. `Mode.DROP_BACKUP` needs `rollback_window_closed`, the operator's
+    statement that no rollback to an image that reads version 1 datasets is
+    left, and refuses while any conversation lacks the conversion stamp.
     """
     if mode is Mode.DROP_BACKUP and conversations:
         print("plan_rewrite: --drop-backup drops every conversation's rows", file=sys.stderr)
+        return 2
+    if mode is Mode.DROP_BACKUP and not rollback_window_closed:
+        print(_DROP_NEEDS_CLOSED_WINDOW, file=sys.stderr)
         return 2
     rewrite_id = uuid.uuid4().hex
     summary = Summary(mode=mode, rewrite_id=None if mode is Mode.COUNT else rewrite_id)
@@ -1739,9 +1752,24 @@ async def run(
                 return 1
             try:
                 if mode is Mode.DROP_BACKUP:
-                    await conn.execute(
-                        f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, {CONVERSATIONS_TABLE}"
+                    unstamped = await conn.fetchval(
+                        "SELECT count(*) FROM conversations "
+                        "WHERE (turn_state -> $1) IS DISTINCT FROM 'true'::jsonb",
+                        CONVERSION_STAMP,
                     )
+                    if unstamped:
+                        print(
+                            f"plan_rewrite: --drop-backup refused: {unstamped} conversation(s) "
+                            "lack the conversion stamp; run the price_key_rewrite sweep with "
+                            "--apply until it reports none left",
+                            file=sys.stderr,
+                        )
+                        status = 1
+                    else:
+                        await conn.execute(
+                            f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, "
+                            f"{CONVERSATIONS_TABLE}"
+                        )
                 else:
                     named = list(dict.fromkeys(conversations))
                     records = await conn.fetch(
@@ -1780,6 +1808,10 @@ async def run(
 
 
 DATABASE_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
+_DROP_NEEDS_CLOSED_WINDOW: Final = (
+    "plan_rewrite: --drop-backup needs --rollback-window-closed: the backup holds the "
+    "before-images `price_key_rewrite --restore` puts back"
+)
 
 
 def lost(conn: Any, exc: BaseException) -> bool:
@@ -1976,6 +2008,12 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         help=f"drop {BACKUP_TABLE}, {MAP_TABLE} and {CONVERSATIONS_TABLE}",
     )
     parser.add_argument(
+        "--rollback-window-closed",
+        action="store_true",
+        help="state that no rollback to an image reading version 1 datasets is left; "
+        "--drop-backup requires it",
+    )
+    parser.add_argument(
         "--conversation",
         type=int,
         action="append",
@@ -2003,9 +2041,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     if mode is Mode.DROP_BACKUP and arguments.conversation:
         print("plan_rewrite: --drop-backup drops every conversation's rows", file=sys.stderr)
         return 2
+    if mode is Mode.DROP_BACKUP and not arguments.rollback_window_closed:
+        print(_DROP_NEEDS_CLOSED_WINDOW, file=sys.stderr)
+        return 2
     return run_job(
         "plan_rewrite",
-        lambda engine: run(engine, mode=mode, conversations=arguments.conversation),
+        lambda engine: run(
+            engine,
+            mode=mode,
+            conversations=arguments.conversation,
+            rollback_window_closed=arguments.rollback_window_closed,
+        ),
     )
 
 

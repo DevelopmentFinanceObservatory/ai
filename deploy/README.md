@@ -475,10 +475,10 @@ The harness admits the chart limits that dfo-apis' `/api/presentation/release` s
 - `--count` reads every conversation read-only and locks no row. Like every mode it takes the tool's own advisory lock and, per conversation, the migrations' advisory lock, so it waits while a starting instance migrates.
 - With no mode it runs a dry run: every write, then `SET CONSTRAINTS ALL IMMEDIATE`, then a rollback.
 - `--apply` commits. In each conversation's transaction it records the conversation and the targets' name in `plan_rewrite_conversations`, its old-to-new revision map (empty when only shapes moved) in `plan_rewrite_maps`, and each changed row's before-image in `plan_rewrite_backup`. Before it writes a changed conversation, it checks the rows it will write. Every stored plan must hash to the revision the map gives it, every run, `run_plans` row, and spec digest must verify, and no text may name a moved revision or its prefix. A disagreement is `revision_mismatch`, and the conversation is rolled back.
-- `--drop-backup` drops `plan_rewrite_backup`, `plan_rewrite_maps` and `plan_rewrite_conversations`, one release after the apply on prod. It takes no `--conversation`.
+- `--drop-backup --rollback-window-closed` drops `plan_rewrite_backup`, `plan_rewrite_maps` and `plan_rewrite_conversations`. The flag states that no rollback to an image reading version 1 datasets is left, since the tables hold the before-images the conversion's restore puts back ("Conversion restore" below); without it the mode exits 2. It exits 1 and drops nothing while any conversation lacks the conversion stamp (`v2_converted` in `conversations.turn_state`): run the price decision key rewrite with `--apply` until it leaves none. It takes no `--conversation`.
 - `--conversation PK`, repeatable, limits every other mode. A repeated PK is processed once.
 
-The job has no restore. Fix a faulty apply forward: ship a corrected image and rerun `--apply`. `plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply wrote, and `plan_rewrite_backup` holds every row it changed as it was before, the conversation's row and each bumped cursor's included, for inspection only.
+The plan rewrite has no restore of its own. Fix a faulty apply forward: ship a corrected image and rerun `--apply`. `plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply wrote, and `plan_rewrite_backup` holds every row it changed as it was before, the conversation's row and each bumped cursor's included, for inspection only.
 
 It prints a start line (`event` `plan_rewrite_start`) naming the mode and the `rewrite_id` before it touches a conversation, one JSON line per conversation with a change or a problem, and one summary line (`event` `plan_rewrite_summary`), which Cloud Run logs as `jsonPayload`. A conversation's line counts its problems by reason in `problems` and lists up to 20 of them in `details`, with `details_omitted` counting the rest. Each entry has its `reason` and, where one row holds the problem, the `table`, the row `key`, and the `column`. An `unreadable` entry adds the read error's `code` and field `path`, and a `model_drift` entry adds the `hash` that drifted (`plan_revision`, `graph_digest` or `submission_digest`) with the 12-character prefixes of its `stored` and `live` values. A path names only the fields the validating model declares, writes list indexes as `[i]` and every other part as `[key]`, and reads `[?]` when the error has no readable shape, so no line holds plan text or a user's words. A `revision_mismatch` entry lists, in `found_after`, what the rows the rewrite would write failed on. It exits 0 when nothing is left over, 1 when the database refused or a conversation was left for a reason other than `busy`, 3 when only `busy` conversations remain, and 2 on a usage error or with no or an invalid database configuration. `error` names an exception a target or the analysis raised, or a database error, and the sweep goes on. A lost connection ends the sweep and lists the conversations it never reached as `not_reached`. If the connection was lost during a commit, the conversation is `commit_unknown`, because the commit may have landed. A `plan_rewrite_conversations` row for the run's `rewrite_id` and that pk means it did, since the row is written in the same transaction. Then rerun the dry run with `--conversation` on that pk to see what is left. The summary prints in every case. Read the job's own status with the `executions tasks list` command under "The archive job".
 
@@ -530,12 +530,47 @@ Every run surveys each conversation it covers, and one that is busy stops even a
 `python -m harness.db.price_key_rewrite` moves the keys of the price decisions a conversation stores (`turn_price_decisions` in `conversations.turn_state`, `price_decisions` in each `conversation_turns.record`, and `orchestrator:price_decisions` and the prior ledger's `price_decisions` in each `turn_cursors.state`) from the part keys earlier releases computed to the keys `harness.cards.units.price_decisions.part_key_of_record` computes. It finds each spec_id's blocks and definitions on record in the conversation, computes the old key with a frozen copy of the earlier key, and moves every decision held under it. Each conversation is one transaction, taken only while its lease is lapsed or unset, and it shares the plan rewrite job's session lock.
 
 - With no mode it runs a dry run: every write, then a rollback.
-- `--apply` commits. It records the conversation in `plan_rewrite_conversations` under targets `price_key_rewrite`, and the before-image of the conversation's row and each changed row in `plan_rewrite_backup`. `plan_rewrite --drop-backup` drops both.
+- `--apply` commits. A write that converts a conversation to `/v2` datasets records it in `plan_rewrite_conversations` under targets `v2_conversion` and keeps every row the conversation holds, in every table that holds its data (`harness.db.conversion_restore.IMAGE_TABLES`), in `plan_rewrite_backup`. Any other write records targets `price_key_rewrite` and keeps the before-image of the conversation's row and each changed row. A load that converts a conversation (`StudioStore.load`) writes the same records. `plan_rewrite --drop-backup --rollback-window-closed` drops them.
+- `--restore` and `--reopen` run the conversion's restore instead of the sweep ("Conversion restore" below). Without `--apply` each is a dry run.
 - `--conversation PK`, repeatable, limits the run.
 
 An old key that maps to two new keys, or to a new key and none, is a `collision`, and its conversation stays as it is. A key no spec_id on record maps (`unmapped`), or whose spec_id has no new key (`no_new_key`), stays and is reported. Two keys that land on one keep a `user` decision over any other, else the first held (`merged`). A rerun after an apply changes nothing. Exit status: 0 when nothing is left, 1 when a conversation is refused or errs, 3 when only busy conversations remain.
 
 Run it as the plan rewrite job runs, with `--args=-m,harness.db.price_key_rewrite` and then `--args=-m,harness.db.price_key_rewrite,--apply`, once the release whose part keys it writes serves.
+
+### Conversion restore
+
+`python -m harness.db.price_key_rewrite --restore` is the back-out of the conversion to `/v2` datasets. The previous image reads neither a converted conversation nor one started on `/v2`, so after a rollback to it the restore puts each conversation into a form that image reads. For each conversation, one transaction each, locked as the sweep locks it and taken only while its lease is lapsed or unset:
+
+- A conversation without the stamp is `unchanged`.
+- A stamped conversation whose latest conversion kept a whole image is `restored`. Every row it holds is deleted and the image is inserted, so the converted records, the stamp and the `aliases` go, and so does every turn, card, approval and run added after the conversion, which the previous image cannot read. Its `version` moves past the stored one, each restored cursor's version past its own, and its lease is cleared, so instance caches and a stalled holder see the change.
+- A stamped conversation with no whole image, one started on `/v2` or converted by an image that kept only changed rows, is `closed`: its `principal` takes the prefix `closed-for-v1:`, so the previous image neither lists nor loads it. Its rows stay as they are. A closed conversation is `unchanged` on a later run.
+
+Each write records the conversation in `plan_rewrite_conversations` under targets `conversion_restore` and keeps the rows it replaces in `plan_rewrite_backup`, so a dropped turn stays readable until `--drop-backup`. A second run changes nothing. Without `--apply` the run writes every change and rolls it back. Each run prints a start line, one line per conversation written or left, and a summary line whose `outcomes` counts the conversations by outcome (`restored`, `closed`, `unchanged`, `busy`, `gone`, `error`). Exit status: 0 when nothing is left, 1 when a conversation errs or the database refused, 3 when only busy conversations remain, 2 on a usage error.
+
+`--reopen` takes the prefix off each closed conversation once an image that reads `/v2` serves again. A closed conversation whose principal and id another conversation took meanwhile is left as `conflict`, exit 1.
+
+The previous image carries no restore, so the job runs the image that converted. Leave the plan rewrite job on that image (skip the `jobs update` above) and execute it once the previous image takes traffic:
+
+```
+gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=-m,harness.db.price_key_rewrite,--restore
+gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=-m,harness.db.price_key_rewrite,--restore,--apply
+```
+
+Between the rollback and the apply, the previous image serves converted conversations it cannot read, so run the apply straight after the traffic moves.
+
+#### The restore drill
+
+Drill the restore on the v2 environment before the release that converts production, through the deploy workflow:
+
+1. With the previous image serving, start conversation A and take one turn in it.
+2. Deploy the tip of `v2`.
+3. Load A, which converts it, and take one more turn in it. Start conversation B and take one turn in it.
+4. Deploy the previous image.
+5. Run the restore dry run with `--conversation` for A and for B, and read its summary: `restored` 1 and `closed` 1. Then run it again with `--apply`.
+6. Load both. A opens as it was after step 1, without the turn of step 3. B is absent from the conversation list and loads as unknown.
 
 ## Langfuse export
 
