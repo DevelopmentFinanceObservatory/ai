@@ -279,6 +279,13 @@ def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
     }
 
 
+def role_column(role: str) -> str:
+    """The role column the public entity role `role` of a `/v2` definition or part fills
+    (`_ROLE_COLUMNS`); a role outside that table, one dfo-apis declares for a dataset of
+    its own, is a column of its own name."""
+    return _ROLE_COLUMNS.get(role, role)
+
+
 def _open_entity_axes(
     part: Mapping[str, object], definition: Mapping[str, Any], *, bound: Collection[str]
 ) -> tuple[OpenEntityAxis, ...]:
@@ -307,7 +314,7 @@ def definition_open_axes(
     dataset of its own, is a column of its own name. A column a part's names bind
     (`bound`) is not open. A role in neither `roles` nor `open_roles` reads as the total
     over that role, so it is bound to that total and not open."""
-    columns = {_ROLE_COLUMNS.get(role, role) for role in strings(definition.get("open_roles"))}
+    columns = {role_column(role) for role in strings(definition.get("open_roles"))}
     return tuple(OpenEntityAxis(column=column) for column in sorted(columns - set(bound)))
 
 

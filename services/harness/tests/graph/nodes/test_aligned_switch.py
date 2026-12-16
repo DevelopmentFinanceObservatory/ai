@@ -21,7 +21,6 @@ import httpx2
 import pytest
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from harness.agents.planner.submit.pins import statement
 from harness.cards.plan_card.display import choice_id, shown_decisions
 from harness.cards.records.text import SearchReading
@@ -56,7 +55,6 @@ from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     PIN_VERDICTS_STATE_KEY,
     WINDOWED_PINS_SLOT,
-    PinSource,
     RecordedDefinition,
     aligned_pins,
     current_recorded_identity,
@@ -78,6 +76,7 @@ from ...support.agents.basis_alignment import (
     WholeCompiles,
     basis_block,
     provider_block,
+    searched_answer,
     us_2023_block,
 )
 from ...support.agents.decision_drafts import drafts
@@ -87,14 +86,13 @@ from ...support.agents.planner_agent import (
     _difference,
     _FakeToolContext,
     _reduced,
-    _show_blocks,
 )
 from ...support.agents.planner_aligned import (
     _GROSS,
     _NET,
-    _gross_compared_with_net_average,
     _gross_compiles,
     _left_on_net,
+    gross_and_net_average_parts,
 )
 from ...support.agents.planner_host import node_ctx, served_planner
 from ...support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
@@ -102,10 +100,17 @@ from ...support.agents.route5_wholes import (
     Route5Wholes,
     compiled_answer,
     definition_of,
+    held_part,
     minted_id,
 )
 
 _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
+
+
+def _show_parts(ctx: _FakeToolContext, *blocks: Mapping[str, Any]) -> None:
+    """Hold each of `blocks`' datasets in `ctx` as a settled `/v2` part the planner was
+    shown this entry (`held_part`)."""
+    PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held_part(block) for block in blocks})
 
 
 # What a route 5 options edit stores: the block of the dataset the edit of `base`
@@ -299,7 +304,7 @@ async def _aligned_plan(decision: DecisionFactory) -> tuple[_FakeToolContext, Pl
     """The session of a turn that searched the gross and the net total and proposed
     the comparison, and the plan it holds."""
     ctx = _FakeToolContext()
-    plan = await _gross_compared_with_net_average(ctx, decision)
+    plan = await gross_and_net_average_parts(ctx, decision)
     ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [_searched(_GROSS), _searched(_left_on_net())]
     return ctx, plan
 
@@ -438,8 +443,8 @@ async def test_a_switch_of_the_aligned_row_holds_when_another_input_pins_its_sta
     PIN_SOURCES_SLOT.write(
         ctx.state,
         {
-            _GROSS["spec_id"]: PinSource(block=_GROSS, settled=True),
-            _NET: PinSource(block=_left_on_net(), settled=True),
+            _GROSS["spec_id"]: held_part(_GROSS),
+            _NET: held_part(_left_on_net()),
         },
     )
     question = (
@@ -580,7 +585,7 @@ async def _bilateral_share(ctx: _FakeToolContext, decision: DecisionFactory) -> 
     total = provider_block(
         TOTAL, narrow=False, active="provider:inclusive", basis="measure_basis:grant_equivalent"
     )
-    _show_blocks(ctx, health, total)
+    _show_parts(ctx, health, total)
     question = "What share of US bilateral aid goes to health?"
     ctx.state[ASKS_STATE_KEY] = [question]
     result = await call_planner_tool(
@@ -870,8 +875,7 @@ class _Resolves:
     ) -> ToolCallResult:
         del on_progress
         if op == "search" and self.searched is not None:
-            envelope = {"parts": [json.loads(json.dumps(self.searched))]}
-            return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+            return searched_answer(json.loads(json.dumps(self.searched)), self.definitions)
         if op != "resolve_definition":
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
         options = tuple(arguments.get("scope_options") or ())
@@ -927,7 +931,7 @@ def _closed_share(kind: str) -> _ClosedShare:
     ctx = _FakeToolContext()
     if kind == "whole":
         part = us_2023_block("health")
-        _show_blocks(ctx, part)
+        _show_parts(ctx, part)
         period = Period(start=2022, end=2022)
         health = DatasetRequirement(
             id="health",
@@ -967,7 +971,7 @@ def _closed_share(kind: str) -> _ClosedShare:
         )
     recorded = _over_latest(health, total)
     searched = kind == "searched-total"
-    _show_blocks(ctx, *((health,) if searched else (health, total)))
+    _show_parts(ctx, *((health,) if searched else (health, total)))
     period = Period(start=2024, end=2024)
 
     def dataset(requirement_id: str, measure: str, pin: str | None) -> DatasetRequirement:
@@ -1565,7 +1569,7 @@ async def test_the_kenya_share_reads_its_compiled_total_over_the_year_it_asks_fo
     ctx.state[ASK_BREAKDOWNS_STATE_KEY] = [
         AskBreakdown(ask=0, over=("donor",)).model_dump(mode="json")
     ]
-    _show_blocks(ctx, *blocks.values())
+    _show_parts(ctx, *blocks.values())
     recorded = {
         block["spec_id"]: _Recorded(
             block["definition"]["identity"], source_from_spec_block(block).groups
