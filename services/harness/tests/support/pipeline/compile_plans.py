@@ -14,11 +14,11 @@ from harness.plan.terms.operations import Operation, Translation
 
 
 def _pinned(stat_var: str, fields: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """`fields` as a source whose identity pins `stat_var`, the one StatVar `search`
-    serves for it: two such sources overlap only when they pin one StatVar. The
-    identity members `fields` states win over the pin."""
+    """`fields` as a source whose `/v2` definition pins `stat_var`, the one StatVar
+    `search` serves for it: two such sources overlap only when they pin one StatVar.
+    The definition members `fields` states win over the pin."""
     fields = dict(fields or {})
-    identity = {"shape": {"kind": "stat_var", "id": stat_var}} | fields.pop("identity", {})
+    identity = {"identity_version": 2, "shape": {"variable": stat_var}} | fields.pop("identity", {})
     return {
         "served_count": 1,
         "shape_member_digest": member_digest([stat_var]),
