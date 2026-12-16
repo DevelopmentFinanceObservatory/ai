@@ -116,9 +116,11 @@ from ...support.studio.apply_unit import (
     TYPE,
     UGANDA,
     YEARS,
+    Answers,
     Changer,
     Places,
     Search,
+    answer,
     apply_body,
     change_body,
     change_move,
@@ -127,6 +129,8 @@ from ...support.studio.apply_unit import (
     first_turn,
     first_turn_results,
     in_units,
+    spec_block,
+    spec_part,
     usd_currency,
     written_component,
 )
@@ -143,7 +147,6 @@ from ...support.studio.studio_app import (
     leave,
     mutation_body,
     post_stop,
-    scoped_envelope,
     stream_frames,
     studio_turn_body,
     turn_endpoint,
@@ -157,7 +160,7 @@ async def test_a_card_drawn_on_a_converted_spec_offers_its_units(pg_engine: Asyn
     card the same `unit_change`, with no `replaces`."""
     app = build_app(
         *first_turn(),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(),
         executor=ScriptedExecutor(first_turn_results()),
         engine=pg_engine,
     )
@@ -186,7 +189,7 @@ async def test_a_unit_change_redraws_the_card_in_its_slot_and_records_the_new_sp
     executor = ScriptedExecutor(first_turn_results())
     app = build_app(
         *first_turn(),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(search=search),
         executor=executor,
         tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool the change reads
         engine=pg_engine,
@@ -296,7 +299,7 @@ async def test_a_unit_change_reads_the_new_datasets_currencies_for_the_redrawn_c
     executor = ScriptedExecutor(first_turn_results())
     app = build_app(
         *first_turn(),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(search=search),
         executor=executor,
         tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool the change reads
         engine=pg_engine,
@@ -354,7 +357,7 @@ async def test_a_redraw_the_platform_refuses_leaves_the_card_unchanged(
     lead, and the canvas keeps the card it showed."""
     app = build_app(
         *first_turn(),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(),
         executor=ScriptedExecutor(first_turn_results()),
         tool_surface=Search(),  # ty: ignore[invalid-argument-type] -- the one tool the change reads
         engine=pg_engine,
@@ -389,7 +392,7 @@ async def test_a_second_unit_change_works_on_a_reopened_conversation(
     search = Search()
     app = build_app(
         *first_turn(),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(search=search),
         executor=ScriptedExecutor(first_turn_results()),
         tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool the change reads
         engine=pg_engine,
@@ -495,7 +498,7 @@ async def test_a_card_drawn_after_a_unit_question_offers_its_units(
         lambda _: fetch_call(spec_id(), stat_vars="sum"),
         draw,
         text_part("Here is the card."),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(search=search),
         # The answer's re-read and the later unit change both resolve a definition.
         definition_surface=search,
         tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool the change reads
@@ -604,7 +607,7 @@ def _two_cards_app(pg_engine: AsyncEngine) -> Any:
             chart(frame_id_for(REF), type_=TYPE, title=_SIBLING_TITLE),
         ),
         text_part("Here are the cards."),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(),
         executor=ScriptedExecutor(
             [
                 {"outcome": "ok", "frame_refs": [REF], "summary": "fetched"},
@@ -899,10 +902,13 @@ def test_a_card_replaces_another_only_on_the_edit_routes_which_never_pause() -> 
 # --- `apply_change`: a card's years and places, through the unit's own flow --
 
 
-def _changes_app(pg_engine: AsyncEngine) -> Any:
+def _changes_app(pg_engine: AsyncEngine, *, answered: bool = False) -> Any:
+    """A first turn drawing France's aid to Kenya, 2015 to 2023, its search answered
+    by the `/v2` answer (`Answers`) when `answered`, which lists the units the part
+    converts into, else by the version 1 envelope (`ENVELOPE`)."""
     return build_app(
         *first_turn(),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers() if answered else CannedSearch(ENVELOPE),
         executor=ScriptedExecutor(first_turn_results()),
         tool_surface=Search(),  # ty: ignore[invalid-argument-type] -- the one tool a unit change reads
         engine=pg_engine,
@@ -915,7 +921,7 @@ async def test_a_card_offers_its_years_and_a_change_of_years_redraws_it_over_the
     """The card draws 2015 to 2023 of a spec Search serves from 1978 to 2024.
     A change of years fetches the spec over the new window, keeps the card's
     arguments, and redraws the card in its slot, retitled, with both offers."""
-    app = _changes_app(pg_engine)
+    app = _changes_app(pg_engine, answered=True)
     changer = Changer()
     async with app_client(app) as client:
         first = await stream_frames(
@@ -1142,7 +1148,7 @@ async def test_a_second_change_keeps_the_first_and_is_offered_after_it(
     each survive a change of another, and the card offers the second change
     after the first. The state read marks each change's turn with the card
     it named and what changed."""
-    app = _changes_app(pg_engine)
+    app = _changes_app(pg_engine, answered=True)
     app.state.studio.place_options = Places()
     changer = Changer()
     named = []
@@ -1286,7 +1292,7 @@ async def test_a_unit_change_after_a_change_of_places_records_the_retrieval_it_d
     search = Search()
     app = build_app(
         *first_turn(),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(search=search),
         executor=ScriptedExecutor(first_turn_results()),
         tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool a change reads
         engine=pg_engine,
@@ -1334,7 +1340,7 @@ async def test_a_unit_change_whose_drawn_retrieval_search_refuses_closes_its_pri
     changer.search = search
     app = build_app(
         *first_turn(),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(),
         executor=ScriptedExecutor(first_turn_results()),
         tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool a change reads
         engine=pg_engine,
@@ -1375,7 +1381,7 @@ async def test_a_unit_change_whose_served_retrieval_states_no_identity_records_i
     search = Search()
     app = build_app(
         *first_turn(),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(search=search),
         executor=ScriptedExecutor(first_turn_results()),
         tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool a change reads
         engine=pg_engine,
@@ -2051,7 +2057,7 @@ async def test_a_unit_change_binds_the_source_and_method_the_card_was_drawn_with
     first_results[-1] = _faceted(first_results[-1], _ELECTED)
     app = build_app(
         *first_turn(),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(search=search),
         executor=ScriptedExecutor(first_results),
         tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool a change reads
         engine=pg_engine,
@@ -2379,7 +2385,7 @@ async def test_a_change_whose_data_comes_back_empty_leaves_the_card_and_its_offe
     No card is written, and the card on the canvas keeps its offers. Search
     lists a place it cannot count coverage for, so a listed place can come
     back empty."""
-    app = _changes_app(pg_engine)
+    app = _changes_app(pg_engine, answered=True)
     app.state.studio.place_options = Places()
     changer = Changer(rows=0)
     async with app_client(app) as client:
@@ -2488,14 +2494,15 @@ async def test_a_change_of_years_or_places_drops_the_card_meta_that_may_name_the
         assert card["fact_summary"]["window"] == {"start": "2010", "end": "2024"}
 
 
-def _one_year_app(pg_engine: AsyncEngine, year: int) -> Any:
-    """A first turn drawing France's aid to Kenya in `year` alone."""
+def _one_year_app(pg_engine: AsyncEngine, year: int, *, answered: bool = False) -> Any:
+    """A first turn drawing France's aid to Kenya in `year` alone, its search answered
+    as `_changes_app` answers it."""
     return build_app(
         search_call("aid from France to Kenya"),
         fetch_call(SPEC, stat_vars="sum"),
         make_charts_call(chart(frame_id_for(REF), type_="stat_card", title=TITLE)),
         text_part("Here is the card."),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers() if answered else CannedSearch(ENVELOPE),
         executor=ScriptedExecutor(
             [
                 {"outcome": "ok", "frame_refs": [REF], "summary": "fetched"},
@@ -3053,11 +3060,7 @@ def test_a_changed_cards_unit_words_keep_their_base_year() -> None:
     words is no period. A change of years keeps them in the title, and keeps
     an axis label that names only the unit."""
     move = change_move("x", WindowChange(kind="window", start_year=2010, end_year=2024))
-    block = copy.deepcopy(move.block)
-    block["definition"]["identity"]["facets"] = {
-        "unit": {"request": {"currency": "USD", "prices": "constant", "base_year": 2023}}
-    }
-    move = replace(move, block=block)
+    move = replace(move, block=spec_block(CONSTANT_2023))
 
     title = changed_title("Aid to Kenya in constant 2023 US dollars, 2015 to 2023", move)
     _, rewrite = redrawn_intent({"type": "line_chart", "title": "t"}, REF, move)
@@ -3090,14 +3093,6 @@ def test_a_composed_title_keeps_its_period_whole_and_counts_the_places_it_cannot
     rest = count - len(listed)
     if rest:
         assert title.endswith(f" and {rest} other{'s' if rest > 1 else ''}, 2015 to 2023")
-
-
-def _unconverted() -> dict[str, Any]:
-    """`_ENVELOPE` with its spec converting into no other unit."""
-    envelope = copy.deepcopy(ENVELOPE)
-    for key in ("price_bases", "unit_conversion"):
-        envelope["parts"][0]["spec"]["resolved"].pop(key, None)
-    return envelope
 
 
 class _Retitle:
@@ -3136,10 +3131,9 @@ async def test_a_card_cut_to_its_largest_members_offers_no_years_or_places(
         monkeypatch.setattr(
             "harness.studio.translate.translator.encoded", lambda card, *_, **__: card
         )
-    envelope = ENVELOPE if converted else _unconverted()
     app = build_app(
         *first_turn(),
-        resolver=CannedSearch(envelope),
+        resolver=Answers(answer(spec_part(converts=converted))),
         executor=ScriptedExecutor(first_turn_results()),
         tool_surface=Search(),  # ty: ignore[invalid-argument-type] -- the one tool a change reads
         engine=pg_engine,
@@ -3250,7 +3244,7 @@ def test_a_stored_card_offers_years_and_places_only_with_its_encoding(encoded: b
     its unit offer."""
     written = written_component("cmp_1", REF, TITLE)
     component, lineage = written["component"], written[CARD_LINEAGE_KEY]
-    block = ENVELOPE["parts"][0]["spec"]
+    block = spec_block()
     specs = {SPEC: block}
     card = card_unit.unit_card(component, lineage, card_unit.ConversationBlocks(specs, []))
     assert card is not None and card.roles is None
@@ -3439,13 +3433,7 @@ def test_long_places_give_way_before_the_subject(origin: str, destination: str) 
 
 def test_unit_words_keep_their_base_year_on_a_card_whose_unit_cannot_change() -> None:
     move = change_move("x", WindowChange(kind="window", start_year=2010, end_year=2024))
-    block = copy.deepcopy(move.block)
-    block["resolved"].pop("unit_conversion", None)
-    block["resolved"].pop("price_bases", None)
-    block["definition"]["identity"]["facets"] = {
-        "unit": {"request": {"currency": "USD", "prices": "constant", "base_year": 2023}}
-    }
-    move = replace(move, block=block)
+    move = replace(move, block=spec_block(CONSTANT_2023, converts=False))
     _, rewrite = redrawn_intent({"type": "line_chart", "title": "t"}, REF, move)
 
     assert changed_title("Aid in constant 2023 prices, 2015 to 2023", move) == (
@@ -3828,12 +3816,7 @@ _CONSTANT_TITLE = "ODA from the United Kingdom in constant 2024 US dollars, 2010
 def _in_constant_2024_dollars_through_2020(move: ChangeMove) -> ChangeMove:
     """`move` on a spec served in constant 2024 US dollars, holding data up to
     2020, so its unit's base year lies outside the years it offers."""
-    block = copy.deepcopy(move.block)
-    facets = block["definition"]["identity"].setdefault("facets", {})
-    facets["unit"] = {
-        "state": "request",
-        "request": {"currency": "USD", "prices": "constant", "base_year": 2024},
-    }
+    block = spec_block({"currency": "USD", "prices": "constant", "base_year": 2024})
     window = move.offer.window
     assert window is not None
     offer = move.offer.model_copy(
@@ -4623,12 +4606,11 @@ def _defaulted_app(
     edit_model: Any = None,
     *,
     facets: Mapping[str, Any] | None = None,
-    envelope: Mapping[str, Any] = ENVELOPE,
     series: str | None = None,
 ) -> tuple[Any, _DefaultSearch, str, dict[str, str]]:
     """An app whose first turn fetches France's aid to Kenya over 2010 to 2022,
-    and `facets` when given, Search answering `envelope`, and draws a card on
-    `series`, by default the series a default serves it through. Returns the
+    and `facets` when given, Search answering its `/v2` part (`answer`), and draws a
+    card on `series`, by default the series a default serves it through. Returns the
     app, its Search, the series and the card's frame."""
     series = series or default_series(facets)
     ref = {"spec_id": series, "content_version": "cv_" + "4" * 32}
@@ -4639,7 +4621,7 @@ def _defaulted_app(
         fetch_call(SPEC, stat_vars="sum", scope=scope),
         make_charts_call(chart(frame_id_for(ref), type_=TYPE, title=TITLE)),
         text_part("Here is the card."),
-        resolver=CannedSearch(dict(envelope)),
+        resolver=Answers(search=search),
         executor=ScriptedExecutor(
             [
                 {"outcome": "ok", "frame_refs": [ref], "summary": "fetched"},
@@ -5713,7 +5695,7 @@ async def test_a_unit_change_keeps_a_headlines_change_over_the_periods_it_keeps(
     basis are read where the store holds the retrieval, and the change is written as
     stored with no sentence. Rows that went unread keep the change too, with a
     WARNING, since the change was checked when it was written."""
-    app = _one_year_app(pg_engine, 2022)
+    app = _one_year_app(pg_engine, 2022, answered=True)
     changer = _DecidedChanger(_HEADLINE, _fetched_view(["country/KEN"], 2015, 2022))
     pairs = _rows_at(monkeypatch, _held_rows(["country/KEN"], 2015, 2022) if read else None)
     async with app_client(app) as client:
@@ -6108,19 +6090,6 @@ async def test_a_change_decide_refuses_reads_its_codes_sentence(
     assert frame_of(frames, "message.complete")["text"] == f"The card is unchanged. {sentence}"
 
 
-def _converted_block(envelope: Mapping[str, Any]) -> dict[str, Any]:
-    """`envelope`, a one-part Search answer, its block converted into US
-    dollars and served in current US dollars as `_ENVELOPE`'s is."""
-    converted = copy.deepcopy(dict(envelope))
-    gross = ENVELOPE["parts"][0]["spec"]["resolved"]
-    converted["parts"][0]["spec"]["resolved"].update(
-        price_bases=gross["price_bases"],
-        unit_conversion=gross["unit_conversion"],
-        facets={"unit": gross["facets"]["unit"]},
-    )
-    return converted
-
-
 def _card_on(ref: Mapping[str, str], component_id: str) -> list[dict[str, Any]]:
     """The executor's answers to a fetch of frame `ref` and a card drawn on it."""
     return [
@@ -6147,11 +6116,24 @@ async def _count_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
             definition={"identity_version": 2},
         )
     )
+    # The gross count's part offers the net count as another measure.
+    gross = spec_part()
+    gross["names"].append(
+        {"kind": "measure", "label": "gross disbursements", "node": "amount", "role": "assumed"}
+    )
+    gross["alternatives"].append(
+        {
+            "relation": "measure",
+            "axis": "what",
+            "label": "net disbursements",
+            "dataset": {"id": FRANCE_KENYA_NET, "href": f"/v2/datasets/{FRANCE_KENYA_NET}"},
+        }
+    )
     app = build_app(
         *first_turn(),
         _chart_on(net_ref),
         text_part("Net, it was less."),
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(answer(gross), search=search),
         executor=ScriptedExecutor([*first_turn_results(), *_card_on(net_ref, "cmp_01unit0002")]),
         definition_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool read
         engine=pg_engine,
@@ -6194,7 +6176,7 @@ async def _scope_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
         text_part("Health aid to Africa was this much."),
         _chart_on(switched_ref),
         text_part("Now with population."),
-        resolver=CannedSearch(_converted_block(scoped_envelope(scope))),
+        resolver=Answers(answer(in_units(base.part))),
         executor=ScriptedExecutor(
             [*_card_on(first_ref, "cmp_01chip0001"), *_card_on(switched_ref, "cmp_01chip0002")]
         ),

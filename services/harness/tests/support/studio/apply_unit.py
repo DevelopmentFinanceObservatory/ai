@@ -18,7 +18,9 @@ from harness.cards.frames.provenance import CARD_LINEAGE_KEY, CardLineage, Prove
 from harness.cards.units import card as card_unit
 from harness.cards.units.card import UnitCard
 from harness.cards.units.moves import ChangeMove
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
+from harness.plan.search.answer import spec_block_view
 from harness.turn.slots.frames import frame_id_for
 from harness.wire.units import (
     CardChanges,
@@ -29,6 +31,7 @@ from harness.wire.units import (
 )
 from testkit.harness.data_mcp_definitions import (
     ANSWER_PATH,
+    RELEASE,
     DataMcpDefinitions,
     SearchStub,
     StubDataset,
@@ -39,6 +42,7 @@ from testkit.harness.scripted_genai import text_part
 from testkit.harness.scripted_tools import chart, fetch_call, make_charts_call, search_call
 from testkit.harness.turn_driver import CONVERSATION
 
+from ..graph.orchestrate_ask import FK_DEFINITION
 from ..resolved_revision import resolved_revision
 from .studio_app import COMPONENT, VIEW, france_kenya_converted
 
@@ -216,11 +220,18 @@ def _edited_identity(identity: Mapping[str, Any], body: Mapping[str, Any]) -> di
     return edited
 
 
-def _part_for(identity: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
-    """The route 4 part describing `dataset_id` as France's aid to Kenya, its places
-    renamed to the ones `identity` binds on each side where it binds one other place,
-    in the unit `identity` requests, else current US dollars, listing each other unit
-    of `_UNITS` with the ready route 5 edit storing `dataset_id` in it."""
+# The years Search serves France's aid to Kenya, `SPEC`, over.
+_SPEC_YEARS = (1978, 2024)
+
+
+def _part_for(
+    identity: Mapping[str, Any], dataset_id: str, years: tuple[int, int] = (2010, 2024)
+) -> dict[str, Any]:
+    """The route 4 part describing `dataset_id` as France's aid to Kenya over `years`,
+    one row a year, its places renamed to the ones `identity` binds on each side where
+    it binds one other place, in the unit `identity` requests, else current US dollars,
+    listing each other unit of `_UNITS` with the ready route 5 edit storing `dataset_id`
+    in it."""
     places = {"origin": "country/FRA", "destination": "country/KEN"}
     for key, refs in (identity.get("entities") or {}).items():
         side = IDENTITY_KEY_AXES.get(key) or _COLUMN_SIDES.get(key, key)
@@ -231,7 +242,10 @@ def _part_for(identity: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
     served = dict(request) if isinstance(request, Mapping) else _CURRENT_USD
     unit = _unit_node(served)
     part = described_part(
-        dataset_id, f"Aid from {provider} to {recipient}", rows=15, years=(2010, 2024)
+        dataset_id,
+        f"Aid from {provider} to {recipient}",
+        rows=years[1] - years[0] + 1,
+        years=years,
     )
     part["names"] = [
         {
@@ -376,7 +390,11 @@ class Search:
         )
         self._surface = DataMcpDefinitions(search=self.search)
         self.search.hold(
-            StubDataset(part=self.part_for(BASE_IDENTITY, SPEC), definition={"base": SPEC})
+            StubDataset(
+                part=_part_for(BASE_IDENTITY, SPEC, _SPEC_YEARS),
+                definition=DEFINITION,
+                currencies=currencies(SPEC) if currencies is not None else (),
+            )
         )
 
     def _imports(self) -> dict[str, StubDataset]:
@@ -652,3 +670,79 @@ def default_series(facets: Mapping[str, Any] | None = None) -> str:
             for axis, facet in facets.items()
         }
     return stored_id({"base": SPEC, "set": edit_set})
+
+
+# The definition dfo-apis stores for `SPEC` (route 6): France's gross disbursements to
+# Kenya for bilateral ODA, over every year it holds.
+DEFINITION: dict[str, Any] = {**FK_DEFINITION, "window": {"kind": "all"}}
+
+
+def answer(
+    part: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Route 4's answer to "aid from France to Kenya": one `definite` part, `part`, by
+    default the one describing `SPEC` in current US dollars over the years Search serves
+    it (`_part_for`)."""
+    described = dict(part) if part is not None else _part_for(BASE_IDENTITY, SPEC, _SPEC_YEARS)
+    return {"status": "definite", "release": RELEASE, "parts": [{**described, "index": 0}]}
+
+
+class Answers:
+    """A resolver answering each search with the next of `answers`, `/v2` answers (by
+    default `answer()`), digested as `harness.studio.clients.resolver.McpResolver`
+    digests one, with the definition route 6 stores for each part's dataset and the
+    currencies route 7 lists for it, as `search` holds them where given, else `SPEC`'s
+    `DEFINITION` and no currencies. `calls` records each call's arguments."""
+
+    def __init__(self, *answers: Mapping[str, Any], search: Search | None = None) -> None:
+        self._answers = [dict(one) for one in answers] or [answer()]
+        self._search = search
+        self.calls: list[dict[str, Any]] = []
+
+    def _records(
+        self, parts: list[Mapping[str, Any]]
+    ) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
+        definitions: dict[str, Any] = {}
+        listed: dict[str, list[dict[str, Any]]] = {}
+        for part in parts:
+            dataset = str(part["dataset"]["id"])
+            held = self._search.search.datasets.get(dataset) if self._search else None
+            if held is None:
+                if dataset == SPEC:
+                    definitions[dataset] = dict(DEFINITION)
+                continue
+            definitions[dataset] = dict(held.definition)
+            if held.currencies:
+                listed[dataset] = [dict(item) for item in held.currencies]
+        return definitions, listed
+
+    async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(kwargs)
+        if not self._answers:
+            raise AssertionError("no further search answer was scripted")
+        answered = self._answers.pop(0)
+        definitions, listed = self._records(list(answered["parts"]))
+        return answer_digest(
+            answered, skill_descriptions={}, definitions=definitions, currencies=listed
+        )
+
+
+def spec_part(unit: Mapping[str, Any] | None = None, *, converts: bool = True) -> dict[str, Any]:
+    """`SPEC`'s route 4 part over the years Search serves it, in `unit`, by default current
+    US dollars, listing each other unit of `_UNITS` with its ready route 5 edit where it
+    `converts`, else the unit it is served in alone."""
+    identity: dict[str, Any] = copy.deepcopy(dict(BASE_IDENTITY))
+    if unit is not None:
+        identity["facets"] = {"unit": {"state": "value", "request": dict(unit)}}
+    part = _part_for(identity, SPEC, _SPEC_YEARS)
+    if not converts:
+        part["alternatives"] = [
+            one for one in part["alternatives"] if one.get("axis") != "unit" or one["active"]
+        ]
+    return part
+
+
+def spec_block(unit: Mapping[str, Any] | None = None, *, converts: bool = True) -> dict[str, Any]:
+    """`SPEC`'s block as a search keeps it (`spec_block_view`) of its part `spec_part`."""
+    part = spec_part(unit, converts=converts)
+    return spec_block_view(part, part=part)
