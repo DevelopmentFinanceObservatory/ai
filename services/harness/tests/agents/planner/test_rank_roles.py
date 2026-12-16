@@ -6,20 +6,22 @@ rank needs no reduction. `harness.plan.model.requirements._rank_reduction_reason
 rank where every role but its axis names one entity (`RoleDimension.single`),
 and `propose_plan` reads the pinned source to check that the name binds one
 party alone and that no other axis is open
-(`harness.agents.planner.submit.pins._rank_roles_expand`). Each pin is the `/v2` part
-describing the dataset a block Search returned for one of the planner entry eval's tasks
-imports to (`converted_pin`).
+(`harness.agents.planner.submit.pins._rank_roles_expand`). Each pin is the dataset the
+route 4 part recorded for one of the planner entry eval's tasks settles on, with its route 6
+definition.
 """
 
 from __future__ import annotations
 
-import json
+import asyncio
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from evals.planner_entry.recordings import recording_path
+from evals.planner_entry import entry
+from evals.planner_entry.recordings import load_recording, load_tasks
+from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision
@@ -34,7 +36,6 @@ from harness.plan.terms.records import Period, RankAmong, RankDirection
 
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
-from ...support.pipeline.converted_blocks import converted_pin
 
 ASK = "the top recipients"
 
@@ -49,13 +50,19 @@ POPULATION = Decision(
 
 
 def _pin(task: str) -> PinSource:
-    """The pin source of the dataset the one `definite` search part the task's recording
-    holds imports to (`converted_pin`)."""
-    recording = json.loads(recording_path(task).read_text())
-    (search,) = recording["searches"]
-    (part,) = search["envelope"]["parts"]
-    assert part["status"] == "definite"
-    return converted_pin(part["spec"])
+    """The pin source of the dataset the one `definite` route 4 part the task's recorded
+    search holds settles on, as a planner entry over the replayed search admits it
+    (`pin_sources`): the part's block with its route 6 definition."""
+    (held,) = (one for one in load_tasks() if one.id == task)
+    recording = load_recording(held.id)
+    state = asyncio.run(
+        entry.orchestrator_state(held, entry.RecordedResolver(recording["searches"]))
+    )
+    readings = HeldReadings.from_state(state)
+    (reading,) = readings.readings
+    assert reading.status == "definite"
+    (pin,) = pin_sources(state, readings, [reading.spec_id]).values()
+    return pin
 
 
 def _dataset(
@@ -135,7 +142,7 @@ def test_a_rank_beside_one_donor_over_one_year_needs_no_reduction(
     [
         pytest.param(
             "rank-dac-humanitarian-2023",
-            (Entity(name="OECD Development Assistance Committee", role="donor"),),
+            (Entity(name="the 32 OECD Development Assistance Committee members", role="donor"),),
             ("recipient",),
             "recipient",
             2023,
@@ -145,7 +152,7 @@ def test_a_rank_beside_one_donor_over_one_year_needs_no_reduction(
         pytest.param(
             "aggregate-two-donors-yearly",
             (
-                Entity(name="United Kingdom", role="donor"),
+                Entity(name="United States", role="donor"),
                 Entity(name="Kenya", role="recipient"),
             ),
             (),
@@ -178,9 +185,11 @@ def test_a_rank_beside_a_role_holding_several_parties_states_a_reduction(
     year: int,
     held: str,
 ) -> None:
-    """One name on the other role, but Search reads "DAC countries" as the 32
-    members of the set it labels "OECD Development Assistance Committee", and the Malawi source holds every donor open beside the two the
-    rank orders. Each ranked entity keeps several rows."""
+    """One name on the other role, but Search reads "DAC countries" as the set it
+    labels "the 32 OECD Development Assistance Committee members", read as its members;
+    the two-donor source binds the United Kingdom beside the United States named; and the
+    Malawi source holds every donor open beside the two the rank orders. Each ranked
+    entity keeps several rows."""
     pin = _pin(task)
 
     result, ctx = _propose(pin, _dataset(pin, entities, across=across, year=year), axis, decision)

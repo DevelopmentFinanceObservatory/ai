@@ -1,0 +1,35 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "crsPurpose": "CRSPurposeCode12262",
+            "crsTypeOfFlow": "CRSTypeOfFlow10",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2000,
+          "kind": "range"
+        }
+      },
+      "id": "spec_17c2883d817abe87bbb860619ac683dd",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_17c2883d817abe87bbb860619ac683dd/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_17c2883d817abe87bbb860619ac683dd {\"body\":null}"
+}

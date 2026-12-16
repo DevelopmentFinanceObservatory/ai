@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Gross disbursements to all recipients (DAC) from 32 providers for humanitarian aid, 1995 to 2024. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_3ae718e47cbfd67aca82e3216259b47f",
+      "status": "definite"
+    },
+    "text": "spec_3ae718e47cbfd67aca82e3216259b47f: Gross disbursements to all recipients (DAC) from 32 providers for humanitarian aid, 1995 to 2024. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_7f5341eec84565415ec080202839b65d\"}"
+}

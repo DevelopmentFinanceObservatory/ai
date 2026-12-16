@@ -6,6 +6,7 @@
     "88de6a769b895100",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
+    "a08d6c1b8c9ea3bc",
     "c781cb2fa01c5bbd",
     "cbc83e9e6149021e",
     "e19d69e56b2eae03",
@@ -14,7 +15,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:10:13+00:00",
+  "recorded_at": "2026-12-16T08:00:02+00:00",
   "schema": 2,
   "searches": [
     {
@@ -642,6 +643,100 @@
         "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
         "sentence": "Outstanding external debt of the 54 countries in Africa owed to all creditors, 2020 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). The data holds no values for 4 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own. You named Africa without a direction. Only the data with Africa as the debtor holds values, so this reads it as the debtor. Assumed: every creditor.",
         "status": "definite"
+      },
+      "apis": {
+        "dfo-apis GET /v2/datasets/spec_46fb76002a998a72bb1b64c3aafd26b7 {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+              "identity_version": 2,
+              "roles": {
+                "recipient": [
+                  "country/AGO",
+                  "country/BDI",
+                  "country/BEN",
+                  "country/BFA",
+                  "country/BWA",
+                  "country/CAF",
+                  "country/CIV",
+                  "country/CMR",
+                  "country/COD",
+                  "country/COG",
+                  "country/COM",
+                  "country/CPV",
+                  "country/DJI",
+                  "country/DZA",
+                  "country/EGY",
+                  "country/ERI",
+                  "country/ETH",
+                  "country/GAB",
+                  "country/GHA",
+                  "country/GIN",
+                  "country/GMB",
+                  "country/GNB",
+                  "country/GNQ",
+                  "country/KEN",
+                  "country/LBR",
+                  "country/LBY",
+                  "country/LSO",
+                  "country/MAR",
+                  "country/MDG",
+                  "country/MLI",
+                  "country/MOZ",
+                  "country/MRT",
+                  "country/MUS",
+                  "country/MWI",
+                  "country/NAM",
+                  "country/NER",
+                  "country/NGA",
+                  "country/RWA",
+                  "country/SDN",
+                  "country/SEN",
+                  "country/SLE",
+                  "country/SOM",
+                  "country/SSD",
+                  "country/STP",
+                  "country/SWZ",
+                  "country/SYC",
+                  "country/TCD",
+                  "country/TGO",
+                  "country/TUN",
+                  "country/TZA",
+                  "country/UGA",
+                  "country/ZAF",
+                  "country/ZMB",
+                  "country/ZWE"
+                ]
+              },
+              "shape": {
+                "measure": "amount",
+                "measurement_qualifier": "Nominal",
+                "population_type": "FinancialPosition",
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 2020,
+                "kind": "range",
+                "to": 2024
+              }
+            },
+            "id": "spec_46fb76002a998a72bb1b64c3aafd26b7",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_46fb76002a998a72bb1b64c3aafd26b7/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_46fb76002a998a72bb1b64c3aafd26b7/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        }
       },
       "parts": [
         {

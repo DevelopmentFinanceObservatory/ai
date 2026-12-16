@@ -62,20 +62,25 @@ from langfuse.api import DatasetItem, NotFoundError
 from mcp.types import TextContent
 from pydantic import ValidationError
 
-# A test replaying a planner-entry recording that holds version 1 search envelopes,
-# which `evals.planner_entry.entry.RecordedResolver` refuses until a live re-record
-# stores route 4 answers.
-RERECORD = pytest.mark.xfail(strict=True, reason="re-record on v2")
-# A payload naming the donor "official donors (DAC)", which the route 4 part reads as the
-# source's published total (`whole_total_read`) and binds as no party, drafts without that
-# party, so `project` raises InexpressibleError.
-_DONOR_DROPPED = pytest.mark.xfail(
+# Translation's discovery search answers another dataset than the one the plan pins, the
+# one the orchestrator's search settled on (aggregate-health-oda-kenya-ghana pins
+# spec_3cc208204c984ea87585607fd1f7e9f4), so translation refuses `pinned_source_not_found`
+# for 20 tasks of the /v2 recordings.
+_PIN_NOT_DISCOVERED = pytest.mark.xfail(
     strict=True,
-    reason="project drops the payload's donor 'official donors (DAC)': InexpressibleError",
+    reason="translation pinned_source_not_found: discovery's search answers another dataset "
+    "than the pinned one",
+)
+# share-g7-africa-of-g7-total-aid's /v2 recording holds no `resolve_definition` call:
+# `propose_plan` admits its whole through dfo-apis route 5 exchanges, which the test does
+# not leave out.
+_NO_RESOLVE_DEFINITION = pytest.mark.xfail(
+    strict=True,
+    reason="the /v2 recording holds no resolve_definition call; propose_plan reads route 5",
 )
 
 
-@RERECORD
+@_PIN_NOT_DISCOVERED
 async def test_every_task_validates_and_the_set_covers_every_kind() -> None:
     # Each recorded plan has to compile, so a task dividing by `share_of` fails
     # where the share's denominator shows it does not hold a party its numerator
@@ -159,7 +164,7 @@ def test_an_amendment_names_only_messages_the_task_holds(stated: Any) -> None:
 @pytest.mark.parametrize(
     "broken",
     [
-        pytest.param(False, id="as-stored", marks=RERECORD),
+        pytest.param(False, id="as-stored", marks=_PIN_NOT_DISCOVERED),
         pytest.param(True, id="answering-nothing"),
     ],
 )
@@ -264,7 +269,6 @@ async def test_only_an_alternative_under_the_task_s_asks_counts_toward_its_kinds
     assert bool(kinds) is not own_asks, faults
 
 
-@RERECORD
 async def test_a_plan_propose_plan_accepts_but_the_translation_refuses_is_reported() -> None:
     # GDP as a share of population: `propose_plan` admits it, and the compile refuses
     # dividing US dollars by a count with `share_of`. Both pins' blocks are exact, so
@@ -326,7 +330,6 @@ async def test_a_translation_reads_only_the_search_recorded_under_the_arguments_
     assert calls.unasked() == [asked]
 
 
-@RERECORD
 async def test_a_pin_over_other_years_is_moved_to_its_copy_over_the_requirements_period() -> None:
     # `rank-top-donors-malawi` pins a search answered over every year, for a
     # requirement over 1960 to 2025. `propose_plan` moves the pin to its copy over
@@ -374,7 +377,6 @@ async def test_an_alternative_s_own_asks_never_reach_the_brief() -> None:
     assert [ask.text for ask in task.asks] == main
 
 
-@RERECORD
 async def test_the_g7_share_s_whole_search_binds_compiles_with_no_added_sum() -> None:
     # Search answers G7 aid over every recipient with the recipients bound to the
     # developing countries' total, as DAC2a holds it, so `propose_plan` adds no sum
@@ -491,7 +493,7 @@ async def test_a_live_translation_records_each_call_a_replay_reads() -> None:
     assert read == {}
 
 
-@RERECORD
+@_NO_RESOLVE_DEFINITION
 @pytest.mark.parametrize("refused", [False, True], ids=["answered", "refused-for-now"])
 async def test_a_live_proposal_records_each_call_propose_plan_makes(refused: bool) -> None:
     # `propose_plan` sends `resolve_definition` to admit the reference plan's `whole_of`.
@@ -890,7 +892,6 @@ _COMBINATION_ASK = (
 
 
 # A script step names the task's reference program ("plan"), or holds a call.
-@RERECORD
 @pytest.mark.parametrize(
     ("task_id", "script", "stop", "first"),
     [
@@ -933,7 +934,6 @@ _COVERAGE_BRIEF = "aggregate-total-education-oda-kenya-coverage-brief"
 # says of the first program, and what it says of the accepted plan's years. A record
 # stripped of the period-reduction fields and the plan's marks reads the same, from the
 # task's marks.
-@RERECORD
 @pytest.mark.parametrize(
     ("task_id", "summed_first", "marked", "first_code", "reductions", "reduction"),
     [
@@ -973,7 +973,6 @@ async def test_a_record_says_what_the_accepted_plan_does_with_its_years(
     assert run_types.record_period_reduction(_before_the_mark(record), task) == reduction
 
 
-@RERECORD
 async def test_a_raise_in_the_planner_ends_the_entry_with_its_own_fault(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -993,7 +992,6 @@ async def test_a_raise_in_the_planner_ends_the_entry_with_its_own_fault(
 
 
 # A plain task, accepted on its first program.
-@RERECORD
 async def test_a_scripted_entry_records_an_accepted_plan_and_each_model_call() -> None:
     entry.quiet_logs()
     task = _task(_PLAIN)
@@ -1029,10 +1027,18 @@ def _share_of_differing_units(task: Any) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("task_id", "payload_of", "translated", "stop", "compiled"),
     [
-        pytest.param(_PLAIN, None, True, "accepted", True, marks=_DONOR_DROPPED),
+        pytest.param(_PLAIN, None, True, "accepted", True),
         ("join-population-gdp-kenya", _share_of_differing_units, True, "no_call", None),
         pytest.param(
-            "aggregate-peak-year-oda-kenya", None, False, "no_call", None, marks=_DONOR_DROPPED
+            "aggregate-peak-year-oda-kenya",
+            None,
+            False,
+            "no_call",
+            None,
+            # Its /v2 pin needs no translation search, so the plan compiles.
+            marks=pytest.mark.xfail(
+                strict=True, reason="the task's translation makes no call the recording lacks"
+            ),
         ),
     ],
     ids=["compiles", "compile-refuses", "unrecorded"],
@@ -1117,7 +1123,11 @@ async def _matches_when_a_workflow_compiled(task: Any, run: Any) -> Any:
 # Six tasks, each arm sending every task's reference program. Broken, the arm loses
 # every task on both shape-free outcomes, more than the triggers' net margin, which fires
 # them; intact, it loses none.
-@RERECORD
+@pytest.mark.xfail(
+    strict=True,
+    reason="project raises InexpressibleError: a reference payload's draft lowers to another "
+    "plan (oda's parties differ) over the /v2 readings",
+)
 @pytest.mark.parametrize("broken", [False, True], ids=["intact", "broken"])
 async def test_a_broken_arm_fails_the_shape_free_triggers(
     broken: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1279,7 +1289,6 @@ async def _probed(task: Any, script: list[Any], *, edits: tuple[Any, ...] = ()) 
     return found, model
 
 
-@RERECORD
 async def test_a_request_sends_the_instruction_as_a_string_and_every_declaration_in_one_tool() -> (
     None
 ):
@@ -1299,7 +1308,6 @@ async def test_a_request_sends_the_instruction_as_a_string_and_every_declaration
     assert "plan" in request.declarations
 
 
-@RERECORD
 @pytest.mark.parametrize("edits", [(), (_describe_plan,)], ids=["baseline", "edited"])
 async def test_an_arms_edit_reaches_the_model_and_the_probe_notes_each_request_sent(
     edits: tuple[Any, ...],
@@ -1644,7 +1652,6 @@ async def _unmarked_plan(task: recordings_.Task, payload: dict[str, Any]) -> dic
     return {k: v for k, v in record["plan"].items() if k != "asks_across_years"}
 
 
-@RERECORD
 async def test_the_summary_holds_each_accepted_plan_to_its_tasks_years() -> None:
     entry.quiet_logs()
     tasks = {task.id: task for task in recordings_.load_tasks()}
@@ -1725,7 +1732,7 @@ def test_the_summary_refuses_an_arm_run_under_two_experiments() -> None:
         summarise.build_report(records, [task], arm="arm", baseline="arm")
 
 
-@RERECORD
+@pytest.mark.xfail(strict=True, reason="the run writes no records.jsonl before scoring raises")
 async def test_an_exception_in_scoring_aborts_the_run_naming_the_task_and_the_arm(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1860,8 +1867,12 @@ async def test_a_refreshed_recording_replays_the_tasks_searches(
         return await _searched(answers.pop(0))()
 
     client = _LiveClient(next_answer)
+    reads = {key: answer for call in held["searches"] for key, answer in call["apis"].items()}
 
-    fresh = await refresh.fresh_recording(client, task)
+    async def read(method: str, path: str, body: Any) -> dict[str, Any]:
+        return reads[entry.apis_key(method, path, body)]
+
+    fresh = await refresh.fresh_recording(client, task, live_apis=read)
     recordings_.save_recording(task.id, fresh, tmp_path)
     loaded = recordings_.load_recording(task.id, tmp_path)
     resolver = entry.RecordedResolver(loaded["searches"])
@@ -1870,6 +1881,10 @@ async def test_a_refreshed_recording_replays_the_tasks_searches(
     assert (resolver.left(), answers) == (0, [])
     assert [key.split(" ")[0] for key in client.asked] == ["search"] * len(held["searches"])
     assert refresh.asked(loaded) == refresh.asked(held)
+    # Each search keeps the route 6 and route 7 reads its digest made.
+    assert [call["apis"] for call in loaded["searches"]] == [
+        call["apis"] for call in held["searches"]
+    ]
     assert not refresh.held_differs(task.id, loaded, CASES_DIR)
     assert loaded["tools"] == {}
     assert loaded["releases"] == refresh.releases(held["searches"]) != []
@@ -2172,7 +2187,11 @@ def _realigned_total(option: str = "measure_basis:net", how: str = "switched") -
     return _block(total, _settled_axes={"measure_basis": how})
 
 
-@RERECORD
+@pytest.mark.xfail(
+    strict=True,
+    reason="the /v2 recording states provider:bilateral as an unstated option beside the "
+    "measure basis",
+)
 @pytest.mark.parametrize(
     ("numerator", "total", "codes"),
     [

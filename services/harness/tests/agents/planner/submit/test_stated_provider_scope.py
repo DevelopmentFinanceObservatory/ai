@@ -110,7 +110,7 @@ from ....support.agents.basis_alignment import (
     provider_block,
 )
 from ....support.agents.minimal_planner import _Turn
-from ....support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, RERECORD
+from ....support.agents.planner_entry import MALAWI, MALAWI_PROGRAM
 from ....support.agents.planner_host import node_ctx, served_planner
 from ....support.agents.planner_tools import call_planner_tool, planner_tools
 from ....support.agents.route5_wholes import (
@@ -2853,7 +2853,6 @@ def _sector_plan_awaiting_approval(state: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("stored", ["sector-whole", "donor-whole"])
-@RERECORD
 async def test_an_amended_plan_the_previous_release_left_pending_is_drafted_again_with_the_amendment(
     stored: str,
 ) -> None:

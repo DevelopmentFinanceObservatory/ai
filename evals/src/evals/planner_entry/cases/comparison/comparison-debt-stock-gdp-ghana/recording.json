@@ -1,5 +1,6 @@
 {
   "answers": [
+    "120fc1b5cbc45803",
     "1b41b09bf1c33bf0",
     "542b5cbb56371ab0",
     "671e5e10062c0804",
@@ -7,7 +8,7 @@
     "88de6a769b895100",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
-    "a15e97e5cdd8f51d",
+    "9ae368ac30d7b4d2",
     "bdf0587b3cc6557c",
     "c781cb2fa01c5bbd",
     "cbc83e9e6149021e",
@@ -19,7 +20,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:09:55+00:00",
+  "recorded_at": "2026-12-16T07:54:16+00:00",
   "schema": 2,
   "searches": [
     {
@@ -431,6 +432,92 @@
         "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
         "sentence": "Ghana's outstanding external debt owed to all creditors, 2015 to 2022. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). You named Ghana without a direction. Only the data with Ghana as the debtor holds values, so this reads it as the debtor. Assumed: every creditor. Ghana's GDP, 2015 to 2022. Current US dollars \u00b7 World Development Indicators.",
         "status": "definite"
+      },
+      "apis": {
+        "dfo-apis GET /v2/datasets/spec_90709b48c5c5b28558265ef7e859994c {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+              "identity_version": 2,
+              "roles": {
+                "recipient": [
+                  "country/GHA"
+                ]
+              },
+              "shape": {
+                "measure": "amount",
+                "measurement_qualifier": "Nominal",
+                "population_type": "FinancialPosition",
+                "slots": {
+                  "financialPositionType": "AmountOutstanding"
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 2015,
+                "kind": "range",
+                "to": 2022
+              }
+            },
+            "id": "spec_90709b48c5c5b28558265ef7e859994c",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_90709b48c5c5b28558265ef7e859994c/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_90709b48c5c5b28558265ef7e859994c/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_cb14765ddbb5ea1b4bed2aaa77194132 {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/GHA"
+                ]
+              },
+              "shape": {
+                "measure": "amount",
+                "measurement_qualifier": "Nominal",
+                "population_type": "EconomicActivity",
+                "slots": {
+                  "activitySource": "GrossDomesticProduction"
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 2015,
+                "kind": "range",
+                "to": 2022
+              }
+            },
+            "id": "spec_cb14765ddbb5ea1b4bed2aaa77194132",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_cb14765ddbb5ea1b4bed2aaa77194132/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_cb14765ddbb5ea1b4bed2aaa77194132/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        }
       },
       "parts": [
         {

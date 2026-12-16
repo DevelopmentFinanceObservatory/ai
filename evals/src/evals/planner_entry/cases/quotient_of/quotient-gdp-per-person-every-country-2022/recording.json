@@ -1,12 +1,14 @@
 {
   "answers": [
     "1b41b09bf1c33bf0",
+    "2887391440e9a076",
     "671e5e10062c0804",
+    "95120da2c8052d41",
     "ece1592d74929101",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:11:35+00:00",
+  "recorded_at": "2026-12-16T07:57:43+00:00",
   "schema": 2,
   "searches": [
     {
@@ -430,6 +432,81 @@
         "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
         "sentence": "GDP across 210 places in 2022. Current US dollars \u00b7 World Development Indicators. Assumed: every place. Total population across 216 countries in 2022. World Development Indicators. Assumed: every place.",
         "status": "definite"
+      },
+      "apis": {
+        "dfo-apis GET /v2/datasets/spec_06a9ef0f540836cbb69c0dbd057acd95 {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "@Person|count|measuredValue||",
+              "identity_version": 2,
+              "shape": {
+                "measure": "count",
+                "population_type": "Person",
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 2022,
+                "kind": "range",
+                "to": 2022
+              }
+            },
+            "id": "spec_06a9ef0f540836cbb69c0dbd057acd95",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_06a9ef0f540836cbb69c0dbd057acd95/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_06a9ef0f540836cbb69c0dbd057acd95/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_09e2d8a9553f35db9b6f09f7b8e4888c {\"body\":null}": {
+          "body": {
+            "definition": {
+              "facets": {
+                "unit": "USDollar"
+              },
+              "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+              "identity_version": 2,
+              "shape": {
+                "measure": "amount",
+                "measurement_qualifier": "Nominal",
+                "population_type": "EconomicActivity",
+                "slots": {
+                  "activitySource": "GrossDomesticProduction"
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 2022,
+                "kind": "range",
+                "to": 2022
+              }
+            },
+            "id": "spec_09e2d8a9553f35db9b6f09f7b8e4888c",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_09e2d8a9553f35db9b6f09f7b8e4888c/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_09e2d8a9553f35db9b6f09f7b8e4888c/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        }
       },
       "parts": [
         {

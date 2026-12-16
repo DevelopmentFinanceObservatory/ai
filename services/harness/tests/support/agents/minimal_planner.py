@@ -132,7 +132,7 @@ ZAMBIA_DEBT = {
         {
             "id": "debt",
             "op": "read",
-            "spec": "spec_23cca17b0de08940477d7e335d225896",
+            "spec": "spec_f0faba53178f77a27243a3972405be35",
             "from": "2015",
             "to": "2022",
             "ask": [0],
@@ -150,7 +150,7 @@ FRANCE = "rank-france-oda-by-sector-2024"
 # France's ODA by sector ranked, and each sector's share of the total across them.
 FRANCE_SHARES = {
     "steps": [
-        {"id": "oda", "op": "read", "spec": "spec_6a1cf7b6572b9482e13b90957d3cd867", "to": "2024"},
+        {"id": "oda", "op": "read", "spec": "spec_cef2d255f2f875a72522d3b5b04081b7", "to": "2024"},
         {"id": "ranked", "op": "top_n", "of": "oda", "by": "sector", "n": 0, "ask": [0]},
         {"id": "shares", "op": "share_of_total", "of": "oda", "over": "sector", "ask": [1]},
     ]

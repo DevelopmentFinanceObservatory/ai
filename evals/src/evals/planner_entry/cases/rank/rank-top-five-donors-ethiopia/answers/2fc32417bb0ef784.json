@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Net disbursements (bilateral flows) to Ethiopia from 86 providers and 1 unspecified provider for official development assistance, 1960 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "spec_id": "spec_f6a1965e046f84831a8c5efc3f75c1bb",
+      "status": "definite"
+    },
+    "text": "spec_f6a1965e046f84831a8c5efc3f75c1bb: Net disbursements (bilateral flows) to Ethiopia from 86 providers and 1 unspecified provider for official development assistance, 1960 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_009824ab898595856241b0ccaf9996e3\"}"
+}

@@ -185,7 +185,7 @@ from ...support.agents.minimal_planner import (
     UNKNOWN_READ,
     _priced,
 )
-from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, RERECORD
+from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC
 from ...support.agents.planner_host import (
     KEY,
     PlannerHarness,
@@ -460,7 +460,6 @@ async def _malawi_picked(*script: Step) -> tuple[_Malawi, Plan, DecisionPick]:
     return malawi, plan, pick
 
 
-@RERECORD
 async def test_the_adapter_returns_a_plan_a_graph_node_can_validate() -> None:
     """A compiled draft ends the run with no further model call, on a plan the
     `planner` node validates (`harness.graph.nodes.planning`)."""
@@ -476,7 +475,6 @@ async def test_the_adapter_returns_a_plan_a_graph_node_can_validate() -> None:
     assert len(malawi.scripted.requests) == 1
 
 
-@RERECORD
 async def test_a_prior_plan_is_what_an_amendment_redrafts_from() -> None:
     """An amendment starts from the graph's own record, not whatever this adapter
     last left in the session: seeding `prior_plan` on every entry means the second
@@ -1051,7 +1049,6 @@ async def test_an_entry_that_raises_after_an_accepted_ask_leaves_no_ask_waiting(
     assert load_pending_ask(await harness.state()) is None
 
 
-@RERECORD
 async def test_a_picks_replan_run_as_a_task_still_pauses_on_an_ask_and_resumes() -> None:
     """The planner node runs a pick's replan under the switch's
     `unless_stopped`, which runs the adapter as a task so a Stop can reach it.
@@ -1870,7 +1867,6 @@ async def test_an_entry_records_whether_the_users_amendment_opened_it() -> None:
     assert recorded == [False, True, True, False]
 
 
-@RERECORD
 async def test_an_entry_records_the_pick_it_replans_for() -> None:
     """An entry a pick on the plan card opens records the pick in state for
     `propose_plan` to hold, apart from the user's amendment. Its refusal carries
@@ -2804,7 +2800,6 @@ async def test_a_second_turn_on_one_session_clears_the_first_drafts_plan(
     assert second_plan.previous_version is None
 
 
-@RERECORD
 async def test_a_later_first_draft_reads_none_of_the_earlier_plans_alignments() -> None:
     """The earlier entry's plan moved its `second` onto a compile. A later
     first-draft entry of the turn clears that plan, and its alignments go with
@@ -2934,16 +2929,16 @@ async def _a_second_first_draft() -> None:
 @pytest.mark.parametrize(
     "scenario",
     [
-        pytest.param(_first_draft_proposes, marks=RERECORD),
+        pytest.param(_first_draft_proposes),
         _first_draft_asks,
         _asks_after_a_referral,
-        pytest.param(_resumed_after_an_answer, marks=RERECORD),
+        pytest.param(_resumed_after_an_answer),
         _resumed_proposes_and_asks_again,
-        pytest.param(_opened_by_a_card_pick, marks=RERECORD),
-        pytest.param(_amended, marks=RERECORD),
-        pytest.param(_replanned_on_a_refusal, marks=RERECORD),
-        pytest.param(_replanned_on_a_refusal_earning_a_decline, marks=RERECORD),
-        pytest.param(_a_second_first_draft, marks=RERECORD),
+        pytest.param(_opened_by_a_card_pick),
+        pytest.param(_amended),
+        pytest.param(_replanned_on_a_refusal),
+        pytest.param(_replanned_on_a_refusal_earning_a_decline),
+        pytest.param(_a_second_first_draft),
     ],
 )
 async def test_an_entry_leaves_no_session_write_out_of_the_stored_session(

@@ -1,12 +1,14 @@
 {
   "answers": [
+    "1879d049d38eea95",
     "1b41b09bf1c33bf0",
+    "60a67fd2c1740527",
     "671e5e10062c0804",
     "ece1592d74929101",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:11:59+00:00",
+  "recorded_at": "2026-12-16T07:56:25+00:00",
   "schema": 2,
   "searches": [
     {
@@ -382,6 +384,88 @@
         "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
         "sentence": "Kenya's total population, 2010 to 2022. World Development Indicators. Kenya's GDP, 2010 to 2022. Current US dollars \u00b7 World Development Indicators.",
         "status": "definite"
+      },
+      "apis": {
+        "dfo-apis GET /v2/datasets/spec_1755e32a80a469da37c9ce22ee858c10 {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "@Person|count|measuredValue||",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/KEN"
+                ]
+              },
+              "shape": {
+                "measure": "count",
+                "population_type": "Person",
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 2010,
+                "kind": "range",
+                "to": 2022
+              }
+            },
+            "id": "spec_1755e32a80a469da37c9ce22ee858c10",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_1755e32a80a469da37c9ce22ee858c10/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_1755e32a80a469da37c9ce22ee858c10/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_cf28c83b1fe4ce0c5052c8ce22195085 {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/KEN"
+                ]
+              },
+              "shape": {
+                "measure": "amount",
+                "measurement_qualifier": "Nominal",
+                "population_type": "EconomicActivity",
+                "slots": {
+                  "activitySource": "GrossDomesticProduction"
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 2010,
+                "kind": "range",
+                "to": 2022
+              }
+            },
+            "id": "spec_cf28c83b1fe4ce0c5052c8ce22195085",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_cf28c83b1fe4ce0c5052c8ce22195085/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_cf28c83b1fe4ce0c5052c8ce22195085/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        }
       },
       "parts": [
         {

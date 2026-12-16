@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "France's imputed multilateral ODA to Guatemala, 1975 to 2024. Current US dollars \u00b7 OECD DAC2a. These values are modelled estimates.",
+      "spec_id": "spec_09f74f88cc995a2a2cc075365f8f8210",
+      "status": "definite"
+    },
+    "text": "spec_09f74f88cc995a2a2cc075365f8f8210: France's imputed multilateral ODA to Guatemala, 1975 to 2024. Current US dollars \u00b7 OECD DAC2a. These values are modelled estimates."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_9f2f28bceb352bc87d839e516f057a35\"}"
+}

@@ -57,8 +57,9 @@ from pathlib import Path
 from typing import Any
 
 from harness.plan.search.answer import dataset_id
+from harness.settings import Settings
 
-from evals.planner_entry.entry import orchestrator_state, quiet_logs
+from evals.planner_entry.entry import LiveApisCall, orchestrator_state, quiet_logs
 from evals.planner_entry.house_policy import (
     Texts,
     claimed_options,
@@ -67,7 +68,7 @@ from evals.planner_entry.house_policy import (
     words_of,
 )
 from evals.planner_entry.live_surface import LiveSurface, apis_url, open_live_surface
-from evals.planner_entry.record import RecordingResolver
+from evals.planner_entry.record import RecordingResolver, at_apis
 from evals.planner_entry.recordings import (
     CASES_DIR,
     EVAL_DIR,
@@ -118,15 +119,21 @@ def releases(searches: Sequence[Mapping[str, Any]]) -> list[str]:
     )
 
 
-async def fresh_recording(client: Any, task: Task) -> dict[str, Any]:
+async def fresh_recording(
+    client: Any, task: Task, *, live_apis: LiveApisCall | None = None
+) -> dict[str, Any]:
     """`task`'s searches made now on dev through `client`, as a recording with no
-    tool answers.
+    tool answers, each search's route 6 and route 7 reads made through `live_apis`, by
+    default dfo-apis at `apis_url`, and kept with it (`record.RecordingResolver`).
 
     Raises:
         entry.TaskStateError: A search answered an error.
         harness.pipeline.contracts.ResolverError: Search refused a call.
     """
-    resolver = RecordingResolver(client)
+    if live_apis is None:
+        async with at_apis(Settings().turn_wall_s, base_url=apis_url()) as apis:
+            return await fresh_recording(client, task, live_apis=apis)
+    resolver = RecordingResolver(client, live_apis=live_apis)
     await orchestrator_state(task, resolver)
     return {
         "schema": RECORDING_SCHEMA,

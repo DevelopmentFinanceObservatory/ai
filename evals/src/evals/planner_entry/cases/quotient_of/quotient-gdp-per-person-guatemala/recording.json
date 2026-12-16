@@ -1,16 +1,18 @@
 {
   "answers": [
     "1b41b09bf1c33bf0",
-    "2baa857e1dae5b09",
+    "2aae5aa2be1d3f80",
+    "5793539ff8c3f925",
     "671e5e10062c0804",
+    "6ce242377f48b664",
     "82995850fc50478d",
+    "835ed88c9593b098",
     "9bf2f0adc1039a0f",
-    "9c3adfd9b2b3c0f5",
     "ece1592d74929101",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:11:33+00:00",
+  "recorded_at": "2026-12-16T07:58:32+00:00",
   "schema": 2,
   "searches": [
     {
@@ -22,6 +24,24 @@
         "parts": [
           {
             "alternatives": [
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_3c0f2341716b2d051824252e685f78ee",
+                  "id": "spec_3c0f2341716b2d051824252e685f78ee"
+                },
+                "label": "Gross domestic product growth rate",
+                "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+                "relation": "related"
+              },
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_7bbe45cbea72a334d2e5a075b14f6087",
+                  "id": "spec_7bbe45cbea72a334d2e5a075b14f6087"
+                },
+                "label": "Production-based CO2 productivity, GDP per unit of energy-related CO2 emissions",
+                "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+                "relation": "related"
+              },
               {
                 "active": true,
                 "available": true,
@@ -572,6 +592,127 @@
         "sentence": "Guatemala's GDP, 1960 to 2025. Current US dollars \u00b7 World Development Indicators. You asked for \"gross\". This shows the measure without it. Guatemala's total population, 1960 to 2025. World Development Indicators. Guatemala's GDP per capita, 1960 to 2025. Current US dollars \u00b7 World Development Indicators. You asked for \"gross\". This shows the measure without it.",
         "status": "definite"
       },
+      "apis": {
+        "dfo-apis GET /v2/datasets/spec_c41877f1e9612199e570cc52ab3569bc {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "@Person|count|measuredValue||",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/GTM"
+                ]
+              },
+              "shape": {
+                "measure": "count",
+                "population_type": "Person",
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "kind": "all"
+              }
+            },
+            "id": "spec_c41877f1e9612199e570cc52ab3569bc",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_c41877f1e9612199e570cc52ab3569bc/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_c41877f1e9612199e570cc52ab3569bc/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_d47be386fd4c380776aac3a377f4f332 {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/GTM"
+                ]
+              },
+              "shape": {
+                "measure": "amount",
+                "measurement_qualifier": "Nominal",
+                "population_type": "EconomicActivity",
+                "slots": {
+                  "activitySource": "GrossDomesticProduction"
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "kind": "all"
+              }
+            },
+            "id": "spec_d47be386fd4c380776aac3a377f4f332",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_d47be386fd4c380776aac3a377f4f332/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_d47be386fd4c380776aac3a377f4f332/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_ebd5b031c492efde16f81bb17009069b {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "@EconomicActivity|amount|measuredValue|Nominal|<unresolved>",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/GTM"
+                ]
+              },
+              "shape": {
+                "measure": "amount",
+                "measurement_denominator": {
+                  "unresolved": true
+                },
+                "measurement_qualifier": "Nominal",
+                "population_type": "EconomicActivity",
+                "slots": {
+                  "activitySource": "GrossDomesticProduction"
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "kind": "all"
+              }
+            },
+            "id": "spec_ebd5b031c492efde16f81bb17009069b",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_ebd5b031c492efde16f81bb17009069b/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_ebd5b031c492efde16f81bb17009069b/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        }
+      },
       "parts": [
         {
           "entities": [
@@ -605,10 +746,7 @@
   ],
   "task": "quotient-gdp-per-person-guatemala",
   "translation": {
-    "answers": [
-      "4261565f0e50301d",
-      "9293cba1d71dd121"
-    ],
+    "answers": [],
     "resolved": {}
   }
 }

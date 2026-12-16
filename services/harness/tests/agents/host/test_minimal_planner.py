@@ -131,10 +131,8 @@ from ...support.agents.minimal_planner import (
 )
 from ...support.agents.planner_entry import (
     MALAWI,
-    MALAWI_PIN_UNMOVED,
     MALAWI_PROGRAM,
     MALAWI_SPEC,
-    RERECORD,
     base_program,
 )
 from ...support.agents.planner_host import PlannerHarness, plan_call, served_planner
@@ -160,7 +158,6 @@ AMENDED = "amend-plan-comparison-uganda-health-education-aid"
 NEW_QUESTION = "amend-new-question-after-a-change-malawi"
 
 
-@RERECORD
 async def test_a_first_draft_lands_a_new_plan_card_from_the_minimal_planner() -> None:
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
@@ -205,7 +202,6 @@ def _answer_codes(request: Any) -> list[str]:
 
 
 @pytest.mark.parametrize("entry", ["first-draft", "resume"])
-@RERECORD
 async def test_the_brief_cuts_the_oldest_earlier_readings_and_a_pin_reads_them(
     entry: str,
 ) -> None:
@@ -250,7 +246,6 @@ async def test_the_brief_cuts_the_oldest_earlier_readings_and_a_pin_reads_them(
     assert isinstance(done, Next) and done.label == "ok"
 
 
-@RERECORD
 async def test_a_spec_the_orchestrators_brief_names_keeps_its_reading_past_the_cut() -> None:
     """The orchestrator's brief names the spec the user chose, and the planner's brief
     lists that spec's reading however old, so the model reads what it holds; the
@@ -273,9 +268,9 @@ async def test_a_spec_the_orchestrators_brief_names_keeps_its_reading_past_the_c
 @pytest.mark.parametrize(
     ("entry", "lands"),
     [
-        pytest.param("redraft", False, marks=MALAWI_PIN_UNMOVED),
-        pytest.param("picked-earlier", True, marks=MALAWI_PIN_UNMOVED),
-        pytest.param("resume-picked", True, marks=MALAWI_PIN_UNMOVED),
+        pytest.param("redraft", False),
+        pytest.param("picked-earlier", True),
+        pytest.param("resume-picked", True),
         ("resume-typed", False),
     ],
 )
@@ -348,7 +343,6 @@ async def test_a_candidate_live_state_references_keeps_its_reading_past_the_cut(
     assert isinstance(done, Next) and (done.label == "ok") is lands
 
 
-@RERECORD
 async def test_an_ask_pauses_the_entry_once_and_its_answer_lands_the_plan() -> None:
     question = {"questions": [{"question": "Which years should the ranking cover?"}]}
     turn = await _Turn.open(MALAWI)
@@ -376,7 +370,6 @@ async def test_an_ask_pauses_the_entry_once_and_its_answer_lands_the_plan() -> N
     )
 
 
-@RERECORD
 async def test_a_second_ask_in_one_generation_is_refused_whatever_became_of_the_first() -> None:
     """Studio's pause carries one question, so an `ask_user` call after another in its
     response is refused, even where the first was refused and nothing pauses the
@@ -401,7 +394,6 @@ async def test_a_second_ask_in_one_generation_is_refused_whatever_became_of_the_
     ]
 
 
-@RERECORD
 async def test_a_turn_paused_on_the_earlier_planners_ask_resumes_on_the_minimal_one() -> None:
     """A turn paused on the earlier planner's ask, as its store kept it
     (`fixtures/old_planner_state/paused_on_ask.json`): its pending ask in the state
@@ -423,7 +415,17 @@ async def test_a_turn_paused_on_the_earlier_planners_ask_resumes_on_the_minimal_
     assert steps[:2] == [("call", held["call_id"]), ("answer", held["call_id"])]
 
 
-@RERECORD
+# The amendment task's stored prior plan pins version 1 datasets,
+# spec_2832e12803d91c91ea673749823cac0c and spec_206855f155f6d786c68119bdd375bde7, which
+# route 6 answers 404 `dataset_unknown`, so the re-draft is refused before the plan is ready.
+_PRIOR_PINS_V1 = pytest.mark.xfail(
+    strict=True,
+    reason="the amendment's prior plan pins version 1 datasets route 6 does not know: "
+    "plan_not_ready",
+)
+
+
+@_PRIOR_PINS_V1
 async def test_an_amendment_on_the_card_drafts_the_plan_again_with_the_change() -> None:
     turn = await _Turn.open(AMENDED)
     amendment = turn.task.amendment
@@ -443,7 +445,7 @@ async def test_an_amendment_on_the_card_drafts_the_plan_again_with_the_change() 
     assert sections[-1] == f"The user's change: {amendment.text}"
 
 
-@RERECORD
+@_PRIOR_PINS_V1
 async def test_a_removed_ask_on_the_card_leaves_the_plan_without_it() -> None:
     turn = await _Turn.open(AMENDED)
     prior = Plan.model_validate(turn.task.amendment.prior_plan)
@@ -476,7 +478,6 @@ async def test_a_change_read_as_another_question_ends_the_turn_handing_it_on() -
     assert Plan.model_validate_json(turn.state["plan"]) == prior
 
 
-@RERECORD
 async def test_a_repair_shows_the_run_time_refusal_as_the_problem_to_fix() -> None:
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]])
@@ -534,7 +535,6 @@ async def test_a_call_the_turns_budget_closes_refuses_on_that_bound() -> None:
     assert turn.model.requests == []
 
 
-@RERECORD
 async def test_a_pick_of_a_server_default_on_the_card_is_applied_with_no_model_call() -> None:
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
@@ -582,7 +582,6 @@ async def test_a_pick_of_a_server_default_on_the_card_is_applied_with_no_model_c
     ],
     ids=["ranking-count", "years-reduction"],
 )
-@RERECORD
 async def test_a_pick_on_the_card_outlives_a_later_amendment(
     task: str,
     program: dict[str, Any],
@@ -699,7 +698,6 @@ def _with(program: Draft, step_id: str, **update: Any) -> Draft:
         ("ranking-count", "repair", "two-rankings"),
     ],
 )
-@RERECORD
 async def test_a_card_pick_travels_on_its_step_through_each_redraft(
     fixture: str, kind: EntryKind, case: str
 ) -> None:
@@ -839,7 +837,6 @@ _MALAWI_CROWDED = {
     ],
     ids=["read-before-the-ask", "ended-on", "past-max-problems"],
 )
-@RERECORD
 async def test_a_dropped_pick_is_named_until_the_model_reads_it(
     script: list[list[tuple[str, dict[str, Any]]]], answered: list[list[str]]
 ) -> None:
@@ -868,7 +865,6 @@ async def test_a_dropped_pick_is_named_until_the_model_reads_it(
     assert [[p["code"] for p in answer] for run in runs for answer in run.answers] == answered
 
 
-@RERECORD
 async def test_a_per_axis_pick_on_a_share_reaches_the_amendments_program() -> None:
     """A plan whose share the user switched to its own denominator projects to a
     program carrying the pick (`harness.agents.planner.draft.model.Picked.scope`), so an amendment
@@ -926,7 +922,6 @@ def _renamed(program: Draft, old: str, new: str) -> Draft:
 
 
 @pytest.mark.parametrize("entry", ["repair", "amendment"])
-@RERECORD
 async def test_a_redraft_dropping_a_picked_step_is_refused_unless_the_user_spoke(
     entry: str,
 ) -> None:
@@ -981,7 +976,6 @@ async def test_a_redraft_dropping_a_picked_step_is_refused_unless_the_user_spoke
     ("fixes", "entry"),
     [("count", "amendment"), ("nothing", "amendment"), ("count", "resume")],
 )
-@RERECORD
 async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
     monkeypatch: pytest.MonkeyPatch, fixes: str, entry: str
 ) -> None:
@@ -1094,7 +1088,6 @@ def test_each_entry_a_prices_switch_opens_notes_it(
     assert found == [decision_option_id(chosen) for chosen in noted]
 
 
-@RERECORD
 async def test_an_amendment_is_noted_once_across_its_entrys_resume() -> None:
     """The user's change typed on the card is noted as their speaking when the entry
     opens, and not again when its run resumes on an answer."""
@@ -1122,7 +1115,6 @@ async def test_an_amendment_is_noted_once_across_its_entrys_resume() -> None:
 @pytest.mark.parametrize(
     "program", [FRANCE_SHARES, FRANCE_SECTOR_SHARES], ids=["over-the-whole", "over-each-sector"]
 )
-@RERECORD
 async def test_a_per_axis_switch_of_a_pooled_share_is_refused_under_its_row(
     program: dict[str, Any],
 ) -> None:
@@ -1149,7 +1141,6 @@ async def test_a_per_axis_switch_of_a_pooled_share_is_refused_under_its_row(
     assert Plan.model_validate_json(turn.state["plan"]) == plan
 
 
-@RERECORD
 async def test_a_pick_the_server_cannot_apply_is_refused_under_its_row() -> None:
     """A planner decision fixing two fields, the ranking's limit and its direction,
     which the option's words alone do not state: the server cannot apply the pick,
@@ -1238,7 +1229,6 @@ def test_the_server_applies_only_a_pick_a_draft_carries(
         "prices-scope",
     ],
 )
-@RERECORD
 async def test_a_refused_card_switch_is_drafted_only_for_a_parts_prices(
     monkeypatch: pytest.MonkeyPatch, priced: bool, final: bool, stage: str, recorded: bool
 ) -> None:
@@ -1297,7 +1287,6 @@ async def test_a_refused_card_switch_is_drafted_only_for_a_parts_prices(
     )
 
 
-@RERECORD
 async def test_a_pick_of_a_parts_prices_is_set_on_the_unit_and_held_into_the_planners_draft(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1351,7 +1340,6 @@ async def test_a_pick_of_a_parts_prices_is_set_on_the_unit_and_held_into_the_pla
     assert change.startswith(f"Change the plan to use {CONSTANT_PRICES!r}")
 
 
-@RERECORD
 async def test_a_prices_switch_the_server_applies_holds_into_a_later_repair() -> None:
     """A switch of a part's prices row is noted among the session's steps as its entry
     opens, the server's revision applying it included, so a repair entry later in the
@@ -1397,7 +1385,6 @@ async def test_a_prices_switch_the_server_applies_holds_into_a_later_repair() ->
     assert (prices.chosen, prices.resolved_by) == (CURRENT_PRICES, ResolvedBy.USER)
 
 
-@RERECORD
 async def test_admission_refusing_a_prices_pick_names_its_stage_and_the_planner_drafts_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1483,7 +1470,6 @@ async def _skill_page(*_: Any, **__: Any) -> str:
     return "A method note."
 
 
-@RERECORD
 async def test_studio_shows_a_minimal_run_on_the_status_lines_the_served_planner_drew(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1582,7 +1568,6 @@ async def test_a_plan_call_answered_as_the_run_ends_closes_its_status_line(endin
     assert (closed.step_id, closed.status.value) == (checking.step_id, "complete")
 
 
-@RERECORD
 async def test_a_resume_on_the_minimal_planner_clears_the_keep_question_slot() -> None:
     """A turn paused on a stored keep question resumes on the served planner: the
     slot is read once and cleared, and the redraft reads the user's reply."""
@@ -1606,7 +1591,6 @@ async def test_a_resume_on_the_minimal_planner_clears_the_keep_question_slot() -
     assert "Keep them." in turn.brief(1)
 
 
-@RERECORD
 async def test_a_minimal_run_writes_its_responses_and_answers_to_the_transcript() -> None:
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
@@ -1621,7 +1605,6 @@ async def test_a_minimal_run_writes_its_responses_and_answers_to_the_transcript(
     assert answer["function_response"]["response"] == {"outcome": "ok"}
 
 
-@RERECORD
 async def test_a_minimal_run_traces_each_model_call_with_its_usage(
     exported_spans: Any,
 ) -> None:
@@ -1647,7 +1630,6 @@ async def test_a_minimal_run_traces_each_model_call_with_its_usage(
         assert span.attributes["gen_ai.usage.input_tokens"] > 0
 
 
-@RERECORD
 async def test_a_call_sent_again_bills_its_generation_both_attempts_under_its_own_role(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1713,7 +1695,6 @@ def _thinking_first(turn: _Turn, signature: bytes | None) -> None:
 
 
 @pytest.mark.parametrize("signature", [None, b"signed"], ids=["unsigned", "signed"])
-@RERECORD
 async def test_a_thought_summary_reaches_the_events_and_spans_as_the_served_planners_did(
     monkeypatch: pytest.MonkeyPatch, exported_spans: Any, signature: bytes | None
 ) -> None:
@@ -1769,9 +1750,7 @@ async def test_a_thought_summary_reaches_the_events_and_spans_as_the_served_plan
     ]
 
 
-@pytest.mark.parametrize(
-    "raises", [pytest.param(False, marks=MALAWI_PIN_UNMOVED), True], ids=["ends", "raises"]
-)
+@pytest.mark.parametrize("raises", [pytest.param(False), True], ids=["ends", "raises"])
 async def test_an_entry_stores_searched_pins_and_closes_its_cut_calls_however_it_ends(
     monkeypatch: pytest.MonkeyPatch, raises: bool
 ) -> None:
@@ -1850,7 +1829,6 @@ async def test_an_entry_on_a_closed_turn_budget_ends_on_the_bound_that_closed(
         assert turn.model.requests == []
 
 
-@RERECORD
 async def test_a_ready_plan_not_awaiting_approval_fails_the_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1874,7 +1852,7 @@ async def test_a_ready_plan_not_awaiting_approval_fails_the_entry(
 
 @pytest.mark.parametrize(
     "covered",
-    [pytest.param(True, marks=MALAWI_PIN_UNMOVED), False],
+    [pytest.param(True), False],
     ids=["checkpointed", "uncovered"],
 )
 async def test_a_stream_resumed_over_output_no_token_covers_fails_as_a_dropped_stream(
@@ -1965,9 +1943,7 @@ async def test_an_answered_minimal_ask_elects_the_candidate_the_user_picked() ->
     assert elected == {MALAWI_SPEC}
 
 
-@pytest.mark.parametrize(
-    "first", [True, pytest.param(False, marks=MALAWI_PIN_UNMOVED)], ids=["first-draft", "repair"]
-)
+@pytest.mark.parametrize("first", [True, pytest.param(False)], ids=["first-draft", "repair"])
 async def test_only_a_first_draft_may_decline_an_ask_no_operation_covers(first: bool) -> None:
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]])
@@ -2037,7 +2013,6 @@ async def test_a_translation_failing_the_same_way_twice_ends_the_entry() -> None
     assert len(referrals) == 2
 
 
-@RERECORD
 async def test_a_picks_refused_redraft_says_why_under_the_switched_row_in_the_plans_words(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2074,7 +2049,6 @@ async def test_a_picks_refused_redraft_says_why_under_the_switched_row_in_the_pl
     )
 
 
-@RERECORD
 async def test_the_run_span_names_the_conversation(exported_spans: Any) -> None:
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
@@ -2089,9 +2063,7 @@ async def test_the_run_span_names_the_conversation(exported_spans: Any) -> None:
     assert run.attributes["gen_ai.conversation.id"] == turn.ctx.key.conversation_id
 
 
-@pytest.mark.parametrize(
-    "opening", ["first-draft", pytest.param("repair", marks=MALAWI_PIN_UNMOVED)]
-)
+@pytest.mark.parametrize("opening", ["first-draft", pytest.param("repair")])
 async def test_an_entry_opens_and_closes_around_its_run(
     monkeypatch: pytest.MonkeyPatch, opening: str
 ) -> None:

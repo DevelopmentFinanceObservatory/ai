@@ -8,7 +8,9 @@ stored in the case's `answers/`, and under `translation` every call the translat
 each of the task's payloads makes. An entry replays them through production code:
 
 - the orchestrator's own `search` tool (`harness.tools`) reads each
-  recorded answer through `answer_digest` and stores the readings, spec blocks and
+  recorded answer through `recorded_answer_digest`, Studio's digest, its route 6 and
+  route 7 reads answered from the search's recorded `apis` exchanges (`search_digest`),
+  and stores the readings, spec blocks and
   warnings as a served turn does (`harness.turn.slots.searches.store_search`), and its `plan`
   tool checks the asks and records the hand-off (`orchestrator_state`);
 - the planner's tool calls read the recording through `RecordedSurface`, and
@@ -54,7 +56,7 @@ from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.reads.source_reads import read_full_history
 from harness.agents.planner.submit.chain import first_year_reads
 from harness.agents.planner.translate.tool import build_translate
-from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import (
@@ -312,13 +314,41 @@ def search_context_meta(context: SearchContext | None) -> dict[str, Any] | None:
     return context.model_dump(mode="json", exclude_none=True)
 
 
+async def search_digest(
+    answer: Mapping[str, Any],
+    *,
+    skill_descriptions: Mapping[str, str],
+    request_parts: Sequence[Mapping[str, Any]],
+    held: PartRecords | None,
+    reads: RecordedSurface,
+) -> dict[str, Any]:
+    """The digest `harness.studio.clients.resolver.McpResolver` returns for `answer`
+    (`recorded_answer_digest`): the route 6 definition and route 7 currencies of each
+    definite part's dataset that `held` lacks, read through the dfo-apis client `reads`
+    answers (`RecordedSurface.apis`), so a recorder keeps those exchanges and a replay
+    answers them from what it kept.
+
+    Raises:
+        harness.pipeline.contracts.ResolverError: The answer is `declined`.
+    """
+    async with reads.apis():
+        return await recorded_answer_digest(
+            answer,
+            skill_descriptions=skill_descriptions,
+            request_parts=request_parts,
+            held=held,
+        )
+
+
 class RecordedResolver:
     """The orchestrator's `Resolver`, answering each search from a recording, in order.
 
     A call whose arguments differ from the recorded call's is refused
     (`RecordingMismatchError`), so a task edited after recording cannot replay stale
     answers, as is a call recorded as a version 1 search envelope, which no reader
-    digests. A search is compared by its parts and context.
+    digests, and one whose digest reads a dataset's route 6 or route 7 record the call's
+    `apis` exchanges do not hold (`search_digest`). A search is compared by its parts and
+    context.
     """
 
     def __init__(self, calls: Sequence[Mapping[str, Any]]) -> None:
@@ -345,11 +375,20 @@ class RecordedResolver:
             raise RecordingMismatchError(
                 f"search {asked} was recorded as a version 1 envelope; record it again"
             )
-        return answer_digest(
+        reads = RecordedSurface(call.get("apis") or {})
+        digest = await search_digest(
             call["answer"],
             skill_descriptions=call.get("skill_descriptions") or {},
             request_parts=parts,
+            held=held,
+            reads=reads,
         )
+        if reads.misses:
+            raise RecordingMismatchError(
+                f"search {asked} was recorded without its dataset read {reads.misses[0]}; "
+                "record it again"
+            )
+        return digest
 
     def left(self) -> int:
         return len(self._calls)
@@ -716,6 +755,7 @@ __all__ = [
     "quiet_logs",
     "recorded_surface",
     "search_context_meta",
+    "search_digest",
     "surface_key",
     "translate_snapshot",
     "with_translation",

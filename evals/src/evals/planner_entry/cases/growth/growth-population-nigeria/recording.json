@@ -1,10 +1,11 @@
 {
   "answers": [
     "1b41b09bf1c33bf0",
+    "ba59a63fa527997c",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:16:09+00:00",
+  "recorded_at": "2026-12-16T07:55:39+00:00",
   "schema": 2,
   "searches": [
     {
@@ -197,6 +198,46 @@
         "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
         "sentence": "Nigeria's total population, 2000 to 2023. World Development Indicators.",
         "status": "definite"
+      },
+      "apis": {
+        "dfo-apis GET /v2/datasets/spec_5655333bda1d27b2cb3b924d53091391 {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "@Person|count|measuredValue||",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/NGA"
+                ]
+              },
+              "shape": {
+                "measure": "count",
+                "population_type": "Person",
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 2000,
+                "kind": "range",
+                "to": 2023
+              }
+            },
+            "id": "spec_5655333bda1d27b2cb3b924d53091391",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_5655333bda1d27b2cb3b924d53091391/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_5655333bda1d27b2cb3b924d53091391/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        }
       },
       "parts": [
         {

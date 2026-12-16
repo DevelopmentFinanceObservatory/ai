@@ -2,23 +2,27 @@
   "answers": [
     "0dee07f1d101a577",
     "1b41b09bf1c33bf0",
+    "51d72095bd270faf",
     "542b5cbb56371ab0",
+    "6197726f94f2791a",
     "671e5e10062c0804",
     "6c66a51d4f704a6a",
     "88de6a769b895100",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
-    "a3dfa87cc254ae05",
+    "a7df7af5c1aada35",
+    "b748a70aab7ae612",
     "c781cb2fa01c5bbd",
     "cbc83e9e6149021e",
     "e19d69e56b2eae03",
+    "e8f8487e4125119c",
     "ece1592d74929101",
     "f0f84ee44d180516",
     "f7e85a692b2e5d81",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:11:37+00:00",
+  "recorded_at": "2026-12-16T07:57:00+00:00",
   "schema": 2,
   "searches": [
     {
@@ -615,6 +619,49 @@
         "sentence": "Answered 1 of 3 parts. \"external\" is not a distinction this data records. Try the question without it. Could not tell who is giving and who is receiving among \"Kenya\" and \"Nigeria\". Put \"from\" or \"to\" before a name. GDP in Kenya and Nigeria, 1960 to 2025. Current US dollars \u00b7 World Development Indicators.",
         "status": "mixed"
       },
+      "apis": {
+        "dfo-apis GET /v2/datasets/spec_84036e610b621079b97cdb301c07f793 {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+              "identity_version": 2,
+              "roles": {
+                "place": [
+                  "country/KEN",
+                  "country/NGA"
+                ]
+              },
+              "shape": {
+                "measure": "amount",
+                "measurement_qualifier": "Nominal",
+                "population_type": "EconomicActivity",
+                "slots": {
+                  "activitySource": "GrossDomesticProduction"
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "kind": "all"
+              }
+            },
+            "id": "spec_84036e610b621079b97cdb301c07f793",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_84036e610b621079b97cdb301c07f793/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_84036e610b621079b97cdb301c07f793/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        }
+      },
       "parts": [
         {
           "entities": [
@@ -1053,6 +1100,49 @@
         "sentence": "Answered 1 of 2 parts. \"external\" is not a distinction this data records. Try the question without it. You named Kenya as a recipient, but this measure has no recipients, so this checked Kenya itself. You named Nigeria as a recipient, but this measure has no recipients, so this checked Nigeria itself. Outstanding external debt of Kenya and Nigeria owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: amount outstanding; every creditor.",
         "status": "mixed"
       },
+      "apis": {
+        "dfo-apis GET /v2/datasets/spec_0c007cfa6536fd313feaf7ac62a8bc5a {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+              "identity_version": 2,
+              "roles": {
+                "recipient": [
+                  "country/KEN",
+                  "country/NGA"
+                ]
+              },
+              "shape": {
+                "measure": "amount",
+                "measurement_qualifier": "Nominal",
+                "population_type": "FinancialPosition",
+                "slots": {
+                  "financialPositionType": "AmountOutstanding"
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "kind": "all"
+              }
+            },
+            "id": "spec_0c007cfa6536fd313feaf7ac62a8bc5a",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_0c007cfa6536fd313feaf7ac62a8bc5a/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_0c007cfa6536fd313feaf7ac62a8bc5a/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        }
+      },
       "parts": [
         {
           "entities": [
@@ -1090,9 +1180,13 @@
   ],
   "task": "quotient-external-debt-gdp-kenya-nigeria",
   "translation": {
-    "answers": [
-      "e94613cb01ac14cc"
-    ],
-    "resolved": {}
+    "answers": [],
+    "resolved": {
+      "Kenya": {
+        "dcid": "country/KEN",
+        "entity_type": "country",
+        "name": "Kenya"
+      }
+    }
   }
 }

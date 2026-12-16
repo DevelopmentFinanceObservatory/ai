@@ -1,0 +1,22 @@
+{
+  "answer": {
+    "body": {
+      "action": "fix",
+      "code": "dataset_unknown",
+      "detail": "No dataset spec_c66dcc2571d11506eb592aace70f085c is stored. Post its definition to store it.",
+      "next": [
+        {
+          "href": "/v2/datasets",
+          "method": "POST"
+        }
+      ],
+      "status": 404,
+      "title": "Dataset unknown",
+      "trace_id": "b9b5003744584500abe155e24f6fdb23",
+      "type": "https://docs.developmentfinance.org/codes/dataset_unknown"
+    },
+    "location": null,
+    "status": 404
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_c66dcc2571d11506eb592aace70f085c {\"body\":null}"
+}

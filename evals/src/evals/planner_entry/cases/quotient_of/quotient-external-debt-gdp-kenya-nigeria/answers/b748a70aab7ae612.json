@@ -1,0 +1,217 @@
+{
+  "answer": {
+    "body": {
+      "as_of": "2026-12-16",
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
+      "parts": [
+        {
+          "alternatives": [
+            {
+              "active": true,
+              "available": true,
+              "axis": "source",
+              "label": "World Bank International Debt Statistics (IDS)",
+              "node": "provenance/WorldBankInternationalDebtStatistics",
+              "relation": "scope"
+            }
+          ],
+          "alternatives_truncated": false,
+          "assumptions": [
+            {
+              "about": "origin:",
+              "code": "open_role",
+              "detail": "every creditor"
+            }
+          ],
+          "coverage": {
+            "from": 1970,
+            "gaps_known": true,
+            "kind": "exact",
+            "places": 2,
+            "rows": 110,
+            "rows_exact": true,
+            "series": 2,
+            "to": 2024
+          },
+          "dataset": {
+            "href": "/v2/datasets/spec_f5ec1fe7e53fc9a4af266cb8fc9a310c",
+            "id": "spec_f5ec1fe7e53fc9a4af266cb8fc9a310c"
+          },
+          "guides": [
+            "debt-ids",
+            "debt-profile",
+            "debt-sustainability"
+          ],
+          "index": 0,
+          "licence": {
+            "label": "Creative Commons Attribution License",
+            "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+          },
+          "members": {
+            "count": 1,
+            "digest": "828d307245f321b0ee7633320ace59c51864d5d68d721cdbe8336751f05377c8",
+            "exact": true,
+            "served": 1
+          },
+          "names": [
+            {
+              "kind": "measure",
+              "label": "Outstanding external debt",
+              "node": "amount",
+              "role": "asked"
+            },
+            {
+              "about": "where:",
+              "kind": "recipient",
+              "label": "Kenya and Nigeria",
+              "node": "country/KEN",
+              "role": "asked"
+            },
+            {
+              "about": "origin:",
+              "kind": "provider",
+              "label": "all creditors",
+              "role": "assumed"
+            },
+            {
+              "about": "when:",
+              "kind": "period",
+              "label": "1970 to 2024",
+              "role": "asked"
+            },
+            {
+              "about": "unit:",
+              "kind": "unit",
+              "label": "Current US dollars",
+              "node": "CurrencyUSD",
+              "role": "asked"
+            },
+            {
+              "kind": "source",
+              "label": "World Bank International Debt Statistics (IDS)",
+              "node": "provenance/WorldBankInternationalDebtStatistics",
+              "role": "served"
+            },
+            {
+              "kind": "recipient",
+              "label": "Nigeria",
+              "node": "country/NGA",
+              "role": "asked"
+            },
+            {
+              "exact": true,
+              "kind": "code",
+              "text": "DT.DOD.DECT.CD"
+            }
+          ],
+          "preview": {
+            "label": "amount outstanding",
+            "period": "2024",
+            "unit": "US Dollar",
+            "value": 135987829955.6
+          },
+          "question": "spec_f5ec1fe7e53fc9a4af266cb8fc9a310c",
+          "sentence": "Outstanding external debt of Kenya and Nigeria owed to all creditors, 1970 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+          "status": "definite",
+          "tokens": [
+            {
+              "kind": "measure",
+              "node": "amount",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "Outstanding external debt"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": " of "
+            },
+            {
+              "about": "where:",
+              "kind": "recipient",
+              "node": "country/KEN",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "Kenya and Nigeria"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": " owed to "
+            },
+            {
+              "about": "origin:",
+              "kind": "provider",
+              "origin": "assumed",
+              "segment": "heading",
+              "text": "all creditors"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": ", "
+            },
+            {
+              "about": "when:",
+              "kind": "period",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "1970 to 2024"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": "."
+            },
+            {
+              "kind": "text",
+              "segment": "byline",
+              "text": " "
+            },
+            {
+              "about": "unit:",
+              "kind": "unit",
+              "node": "CurrencyUSD",
+              "origin": "asked",
+              "segment": "byline",
+              "text": "Current US dollars"
+            },
+            {
+              "kind": "text",
+              "segment": "byline",
+              "text": " \u00b7 "
+            },
+            {
+              "kind": "source",
+              "node": "provenance/WorldBankInternationalDebtStatistics",
+              "origin": "asked",
+              "segment": "byline",
+              "text": "World Bank International Debt Statistics (IDS)"
+            },
+            {
+              "kind": "text",
+              "segment": "byline",
+              "text": "."
+            },
+            {
+              "kind": "text",
+              "segment": "assumption",
+              "text": " Assumed: every creditor."
+            }
+          ]
+        }
+      ],
+      "question": "spec_f5ec1fe7e53fc9a4af266cb8fc9a310c",
+      "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+      "sentence": "Outstanding external debt of Kenya and Nigeria owed to all creditors, 1970 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+      "status": "definite"
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis POST /v2/search/resolve {\"body\":{\"base\":\"spec_f5ec1fe7e53fc9a4af266cb8fc9a310c\"}}"
+}

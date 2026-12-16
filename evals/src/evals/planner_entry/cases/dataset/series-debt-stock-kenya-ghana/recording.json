@@ -6,6 +6,7 @@
     "88de6a769b895100",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
+    "9f4b1f1a8ff8488e",
     "c781cb2fa01c5bbd",
     "cbc83e9e6149021e",
     "e19d69e56b2eae03",
@@ -14,7 +15,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:09:43+00:00",
+  "recorded_at": "2026-12-16T08:01:25+00:00",
   "schema": 2,
   "searches": [
     {
@@ -241,6 +242,51 @@
         "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
         "sentence": "Outstanding external debt of Ghana and Kenya owed to all creditors, 2015 to 2022. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
         "status": "definite"
+      },
+      "apis": {
+        "dfo-apis GET /v2/datasets/spec_27d78339bd2b09042154c3dae46f4da7 {\"body\":null}": {
+          "body": {
+            "definition": {
+              "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+              "identity_version": 2,
+              "roles": {
+                "recipient": [
+                  "country/GHA",
+                  "country/KEN"
+                ]
+              },
+              "shape": {
+                "measure": "amount",
+                "measurement_qualifier": "Nominal",
+                "population_type": "FinancialPosition",
+                "slots": {
+                  "financialPositionType": "AmountOutstanding"
+                },
+                "stat_type": "measuredValue"
+              },
+              "window": {
+                "from": 2015,
+                "kind": "range",
+                "to": 2022
+              }
+            },
+            "id": "spec_27d78339bd2b09042154c3dae46f4da7",
+            "kind": "base",
+            "latest_version": null,
+            "links": {
+              "versions": "/v2/datasets/spec_27d78339bd2b09042154c3dae46f4da7/versions"
+            }
+          },
+          "location": null,
+          "status": 200
+        },
+        "dfo-apis GET /v2/datasets/spec_27d78339bd2b09042154c3dae46f4da7/options?role=currency&page_size=500 {\"body\":null}": {
+          "body": {
+            "items": []
+          },
+          "location": null,
+          "status": 200
+        }
       },
       "parts": [
         {
