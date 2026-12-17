@@ -543,6 +543,71 @@ async def test_a_problem_maps_by_its_code_onto_a_get_data_refusal(
     assert fix.items() <= refusal["fix"].items()
 
 
+_QUEUED = httpx2.Response(202, json={"id": _JOB, "status": "queued"})
+_SUCCEEDED = httpx2.Response(
+    200,
+    json={
+        "id": _JOB,
+        "status": "succeeded",
+        "dataset": _DATASET,
+        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
+    },
+    headers={"Preference-Applied": "wait=1"},
+)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [_QUEUED],
+                ("GET", f"/v2/jobs/{_JOB}"): [
+                    httpx2.Response(
+                        200,
+                        json={
+                            "id": _JOB,
+                            "status": "failed",
+                            "problem": {"code": "dataset_unknown", "action": "fix", "status": 404},
+                        },
+                        headers={"Preference-Applied": "wait=1"},
+                    )
+                ],
+            },
+            id="failed_job",
+        ),
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [_QUEUED],
+                ("GET", f"/v2/jobs/{_JOB}"): [_SUCCEEDED],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem(404, "dataset_unknown", "fix")],
+            },
+            id="version_route",
+        ),
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
+                ("GET", _ROWS): [_problem(404, "dataset_unknown", "fix")],
+            },
+            id="rows_route",
+        ),
+    ],
+)
+async def test_a_not_held_code_after_the_version_request_refuses_with_its_own_code(
+    answers: dict[tuple[str, str], list[httpx2.Response]],
+) -> None:
+    """Only the version request's answer says dfo-apis holds no dataset under the id. The
+    same code from a failed job, the version route or the rows route refuses with that
+    code."""
+    result = await _call_get_data(_apis(answers), _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.is_error is True
+    refusal = result.structured_content
+    assert refusal is not None
+    assert refusal["code"] == "upstream_error", refusal
+    assert refusal["upstream_code"] == "dataset_unknown"
+
+
 @pytest.mark.parametrize("code", ["capacity_exhausted", "service_unavailable"])
 async def test_a_retry_problem_refuses_with_the_wait_it_names(code: str) -> None:
     answers = {("POST", _VERSIONS): [_problem(503, code, "retry", retry_after=7)]}

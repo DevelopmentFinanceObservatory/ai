@@ -19,8 +19,10 @@ facts the version read (route 10) gives. A dataset id of identity version 1 that
 the same route on its identity version 2 dataset, which this module follows once.
 
 A problem refuses as the v1 problem of the same code does
-(`data_mcp.refusals.v2_problem`), and a code that says dfo-apis holds no such dataset
-as `definition_not_held`. The Parquet file is the version's canonical frame. It
+(`data_mcp.refusals.v2_problem`). A code that says dfo-apis holds no such dataset
+refuses `definition_not_held` only when the version request (route 8, after its one
+308 too) answers it; the same code from a failed job, the job, version or rows route
+refuses with that code. The Parquet file is the version's canonical frame. It
 registers through `data_mcp.frames.register.register_canonical`, the registration a v1
 mint of the canonical frame uses, under `{dataset, cv}`: a pair the store already holds
 is read back with no file request, a fetched file registers once its rows hash to the
@@ -135,9 +137,10 @@ _MAX_WAIT_S = 60
 # that wait, so the hold never outlasts the read's own timeout (`_answer_timeout_s`).
 _ANSWER_MARGIN_S = 5.0
 
-# The problem codes that say dfo-apis holds no dataset under the id, which `get_data`
-# refuses `definition_not_held` as it refuses an id neither store holds. A `not_found`
-# names a job, version or code the route does not hold, not the dataset.
+# The problem codes that say dfo-apis holds no dataset under the id when the version
+# request answers them, which `get_data` refuses `definition_not_held` as it refuses an
+# id neither store holds. A `not_found` names a job, version or code the route does not
+# hold, not the dataset.
 _NOT_HELD_CODES = frozenset({"dataset_unknown", "dataset_not_carried_over"})
 
 # Seconds the storage GET may take at most, within what the call's deadline leaves.
@@ -181,29 +184,22 @@ def derived_asks(
     return asks
 
 
-def _problem_refusal(
-    problem: Mapping[str, Any], *, dataset_id: str, status: int | None
-) -> ToolRefusal:
-    """The `get_data` refusal of a `/v2` problem a failed job states:
-    `definition_not_held` for a code that says dfo-apis holds no such dataset, else the
-    refusal its code maps to (`v2_problem.refusal_for_v2_problem`)."""
-    if problem["code"] in _NOT_HELD_CODES:
-        trace_id = problem.get("trace_id")
-        return ToolRefusal.definition_not_held(
+def _refuse_not_held(exc: UpstreamError, *, dataset_id: str) -> None:
+    """Refuse `definition_not_held` where the version request's failure `exc` states a
+    code that says dfo-apis holds no such dataset; else return, and the caller re-raises.
+
+    Raises:
+        Refused: The version request answered a code in `_NOT_HELD_CODES`.
+    """
+    problem = problem_of(exc)
+    if problem is None or problem["code"] not in _NOT_HELD_CODES:
+        return
+    trace_id = problem.get("trace_id")
+    raise Refused(
+        ToolRefusal.definition_not_held(
             definition_id=dataset_id, trace_id=trace_id if isinstance(trace_id, str) else None
         )
-    return refusal_for_v2_problem(problem, status=status, tool="get_data")
-
-
-def _refusal_for_error(exc: UpstreamError, *, dataset_id: str) -> ToolRefusal:
-    """The `get_data` refusal of a failed `/v2` call: `definition_not_held` for a
-    problem whose code says dfo-apis holds no such dataset, else the refusal its code
-    maps to, or `from_upstream_error`'s of a call no `/v2` problem answered
-    (`v2_problem.refusal_for_v2_error`)."""
-    problem = problem_of(exc)
-    if problem is not None and problem["code"] in _NOT_HELD_CODES:
-        return _problem_refusal(problem, dataset_id=dataset_id, status=exc.status)
-    return refusal_for_v2_error(exc, tool="get_data")
+    ) from exc
 
 
 def _unusable(detail: str) -> Refused:
@@ -311,6 +307,23 @@ async def request_version(
     response = await _post_version_request(
         client, dataset_id, wait_s=_wait_s(deadline), deadline=deadline
     )
+    return await _version_answered(client, response, deadline=deadline, follow_job=follow_job)
+
+
+async def _version_answered(
+    client: UpstreamClient,
+    response: httpx2.Response,
+    *,
+    deadline: CallDeadline,
+    follow_job: bool,
+) -> dict[str, Any]:
+    """The facts the version request's `response` gives: its own on 200 or 201, else
+    those of the version its job built (`request_version`).
+
+    Raises:
+        _Pending: With `follow_job` false, the request answered a job that had not
+            ended.
+    """
     if response.status_code in (200, 201):
         return json_object(response, what="version facts")
     job = json_object(response, what="version request's job")
@@ -323,7 +336,7 @@ async def request_version(
                 job_id=job_id, status=str(job["status"]), retry_after_s=_retry_after_s(response)
             )
         )
-    link = await _follow_job(client, job, dataset_id=dataset_id, deadline=deadline)
+    link = await _follow_job(client, job, deadline=deadline)
     return await read_version_at(client, link, deadline=deadline)
 
 
@@ -337,7 +350,7 @@ def _built_version_link(job: Mapping[str, Any], *, job_id: str) -> str:
 
 
 async def _follow_job(
-    client: UpstreamClient, job: Mapping[str, Any], *, dataset_id: str, deadline: CallDeadline
+    client: UpstreamClient, job: Mapping[str, Any], *, deadline: CallDeadline
 ) -> str:
     """The version route of the version `job` built (`_built_version_link`), read
     through the job route until it ends or `deadline` passes, when the call refuses
@@ -359,10 +372,10 @@ async def _follow_job(
                 raise _unusable(f"the failed job {job_id} names no problem")
             status_code = problem.get("status")
             raise Refused(
-                _problem_refusal(
+                refusal_for_v2_problem(
                     problem,
-                    dataset_id=dataset_id,
                     status=status_code if type(status_code) is int else None,
+                    tool="get_data",
                 )
             )
         if status not in ("queued", "running"):
@@ -400,7 +413,7 @@ async def _follow_job(
                     )
                 ) from exc
             if problem is not None and problem["action"] != "retry":
-                raise Refused(_refusal_for_error(exc, dataset_id=dataset_id)) from exc
+                raise Refused(refusal_for_v2_error(exc, tool="get_data")) from exc
             last_error = problem["code"] if problem is not None else "a transport error"
             await _pause(deadline)
             continue
@@ -952,8 +965,15 @@ async def _read_frame(
     if content_version is not None:
         facts = await read_version(client, dataset_id, content_version, deadline=waits_until)
     else:
-        facts = await request_version(
-            client, dataset_id, deadline=waits_until, follow_job=follow_job
+        try:
+            response = await _post_version_request(
+                client, dataset_id, wait_s=_wait_s(waits_until), deadline=waits_until
+            )
+        except UpstreamError as exc:
+            _refuse_not_held(exc, dataset_id=dataset_id)
+            raise
+        facts = await _version_answered(
+            client, response, deadline=waits_until, follow_job=follow_job
         )
     try:
         ref = FrameRef.model_validate(
@@ -1029,7 +1049,7 @@ async def read_stored_version(
     except Refused as refused:
         return to_tool_result(refused.refusal)
     except UpstreamError as exc:
-        return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
+        return to_tool_result(refusal_for_v2_error(exc, tool="get_data"))
     pair = ref.model_dump(mode="json")
     digest = _digest(facts, ref=ref, stat_var_count=stat_var_count)
     coverage = facts.get("coverage")
@@ -1081,7 +1101,7 @@ async def read_typed_version(
     except Refused as refused:
         return to_tool_result(refused.refusal)
     except UpstreamError as exc:
-        return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
+        return to_tool_result(refusal_for_v2_error(exc, tool="get_data"))
     pair = ref.model_dump(mode="json")
     return ToolResult(
         content=[TextContent(type="text", text=f"Read {dataset_id} {content_version} with types.")],
@@ -1142,11 +1162,15 @@ async def request_in_background(
     whether or not anyone waits on it, and answers a later request for the same dataset
     from that job or the version it built. Reads no file and registers no frame."""
     try:
-        response = await _post_version_request(client, dataset_id, wait_s=0, deadline=deadline)
+        try:
+            response = await _post_version_request(client, dataset_id, wait_s=0, deadline=deadline)
+        except UpstreamError as exc:
+            _refuse_not_held(exc, dataset_id=dataset_id)
+            raise
     except Refused as refused:
         return to_tool_result(refused.refusal)
     except UpstreamError as exc:
-        return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
+        return to_tool_result(refusal_for_v2_error(exc, tool="get_data"))
     return background_result(
         spec_id=dataset_id, outcome="queued" if response.status_code == 202 else "minted"
     )
@@ -1223,7 +1247,7 @@ async def read_recorded_root(
     except Refused as refused:
         return to_tool_result(refused.refusal)
     except UpstreamError as exc:
-        return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
+        return to_tool_result(refusal_for_v2_error(exc, tool="get_data"))
     return RootRead(
         frame=ref,
         dataset=FrameRef(spec_id=str(facts["dataset"]), content_version=str(facts["id"])),
