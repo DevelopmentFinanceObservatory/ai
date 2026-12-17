@@ -142,7 +142,10 @@ async def register_canonical(
     The one registration of a version's canonical frame, for a `/v2` version read
     (`data_mcp.get_data.version_path`). The store is read first (`_check_store`), and a
     held pair passing every check that read makes is a no-op, so repeated reads of one
-    frame fetch it once. On a miss `load_bytes` is called with the fetch budget
+    frame fetch it once. With `Settings.frame_store_verify_content_version` on, a held
+    frame's rows are hashed too and checked with `verify`, and a held frame `verify`
+    refuses refuses `frame_integrity_failed`, so a stored object that is not the
+    version's rows is never served. On a miss `load_bytes` is called with the fetch budget
     (`_fetch_budget`) and the reason a failed fetch degrades with.
     The bytes are bounded by their footer, claimed from the row budget, decoded in the
     canonical layout, and hashed (`frame_sha256`). `verify` takes that hash and answers
@@ -159,14 +162,32 @@ async def register_canonical(
     the fetched one, while its rows are still claimed.
     """
     store = get_store()
+    held_rows: list[str] = []
+
+    def read_held(frame: Frame) -> None:
+        if settings.frame_store_verify_content_version:
+            held_rows.append(frame_sha256(frame))
+        if on_frame is not None:
+            on_frame(frame)
+
     checked = await _check_store(
         store,
         ref,
         max_frame_rows=settings.max_frame_rows,
         deadline=deadline,
-        on_frame=on_frame,
+        on_frame=read_held,
     )
-    if isinstance(checked, MaterialisationOutcome):
+    if held_rows and verify(held_rows[-1]) is not None:
+        outcome = MaterialisationOutcome(
+            status="refused",
+            attempts=0,
+            refusal=ToolRefusal.frame_integrity_failed(
+                spec_id=ref.spec_id,
+                content_version=ref.content_version,
+                reason="the stored frame's rows are not the rows its version names",
+            ),
+        )
+    elif isinstance(checked, MaterialisationOutcome):
         outcome = _held_kinds_checked(checked, spec_id=ref.spec_id, kinds_asked=kinds_asked)
     else:
         outcome = await _load_and_put(

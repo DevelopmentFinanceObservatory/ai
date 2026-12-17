@@ -1295,6 +1295,31 @@ async def test_a_second_read_of_a_held_version_requests_no_file(
     assert second.structured_content == first.structured_content
 
 
+async def test_a_held_frame_whose_rows_are_not_the_versions_refuses_when_verified(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    """With the frame store's content-version check on, a read-back of a held version
+    hashes the held rows against the `rows_sha256` its facts name."""
+    settings = _settings(frame_store_verify_content_version=True)
+
+    async def read(facts: dict[str, Any]) -> Any:
+        apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=facts)], **_STORED_FILE})
+        return await version_path._read_frame(
+            _client(apis),
+            _DATASET,
+            settings=settings,
+            writer="test",
+            deadline=CallDeadline.after(60.0),
+            place_types=False,
+        )
+
+    await read(_facts())
+    with pytest.raises(version_path.Refused) as refused:
+        await read(_facts(rows_sha256="f" * 64))
+
+    assert refused.value.refusal.code == "frame_integrity_failed"
+
+
 @pytest.mark.parametrize("place_types", [False, True])
 async def test_a_version_read_writes_no_mint_record_and_reads_back_as_the_version(
     frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, place_types: bool
