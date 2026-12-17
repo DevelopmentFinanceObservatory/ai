@@ -1799,18 +1799,31 @@ def _kenya_aid(window: dict[str, Any], *, made_from: str | None = None) -> StubD
     )
 
 
+@pytest.mark.parametrize(
+    ("searched_window", "licensed_window"),
+    [
+        ({**_SINCE_2015, "include": ["partial"]}, _SINCE_2015),
+        ({"kind": "all", "include": ["projected"]}, {"kind": "all"}),
+        ({"kind": "latest", "include": ["partial"]}, {"kind": "latest"}),
+    ],
+    ids=["range", "all", "latest"],
+)
 async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cut(
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
+    searched_window: dict[str, Any],
+    licensed_window: dict[str, Any],
 ) -> None:
     """ "Aid to Kenya since 2015" names 2015 alone. The planner reads 2015 to
     2025 with no pin, and Search reads that time phrase as opting into CRS's
-    partly reported 2025. Discovery resolves the source again over 2015 to 2025
-    with no `include`, so the retrieval leaves 2025 out."""
-    searched = _kenya_aid({**_SINCE_2015, "include": ["partial"]})
-    stored = _kenya_aid(_SINCE_2015, made_from=searched.id)
+    partly reported 2025. Discovery resolves the source again over the same window
+    with no `include`, so the retrieval leaves 2025 out. An `all` or `latest`
+    window is licensed the same way, since a held-back year it opts into is one
+    the user's words never name."""
+    searched = _kenya_aid(searched_window)
+    stored = _kenya_aid(licensed_window, made_from=searched.id)
     context = context_holding(
         draft(
             evidence_requirements=[
@@ -1827,7 +1840,7 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
         result = await _discover(surface, context)
 
     assert surface.searched == 1
-    assert resolving.calls == [{"spec_id": searched.id, "set": {"window": _SINCE_2015}}]
+    assert resolving.calls == [{"spec_id": searched.id, "set": {"window": licensed_window}}]
     assert result["status"] == "definite"
     assert [found["spec_id"] for found in result["sources"]] == [stored.id]
     assert set(load_log(context.state).sources["annual_debt_service"]) == {stored.id}
