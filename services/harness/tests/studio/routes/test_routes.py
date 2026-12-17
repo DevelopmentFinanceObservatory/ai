@@ -4967,9 +4967,9 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
 
     load = store_b.load
 
-    async def load_then_write(principal: str, conversation_id: str) -> Any:
+    async def load_then_write(principal: str, conversation_id: str, **kwargs: Any) -> Any:
         nonlocal writing
-        loaded = await load(principal, conversation_id)
+        loaded = await load(principal, conversation_id, **kwargs)
         if writing is None:
             if lapsed == "finishes_the_turn":
                 await turns.finish(
