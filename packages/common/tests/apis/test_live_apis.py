@@ -10,7 +10,7 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis import client as live_apis
-from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider
+from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER, ApisAuthError, AuthProvider
 from common.apis.client import (
     PRINCIPAL_HEADER,
     RECIPE_NOT_FOUND,
@@ -1138,6 +1138,30 @@ async def test_live_routes_refuse_an_unset_live_principal_before_any_request(
 
     assert calls.requests == []
     assert auth.calls == 0
+
+
+async def test_refresh_and_publish_reuse_the_invoker_id_token() -> None:
+    calls = Calls(ok(RECIPE), ok({}))
+
+    async def cloud_run_auth() -> Mapping[str, str]:
+        return {TOKEN_HEADER: "Bearer header.payload.signature"}
+
+    async with make_client(calls, auth=cloud_run_auth) as client:
+        await client.read_recipe(spec_id=OPS, content_version=OCV)
+        await client.render(component_id="cmp_1", revision=1, frame=FRAME)
+
+    assert [request.headers["x-dfo-principal"] for request in calls.requests] == [
+        DATASETS_PRINCIPAL,
+        LIVE_PRINCIPAL,
+    ]
+    assert [request.headers[SERVICE_TOKEN_HEADER] for request in calls.requests] == [
+        "header.payload.signature",
+        "header.payload.signature",
+    ]
+    assert all(
+        request.headers[TOKEN_HEADER] == "Bearer header.payload.signature"
+        for request in calls.requests
+    )
 
 
 async def test_no_principal_value_reaches_an_error_message_or_repr() -> None:
