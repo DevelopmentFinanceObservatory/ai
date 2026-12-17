@@ -201,6 +201,55 @@ async def test_a_write_from_a_stale_cursor_is_refused_and_leaves_the_row_as_writ
     assert await store.specs(stored) == {"spec_a": {"by": "winner"}}
 
 
+async def test_two_writes_racing_on_one_conversation_queue_at_the_fence_and_never_deadlock(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Migration 0008's trigger updates the conversation row after a cursor
+    write. Under a FOR SHARE fence both writers would hold the share lock
+    first: the one that wrote the cursor first would wait on the other's
+    share lock at its trigger, while the other waited on the first's cursor
+    row, and Postgres would abort one with deadlock_detected. Under the
+    FOR NO KEY UPDATE fence the second writer waits at the fence, so one
+    write commits and the other reads the moved cursor and raises
+    CursorStale. Each writer pauses after its fence for up to a second so
+    that, under a fence that lets both in, both hold it before either writes;
+    under the real fence the first pause runs out, which is the test's cost."""
+    await create_conversation(pg_engine)
+    store = TurnStore(pg_engine)
+    opened = await _open(store)
+    real_fence = turn_store._fence
+    arrived = 0
+    both_in = asyncio.Event()
+
+    async def fence_then_wait_for_the_other(*args: Any, **kwargs: Any) -> str:
+        nonlocal arrived
+        held = await real_fence(*args, **kwargs)
+        arrived += 1
+        if arrived == 2:
+            both_in.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(both_in.wait(), timeout=1.0)
+        return held
+
+    monkeypatch.setattr(turn_store, "_fence", fence_then_wait_for_the_other)
+
+    async def write(node: str) -> Cursor:
+        return await store.advance(
+            opened,
+            segment_id=SEGMENT,
+            node=node,
+            node_input=None,
+            state={},
+            lineage=None,
+        )
+
+    outcomes = await asyncio.wait_for(
+        asyncio.gather(write("a"), write("b"), return_exceptions=True), timeout=30
+    )
+
+    assert sorted(type(outcome).__name__ for outcome in outcomes) == ["Cursor", "CursorStale"]
+
+
 async def test_writes_are_refused_once_another_segment_holds_the_lease(
     pg_engine: AsyncEngine,
 ) -> None:
