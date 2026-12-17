@@ -16,6 +16,7 @@ import pytest
 from common.apis.client import LiveApisClient
 from common.apis.edit import DatasetEdit
 from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
+from common.apis.identity_view import without_window
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
@@ -994,6 +995,47 @@ def test_a_roles_noun_is_the_one_its_coverage_states(noun: object, nouns: object
     assert found == ({"debtorCountry": nouns, "destination": nouns} if nouns else None)
     card = card_unit.UnitCard(spec_id="spec_x", args={}, nouns=found)
     assert card_unit.UnitCard.from_json(card.as_json()) == card
+
+
+_KENYA = {"recipient": ["country/KEN"]}
+_V2_YEARS = {"kind": "range", "from": 2015, "to": 2020}
+_V2_BASE = identity_v2.edited("no-family", roles=_KENYA, window=_V2_YEARS)
+
+
+@pytest.mark.parametrize(
+    ("served", "places"),
+    [
+        (
+            identity_v2.edited(
+                "no-family", roles=_KENYA, window={"kind": "range", "from": 2010, "to": 2023}
+            ),
+            {},
+        ),
+        (without_window(_V2_BASE), {}),
+        (
+            identity_v2.edited("no-family", roles={"recipient": ["country/UGA"]}, window=_V2_YEARS),
+            {"destination": ["country/UGA"]},
+        ),
+        (
+            identity_v2.edited(
+                "no-family",
+                roles=_KENYA,
+                window=_V2_YEARS,
+                facets={"measurement_method": "OECD"},
+            ),
+            None,
+        ),
+    ],
+    ids=["window", "window-cleared", "places", "facets"],
+)
+def test_a_version_2_card_is_served_over_its_window_and_places_alone(
+    served: dict[str, Any], places: dict[str, list[str]] | None
+) -> None:
+    """Route 5's copy of a card's `/v2` definition over other years, a cleared window
+    reading as every year, matches the card's block with no places of its own; over
+    other places it names them under the card's role; over another facet, an edit only
+    Search makes, it matches no block."""
+    assert card_unit._places_over(_V2_BASE, served, bound={}, roles={}) == places
 
 
 @pytest.mark.parametrize(

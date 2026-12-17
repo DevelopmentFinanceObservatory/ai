@@ -64,7 +64,7 @@ from typing import Any, Final
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
-from common.apis.identity_view import is_version_2
+from common.apis.identity_view import identity_window, is_version_2
 from common.materialisation.frame_ref import FrameRef
 from common.reading.periods import period_year
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -82,7 +82,7 @@ from harness.pipeline.surface.retrieved import Retrieved, parse_retrieved
 from harness.pipeline.window_copy import EDIT_ARG
 from harness.plan.search.dataset_definition import DEFINITION_ROLES, definition_role
 from harness.plan.search.part_reads import served_places
-from harness.plan.state.plan_slots import definition_unit_request, requested_window
+from harness.plan.state.plan_slots import definition_unit_request
 
 # The key of a stored component entry holding its `UnitCard` as JSON. No
 # digest, listing or recall states it.
@@ -1124,11 +1124,12 @@ def _places_over(
 
 
 def _differ_by_scope(base: Any, served: Any, *, bound: Mapping[str, str]) -> bool:
-    """Whether `served` and `base`, two `/v2` definitions, differ only as a
-    route 5 edit of `base`'s places, years and facets makes them differ: in their places (`roles`, a
-    mapping), their years (`window`, one `requested_window` reads), and the roles
-    they leave open, which places on a role close, so `served` leaves open the
-    roles `base` does less each one its places bind (`roles_left_open`).
+    """Whether `served` and `base`, two `/v2` definitions, differ only as a route 5 edit
+    of `base`'s places, years and facets makes them differ: in their places (`roles`, a
+    mapping), their years (`window`, one `identity_window` reads, so no window reads as
+    every year), and the roles they leave open, which places on a role close, so
+    `served` leaves open the roles `base` does less each one its places bind
+    (`roles_left_open`).
 
     Facets may differ only as a fetch binding the card's drawn facets does
     (`bound_facets`), so each facet `base` binds, `served` binds alike, and each
@@ -1142,7 +1143,7 @@ def _differ_by_scope(base: Any, served: Any, *, bound: Mapping[str, str]) -> boo
         return False
     if not is_version_2(base) or not is_version_2(served):
         return False
-    places, window = served.get("roles"), served.get("window")
+    places = served.get("roles")
     moved = places != base.get("roles")
     own_open = base.get("open_roles") or []
     left = roles_left_open(own_open, places) if moved and isinstance(places, Mapping) else own_open
@@ -1155,7 +1156,7 @@ def _differ_by_scope(base: Any, served: Any, *, bound: Mapping[str, str]) -> boo
         )
         and (not moved or isinstance(places, Mapping))
         and list(served.get("open_roles") or []) == left
-        and (window == base.get("window") or requested_window(window) is not None)
+        and identity_window(served) is not None
         and refs is not None
         and own is not None
         and all(refs.get(axis) == ref for axis, ref in own.items())
