@@ -29,6 +29,7 @@ from harness.db.price_key_rewrite import (
     old_part_key,
     wired_convert,
 )
+from harness.pipeline.evidence import series
 from harness.plan.search.answer import spec_block_view
 from harness.turn.conversation.store.serialize import KEY_TURN_PRICE_DECISIONS
 from harness.turn.slots.keys import ORCHESTRATOR_PRICE_DECISIONS_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
@@ -143,14 +144,18 @@ _OLD_V2: Final = old_part_key(_V2, block=_v2_view(_V2), definition=_V2_DEFINITIO
 
 def test_the_old_key_reads_no_live_identity_view(monkeypatch: pytest.MonkeyPatch) -> None:
     """The old key names an identity's members itself, so a live view leaving out more
-    members than the window moves no recorded key."""
+    members than the window, or reading another requested unit, moves no recorded key."""
 
     def wider(identity: Any) -> dict[str, Any]:
         left_out = {"window", "requested_window", "roles", "entities"}
         return {k: v for k, v in identity.items() if k not in left_out}
 
+    def euros(identity: Any) -> dict[str, Any]:
+        return {"facets": {"unit": {"request": {"currency": "EUR", "prices": "current"}}}}
+
     monkeypatch.setattr(price_key_rewrite, "without_window", wider, raising=False)
     monkeypatch.setattr(price_key_rewrite, "engine_view", wider, raising=False)
+    monkeypatch.setattr(series, "engine_view", euros)
 
     assert old_part_key(_V1, block=_DAC2A) == _PINNED["blocks"][_V1]["key"]
     for case in _PINNED["v2"]:

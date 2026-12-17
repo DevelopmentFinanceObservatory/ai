@@ -120,13 +120,13 @@ from common.materialisation.records.record_lookup import (
     aclose_record_lookup,
     install_record_lookup,
 )
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db import plan_rewrite, version_1
 from harness.db.engine import DATABASE_NOW, run_job
 from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
-from harness.pipeline.evidence.series import requested_unit as requested_unit_of
 from harness.pipeline.evidence.units import (
     PriceBasis,
     UnitReading,
@@ -134,6 +134,7 @@ from harness.pipeline.evidence.units import (
     read_unit_dcid,
 )
 from harness.pipeline.prices import identity_measure_key
+from harness.plan.model.requirements import Unit
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import source_of_answer
 from harness.plan.search.groups import ANSWER_ENTRY_KEY
@@ -184,6 +185,12 @@ def wired_new_key() -> NewKey:
 # live function gave for the recorded fixtures (`tests/db/test_price_key_rewrite.py`).
 
 _OLD_BASES: Final[dict[str, PriceBasis]] = {"Nominal": "current", "RealValue": "constant"}
+# The engine role of each public role a version 2 unit names a currency by.
+_OLD_ENGINE_ROLES: Final = {
+    "provider": "origin",
+    "recipient": "destination",
+    "place": "observationAbout",
+}
 
 
 def _old_priceless(identity: object) -> dict[str, Any] | None:
@@ -204,11 +211,48 @@ def _old_priceless(identity: object) -> dict[str, Any] | None:
     return kept
 
 
+def _old_requested_unit(identity: object) -> Unit | None:
+    """The unit `identity` binds by request: a version 2 identity's top-level `unit`,
+    each currency role named by its engine role, else a version 1 identity's
+    `facets.unit.request`; `None` for none, or one that is no single `Unit`. It names
+    the members itself, so a change to `common.apis.identity_view` cannot move a
+    stored key."""
+    if not isinstance(identity, Mapping):
+        return None
+    version = identity.get("identity_version")
+    if type(version) is int and version == 2:
+        unit = identity.get("unit")
+        request = (
+            {name: _old_engine_role(name, value) for name, value in unit.items()}
+            if isinstance(unit, Mapping)
+            else None
+        )
+    else:
+        facets = identity.get("facets")
+        unit = facets.get("unit") if isinstance(facets, Mapping) else None
+        request = unit.get("request") if isinstance(unit, Mapping) else None
+    if not isinstance(request, dict):
+        return None
+    try:
+        return Unit.model_validate(request)
+    except ValidationError:
+        return None
+
+
+def _old_engine_role(name: object, value: object) -> object:
+    """`value`, a version 2 unit's member `name`, with a currency role named by its
+    engine role."""
+    role = value.get("role") if isinstance(value, Mapping) else None
+    if name in ("currency", "national_currency") and isinstance(role, str):
+        return {"role": _OLD_ENGINE_ROLES.get(role, role)}
+    return value
+
+
 def _old_source_unit(source: SelectedSource) -> UnitReading:
-    """What `source`'s unit states: a unit it binds by request, else its unit id's
-    structure, else its measurement qualifier for the prices and its label for the
-    currency."""
-    requested = requested_unit_of(source.identity)
+    """What `source`'s unit states: a unit it binds by request (`_old_requested_unit`),
+    else its unit id's structure, else its measurement qualifier for the prices and its
+    label for the currency."""
+    requested = _old_requested_unit(source.identity)
     if requested is not None:
         return UnitReading(requested.currency, requested.prices, requested.base_year)
     reading = read_unit_dcid(source.unit_ref)
