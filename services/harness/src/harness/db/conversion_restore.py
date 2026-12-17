@@ -37,11 +37,13 @@ conversation this job:
    `TARGETS_NAME`, so a rerun changes nothing and the restored conversation, no
    longer stamped, is converted again once `/v2` returns.
 
-The job shares the rewrite jobs' session lock, and creates the record tables where
-`--drop-backup` dropped them before it reads any. A conversation whose restore raises
-is rolled back and reported `error` with the exception's message, and the run goes
-on to the next. Modes: the default dry run does
-every write and rolls back. `--apply` commits.
+The job shares the rewrite jobs' session lock. Where `--drop-backup` dropped the
+record tables, it reads none and creates none, so each run finds them gone and names
+a stamped conversation `no_backup`. A conversation whose restore raises is rolled
+back and reported `error` with the exception's message, and the run goes on to the
+next; a connection the database closed ends the run. Modes: the default dry run does
+every write in each conversation's transaction and rolls it back, so it commits
+nothing. `--apply` commits.
 
 Output: a start line naming the mode and the `restore_id`, one JSON line per
 conversation with a change or a problem, and one summary line counting each outcome.
@@ -64,7 +66,6 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final, TextIO
 
-import asyncpg
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db import plan_rewrite
@@ -201,9 +202,12 @@ async def restore_conversation(
         return Outcome.BUSY
     if row is None:
         return Outcome.GONE
-    latest = await conn.fetchrow(
-        _LATEST, pk, CONVERSION_TARGETS, TARGETS_NAME, timeout=MIGRATION_CALL_TIMEOUT_S
-    )
+    latest = None
+    if backup_held:
+        await plan_rewrite.ensure_tables(conn)
+        latest = await conn.fetchrow(
+            _LATEST, pk, CONVERSION_TARGETS, TARGETS_NAME, timeout=MIGRATION_CALL_TIMEOUT_S
+        )
     if latest is None:
         return await _unrecorded(conn, pk, backup_held=backup_held)
     if latest["targets"] == TARGETS_NAME:
@@ -329,9 +333,6 @@ async def run(
                     await conn.fetchval("SELECT to_regclass($1)", plan_rewrite.BACKUP_TABLE)
                     is not None
                 )
-                async with conn.transaction():
-                    await bound_and_lock(conn)
-                    await plan_rewrite.ensure_tables(conn)
                 named = list(dict.fromkeys(conversations))
                 records = await conn.fetch(
                     "SELECT id, conversation_id FROM conversations "
@@ -362,16 +363,17 @@ async def _one(
 ) -> None:
     """Restore conversation `pk` in a transaction of its own, committed only under
     `Mode.APPLY`. An exception rolls it back and reports it `error`, and the run goes
-    on; a connection the database closed ends the run."""
+    on; a connection the database closed ends the run. An `asyncpg.DataError`, an
+    argument a before-image holds that its column refuses, is one conversation's."""
     transaction = conn.transaction()
     await transaction.start()
     try:
         outcome = await restore_conversation(
             conn, pk, restore_id=summary.restore_id, time_sql=time_sql, backup_held=backup_held
         )
-    except asyncpg.InterfaceError:
-        raise
     except Exception as exc:
+        if conn.is_closed():
+            raise
         logger.warning("conversion_restore: conversation %s failed", pk, exc_info=True)
         await transaction.rollback()
         summary.left["error"].append(pk)

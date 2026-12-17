@@ -34,22 +34,33 @@ async def _restore(engine: AsyncEngine, mode: Mode = Mode.APPLY) -> tuple[int, l
     return status, lines[1:-1]
 
 
-async def _rows(engine: AsyncEngine) -> dict[str, list[Any]]:
-    """Every row a conversion or a restore writes, less the versions they bump."""
+async def _rows(engine: AsyncEngine, pk: int | None = None) -> dict[str, list[Any]]:
+    """Every row a conversion or a restore writes, of conversation `pk` alone when
+    given, less the versions they bump."""
     async with engine.connect() as conn:
         return {
-            table: [tuple(row) for row in await conn.execute(text(query))]
+            table: [tuple(row) for row in await conn.execute(text(query), {"pk": pk})]
             for table, query in (
-                ("conversations", "SELECT id, turn_state::text FROM conversations ORDER BY 1"),
+                (
+                    "conversations",
+                    "SELECT id, turn_state::text FROM conversations "
+                    "WHERE CAST(:pk AS bigint) IS NULL OR id = :pk ORDER BY 1",
+                ),
                 (
                     "conversation_turns",
-                    "SELECT position, record::text FROM conversation_turns ORDER BY 1",
+                    "SELECT conversation, position, record::text FROM conversation_turns "
+                    "WHERE CAST(:pk AS bigint) IS NULL OR conversation = :pk ORDER BY 1, 2",
                 ),
-                ("turn_cursors", "SELECT id, state::text FROM turn_cursors ORDER BY 1"),
+                (
+                    "turn_cursors",
+                    "SELECT id, state::text FROM turn_cursors "
+                    "WHERE CAST(:pk AS bigint) IS NULL OR conversation = :pk ORDER BY 1",
+                ),
                 (
                     "conversation_card_lineage",
-                    "SELECT component_id, spec_id, members::text "
-                    "FROM conversation_card_lineage ORDER BY 1",
+                    "SELECT conversation, component_id, spec_id, members::text "
+                    "FROM conversation_card_lineage "
+                    "WHERE CAST(:pk AS bigint) IS NULL OR conversation = :pk ORDER BY 1, 2",
                 ),
             )
         }
@@ -228,7 +239,9 @@ async def test_a_conversation_no_conversion_recorded_is_named_for_its_stamp(
     pg_engine: AsyncEngine, clock: StoreClock, dropped: bool
 ) -> None:
     """With no record, an unstamped conversation was never converted, and a stamped
-    one is born on `/v2`, or has no before-images once `--drop-backup` dropped them."""
+    one is born on `/v2`, or has no before-images once `--drop-backup` dropped them.
+    A dry run then commits nothing, the record tables included, so the `--apply` run
+    after it names the conversation `no_backup` too."""
     unconverted = await _seed(pg_engine, "conv-never")
     stamped = await _seed(pg_engine, "conv-stamped")
     status, _, _ = await _run(
@@ -251,13 +264,19 @@ async def test_a_conversation_no_conversion_recorded_is_named_for_its_stamp(
         async with pg_engine.begin() as conn:
             await conn.execute(text(f"DELETE FROM {plan_rewrite.BACKUP_TABLE}"))
 
-    status, lines = await _restore(pg_engine)
+    for mode in (Mode.DRY_RUN, Mode.APPLY):
+        status, lines = await _restore(pg_engine, mode)
 
-    assert status == 0
-    assert {line["conversation"]: line["outcome"] for line in lines} == {
-        unconverted: "not_converted",
-        stamped: "no_backup" if dropped else "v2_born",
-    }
+        assert status == 0
+        assert {line["conversation"]: line["outcome"] for line in lines} == {
+            unconverted: "not_converted",
+            stamped: "no_backup" if dropped else "v2_born",
+        }
+        async with pg_engine.connect() as conn:
+            held = await conn.scalar(
+                text("SELECT to_regclass(:table)"), {"table": plan_rewrite.BACKUP_TABLE}
+            )
+        assert (held is None) is dropped
 
 
 async def test_a_cursor_written_since_the_conversion_leaves_the_conversation(
@@ -281,6 +300,9 @@ async def test_a_cursor_written_since_the_conversion_leaves_the_conversation(
 async def test_a_conversation_whose_restore_raises_is_reported_and_the_run_goes_on(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
+    """A before-image whose key its column refuses raises `asyncpg.DataError` after
+    the conversation's own row was put back. The conversation's rows stay as they
+    were, it is reported `error`, and the next conversation is restored."""
     bad = await _seed(pg_engine, "conv-bad")
     good = await _seed(pg_engine, "conv-good")
     status, _, _ = await _run(
@@ -288,16 +310,19 @@ async def test_a_conversation_whose_restore_raises_is_reported_and_the_run_goes_
     )
     assert status == 0
     async with pg_engine.begin() as conn:
-        # A second before-image of the conversation row under the same run.
+        # Taken after the conversion's images, so it is put back last.
         await conn.execute(
             text(
                 f"INSERT INTO {plan_rewrite.BACKUP_TABLE} (rewrite_id, conversation, table_name, "
-                "row) SELECT rewrite_id, conversation, table_name, row "
+                "row, taken_at) SELECT rewrite_id, conversation, 'conversation_turns', "
+                "json_build_object('conversation', conversation, 'position', 'first'), "
+                "taken_at + interval '1 second' "
                 f"FROM {plan_rewrite.BACKUP_TABLE} "
                 "WHERE conversation = :pk AND table_name = 'conversations'"
             ),
             {"pk": bad},
         )
+    held = await _rows(pg_engine, bad)
 
     status, lines = await _restore(pg_engine)
 
@@ -305,5 +330,5 @@ async def test_a_conversation_whose_restore_raises_is_reported_and_the_run_goes_
     outcomes = {line["conversation"]: line for line in lines}
     assert outcomes[good]["outcome"] == "restored"
     assert outcomes[bad]["outcome"] == "error"
-    assert outcomes[bad]["error"] == "ValueError"
-    assert outcomes[bad]["detail"]
+    assert outcomes[bad]["error"] == "DataError"
+    assert await _rows(pg_engine, bad) == held
