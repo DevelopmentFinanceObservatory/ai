@@ -201,53 +201,62 @@ async def test_a_write_from_a_stale_cursor_is_refused_and_leaves_the_row_as_writ
     assert await store.specs(stored) == {"spec_a": {"by": "winner"}}
 
 
-async def test_two_writes_racing_on_one_conversation_queue_at_the_fence_and_never_deadlock(
-    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+async def test_a_write_racing_a_held_fence_waits_for_it_and_never_deadlocks(
+    pg_engine: AsyncEngine,
 ) -> None:
     """Migration 0008's trigger updates the conversation row after a cursor
-    write. Under a FOR SHARE fence both writers would hold the share lock
-    first: the one that wrote the cursor first would wait on the other's
-    share lock at its trigger, while the other waited on the first's cursor
-    row, and Postgres would abort one with deadlock_detected. Under the
-    FOR NO KEY UPDATE fence the second writer waits at the fence, so one
-    write commits and the other reads the moved cursor and raises
-    CursorStale. Each writer pauses after its fence for up to a second so
-    that, under a fence that lets both in, both hold it before either writes;
-    under the real fence the first pause runs out, which is the test's cost."""
-    await create_conversation(pg_engine)
+    write. Transaction A fences the conversation, a second `advance` from the
+    same cursor (B) starts, and A then writes the cursor and commits. Under a
+    FOR SHARE fence B also holds the share lock and writes the cursor; its
+    trigger waits on A's share lock while A's cursor write waits on B's row,
+    and Postgres aborts one with deadlock_detected (40P01). Under the
+    FOR NO KEY UPDATE fence B waits at the fence until A commits and then
+    raises CursorStale, since A moved the cursor."""
+    conversation = await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     opened = await _open(store)
-    real_fence = turn_store._fence
-    arrived = 0
-    both_in = asyncio.Event()
-
-    async def fence_then_wait_for_the_other(*args: Any, **kwargs: Any) -> str:
-        nonlocal arrived
-        held = await real_fence(*args, **kwargs)
-        arrived += 1
-        if arrived == 2:
-            both_in.set()
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(both_in.wait(), timeout=1.0)
-        return held
-
-    monkeypatch.setattr(turn_store, "_fence", fence_then_wait_for_the_other)
-
-    async def write(node: str) -> Cursor:
-        return await store.advance(
-            opened,
-            segment_id=SEGMENT,
-            node=node,
-            node_input=None,
-            state={},
-            lineage=None,
+    async with pg_engine.connect() as holder, pg_engine.connect() as watch:
+        await holder.execute(
+            turn_store._FENCE, {"conversation": conversation, "segment_id": SEGMENT}
         )
+        advancing = asyncio.create_task(
+            store.advance(
+                opened,
+                segment_id=SEGMENT,
+                node="b",
+                node_input=None,
+                state={},
+                lineage=None,
+            )
+        )
+        for _ in range(500):
+            waiting = await watch.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                    "AND wait_event_type = 'Lock'"
+                )
+            )
+            if waiting:
+                break
+            await asyncio.sleep(0.01)
+        else:
+            await holder.rollback()
+            advancing.cancel()
+            raise AssertionError("the second write never waited on a lock")
+        # B waits on the fence, or, under a FOR SHARE fence, has written the
+        # cursor and waits in its trigger. A's own cursor write then deadlocks
+        # with B under FOR SHARE and queues behind nothing under the real fence.
+        await asyncio.wait_for(
+            holder.execute(
+                text("UPDATE turn_cursors SET version = version + 1 WHERE conversation = :c"),
+                {"c": conversation},
+            ),
+            timeout=15,
+        )
+        await holder.commit()
 
-    outcomes = await asyncio.wait_for(
-        asyncio.gather(write("a"), write("b"), return_exceptions=True), timeout=30
-    )
-
-    assert sorted(type(outcome).__name__ for outcome in outcomes) == ["Cursor", "CursorStale"]
+    with pytest.raises(CursorStale):
+        await asyncio.wait_for(advancing, timeout=15)
 
 
 async def test_writes_are_refused_once_another_segment_holds_the_lease(

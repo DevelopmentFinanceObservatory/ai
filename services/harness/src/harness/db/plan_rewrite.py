@@ -1476,12 +1476,13 @@ async def record(
 ) -> None:
     """Record that run `rewrite_id` wrote conversation `pk` under the targets
     named `targets`, moving `revisions` (none when only shapes moved). The record's
-    `written_xid` takes its default, this transaction's id, which
-    `harness.db.conversion_restore` compares with `conversations.last_write_xid`.
-    The tables are the migrations' (`ensure_tables`)."""
+    `written_xid` is this transaction's id, named in the INSERT so that a table with
+    no such column, as an image older than 0008 recreates it, fails the write where
+    a default would leave it NULL. `harness.db.conversion_restore` compares it with
+    `conversations.last_write_xid`. The tables are the migrations' (`ensure_tables`)."""
     await conn.execute(
-        f"INSERT INTO {CONVERSATIONS_TABLE} (rewrite_id, conversation, targets) "
-        "VALUES ($1, $2, $3)",
+        f"INSERT INTO {CONVERSATIONS_TABLE} (rewrite_id, conversation, targets, written_xid) "
+        "VALUES ($1, $2, $3, pg_current_xact_id())",
         rewrite_id,
         pk,
         targets,

@@ -281,6 +281,33 @@ async def test_a_key_only_record_of_an_unstamped_image_is_no_conversion(
     assert await _rows(pg_engine) == held
 
 
+async def test_a_conversion_record_with_no_written_xid_is_no_conversion(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    """A record whose `written_xid` is NULL, as one from before 0008 or one a
+    recreated table took, cannot say whether anything wrote since, so the
+    conversation is `v2_born` and its rows stay as they are."""
+    pk = await _seed(pg_engine, "conv-no-xid")
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
+    )
+    assert status == 0
+    async with pg_engine.begin() as conn:
+        nulled = await conn.execute(
+            text(
+                f"UPDATE {plan_rewrite.CONVERSATIONS_TABLE} SET written_xid = NULL WHERE conversation = :pk"
+            ),
+            {"pk": pk},
+        )
+    assert nulled.rowcount >= 1
+    held = await _rows(pg_engine)
+
+    status, (line,) = await _restore(pg_engine)
+
+    assert (status, line["outcome"]) == (0, "v2_born")
+    assert await _rows(pg_engine) == held
+
+
 @pytest.mark.parametrize("dropped", [False, True], ids=["held", "dropped"])
 async def test_a_conversation_no_conversion_recorded_is_named_for_its_stamp(
     pg_engine: AsyncEngine, clock: StoreClock, dropped: bool
