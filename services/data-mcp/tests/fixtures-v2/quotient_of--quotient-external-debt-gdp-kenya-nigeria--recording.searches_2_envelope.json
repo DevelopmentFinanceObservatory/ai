@@ -94,7 +94,7 @@
       ],
       "question": "external debt stocks as a share of GDP",
       "refusal": {
-        "action": "stop",
+        "action": "fix",
         "code": "qualifier_not_bound",
         "detail": "DFO elected 1 reading. \"external\" is not a distinction this data records. Try the question without it. No other dataset serves this.",
         "params": {

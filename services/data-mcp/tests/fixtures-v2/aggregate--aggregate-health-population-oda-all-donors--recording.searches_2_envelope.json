@@ -207,7 +207,7 @@
       ],
       "question": "gross ODA disbursements for health and population policies",
       "refusal": {
-        "action": "stop",
+        "action": "fix",
         "code": "qualifier_not_bound",
         "detail": "DFO elected 258 readings. \"population\" names a category the search could not apply to this query. The search read only OECD Creditor Reporting System (CRS). No other dataset serves this.",
         "params": {

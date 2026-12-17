@@ -2,7 +2,7 @@
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "ai",
-  "contract_sha256": "34a3b1c8c14ba471b312f126fff5276947fdb773b2cf03cce062836e18830afa",
+  "contract_sha256": "c7b033f83b5885f67019d1c7a499f0c2d00df2c44e49ebc0d1fd3f6c4f376667",
   "counts": {
     "not_projected": 12,
     "valid": 230
@@ -266,33 +266,33 @@
     },
     "ConversionCurrency.base_year_max": {
       "different": 0,
-      "equal": 170,
-      "not_evidenced": 60
+      "equal": 0,
+      "not_evidenced": 230
     },
     "ConversionCurrency.base_year_min": {
       "different": 0,
-      "equal": 170,
-      "not_evidenced": 60
+      "equal": 0,
+      "not_evidenced": 230
     },
     "ConversionCurrency.code": {
       "different": 0,
-      "equal": 170,
-      "not_evidenced": 60
+      "equal": 0,
+      "not_evidenced": 230
     },
     "ConversionCurrency.constant_years": {
       "different": 0,
-      "equal": 170,
-      "not_evidenced": 60
+      "equal": 0,
+      "not_evidenced": 230
     },
     "ConversionCurrency.current_years": {
       "different": 0,
-      "equal": 170,
-      "not_evidenced": 60
+      "equal": 0,
+      "not_evidenced": 230
     },
     "ConversionCurrency.noun": {
       "different": 0,
-      "equal": 170,
-      "not_evidenced": 60
+      "equal": 0,
+      "not_evidenced": 230
     },
     "Coverage.has_data": {
       "different": 0,
@@ -430,88 +430,28 @@
     },
     "EntityOptions.role": {
       "different": 0,
-      "equal": 84,
-      "not_evidenced": 146
+      "equal": 0,
+      "not_evidenced": 230
     },
     "EntityOptions.truncated": {
       "different": 0,
-      "equal": 84,
-      "not_evidenced": 146
+      "equal": 0,
+      "not_evidenced": 230
     },
     "FacetOptions.axis": {
-      "different": 18,
-      "different_pairs": [
-        "dataset--series-population-three--answers--74a3670ce540b200.answer_meta_org_one_dfo_1search_envelope.json",
-        "dataset--series-population-three--recording.searches_0_envelope.json",
-        "growth--growth-population-nigeria--recording.searches_0_envelope.json",
-        "join--join-population-gdp-kenya--recording.searches_0_envelope.json",
-        "quotient_of--quotient-gdp-per-person-every-country-2022--recording.searches_0_envelope.json",
-        "quotient_of--quotient-gdp-per-person-guatemala--answers--00e99e7ae3d2a503.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-gdp-per-person-guatemala--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-ethiopia--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-every-recipient-2021--answers--659a30acb955a6c4.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-every-recipient-2021--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-france--answers--72a4f6f49b1f1fd1.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-france--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-malawi--answers--3323ddfd8558ab22.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-malawi--recording.searches_0_envelope.json",
-        "share_of--share-nigeria-world-population--answers--ccfb035a55d17183.answer_meta_org_one_dfo_1search_envelope.json",
-        "share_of--share-nigeria-world-population--recording.searches_0_envelope.json",
-        "sum_of--sum-then-quotient-germany-tanzania--answers--5e76134b8e04a7e8.answer_meta_org_one_dfo_1search_envelope.json",
-        "sum_of--sum-then-quotient-germany-tanzania--recording.searches_0_envelope.json"
-      ],
-      "equal": 199,
-      "not_evidenced": 13
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 230
     },
     "FacetOptions.options": {
-      "different": 18,
-      "different_pairs": [
-        "dataset--series-population-three--answers--74a3670ce540b200.answer_meta_org_one_dfo_1search_envelope.json",
-        "dataset--series-population-three--recording.searches_0_envelope.json",
-        "growth--growth-population-nigeria--recording.searches_0_envelope.json",
-        "join--join-population-gdp-kenya--recording.searches_0_envelope.json",
-        "quotient_of--quotient-gdp-per-person-every-country-2022--recording.searches_0_envelope.json",
-        "quotient_of--quotient-gdp-per-person-guatemala--answers--00e99e7ae3d2a503.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-gdp-per-person-guatemala--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-ethiopia--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-every-recipient-2021--answers--659a30acb955a6c4.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-every-recipient-2021--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-france--answers--72a4f6f49b1f1fd1.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-france--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-malawi--answers--3323ddfd8558ab22.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-malawi--recording.searches_0_envelope.json",
-        "share_of--share-nigeria-world-population--answers--ccfb035a55d17183.answer_meta_org_one_dfo_1search_envelope.json",
-        "share_of--share-nigeria-world-population--recording.searches_0_envelope.json",
-        "sum_of--sum-then-quotient-germany-tanzania--answers--5e76134b8e04a7e8.answer_meta_org_one_dfo_1search_envelope.json",
-        "sum_of--sum-then-quotient-germany-tanzania--recording.searches_0_envelope.json"
-      ],
-      "equal": 199,
-      "not_evidenced": 13
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 230
     },
     "FacetOptions.truncated": {
-      "different": 18,
-      "different_pairs": [
-        "dataset--series-population-three--answers--74a3670ce540b200.answer_meta_org_one_dfo_1search_envelope.json",
-        "dataset--series-population-three--recording.searches_0_envelope.json",
-        "growth--growth-population-nigeria--recording.searches_0_envelope.json",
-        "join--join-population-gdp-kenya--recording.searches_0_envelope.json",
-        "quotient_of--quotient-gdp-per-person-every-country-2022--recording.searches_0_envelope.json",
-        "quotient_of--quotient-gdp-per-person-guatemala--answers--00e99e7ae3d2a503.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-gdp-per-person-guatemala--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-ethiopia--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-every-recipient-2021--answers--659a30acb955a6c4.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-every-recipient-2021--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-france--answers--72a4f6f49b1f1fd1.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-france--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-malawi--answers--3323ddfd8558ab22.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-malawi--recording.searches_0_envelope.json",
-        "share_of--share-nigeria-world-population--answers--ccfb035a55d17183.answer_meta_org_one_dfo_1search_envelope.json",
-        "share_of--share-nigeria-world-population--recording.searches_0_envelope.json",
-        "sum_of--sum-then-quotient-germany-tanzania--answers--5e76134b8e04a7e8.answer_meta_org_one_dfo_1search_envelope.json",
-        "sum_of--sum-then-quotient-germany-tanzania--recording.searches_0_envelope.json"
-      ],
-      "equal": 199,
-      "not_evidenced": 13
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 230
     },
     "GraphRef.label": {
       "different": 0,
@@ -1174,29 +1114,9 @@
       "not_evidenced": 180
     },
     "ResolvedSpec.facet_options": {
-      "different": 18,
-      "different_pairs": [
-        "dataset--series-population-three--answers--74a3670ce540b200.answer_meta_org_one_dfo_1search_envelope.json",
-        "dataset--series-population-three--recording.searches_0_envelope.json",
-        "growth--growth-population-nigeria--recording.searches_0_envelope.json",
-        "join--join-population-gdp-kenya--recording.searches_0_envelope.json",
-        "quotient_of--quotient-gdp-per-person-every-country-2022--recording.searches_0_envelope.json",
-        "quotient_of--quotient-gdp-per-person-guatemala--answers--00e99e7ae3d2a503.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-gdp-per-person-guatemala--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-ethiopia--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-every-recipient-2021--answers--659a30acb955a6c4.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-every-recipient-2021--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-france--answers--72a4f6f49b1f1fd1.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-france--recording.searches_0_envelope.json",
-        "quotient_of--quotient-oda-per-person-malawi--answers--3323ddfd8558ab22.answer_meta_org_one_dfo_1search_envelope.json",
-        "quotient_of--quotient-oda-per-person-malawi--recording.searches_0_envelope.json",
-        "share_of--share-nigeria-world-population--answers--ccfb035a55d17183.answer_meta_org_one_dfo_1search_envelope.json",
-        "share_of--share-nigeria-world-population--recording.searches_0_envelope.json",
-        "sum_of--sum-then-quotient-germany-tanzania--answers--5e76134b8e04a7e8.answer_meta_org_one_dfo_1search_envelope.json",
-        "sum_of--sum-then-quotient-germany-tanzania--recording.searches_0_envelope.json"
-      ],
-      "equal": 199,
-      "not_evidenced": 13
+      "different": 0,
+      "equal": 0,
+      "not_evidenced": 230
     },
     "ResolvedSpec.facets": {
       "different": 0,
@@ -1388,8 +1308,8 @@
     },
     "ResolvedSpec.unit_conversion": {
       "different": 0,
-      "equal": 170,
-      "not_evidenced": 60
+      "equal": 0,
+      "not_evidenced": 230
     },
     "ResolvedSpec.unresolved_slots": {
       "different": 0,
@@ -1793,18 +1713,18 @@
     },
     "UnitConversion.currencies": {
       "different": 0,
-      "equal": 170,
-      "not_evidenced": 60
+      "equal": 0,
+      "not_evidenced": 230
     },
     "UnitConversion.default_base_year": {
       "different": 0,
-      "equal": 170,
-      "not_evidenced": 60
+      "equal": 0,
+      "not_evidenced": 230
     },
     "UnitConversion.role_currencies": {
       "different": 0,
-      "equal": 121,
-      "not_evidenced": 109
+      "equal": 0,
+      "not_evidenced": 230
     },
     "Unresolved.ask": {
       "different": 0,

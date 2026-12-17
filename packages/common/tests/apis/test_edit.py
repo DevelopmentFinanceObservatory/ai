@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from common.apis.edit import DatasetEdit, EditFacets, EditSet
+from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 # dfo-apis' packaged `/v2` contract, as data-mcp's tests keep it.
@@ -69,6 +70,7 @@ def test_the_body_keeps_a_facet_bound_to_no_value_and_names_the_window_ends() ->
         }
     )
 
+    assert "slots" not in edit.model_dump()["set"]
     assert edit.body() == {
         "base": "spec_a",
         "set": {
@@ -78,3 +80,28 @@ def test_the_body_keeps_a_facet_bound_to_no_value_and_names_the_window_ends() ->
         },
         "clear": ["open_roles.recipient"],
     }
+
+
+@pytest.mark.parametrize("slots", [{"sector": "Health"}, {f"p{i}": "code" for i in range(64)}])
+def test_an_options_edit_posts_one_code_per_slot(slots: dict[str, str]) -> None:
+    edit = {"base": "spec_" + "1" * 32, "set": {"slots": slots}}
+    body = DatasetEdit.model_validate(edit).body()
+    assert body == edit
+    Draft202012Validator({**_CONTRACT, "$ref": "#/components/schemas/Edit"}).validate(body)
+
+
+@pytest.mark.parametrize(
+    "slots",
+    [
+        None,
+        {},
+        ["sector"],
+        {"sector": None},
+        {"sector": ""},
+        {"sector": {"set": ["Health", "Education"]}},
+        {f"p{i}": "code" for i in range(65)},
+    ],
+)
+def test_a_malformed_slot_edit_fails_before_posting(slots: object) -> None:
+    with pytest.raises(ValidationError):
+        DatasetEdit.model_validate({"base": "spec_a", "set": {"slots": slots}})

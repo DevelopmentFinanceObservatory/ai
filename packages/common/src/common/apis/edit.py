@@ -8,9 +8,9 @@ column's `measurementMethod` where the contract's facet key is `measurement_meth
 fails where the edit is built, before route 5 sees it. A whole goes through
 `post_dataset_whole`.
 
-Route 5 merges `set.roles` and `set.facets` by key, so a named role or facet axis is
-replaced and every other one kept; `window`, `unit` and `open_roles` are replaced
-whole; `clear` returns the roles, open roles or facet axes it names to unstated. A
+Route 5 merges `set.roles`, `set.slots`, and `set.facets` by key. Each named binding is
+replaced and every other one kept. Route 5 replaces `window`, `unit`, and `open_roles`
+whole. `clear` returns the roles, open roles, or facet axes it names to unstated. A
 role the base leaves open is closed by `clear: ["open_roles.<role>"]` beside its
 `set.roles`, or route 5 answers 400 `request_invalid`.
 """
@@ -120,15 +120,21 @@ class EditUnit(_Closed):
 
 
 class EditSet(_Closed):
-    """What an edit sets on its base. `roles` and `facets` merge by key: a named role or
-    facet axis is replaced whole and every other one kept. `window`, `unit` and
-    `open_roles` replace the base's whole."""
+    """An edit merges `roles`, `slots`, and `facets` by key. It replaces `window`,
+    `unit`, and `open_roles` whole."""
 
     roles: dict[RoleName, list[Node]] | None = Field(
         default=None,
         max_length=16,
         description='Role -> place node ids, e.g. {"recipient": ["country/GHA"]}. '
         "Each role named is replaced whole; every other role stays.",
+    )
+    slots: dict[str, Node] = Field(
+        default_factory=dict,
+        exclude_if=lambda slots: not slots,
+        min_length=1,
+        max_length=64,
+        description="One code per constraint property. Other slots keep their bindings.",
     )
     open_roles: list[RoleName] | None = Field(
         default=None,

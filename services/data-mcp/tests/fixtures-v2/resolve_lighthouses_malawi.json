@@ -6,7 +6,7 @@
       "names": [],
       "question": "number of lighthouses",
       "refusal": {
-        "action": "stop",
+        "action": "fix",
         "code": "variable_not_resolved",
         "detail": "Could not match \"number of lighthouses\" to a supported indicator. Try a different wording or a related indicator. No other dataset serves this."
       },

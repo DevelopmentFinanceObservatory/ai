@@ -287,6 +287,9 @@ def _skill_descriptions(v1: Mapping[str, Any]) -> dict[str, str]:
 
 
 def test_the_manifest_hashes_the_v1_envelopes_the_tests_hold() -> None:
+    assert sorted(row["v2"] for row in _VALID) == sorted(
+        path.name for path in (_FIXTURES / "v1").glob("*.json")
+    )
     stale = [
         row["v2"]
         for row in _VALID
@@ -360,10 +363,8 @@ def _counts(row: Mapping[str, str]) -> dict[str, Any]:
     if row["blocked"] or not row["v2_path"]:
         return {"v1_present": sum(eq.v1_holds(row, v1) for _, v1, _ in pairs)}
     if row["v2_path"] == eq.ROUTE_7:
-        # dfo-apis builds route 7's pages; a pair whose v1 side holds the member is equal or
-        # different there, any other is not evidenced.
-        held = sum(eq.v1_holds(row, v1) for _, v1, _ in pairs)
-        return {"held": held, "not_evidenced": len(pairs) - held}
+        # A recorded answer contains no route 7 page. Only the options replay reads it.
+        return {"equal": 0, "different": 0, "not_evidenced": len(pairs)}
     tally: Counter[str] = Counter()
     different: list[str] = []
     for name, v1, v2 in pairs:
@@ -382,13 +383,36 @@ def _counts(row: Mapping[str, str]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("row", _ROWS, ids=[row["member"] for row in _ROWS])
 def test_each_register_row_counts_as_the_manifest_counts_it(row: dict[str, str]) -> None:
-    expected = _MANIFEST["equality"][row["member"]]
-    if row["v2_path"] == eq.ROUTE_7 and not row["blocked"]:
-        expected = {
-            "held": expected["equal"] + expected["different"],
-            "not_evidenced": expected["not_evidenced"],
-        }
-    assert _counts(row) == expected
+    assert _counts(row) == _MANIFEST["equality"][row["member"]]
+
+
+def test_the_v1_envelopes_keep_the_inputs_to_the_options_replay() -> None:
+    """Count the source values independently of evidence from the options route."""
+    assert {
+        row["member"]: sum(eq.v1_holds(row, v1) for _, v1, _ in _pairs())
+        for row in _ROWS
+        if row["v2_path"] == eq.ROUTE_7 and not row["blocked"]
+    } == {
+        "ConversionCurrency.base_year_max": 170,
+        "ConversionCurrency.base_year_min": 170,
+        "ConversionCurrency.code": 170,
+        "ConversionCurrency.constant_years": 170,
+        "ConversionCurrency.current_years": 170,
+        "ConversionCurrency.noun": 170,
+        "EntityOptions.options": 0,
+        "EntityOptions.role": 84,
+        "EntityOptions.truncated": 84,
+        "FacetOptions.axis": 217,
+        "FacetOptions.options": 217,
+        "FacetOptions.truncated": 217,
+        "ResolvedSpec.facet_options": 217,
+        "ResolvedSpec.unit_conversion": 170,
+        "SlotOption.coverage": 0,
+        "SlotOption.value": 216,
+        "UnitConversion.currencies": 170,
+        "UnitConversion.default_base_year": 170,
+        "UnitConversion.role_currencies": 121,
+    }
 
 
 def _edit(label: str, *entities: dict[str, Any]) -> dict[str, Any]:

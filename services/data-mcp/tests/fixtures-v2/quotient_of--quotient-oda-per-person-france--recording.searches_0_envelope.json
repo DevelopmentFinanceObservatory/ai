@@ -51,7 +51,7 @@
       ],
       "question": "aid per person",
       "refusal": {
-        "action": "stop",
+        "action": "fix",
         "code": "denominator_not_available",
         "detail": "No series for \"aid per person\" is in the form it asks for. No other dataset serves this."
       },
