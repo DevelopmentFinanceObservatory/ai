@@ -118,6 +118,7 @@ def _holds(
             spec_id=DATASET,
             content_version=rendering,
             dataset_content_version=VERSION,
+            v2_version=True,
         )
 
     monkeypatch.setattr(store, "get_trace", get_trace)

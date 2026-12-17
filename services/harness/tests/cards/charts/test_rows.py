@@ -673,10 +673,10 @@ async def test_a_dataset_frames_kinds_are_read_from_its_dataset(
     frames = {_SERVED["content_version"]: _kinds_frame(_KINDS[_PROVIDER])}
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _PairStore(frames))
 
-    async def stored_version(spec_id: str, content_version: str, *, logger: Any) -> FrameRef | None:
+    async def stored_dataset(spec_id: str, content_version: str, *, logger: Any) -> FrameRef | None:
         return None if version is None else FrameRef(spec_id=spec_id, content_version=version)
 
-    monkeypatch.setattr(frame_rows, "stored_version", stored_version)
+    monkeypatch.setattr(frame_rows, "stored_dataset", stored_dataset)
     asked: list[dict[str, Any]] = []
 
     async def read(ask: frame_rows.KindAsk) -> list[dict[str, Any]] | None:
@@ -701,10 +701,10 @@ async def test_a_kinds_read_whose_version_the_store_cannot_tell_for_now_is_unrea
 ) -> None:
     """A failed read of the store's trace (`StoreUnread`) is a kinds read to repeat."""
 
-    async def stored_version(spec_id: str, content_version: str, *, logger: Any) -> StoreUnread:
+    async def stored_dataset(spec_id: str, content_version: str, *, logger: Any) -> StoreUnread:
         return StoreUnread()
 
-    monkeypatch.setattr(frame_rows, "stored_version", stored_version)
+    monkeypatch.setattr(frame_rows, "stored_dataset", stored_dataset)
 
     async def read(ask: frame_rows.KindAsk) -> list[dict[str, Any]] | None:
         raise AssertionError(ask)

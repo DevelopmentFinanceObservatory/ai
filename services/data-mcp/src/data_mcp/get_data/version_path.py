@@ -25,7 +25,8 @@ registers through `data_mcp.frames.register.register_canonical`, the registratio
 mint of the canonical frame uses, under `{dataset, cv}`: a pair the store already holds
 is read back with no file request, a fetched file registers once its rows hash to the
 facts' `rows_sha256`. No read writes a mint record: the frame's trace names the
-version (`MaterialisationTrace.dataset_content_version`), so a reader of the pair finds
+version (`MaterialisationTrace.dataset_content_version`) and marks it a `/v2` version
+(`MaterialisationTrace.v2_version`), so a reader of the pair finds
 a `/v2` frame (`common.materialisation.stores.holder.stored_version`), which no version 1
 route serves.
 
@@ -706,6 +707,7 @@ def _trace(
         options={"columns": list(columns)} if columns else {},
         artifact_digest=artifact_digest,
         dataset_content_version=dataset.content_version,
+        v2_version=True,
         # A `/v2` cv_ hashes the dataset beside the rows, so the frame's own
         # frame-grammar cv_ is recorded for the store's content-version check.
         rendered_content_version=mint_content_version(frame_sha256=rows_sha256),

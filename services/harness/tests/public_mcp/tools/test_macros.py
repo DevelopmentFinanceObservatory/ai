@@ -1253,6 +1253,7 @@ async def test_a_spec_frame_read_from_a_v2_version_states_no_facts_and_reads_no_
             spec_id=ref.spec_id,
             content_version=ref.content_version,
             dataset_content_version=ETH["content_version"],
+            v2_version=True,
         )
 
     monkeypatch.setattr(records, "get_trace", get_trace)

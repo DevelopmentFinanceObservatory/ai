@@ -41,7 +41,7 @@ from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
-from common.materialisation.stores.holder import StoreUnread, stored_version
+from common.materialisation.stores.holder import StoreUnread, stored_dataset
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry.tracing import work_span
@@ -935,7 +935,7 @@ def kind_read_arguments(ref: Mapping[str, Any]) -> KindAsk | None:
 
 async def _version_kind_read(ref: Mapping[str, Any]) -> KindAsk | None:
     """`kind_read_arguments` of the frame stored under the pair `ref`, sent for the
-    version the frame was read from, as the store's trace names it (`stored_version`):
+    version the frame was read from, as the store's trace names it (`stored_dataset`):
     a rendering's pair (`common.materialisation.frame_name.frame_ref_for`), a groupby
     or a cut of a version 1 mint say, is no version route 10 serves. The frame's own
     pair where the trace names no version.
@@ -947,7 +947,7 @@ async def _version_kind_read(ref: Mapping[str, Any]) -> KindAsk | None:
     if arguments is None:
         return None
     pair = arguments.arguments["frame_ref"]
-    version = await stored_version(pair["spec_id"], pair["content_version"], logger=logger)
+    version = await stored_dataset(pair["spec_id"], pair["content_version"], logger=logger)
     if isinstance(version, StoreUnread):
         raise KindsUnread(f"the stored frame {pair} could not be read")
     if version is None:

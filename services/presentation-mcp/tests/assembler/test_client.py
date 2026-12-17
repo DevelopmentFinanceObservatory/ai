@@ -1925,6 +1925,7 @@ def _v2_trace(ref: FrameRef, *, version: str | None) -> MaterialisationTrace:
         spec_id=ref.spec_id,
         content_version=ref.content_version,
         dataset_content_version=version,
+        v2_version=True,
     )
 
 

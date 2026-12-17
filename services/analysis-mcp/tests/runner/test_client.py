@@ -755,7 +755,7 @@ async def test_a_frame_fetched_with_an_option_the_runner_does_not_read_refuses_b
 
 
 @pytest.mark.parametrize(
-    ("trace", "code"),
+    ("trace", "code", "calls"),
     [
         (
             MaterialisationTrace(
@@ -763,23 +763,37 @@ async def test_a_frame_fetched_with_an_option_the_runner_does_not_read_refuses_b
                 spec_id=_SPEC,
                 content_version=_CV,
                 dataset_content_version=_DATASET_CV,
+                v2_version=True,
             ),
             "derived_dataset_unavailable",
+            0,
         ),
-        (OSError("storage unreachable"), "service_unavailable"),
+        (
+            MaterialisationTrace(
+                upstream_trace={},
+                spec_id=_SPEC,
+                content_version=_CV,
+                dataset_content_version=_CV,
+            ),
+            "op_spec_invalid",
+            1,
+        ),
+        (OSError("storage unreachable"), "service_unavailable", 0),
     ],
-    ids=["v2-version", "store-unread"],
+    ids=["v2-version", "v1-mint-unrecorded", "store-unread"],
 )
 async def test_a_frame_read_from_a_v2_version_refuses_before_any_call(
     store: InMemoryMaterialisationStore,
     monkeypatch: pytest.MonkeyPatch,
     trace: MaterialisationTrace | Exception,
     code: str,
+    calls: int,
 ) -> None:
-    """A frame the store holds with no mint record under a trace naming a `/v2`
+    """A frame the store holds with no mint record under a trace marking a `/v2`
     version is one `get_data` read from that version, which the runner's route does
     not read, so the verb refuses without a runner call; a failed read of the frame
-    refuses retryably."""
+    refuses retryably. A v1 mint's frame whose record write failed names its dataset
+    pair without the mark, and goes to the runner as a v1 frame."""
 
     async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
         if isinstance(trace, Exception):
@@ -792,7 +806,7 @@ async def test_a_frame_read_from_a_v2_version_refuses_before_any_call(
 
     assert result.structured_content is not None
     assert result.structured_content["code"] == code
-    assert runner.requests == []
+    assert len(runner.requests) == calls
 
 
 class _UnreadableMintRecords(InMemoryMaterialisationStore):

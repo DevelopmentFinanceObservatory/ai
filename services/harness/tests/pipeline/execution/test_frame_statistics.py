@@ -63,6 +63,7 @@ async def _register(rows: pa.Table, ref: FrameRef) -> None:
         options={},
         artifact_digest=None,
         dataset_content_version=ref.content_version,
+        v2_version=True,
         rendered_content_version=mint_content_version(frame_sha256=frame_sha256(frame)),
     )
     await get_store().put(ref, frame=frame, trace=trace, writer="test")

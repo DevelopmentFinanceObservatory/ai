@@ -356,7 +356,7 @@ async def register_canonical(
     Every outcome but a refusal writes `record`, with the frame's distinct StatVar count
     when this call read one, at the end of the call (`_write_mint_record`). A `/v2`
     version read passes `None` and writes no record: the trace names the version
-    (`MaterialisationTrace.dataset_content_version`), which `holder.stored_version` reads,
+    (`MaterialisationTrace.v2_version`), which `holder.stored_version` reads,
     and no version 1 route serves the pair a record would send it to.
     `kinds_asked` checks the party kind columns as `materialise_and_register` does.
     `on_frame` is awaited with the frame whenever this call reads the held one or parses

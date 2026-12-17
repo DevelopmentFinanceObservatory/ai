@@ -76,6 +76,7 @@ async def test_aclose_store_twice_in_a_row_is_a_no_op(caplog: pytest.LogCaptureF
                 spec_id=_SPEC,
                 content_version=_FRAME_CV,
                 dataset_content_version=_VERSION_CV,
+                v2_version=True,
             ),
             FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_VERSION_CV)),
         ),

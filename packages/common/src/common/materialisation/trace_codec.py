@@ -107,13 +107,14 @@ class _MaterialisationTraceRecord(BaseModel):
     artifact_digest: str | None = None
     dataset_content_version: str | None = None
     rendered_content_version: str | None = None
+    v2_version: bool = False
 
 
 def _encode_materialisation_trace(trace: MaterialisationTrace) -> dict[str, Any]:
     """The trace's members. `options`, `enrichment_stamp`, `artifact_digest`,
-    `dataset_content_version` and `rendered_content_version` are written only when set,
-    so a trace without them encodes with the members of an older trace, and a reader
-    without a member ignores it (`_MaterialisationTraceRecord`)."""
+    `dataset_content_version`, `rendered_content_version` and `v2_version` are written
+    only when set, so a trace without them encodes with the members of an older trace,
+    and a reader without a member ignores it (`_MaterialisationTraceRecord`)."""
     encoded: dict[str, Any] = {
         "upstream_trace": trace.upstream_trace,
         "spec_id": trace.spec_id,
@@ -129,6 +130,8 @@ def _encode_materialisation_trace(trace: MaterialisationTrace) -> dict[str, Any]
         encoded["dataset_content_version"] = trace.dataset_content_version
     if trace.rendered_content_version is not None:
         encoded["rendered_content_version"] = trace.rendered_content_version
+    if trace.v2_version:
+        encoded["v2_version"] = True
     return encoded
 
 
@@ -143,6 +146,7 @@ def _decode_materialisation_trace(record: dict[str, Any]) -> MaterialisationTrac
         artifact_digest=parsed.artifact_digest,
         dataset_content_version=parsed.dataset_content_version,
         rendered_content_version=parsed.rendered_content_version,
+        v2_version=parsed.v2_version,
     )
 
 

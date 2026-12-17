@@ -65,6 +65,13 @@ class MaterialisationTrace:
     pair a rendering is named by. `None` on a frame registered with a trace that lacks
     the member.
 
+    `v2_version` is true on a frame read from a `/v2` dataset version, its canonical frame
+    or a rendering of it, which only `data_mcp.get_data.version_path` writes; such a
+    frame has no mint record, and no version 1 route serves its pair
+    (`common.materialisation.stores.holder.stored_version`). False on a v1 mint's frame,
+    whose trace names its dataset pair too, and on one registered with a trace that
+    lacks the member.
+
     `rendered_content_version` is a rendering's own frame-grammar `cv_`
     (`mint_content_version` over the stored frame's `dfo_frame_grammar.frame_sha256`, the hash of its rows), which its pair does
     not hash. data-mcp records it while the frame store checks content versions on read
@@ -80,6 +87,7 @@ class MaterialisationTrace:
     artifact_digest: str | None = None
     dataset_content_version: str | None = None
     rendered_content_version: str | None = None
+    v2_version: bool = False
 
     @property
     def frame_content_version(self) -> str:
