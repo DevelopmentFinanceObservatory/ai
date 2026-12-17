@@ -5,8 +5,10 @@ the identity its spec is hashed from under `definition.identity`. Studio reads `
 parts only, so the one reader of either member is the module that converts a stored
 conversation's version 1 records (`harness.db.version_1`), with the frozen part key of
 `harness.db.price_key_rewrite`, which reads a recorded identity beside a `/v2`
-definition. These tests find every read of each member in the harness source and hold
-the modules reading it to a list, so a module added to a list is a choice made in review.
+definition, and `harness.wire.seed`, which reads the identity of an older page's spec
+block seed for route 5's import. These tests find every read of each member in the
+harness source and hold the modules reading it to a list, so a module added to a list is
+a choice made in review.
 
 A read is `x["member"]` or `x.get("member")`. A module reads a block's identity when it
 reads a `definition` member off anything but a retrieval's manifest (a name or attribute
@@ -30,7 +32,10 @@ _RESOLVED_READERS = frozenset({"harness/db/version_1.py"})
 # Each module reading a block's `definition.identity`, by its path under `src`.
 # `price_key_rewrite.py` reads a recorded identity and a `/v2` definition beside it
 # for the frozen part key the stored price decisions were written under.
-_IDENTITY_READERS = frozenset({"harness/db/price_key_rewrite.py", "harness/db/version_1.py"})
+# `wire/seed.py` reads an older page's spec block seed, which route 5 imports.
+_IDENTITY_READERS = frozenset(
+    {"harness/db/price_key_rewrite.py", "harness/db/version_1.py", "harness/wire/seed.py"}
+)
 
 
 def _read_from(node: ast.AST, member: str) -> ast.expr | None:
