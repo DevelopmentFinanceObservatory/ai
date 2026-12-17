@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from common.apis.identity_view import identity_window
 from common.mcp.refusal import RetryMode
 
 from harness.pipeline.contracts import (
@@ -191,9 +192,9 @@ def answer_window(
     serves (`served_years`), `coverage`. `None` when the coverage states no years and
     the window does not name both.
     """
-    window = mapping((definition or {}).get("window"))
+    window = identity_window(definition or {}) or {}
     kind = window.get("kind")
-    asked_from, asked_to = window.get("from"), window.get("to")
+    asked_from, asked_to = window.get("start_year"), window.get("end_year")
     start = asked_from if kind == "range" and whole(asked_from) else None
     end = asked_to if kind == "range" and whole(asked_to) else None
     if start is not None and end is not None:

@@ -9,7 +9,7 @@ from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
-from common.apis.identity_view import engine_view, is_version_2, without_window
+from common.apis.identity_view import engine_view, identity_window, is_version_2, without_window
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field
@@ -462,8 +462,8 @@ def answer_full_history(
     when the definition is not read, is over a window, or the coverage states no first
     year.
     """
-    window = definition.get("window") if definition is not None else None
-    if not isinstance(window, Mapping) or window.get("kind") != "all":
+    window = identity_window(definition) if definition is not None else None
+    if window is None or window.get("kind") != "all":
         return None
     return coverage_history(part)
 

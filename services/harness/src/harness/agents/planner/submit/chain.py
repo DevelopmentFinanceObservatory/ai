@@ -53,7 +53,7 @@ from enum import StrEnum
 from itertools import chain
 from typing import Annotated, Any, NamedTuple, cast
 
-from common.apis.identity_view import is_version_2, same_window
+from common.apis.identity_view import engine_view, is_version_2, same_window
 from common.reading.lists import joined
 from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
 from data_mcp.settings import settings as data_mcp_settings
@@ -3714,7 +3714,7 @@ def _states_a_flow(definition: Mapping[str, Any] | None) -> bool:
     (`_PROVIDED_MONEY_POPULATIONS`), however its parties are spelled. A dataset with no
     definition on record, or one stating no population type, might, so it is read as
     one that does."""
-    shape = (definition or {}).get("shape")
+    shape = engine_view(definition or {}).get("shape")
     population = shape.get("population_type") if isinstance(shape, Mapping) else None
     return not isinstance(population, str) or (
         population.removeprefix("dcid:") in _PROVIDED_MONEY_POPULATIONS

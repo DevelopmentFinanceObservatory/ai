@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from common.apis.identity_view import identity_window
+
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
     FACET_KEYS,
@@ -184,8 +186,7 @@ def _years_of(card: UnitCard, block: Mapping[str, Any]) -> tuple[int, int, list[
 def window_include(definition: Mapping[str, Any] | None) -> dict[str, Any]:
     """The `include` of the window `definition`, the `/v2` definition on record for the
     dataset a card draws, asks for, as `{"include": [...]}`, or `{}` for none."""
-    window = (definition or {}).get("window")
-    include = window.get("include") if isinstance(window, Mapping) else None
+    include = (identity_window(definition or {}) or {}).get("include")
     return {"include": list(include)} if isinstance(include, list) and include else {}
 
 

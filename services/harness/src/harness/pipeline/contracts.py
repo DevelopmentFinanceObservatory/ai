@@ -319,12 +319,7 @@ def _held_runs(
     where the served years do."""
     years = served_years(part)
     last = years[1] if years is not None else None
-    window = mapping((definition or {}).get("window"))
-    asked = (
-        {"kind": "range", "start_year": window.get("from"), "end_year": window.get("to")}
-        if window.get("kind") == "range"
-        else None
-    )
+    asked = identity_window(definition or {})
     runs = []
     for run in pin_block_held_back(block):
         if not (run.served or reaches_left_out(run.start_year, last_year=last)):

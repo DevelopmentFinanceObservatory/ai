@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final, Literal, cast
 
-from common.apis.identity_view import identity_window
+from common.apis.identity_view import engine_view, identity_window
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from harness.agents.planner.call import (
@@ -670,9 +670,10 @@ def _party_words(definition: Mapping[str, Any] | None) -> dict[str, str]:
     definition's shape lists a debt table's slots (an `ids` property), else donor and
     recipient. The dataset decides, since the words a search was asked by can name aid
     roles for a debt measure."""
-    shape = (definition or {}).get("shape")
-    slots = shape.get("slots") if isinstance(shape, Mapping) else None
-    debt = isinstance(slots, Mapping) and any(str(slot).startswith("ids") for slot in slots)
+    slots = engine_view(definition or {}).get("slots")
+    debt = isinstance(slots, list) and any(
+        str(slot.get("property")).startswith("ids") for slot in slots if isinstance(slot, Mapping)
+    )
     return dict(_DEBT_WORDS if debt else _AID_WORDS)
 
 

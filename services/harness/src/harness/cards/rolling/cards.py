@@ -206,7 +206,6 @@ from harness.cards.rolling.recipe_replay import (
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import shared_work_context
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
-from harness.plan.state.plan_slots import requested_window
 
 __all__ = [
     "CALLER_WAIT_RETRY_S",
@@ -886,7 +885,7 @@ async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
             logger.warning("dfo-apis holds no dataset %s: %s", dataset_id, exc.code)
             return None
         return _unread_code(exc, f"the dataset {dataset_id}")
-    return _Stated(window=requested_window(definition.get("window")))
+    return _Stated(window=stated_window(definition))
 
 
 # A dataset's `spec_` id passed with no version, whose newest version the platform draws.
