@@ -21,7 +21,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, NamedTuple, cast
 
-from common.apis.identity_view import identity_window
+from common.apis.identity_view import identity_window, is_version_2
 from common.mcp.refusal import RetryMode
 from pydantic import ValidationError
 
@@ -1037,8 +1037,8 @@ async def _series_wanted(
 ) -> dict[str, Any]:
     """The route 5 edit that stores the series serving `read`'s part in `unit` over its
     source's window. In the part's `searched` unit it is the part itself with the
-    source's window set. Else it is the source's dataset in `unit`
-    (`harness.cards.units.series.read_unit_edit`, over `currencies`, the held map): the
+    window of a `/v2` source set, `include` kept on every kind. Else it is the source's
+    dataset in `unit` (`harness.cards.units.series.read_unit_edit`, over `currencies`, the held map): the
     ready edit route 7 lists for the source's dataset in `unit`, a base year other than
     the one an unnamed one completes to read from route 7 then, else the ready edit of
     the part's unit alternative in `unit` where the source is the part itself, else
@@ -1048,7 +1048,9 @@ async def _series_wanted(
     Raises:
         ValueError: If `unit` is not one Search states, or the source names no dataset.
     """
-    window = identity_window(read.source.identity or {})
+    identity = read.source.identity or {}
+    # A version 1 source sets no window, so the part keeps its own years.
+    window = identity_window(identity) if is_version_2(identity) else None
     windowed = {"set": {"window": dataset_window(window)}} if window is not None else {}
     if unit == searched and read.block:
         # Back to the part as searched, over the read's years: a read whose

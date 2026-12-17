@@ -581,10 +581,6 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             # window the model wrote is held to the turn's licence.
             window = requested_window((stated.get("set") or {}).get("window"))
             if window is not None:
-                # A window of another kind than a range keeps its `include` here, so
-                # the licence reads what it asked for.
-                if include := (stated["set"]["window"]).get("include"):
-                    window = {**window, "include": include}
                 licensed, note = await licensed_window(call, window, block, stated_scope)
                 if licensed != window:
                     stated["set"] = {**stated["set"], "window": dataset_window(licensed)}

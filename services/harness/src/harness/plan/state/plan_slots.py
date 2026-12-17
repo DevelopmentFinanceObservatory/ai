@@ -9,7 +9,13 @@ from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
-from common.apis.identity_view import engine_view, identity_window, is_version_2, without_window
+from common.apis.identity_view import (
+    definition_window,
+    engine_view,
+    identity_window,
+    is_version_2,
+    without_window,
+)
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field
@@ -550,36 +556,29 @@ def minted_window_key(
 
 
 def dataset_window(window: Mapping[str, Any]) -> dict[str, Any]:
-    """`window`, an identity's `requested_window` (`period_window`), as the `window`
-    of a `/v2` definition, which route 5's `set` replaces whole: a range from its
-    start year to its end year, with no end year where it states none, and the
-    held-back classes it opts into."""
-    if window.get("kind") != "range":
-        return {"kind": window.get("kind") or "all"}
-    stated: dict[str, Any] = {"kind": "range", "from": window.get("start_year")}
-    if window.get("end_year") is not None:
-        stated["to"] = window["end_year"]
+    """`window`, a window of the engine form (`period_window`,
+    `common.apis.identity_view.identity_window`), as the `window` of a `/v2`
+    definition, which route 5's `set` replaces whole: a range from its start year to
+    its end year, with no end year where it states none, any other kind by its kind,
+    and either with the held-back classes it opts into."""
+    kind = window.get("kind") or "all"
+    stated: dict[str, Any] = {"kind": kind}
+    if kind == "range":
+        stated["from"] = window.get("start_year")
+        if window.get("end_year") is not None:
+            stated["to"] = window["end_year"]
     if include := window.get("include"):
         stated["include"] = list(include)
     return stated
 
 
 def requested_window(window: object) -> dict[str, Any] | None:
-    """`window`, the `window` of a `/v2` definition, as an identity's
-    `requested_window`, the inverse of `dataset_window`: a range from its `from` year
-    to its `to` year, with no end year where it states none, and the held-back classes
-    it opts into; any other kind by its kind alone. `None` for a window that is not
-    a mapping stating its kind."""
-    if not isinstance(window, Mapping) or not isinstance(kind := window.get("kind"), str):
+    """`window`, the `window` of a `/v2` definition, in the engine form
+    (`common.apis.identity_view.definition_window`), the inverse of `dataset_window`.
+    `None` for a window that is not a mapping stating its kind."""
+    if not isinstance(window, Mapping) or not isinstance(window.get("kind"), str):
         return None
-    if kind != "range":
-        return {"kind": kind}
-    stated: dict[str, Any] = {"kind": "range", "start_year": window.get("from")}
-    if window.get("to") is not None:
-        stated["end_year"] = window["to"]
-    if include := window.get("include"):
-        stated["include"] = list(include)
-    return stated
+    return definition_window(window)
 
 
 def definition_unit_request(definition: Mapping[str, Any] | None) -> Mapping[str, Any] | None:

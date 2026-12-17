@@ -1353,9 +1353,9 @@ _V2_PART: dict[str, Any] = json.loads(
 _V2_CONSTANT_EDIT = {"base": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTANT_2024}}
 
 
-def _v2_read(*, by_window: Mapping[str, Any] | None = None) -> _PlanRead:
+def _v2_read(*, identity: Mapping[str, Any] | None = None) -> _PlanRead:
     """A plan's read of the recorded `/v2` part, whose block lists its constant 2024
-    unit alternative, over the source's `by_window` where given."""
+    unit alternative, by a source stating `identity` where given."""
     part_json = {
         **_V2_PART,
         "alternatives": [
@@ -1372,8 +1372,8 @@ def _v2_read(*, by_window: Mapping[str, Any] | None = None) -> _PlanRead:
     }
     block = spec_block_view(part_json)
     source = source_from_spec_block(block)
-    if by_window is not None:
-        source = source.model_copy(update={"identity": identity_v2.made(window=dict(by_window))})
+    if identity is not None:
+        source = source.model_copy(update={"identity": dict(identity)})
     spec_id = _V2_PART["dataset"]["id"]
     part = Part(key=spec_id, spec_id=spec_id, block=block)
     return _PlanRead(
@@ -1410,22 +1410,53 @@ async def test_a_plan_read_moved_to_a_series_posts_the_parts_unit_edit() -> None
     assert served.edit == {"base": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTANT_2024}}
 
 
-async def test_a_plan_read_back_in_its_searched_unit_sets_the_sources_window() -> None:
+# A version 1 identity over 2015 to 2020, as the stored records of an earlier build
+# state one.
+_V1_OVER_YEARS: dict[str, Any] = {
+    "identity_version": "spec1",
+    "shape": {"kind": "stat_var", "id": "ODA"},
+    "requested_window": {"kind": "range", "start_year": 2015, "end_year": 2020},
+}
+
+
+@pytest.mark.parametrize(
+    ("identity", "posted"),
+    [
+        (
+            identity_v2.made(window={"kind": "range", "from": 2015, "to": 2020}),
+            {"kind": "range", "from": 2015, "to": 2020},
+        ),
+        (
+            identity_v2.made(window={"kind": "all", "include": ["projected"]}),
+            {"kind": "all", "include": ["projected"]},
+        ),
+        (
+            identity_v2.made(window={"kind": "latest", "include": ["partial"]}),
+            {"kind": "latest", "include": ["partial"]},
+        ),
+        (_V1_OVER_YEARS, None),
+    ],
+    ids=["range", "all-with-include", "latest-with-include", "version-1-source"],
+)
+async def test_a_plan_read_back_in_its_searched_unit_sets_the_sources_window(
+    identity: dict[str, Any], posted: dict[str, Any] | None
+) -> None:
     """A read whose source is the part over other years, back in the unit the part is
-    searched in, is the part with the source's window set on route 5."""
+    searched in, is the part with a `/v2` source's window set on route 5, `include`
+    kept on every kind. A version 1 source sets no window."""
     surface = _EditEcho("spec_" + "d" * 32)
-    window = {"kind": "range", "from": 2015, "to": 2020}
 
     moved = await _series_source(
         {},
-        _v2_read(by_window=window),
+        _v2_read(identity=identity),
         _CURRENT_CHOICE,
         surface,  # ty: ignore[invalid-argument-type] -- the one tool a series read calls
         because=_Why(),
         searched=_CURRENT_CHOICE,
     )
 
-    assert surface.posted == [{"spec_id": _V2_PART["dataset"]["id"], "set": {"window": window}}]
+    windowed = {"set": {"window": posted}} if posted is not None else {}
+    assert surface.posted == [{"spec_id": _V2_PART["dataset"]["id"], **windowed}]
     assert not isinstance(moved, UnitNotServed)
 
 

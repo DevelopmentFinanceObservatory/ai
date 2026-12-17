@@ -23,7 +23,8 @@ unknown role, facet axis or window member, a `variable` beside `slots`, or both 
 top-level `unit` and `facets.unit`, where the top-level `unit` wins.
 
 The window functions read the years through the view: `identity_window` in the engine
-form, `same_window` to compare, and `with_window` and `without_window` to write and drop
+form, `definition_window` for a version 2 `window` member on its own, `same_window` to
+compare, and `with_window` and `without_window` to write and drop
 them in the identity's own form. A version 2 window reads with its `include` in the
 canonical form (sorted, no repeats, an empty one as none); a version 1 window as stated,
 since its spec_id hashes `include` in the order written.
@@ -197,6 +198,12 @@ def identity_window(identity: Mapping[str, Any]) -> dict[str, Any] | None:
     if not isinstance(stated, Mapping):
         return None
     return _canonical_include(dict(stated)) if is_version_2(identity) else dict(stated)
+
+
+def definition_window(window: object) -> dict[str, Any] | None:
+    """`window`, the `window` member of a version 2 identity, in the engine form, as
+    `identity_window` reads an identity stating it. `None` for no object."""
+    return identity_window({"identity_version": 2, V2_WINDOW_KEY: window})
 
 
 def same_window(identity: Mapping[str, Any], window: Mapping[str, Any]) -> bool:
