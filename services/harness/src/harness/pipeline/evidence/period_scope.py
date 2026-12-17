@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from common.apis.identity_view import engine_view, identity_window, is_version_2
+from common.apis.identity_view import engine_view, identity_window
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.entities import RetrievalEvidence, coverage_severity, named_members
@@ -108,17 +108,17 @@ def scope_issues(
     than the requirement (`SCOPE_ENTITIES_WIDER`). With no name resolved, as
     at run time when a manifest's entities carry no label, nothing is compared.
 
-    Only a version 1 identity is compared; a version 2 definition answers no
-    finding. A version 2 definition is Search's binding of the words: its roles
-    name a place set by its own node (`africa`), which the source's rows, bound by
-    the words (`DACAfrica`), need not name, so comparing the two would report a
-    scope the definition does bind. Its window is the one route 5 copied the pin
-    over, and route 5 validates the definition's scope when it stores it.
+    Either identity version is compared, through its engine view. A ref that is
+    a named set's own node, as a version 2 definition binds Africa by `africa`,
+    is compared as the parties the source resolves on that set's role column,
+    the rows Search bound for it (`DACAfrica`, or the set's members), as a
+    requirement naming the set is (`named_members`). The window is compared in
+    the engine form (`identity_window`).
     """
-    if not evidence.identity or is_version_2(evidence.identity):
+    if not evidence.identity:
         return []
     issues: list[EvidenceIssue] = []
-    bound = _identity_entities(engine_view(evidence.identity).get("entities"))
+    bound = _identity_entities(engine_view(evidence.identity).get("entities"), evidence)
     if bound is not None:
         named = _named_axes(requirement, evidence)
         for axis in sorted(named.keys() & bound.keys()):
@@ -145,7 +145,9 @@ def _named_axes(
     return named
 
 
-def _identity_entities(entities: JsonValue) -> dict[str, set[str]] | None:
+def _identity_entities(
+    entities: JsonValue, evidence: RetrievalEvidence
+) -> dict[str, set[str]] | None:
     """The refs an identity's `entities` binds, by the axis each key names
     (`harness.plan.search.groups.identity_side`); `None` when it states none.
 
@@ -162,19 +164,36 @@ def _identity_entities(entities: JsonValue) -> dict[str, set[str]] | None:
     the filter, which is an unfiltered definition wider than the requirement,
     not one binding nothing. dfo-apis refuses a role with an empty list at
     Search and at the mint alike, so a key with no ref binds nothing.
+
+    A ref naming one of the source's sets on the key's axis reads as the parties
+    the source resolves for that set (`_set_parties`).
     """
     if not isinstance(entities, dict):
         return None
     bound: dict[str, set[str]] = {}
     for key, values in entities.items():
+        axis = identity_side(key)
         refs = (
             {value for value in values if isinstance(value, str)}
             if isinstance(values, list)
             else set()
         )
-        if refs:
-            bound.setdefault(identity_side(key), set()).update(refs)
+        for ref in refs:
+            bound.setdefault(axis, set()).update(_set_parties(ref, axis, evidence) or {ref})
     return bound or None
+
+
+def _set_parties(ref: str, axis: str, evidence: RetrievalEvidence) -> set[str]:
+    """The refs of the parties `evidence` resolves on the role column of the set whose own
+    node or registry id is `ref` on `axis` (`ResolvedGroup.ref`, `ResolvedGroup.group_id`):
+    its published total or its members, the rows Search bound for it. Empty where `ref`
+    names no such set or the source resolves no party for it."""
+    columns = {
+        group.role
+        for group in evidence.groups
+        if ref in (group.ref, group.group_id) and identity_side(group.role) == axis
+    }
+    return {one.ref for one in evidence.entities if one.role in columns}
 
 
 def _unnamed_axes_issue(

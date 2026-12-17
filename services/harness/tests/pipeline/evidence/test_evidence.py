@@ -854,25 +854,51 @@ def test_an_identity_range_disjoint_from_the_period_is_an_error_whatever_the_cov
 
 
 @pytest.mark.parametrize(
-    ("identity", "expected"),
+    "identity",
     [
-        (
-            _identity(requested_window={"kind": "range", "start_year": 1990, "end_year": 2000}),
-            [("scope_window_short", "error")],
-        ),
-        (identity_v2.edited("no-family", window={"kind": "range", "from": 1990, "to": 2000}), []),
+        _identity(requested_window={"kind": "range", "start_year": 1990, "end_year": 2000}),
+        identity_v2.edited("no-family", window={"kind": "range", "from": 1990, "to": 2000}),
     ],
     ids=["version-1", "version-2"],
 )
-def test_only_a_version_1_identity_scope_is_compared(
+def test_either_identity_version_s_window_is_compared(
+    requirement: RequirementFactory, source: SourceFactory, identity: dict[str, Any]
+) -> None:
+    assert _scope_codes(requirement(), source(identity=identity)) == [
+        ("scope_window_short", "error")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("place", "expected"),
+    [
+        ("africa", []),
+        (
+            "country/NGA",
+            [("scope_entities_unbound", "error"), ("scope_entities_wider", "warning")],
+        ),
+    ],
+    ids=["the-set-s-own-node", "another-place"],
+)
+def test_a_version_2_role_binding_a_set_s_node_is_compared_as_the_rows_search_bound(
     requirement: RequirementFactory,
     source: SourceFactory,
-    identity: dict[str, Any],
+    place: str,
     expected: list[tuple[str, str]],
 ) -> None:
-    """A version 2 definition is Search's binding of the requirement's words, so its
-    window and places answer no scope finding (`scope_issues`)."""
-    assert _scope_codes(requirement(), source(identity=identity)) == expected
+    # The definition binds Africa by its own node, and the source's rows bind the
+    # total its dataset publishes for it; another place leaves the total out.
+    africa = ResolvedEntity(role="destination", ref="DACAfrica", label="Africa, Total")
+    group = ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica")
+    identity = identity_v2.edited("no-family", roles={"recipient": [place]})
+
+    assert (
+        _scope_codes(
+            requirement(entities=[Entity(name="Africa", role="recipient")]),
+            source(entities=(africa,), groups=(group,), identity=identity),
+        )
+        == expected
+    )
 
 
 @pytest.mark.parametrize(
