@@ -336,19 +336,17 @@ def test_every_reader_of_an_unread_slot_binding_answers_it_as_unknown() -> None:
     """Each caller of the slot reads turns a slot bound in a form no reader reads into
     its own unknown: no breakdown level, every summable slot's codes unknown (which
     keeps two parts' flows together), and a part no source reads from."""
-    unread = identity_v2.edited(
-        "absent",
-        shape={**identity_v2.vector("absent")["shape"], "slots": {"sector": {"absent": False}}},
-    )
-    source = SelectedSource(
-        spec_id="spec_" + "1" * 32, sentence="aid", has_data=True, identity=unread
-    )
     health = identity_v2.edited(
         "absent",
         shape={
             **identity_v2.vector("absent")["shape"],
             "slots": {"crsPurpose": "CRSPurposeCode120"},
         },
+    )
+    unread = copy.deepcopy(health)
+    unread["shape"]["slots"]["crsPurpose"] = {"absent": False}
+    source = SelectedSource(
+        spec_id="spec_" + "1" * 32, sentence="aid", has_data=True, identity=unread
     )
 
     assert breakdown_level(Breakdown(dimension=BreakdownDimension.SECTOR, level=0), source) is None

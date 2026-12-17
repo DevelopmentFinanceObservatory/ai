@@ -3792,13 +3792,10 @@ async def test_a_definition_binding_a_slot_unreadably_climbs_nothing() -> None:
     by_sector = _sectors_requirement(
         "by_sector", breakdown=Breakdown(dimension=BreakdownDimension.SECTOR, level=0)
     )
-    source = _health_and_population_source().model_copy(
-        update={
-            "identity": identity_v2.made(
-                shape={"measure": "amount", "slots": {"crsPurpose": {"absent": False}}}
-            )
-        }
-    )
+    named = _health_and_population_source()
+    identity: dict[str, Any] = copy.deepcopy(dict(named.identity or {}))
+    identity["shape"]["slots"]["crsPurpose"] = {"absent": False}
+    source = named.model_copy(update={"identity": identity})
 
     assert (
         await fetch_code_paths(
@@ -3817,9 +3814,8 @@ def test_a_definition_that_does_not_read_as_a_source_leaves_the_source_unidentif
     keeps the identity it had, none, so the evidence check refuses it."""
     answered = _KENYA_OVER["2015-2023"]
     source = converted_source(answered).model_copy(update={"identity": None})
-    unread = identity_v2.made(
-        shape={"measure": "amount", "slots": {"crsPurpose": {"absent": False}}}
-    )
+    unread: dict[str, Any] = copy.deepcopy(dict(_health_and_population_source().identity or {}))
+    unread["shape"]["slots"]["crsPurpose"] = {"absent": False}
 
     assert _with_definition(source, converted_block(answered), unread) is source
 
