@@ -11,6 +11,7 @@ from harness.pipeline.evidence.entities import RetrievalEvidence, coverage_sever
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.groups import identity_side
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Period, Severity
+from harness.plan.terms.workflow import ResolvedGroup
 
 # --- Period -------------------------------------------------------------------
 
@@ -184,23 +185,31 @@ def _identity_entities(
 
 
 def _set_parties(ref: str, axis: str, evidence: RetrievalEvidence) -> set[str]:
-    """The refs of the parties `evidence` resolves for the set whose own node or registry
-    id is `ref` on `axis` (`ResolvedGroup.ref`, `ResolvedGroup.group_id`), the rows
-    Search bound for it: its published total (`ResolvedGroup.total`) where it is read as
-    one, else every party on its role column, since no row says which set's members it
-    is. Empty where `ref` names no such set or the source resolves no party for it."""
+    """The refs of the parties `evidence` resolves for the set `ref` names on `axis`, the
+    rows Search bound for it. `ref` names a set by its own node, its registry id, or the
+    party its dataset publishes as the set's total (`ResolvedGroup.ref`, `group_id`,
+    `total`), so a definition binding Africa by `africa` or by `DACAfrica` names one set.
+    A set read as its published total is the party on its role column that any of those
+    names; a set read as its members is every party on its column, since no row says
+    which set's members it is. Empty where `ref` names no such set or the source
+    resolves no party for it."""
     groups = [
         group
         for group in evidence.groups
-        if ref in (group.ref, group.group_id) and identity_side(group.role) == axis
+        if ref in _set_names(group) and identity_side(group.role) == axis
     ]
-    totals = {group.role: group.total for group in groups if group.total is not None}
+    totals = {group.role: _set_names(group) for group in groups if group.total is not None}
     return {
         one.ref
         for one in evidence.entities
-        if (one.role in totals and one.ref == totals[one.role])
+        if (one.role in totals and one.ref in totals[one.role])
         or (one.role not in totals and any(group.role == one.role for group in groups))
     }
+
+
+def _set_names(group: ResolvedGroup) -> set[str]:
+    """The refs that name `group`: its own node, its registry id, and its published total."""
+    return {name for name in (group.ref, group.group_id, group.total) if name is not None}
 
 
 def _unnamed_axes_issue(
