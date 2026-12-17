@@ -53,7 +53,8 @@ For each conversation:
    where its stored text is what its writer's encoder
    (`harness.db.jsonb.to_json_param`) gives for its value (`not_round_trip`
    otherwise). Record the conversation in `plan_rewrite_conversations` under targets
-   `price_key_rewrite` and the before-image of every changed row, the conversation's
+   `v2_conversion` (`CONVERSION_TARGETS`) when this run converted it, else
+   `price_key_rewrite`, and the before-image of every changed row, the conversation's
    own included, in `plan_rewrite_backup`, and the key of each turn record the
    conversion added under `ADDED_ROW`; bump the conversation's `version` and each
    changed cursor's, and clear a lapsed lease so a stalled holder's writes fail.
@@ -140,6 +141,9 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.settings import Settings
 
 TARGETS_NAME: Final = "price_key_rewrite"
+# The targets a rewrite that converted the conversation is recorded under, so a
+# restore finds the conversion by its record (`harness.db.conversion_restore`).
+CONVERSION_TARGETS: Final = "v2_conversion"
 # The prefix of the `plan_rewrite_backup.table_name` of a row the conversion added,
 # whose `row` holds the added row's key alone.
 ADDED_ROW: Final = "added:"
@@ -842,12 +846,12 @@ async def _write(
     conversation: Conversation,
     texts: Mapping[int, str | None],
     rewrite_id: str,
+    targets: str,
 ) -> None:
     """Write the changed rows `texts` names, deleting each it gives `None`, after
-    their before-images and the conversation's own, and bump the versions."""
-    await plan_rewrite.record(
-        conn, pk=pk, revisions={}, rewrite_id=rewrite_id, targets=TARGETS_NAME
-    )
+    their before-images and the conversation's own, recorded under `targets`, and
+    bump the versions."""
+    await plan_rewrite.record(conn, pk=pk, revisions={}, rewrite_id=rewrite_id, targets=targets)
     changed = [conversation.rows[index] for index in sorted(texts)]
     images = [
         (row.table, row.whole)
@@ -1046,6 +1050,11 @@ async def rewrite_conversation(
         conversation=conversation,
         texts=texts,
         rewrite_id=rewrite_id,
+        targets=(
+            CONVERSION_TARGETS
+            if conversion.outcome is ConversionOutcome.CONVERTED
+            else TARGETS_NAME
+        ),
     )
     return Rewritten(Outcome.REWRITTEN, plan, conversion)
 

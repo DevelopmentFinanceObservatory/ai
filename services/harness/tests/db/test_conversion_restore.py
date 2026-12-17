@@ -11,7 +11,13 @@ from typing import Any
 import pytest
 from harness.db import conversion_restore, plan_rewrite
 from harness.db.conversion_restore import Mode
-from harness.db.price_key_rewrite import Conversion, ConversionOutcome, StoredValues
+from harness.db.price_key_rewrite import (
+    CONVERSION_TARGETS,
+    TARGETS_NAME,
+    Conversion,
+    ConversionOutcome,
+    StoredValues,
+)
 from harness.db.price_key_rewrite import Mode as RewriteMode
 from harness.turn.conversation.store.store import StudioStore
 from sqlalchemy import text
@@ -231,6 +237,34 @@ async def test_a_key_move_after_the_stamp_is_no_conversion_to_restore(
         born: "v2_born",
         converted: "written_since",
     }
+    assert await _rows(pg_engine) == held
+
+
+async def test_a_key_only_record_of_an_unstamped_image_is_no_conversion(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    """A restore knows a conversion by its `v2_conversion` record. A
+    `price_key_rewrite` record, as a key move with no conversion writes, is none,
+    whatever its before-image holds, so the stamped conversation is `v2_born`."""
+    pk = await _seed(pg_engine, "conv-key-only")
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
+    )
+    assert status == 0
+    async with pg_engine.begin() as conn:
+        relabelled = await conn.execute(
+            text(
+                f"UPDATE {plan_rewrite.CONVERSATIONS_TABLE} SET targets = :key_only "
+                "WHERE conversation = :pk AND targets = :conversion"
+            ),
+            {"pk": pk, "key_only": TARGETS_NAME, "conversion": CONVERSION_TARGETS},
+        )
+    assert relabelled.rowcount == 1
+    held = await _rows(pg_engine)
+
+    status, (line,) = await _restore(pg_engine)
+
+    assert (status, line["outcome"]) == (0, "v2_born")
     assert await _rows(pg_engine) == held
 
 

@@ -5,18 +5,16 @@ harness's conversations one transaction each, for a rollback to a release that r
 version 1 datasets.
 
 A conversion (`harness.db.price_key_rewrite`, run by the sweep or by a load) records
-the conversation in `plan_rewrite_conversations` under targets `price_key_rewrite`,
-and in `plan_rewrite_backup` the before-image of the conversation's row and of each
+the conversation in `plan_rewrite_conversations` under targets `v2_conversion`
+(`price_key_rewrite.CONVERSION_TARGETS`), and in `plan_rewrite_backup` the before-image of the conversation's row and of each
 row it changed, and the key of each turn record it added (`ADDED_ROW`). For each
 conversation this job:
 
 1. Locks its row `FOR UPDATE NOWAIT` under the migrations' advisory lock; a refused
    lock or a live lease is `busy`.
 2. Finds the latest record of it in `plan_rewrite_backup` that is a restore's or a
-   conversion's: a `price_key_rewrite` record whose before-image of the
-   conversation is unstamped (`plan_rewrite.CONVERSION_STAMP`). A record of that job whose
-   before-image is stamped moved keys of a conversation already on `/v2`, and holds
-   no version 1 rows. A restore's record means it is restored already
+   conversion's. A `price_key_rewrite` record moved keys of a conversation already
+   on `/v2`, and holds no version 1 rows. A restore's record means it is restored already
    (`restored_already`). With neither, the conversation's stamp decides: unstamped,
    no conversion wrote it and the release it rolls back to reads it as it is
    (`not_converted`); stamped, it was born on `/v2`, created stamped
@@ -71,8 +69,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from harness.db import plan_rewrite
 from harness.db.engine import DATABASE_NOW, run_job
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
-from harness.db.price_key_rewrite import ADDED_ROW
-from harness.db.price_key_rewrite import TARGETS_NAME as CONVERSION_TARGETS
+from harness.db.price_key_rewrite import ADDED_ROW, CONVERSION_TARGETS
 
 logger = logging.getLogger(__name__)
 
@@ -93,16 +90,14 @@ _RESTORED: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...], bool]]] = {
     ),
 }
 
-# The latest record of a conversation in the backup table that a restore ($3) wrote,
-# or a conversion ($2) whose before-image of the conversation is unstamped: its run,
-# and which of the two it is.
+# The latest record of a conversation in the backup table that a conversion ($2) or
+# a restore ($3) wrote: its run, and which of the two it is.
 _LATEST: Final = (
     f"SELECT b.rewrite_id, c.targets FROM {plan_rewrite.BACKUP_TABLE} b "
     f"JOIN {plan_rewrite.CONVERSATIONS_TABLE} c "
     "ON c.rewrite_id = b.rewrite_id AND c.conversation = b.conversation "
-    "WHERE b.conversation = $1 AND b.table_name = 'conversations' AND (c.targets = $3 "
-    f"OR (c.targets = $2 AND (b.row -> 'turn_state' ->> '{plan_rewrite.CONVERSION_STAMP}') "
-    "IS DISTINCT FROM 'true')) "
+    "WHERE b.conversation = $1 AND b.table_name = 'conversations' "
+    "AND c.targets IN ($2, $3) "
     "ORDER BY b.taken_at DESC LIMIT 1"
 )
 # Whether a conversation is stamped converted.
