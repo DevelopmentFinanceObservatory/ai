@@ -71,6 +71,7 @@ from harness.plan.search.answer import (
 )
 from harness.plan.search.envelope import readable_source
 from harness.plan.search.families import (
+    UnreadSlotBindingError,
     countries_apart,
     definition_slot_codes,
     stat_var_reading_of,
@@ -469,11 +470,16 @@ class _Flows:
         years its window requests. The CRS purpose, type of finance and cooperation
         modality give each record one code, and sibling codes add up to their parent,
         so they are the summable slots a `/v2` definition binds. A definition not on
-        record states nothing, which keeps two parts together."""
+        record states nothing, which keeps two parts together. A definition binding a
+        slot in a form no reader reads (`UnreadSlotBindingError`) leaves the codes of
+        every summable slot unknown, which keeps them together too."""
         roles = _definition_roles(definition)
         window = identity_window(definition or {}) or {}
         start, end = window.get("start_year"), window.get("end_year")
-        codes = definition_slot_codes(definition, part or {}) or {}
+        try:
+            codes = definition_slot_codes(definition, part or {}) or {}
+        except UnreadSlotBindingError:
+            codes = dict.fromkeys(NARROWING_SLOTS)
         return cls(
             donors=frozenset(roles.get("origin", ())),
             recipients=frozenset(roles.get("destination", ())),

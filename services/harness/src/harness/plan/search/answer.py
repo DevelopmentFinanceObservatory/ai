@@ -354,7 +354,9 @@ def source_of_answer(
     rows it was asked with, whose words its source mentions keep (`source_mentions`).
 
     Raises:
-        ValueError: If `part` names no dataset id a source takes.
+        ValueError: If `part` names no dataset id a source takes, or `definition` binds
+            a slot in a form no reader reads (`families.UnreadSlotBindingError`), which
+            every caller reads as a part no source can be read from.
     """
     fields: dict[str, Any] = {
         "spec_id": dataset_id(part),

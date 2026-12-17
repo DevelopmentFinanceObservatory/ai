@@ -10,9 +10,17 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from harness.agents.planner.submit.alignment.bases import _Flows
+from harness.agents.planner.submit.alignment.pins import NARROWING_SLOTS
+from harness.pipeline.compilation.shapes import breakdown_level
 from harness.pipeline.evidence.entities import named_members
 from harness.plan.model.requirements import Entity
-from harness.plan.search.answer import _entities, outcome_from_answer, spec_block_view
+from harness.plan.search.answer import (
+    _entities,
+    outcome_from_answer,
+    source_of_answer,
+    spec_block_view,
+)
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     readable_source,
@@ -36,6 +44,7 @@ from harness.plan.search.groups import (
     source_whole_side,
     wire_groups,
 )
+from harness.plan.terms.records import Breakdown, BreakdownDimension
 from harness.plan.terms.workflow import BoundEntity, ResolvedGroup, SelectedSource
 from testkit import identity_v2
 
@@ -321,6 +330,33 @@ def test_a_slot_bound_in_a_form_no_reader_reads_is_refused() -> None:
     assert family_overlap(*sources) is FamilyOverlap.UNDECIDED
     with pytest.raises(UnreadSlotBindingError):
         definition_slot_codes(unread, {})
+
+
+def test_every_reader_of_an_unread_slot_binding_answers_it_as_unknown() -> None:
+    """Each caller of the slot reads turns a slot bound in a form no reader reads into
+    its own unknown: no breakdown level, every summable slot's codes unknown (which
+    keeps two parts' flows together), and a part no source reads from."""
+    unread = identity_v2.edited(
+        "absent",
+        shape={**identity_v2.vector("absent")["shape"], "slots": {"sector": {"absent": False}}},
+    )
+    source = SelectedSource(
+        spec_id="spec_" + "1" * 32, sentence="aid", has_data=True, identity=unread
+    )
+    health = identity_v2.edited(
+        "absent",
+        shape={
+            **identity_v2.vector("absent")["shape"],
+            "slots": {"crsPurpose": "CRSPurposeCode120"},
+        },
+    )
+
+    assert breakdown_level(Breakdown(dimension=BreakdownDimension.SECTOR, level=0), source) is None
+    flows = _Flows.of_definition(unread, {})
+    assert flows.slots == dict.fromkeys(NARROWING_SLOTS)
+    assert flows.meet(_Flows.of_definition(health, {}))
+    with pytest.raises(ValueError, match="unreadably"):
+        source_of_answer({"dataset": {"id": source.spec_id}}, definition=unread)
 
 
 def test_a_resubmit_posts_each_set_without_its_total() -> None:

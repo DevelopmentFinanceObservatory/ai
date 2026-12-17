@@ -1425,17 +1425,26 @@ def test_a_breakdown_of_one_leaf_as_search_binds_it_is_unusable(
     ]
 
 
+def _unread_purpose(source: SelectedSource) -> SelectedSource:
+    """`source` with its purpose slot bound in a form no reader reads."""
+    identity: dict[str, Any] = copy.deepcopy(dict(source.identity or {}))
+    identity["shape"]["slots"]["crsPurpose"] = {"absent": False}
+    return source.model_copy(update={"identity": identity})
+
+
+@pytest.mark.parametrize("unread", [False, True], ids=["no-path", "unread-binding"])
 def test_a_breakdown_whose_named_sectors_have_no_path_is_unusable(
-    compile_question: Callable[..., CompileResult],
+    compile_question: Callable[..., CompileResult], unread: bool
 ) -> None:
-    """With the graph holding no path to health, no level of the breakdown is known."""
+    """With the graph holding no path to health, or a purpose slot bound in a form no
+    reader reads, no level of the breakdown is known."""
     source = _naming_sectors(
         ("CRSPurposeCode120", "CRSPurposeCode130"),
         {"CRSPurposeCode130": _POPULATION_PATH},
         binding="set",
     )
 
-    result = _compile_top_sectors(compile_question, source)
+    result = _compile_top_sectors(compile_question, _unread_purpose(source) if unread else source)
 
     assert [(issue.code, issue.requirement_id) for issue in result.issues] == [
         (CompileIssueCode.SOURCE_UNUSABLE, "oda")

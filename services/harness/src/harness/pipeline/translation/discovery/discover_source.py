@@ -1723,20 +1723,35 @@ async def _with_definitions(outcome: DiscoveryOutcome) -> DiscoveryOutcome:
     each `definite` source read with the definition dfo-apis stores for its dataset
     (`read_dataset_definition`, `block_source`) as its `identity`, so the evidence check
     and the window licence read the dataset as route 6 states it. A source whose
-    dataset route 6 does not serve keeps no identity, and the evidence check refuses
-    it; an answer that is not `definite` is returned as it is."""
+    dataset route 6 does not serve, or whose definition does not read as a source (one
+    binding a slot in a form no reader reads), keeps no identity, and the evidence check
+    refuses it; an answer that is not `definite` is returned as it is."""
     if outcome.status is not DiscoveryStatus.DEFINITE:
         return outcome
     definitions = await asyncio.gather(
         *(read_dataset_definition(source.spec_id) for source in outcome.sources)
     )
     sources = tuple(
-        block_source(block, definition=definition) if definition is not None else source
+        _with_definition(source, block, definition)
         for source, block, definition in zip(
             outcome.sources, outcome.blocks, definitions, strict=True
         )
     )
     return outcome.model_copy(update={"sources": sources})
+
+
+def _with_definition(
+    source: SelectedSource, block: Mapping[str, Any], definition: Mapping[str, Any] | None
+) -> SelectedSource:
+    """`source`, read from `block`, with `definition` as its identity; `source` as it is
+    with no definition or one that does not read as a source (`block_source`)."""
+    if definition is None:
+        return source
+    try:
+        return block_source(block, definition=definition)
+    except ValueError as exc:
+        logger.warning("the definition of %s does not read as a source: %s", source.spec_id, exc)
+        return source
 
 
 async def _searched_outcome(

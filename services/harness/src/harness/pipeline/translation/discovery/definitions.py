@@ -22,7 +22,7 @@ from harness.pipeline.translation.discovery.log import (
     save_log,
 )
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.families import bound_codes
+from harness.plan.search.families import UnreadSlotBindingError, bound_codes
 from harness.plan.state.plan_slots import discovery_time_left
 from harness.plan.state.slot import SessionState
 from harness.plan.terms.workflow import SelectedSource
@@ -251,7 +251,9 @@ async def fetch_code_paths(
     the codes found to have no children, are recorded on the source
     (`SelectedSource.code_paths`, `leaf_codes`). A source that names no code
     there, or holds every path already, is left out, so a source a fresh
-    search recorded again is read again.
+    search recorded again is read again. So is a source whose definition binds a slot
+    in a form no reader reads (`UnreadSlotBindingError`), which compile refuses
+    (`harness.pipeline.compilation.checks.coverage`).
 
     Inside a planner entry the whole climb may take
     `harness.plan.state.plan_slots.discovery_time_left` seconds, as every discovery read may:
@@ -270,15 +272,7 @@ async def fetch_code_paths(
         if requirement.breakdown is not None
         and requirement.id in requirement_keys
         and (source := sources.get(requirement.id)) is not None
-        and (
-            codes := tuple(
-                code
-                for code in bound_codes(
-                    source, BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]
-                )
-                if code not in source.code_paths
-            )
-        )
+        and (codes := _unclimbed(source, BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]))
     ]
     if not pending:
         return ()
@@ -324,3 +318,13 @@ async def fetch_code_paths(
         )
         pairs.append((record, (updated,)))
     return tuple(pairs)
+
+
+def _unclimbed(source: SelectedSource, code_system: str) -> tuple[str, ...]:
+    """The codes `source` binds on `code_system` with no path recorded; none for a
+    definition binding a slot in a form no reader reads."""
+    try:
+        codes = bound_codes(source, code_system)
+    except UnreadSlotBindingError:
+        return ()
+    return tuple(code for code in codes if code not in source.code_paths)

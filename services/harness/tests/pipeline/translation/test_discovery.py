@@ -53,6 +53,7 @@ from harness.pipeline.translation.discovery.discover_source import (
     StoredCopyUnaskedError,
     _licensed_outcome,
     _named_on_record,
+    _with_definition,
     build_discover_source,
     found_blocks,
     move_stored_copies,
@@ -3779,6 +3780,48 @@ async def test_a_breakdowns_named_codes_are_read_up_to_their_root_once() -> None
     )
     assert again == ()
     assert len(asked) == 2
+
+
+async def test_a_definition_binding_a_slot_unreadably_climbs_nothing() -> None:
+    """A purpose slot bound in a form no reader reads names no code to climb from, so
+    nothing is asked and compile refuses the breakdown."""
+
+    async def describe_nodes(dcids: Any) -> dict[str, CodeNode]:
+        raise AssertionError(f"asked {dcids}")
+
+    by_sector = _sectors_requirement(
+        "by_sector", breakdown=Breakdown(dimension=BreakdownDimension.SECTOR, level=0)
+    )
+    source = _health_and_population_source().model_copy(
+        update={
+            "identity": identity_v2.made(
+                shape={"measure": "amount", "slots": {"crsPurpose": {"absent": False}}}
+            )
+        }
+    )
+
+    assert (
+        await fetch_code_paths(
+            revision="rev",
+            requirements=[by_sector],
+            requirement_keys={by_sector.id: requirement_revision(by_sector)},
+            sources={"by_sector": source},
+            describe_nodes=describe_nodes,
+        )
+        == ()
+    )
+
+
+def test_a_definition_that_does_not_read_as_a_source_leaves_the_source_unidentified() -> None:
+    """A definite source whose stored definition binds a slot in a form no reader reads
+    keeps the identity it had, none, so the evidence check refuses it."""
+    answered = _KENYA_OVER["2015-2023"]
+    source = converted_source(answered).model_copy(update={"identity": None})
+    unread = identity_v2.made(
+        shape={"measure": "amount", "slots": {"crsPurpose": {"absent": False}}}
+    )
+
+    assert _with_definition(source, converted_block(answered), unread) is source
 
 
 async def test_a_named_code_with_no_children_link_reads_as_a_leaf() -> None:
