@@ -1372,43 +1372,6 @@ class _UnwritableMintRecords(InMemoryMaterialisationStore):
 _NEWEST_REF = FrameRef(spec_id=_ROOT_REF.spec_id, content_version="cv_" + "9" * 32)
 
 
-async def test_the_pair_a_bare_read_names_gets_a_mint_record_of_the_default_rendering(
-    materialisation_store: InMemoryMaterialisationStore,
-) -> None:
-    body = {**_NEWEST_REF.model_dump(), "dimensions": {}}
-    _requests, handler = _counting_handler(httpx2.Response(200, json=body))
-
-    async with _assembler(handler) as assembler:
-        await assembler.get_frame_view(frame_ref={"spec_id": _NEWEST_REF.spec_id})
-
-    answer = await frame_verdict(
-        _NEWEST_REF.spec_id, _NEWEST_REF.content_version, logger=logging.getLogger("caller")
-    )
-    assert answer.stated is not None
-    assert answer.stated.default_rows
-
-
-async def test_the_pair_a_bare_create_draws_gets_a_mint_record_of_the_default_rendering(
-    materialisation_store: InMemoryMaterialisationStore,
-) -> None:
-    envelope = {**ENVELOPE, "provenance": {"inputs": [_NEWEST_REF.model_dump()]}}
-    _requests, handler = _counting_handler(
-        httpx2.Response(201, json={**WRITE_BODY, "resolved_payload": envelope})
-    )
-
-    async with _assembler(handler) as assembler:
-        await assembler.create_component(
-            intent={**INTENT, "frame_ref": {"spec_id": _NEWEST_REF.spec_id}},
-            caller=Caller.EXTERNAL,
-        )
-
-    answer = await frame_verdict(
-        _NEWEST_REF.spec_id, _NEWEST_REF.content_version, logger=logging.getLogger("caller")
-    )
-    assert answer.stated is not None
-    assert answer.stated.default_rows
-
-
 async def test_a_bare_read_keeps_its_view_when_its_record_cannot_be_written() -> None:
     set_store(_UnwritableMintRecords())
     body = {**_NEWEST_REF.model_dump(), "dimensions": {}}
@@ -2723,3 +2686,114 @@ async def test_request_raises_platform_transport_error_when_every_attempt_fails(
                 "/api/presentation/release",
                 route="/api/presentation/release",
             )
+
+
+def _serving_as_v2(ref: FrameRef) -> Callable[[httpx2.Request], httpx2.Response]:
+    """A record lookup whose `/v2` version route serves `ref` as a `/v2` version and
+    knows no other pair, and whose version 1 renderings route names nothing."""
+    path = f"/v2/datasets/{ref.spec_id}/versions/{ref.content_version}"
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == path:
+            return httpx2.Response(200, json={"id": ref.content_version, "dataset": ref.spec_id})
+        if request.url.path.startswith("/v2/"):
+            return httpx2.Response(404, json={"code": "not_found", "action": "stop"})
+        return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
+
+    return answer
+
+
+async def _bare_record_written(
+    store: InMemoryMaterialisationStore,
+    lookup: Callable[[httpx2.Request], httpx2.Response] | None,
+    call: Callable[[], Awaitable[object]],
+) -> bool:
+    """Whether `call`, run with `lookup` installed where given, left the store a mint
+    record of the default rendering under `_NEWEST_REF`."""
+    if lookup is not None:
+        _lookup_answering(lookup)
+    try:
+        await call()
+    finally:
+        set_record_lookup(None)
+    record = await store.get_mint_record(_NEWEST_REF)
+    if record is None:
+        return False
+    answer = await frame_verdict(
+        _NEWEST_REF.spec_id, _NEWEST_REF.content_version, logger=logging.getLogger("caller")
+    )
+    assert answer.stated is not None
+    return answer.stated.default_rows
+
+
+# A bare id's pair gets the record a default `get_data` writes, unless it is a `/v2`
+# version or the version read fails (`common.materialisation.rendering.record_bare_read`).
+_BARE_LOOKUPS = [
+    pytest.param(None, True, id="v1-pair"),
+    pytest.param(_serving_as_v2(_NEWEST_REF), False, id="v2-version"),
+    pytest.param(_lookup_unreachable, False, id="version-unread"),
+]
+
+
+@pytest.mark.parametrize(("lookup", "written"), _BARE_LOOKUPS)
+async def test_the_pair_a_bare_read_names_gets_a_mint_record_of_the_default_rendering(
+    materialisation_store: InMemoryMaterialisationStore,
+    lookup: Callable[[httpx2.Request], httpx2.Response] | None,
+    written: bool,
+) -> None:
+    body = {**_NEWEST_REF.model_dump(), "dimensions": {}}
+    _requests, handler = _counting_handler(httpx2.Response(200, json=body))
+
+    async def read() -> None:
+        async with _assembler(handler) as assembler:
+            await assembler.get_frame_view(frame_ref={"spec_id": _NEWEST_REF.spec_id})
+
+    assert await _bare_record_written(materialisation_store, lookup, read) is written
+
+
+@pytest.mark.parametrize(("lookup", "written"), _BARE_LOOKUPS)
+async def test_the_pair_a_bare_create_draws_gets_a_mint_record_of_the_default_rendering(
+    materialisation_store: InMemoryMaterialisationStore,
+    lookup: Callable[[httpx2.Request], httpx2.Response] | None,
+    written: bool,
+) -> None:
+    envelope = {**ENVELOPE, "provenance": {"inputs": [_NEWEST_REF.model_dump()]}}
+    _requests, handler = _counting_handler(
+        httpx2.Response(201, json={**WRITE_BODY, "resolved_payload": envelope})
+    )
+
+    async def create() -> None:
+        async with _assembler(handler) as assembler:
+            await assembler.create_component(
+                intent={**INTENT, "frame_ref": {"spec_id": _NEWEST_REF.spec_id}},
+                caller=Caller.EXTERNAL,
+            )
+
+    assert await _bare_record_written(materialisation_store, lookup, create) is written
+
+
+# An unread version read refuses the lost pair's own read before the newest one.
+@pytest.mark.parametrize(("lookup", "written"), _BARE_LOOKUPS[:2])
+async def test_the_pair_a_lost_spec_frame_is_read_at_gets_a_mint_record_of_the_default_rendering(
+    materialisation_store: InMemoryMaterialisationStore,
+    lookup: Callable[[httpx2.Request], httpx2.Response] | None,
+    written: bool,
+) -> None:
+    """With `rebuild_lost_frames`, a lost `spec_` pair read at its Spec's newest version
+    records that version's pair as a bare read does."""
+    await materialisation_store.put_mint_record(
+        MintRecord(frame=_DERIVED_REF, dataset=_DERIVED_REF, options={})
+    )
+    body = {**_NEWEST_REF.model_dump(), "dimensions": {}}
+    _requests, handler = _sequence_handler(
+        httpx2.Response(404, content=_VERSION_LOST), httpx2.Response(200, json=body)
+    )
+
+    async def rebuild() -> None:
+        async with _assembler(handler) as assembler:
+            view = await assembler.get_frame_view(
+                frame_ref=_DERIVED_REF.model_dump(), rebuild_lost_frames=True
+            )
+        assert not isinstance(view, Refusal)
+
+    assert await _bare_record_written(materialisation_store, lookup, rebuild) is written

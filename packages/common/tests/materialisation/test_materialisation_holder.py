@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from common.apis.client import LiveApisClient
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import (
     FrameNotNamed,
     NameUnread,
@@ -124,44 +125,70 @@ _V2_VERSION = f"/v2/datasets/{_SPEC}/versions/{_FRAME_CV}"
 _RENDERINGS = f"/api/datasets/{_SPEC}/renderings/{_FRAME_CV}"
 
 
+_RECORD = MintRecord(
+    frame=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV),
+    dataset=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV),
+    options={},
+)
+
+
 def _v2_problem(status: int, code: str, action: str) -> httpx2.Response:
     return httpx2.Response(status, json={"code": code, "action": action, "status": status})
 
 
 @pytest.mark.parametrize(
-    ("version", "expected", "paths"),
+    ("version", "expected", "paths", "stored"),
     [
         pytest.param(
             httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}),
             FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
             [_V2_VERSION],
+            False,
             id="served",
         ),
         pytest.param(
             _v2_problem(404, "not_found", "stop"),
             FrameNotNamed(),
             [_V2_VERSION, _RENDERINGS],
+            False,
             id="no-v2-version",
         ),
         pytest.param(
             httpx2.Response(308, headers={"Location": "/v2/datasets/x"}),
             FrameNotNamed(),
             [_V2_VERSION, _RENDERINGS],
+            False,
             id="pinned-v1-pair",
         ),
         pytest.param(
             _v2_problem(503, "service_unavailable", "retry"),
             NameUnread(),
             [_V2_VERSION],
+            False,
             id="unread",
+        ),
+        pytest.param(
+            httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}),
+            FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
+            [_V2_VERSION],
+            True,
+            id="served-over-a-stored-record",
+        ),
+        pytest.param(
+            _v2_problem(404, "not_found", "stop"),
+            _RECORD,
+            [_V2_VERSION],
+            True,
+            id="stored-record",
         ),
     ],
 )
 async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
-    version: httpx2.Response, expected: object, paths: list[str]
+    version: httpx2.Response, expected: object, paths: list[str], stored: bool
 ) -> None:
-    """A `spec_` pair the store holds nothing for is read on the `/v2` version route
-    before the version 1 renderings route, which a `/v2` version's pair never reaches."""
+    """A `spec_` pair is read on the `/v2` version route before the store's mint record
+    and the version 1 renderings route, so a `/v2` version's pair reaches neither, even
+    under a record written before it was known as one."""
     asked: list[str] = []
 
     def lookup(request: httpx2.Request) -> httpx2.Response:
@@ -170,7 +197,10 @@ async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
             return version
         return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
 
-    set_store(InMemoryMaterialisationStore())
+    store = InMemoryMaterialisationStore()
+    if stored:
+        await store.put_mint_record(_RECORD)
+    set_store(store)
     set_record_lookup(
         LiveApisClient(
             base_url="http://apis.test", transport=httpx2.MockTransport(lookup), max_attempts=1

@@ -16,10 +16,10 @@ each reader does with a frame's record, or with the outcome of reading one, is
 
 A pair dfo-apis resolved a bare `spec_id` to is the dataset version itself, the pair a
 default `get_data` names, so `record_bare_read` writes the record `get_data` writes for
-it, and neither order of the two can change what the other's caller reads. Only the
-call differs: a public verb reading a record of the plain rendering leaves `columns` out
-of its root, so dfo-apis adds the enrichment the version's roles take, and a Studio call
-reads the plain frame (`root_rendering`).
+it, unless the pair is a `/v2` version, and neither order of the two can change what the
+other's caller reads. Only the call differs: a public verb reading a record of the plain
+rendering leaves `columns` out of its root, so dfo-apis adds the enrichment the
+version's roles take, and a Studio call reads the plain frame (`root_rendering`).
 """
 
 from __future__ import annotations
@@ -37,7 +37,8 @@ from common.materialisation.records.mint_record import (
     MintRecord,
     normal_groupby,
 )
-from common.materialisation.stores.holder import get_store
+from common.materialisation.records.record_lookup import NameUnread
+from common.materialisation.stores.holder import StoreUnread, get_store, version_of
 
 # The mint options a root is read with: the frame-layout Parquet, its enrichment
 # columns, the party-total cut and the groupby of a breakdown or a sum (dfo-apis
@@ -125,10 +126,26 @@ async def record_bare_read(spec_id: str, content_version: str, *, logger: loggin
     """Write the mint record of the pair dfo-apis resolved a bare `spec_id` to, the one a
     default `get_data` writes for it. A value that is no pair writes nothing. The store
     keeps the first record under a pair, so a record `get_data` wrote stands. No frame was
-    read, so the record has no `stat_var_count`."""
+    read, so the record has no `stat_var_count`.
+
+    A pair that stands for a `/v2` version (`holder.version_of`), as the store's frame
+    or as dfo-apis serves it, writes nothing: it has no mint record, and one written
+    would send it to a version 1 reader. So does a pair either read could not tell for
+    now, logged on `logger`, since a missing record reads through dfo-apis later and a
+    wrong one stands."""
     try:
         pair = FrameRef(spec_id=spec_id, content_version=content_version)
     except ValidationError:
+        return
+    version = await version_of(pair, logger=logger)
+    if isinstance(version, StoreUnread | NameUnread):
+        logger.warning(
+            "mint record of %s/%s not written: whether it is a /v2 version is unread",
+            spec_id,
+            content_version,
+        )
+        return
+    if version is not None:
         return
     await write_mint_record(
         MintRecord(frame=pair, dataset=pair, options=dict(DEFAULT_MINT_OPTIONS)), logger=logger

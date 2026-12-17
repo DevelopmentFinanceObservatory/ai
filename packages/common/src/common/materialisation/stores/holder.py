@@ -1,10 +1,11 @@
 """The process-wide materialisation store shared by every analysis-mcp and data-mcp
 tool, built on `common.service.holder.Holder`. `frame_mint_record` reads a frame's mint
-record from it, or from dfo-apis when the store holds none; `stored_mint_record` reads
-the store alone; `stored_version` reads the `/v2` dataset version a frame was read from
-off the trace the store keeps with it, and `stored_dataset` the dataset pair any frame
-was read from. Closing the store (`aclose_store`, logged at INFO) clears the holder, so
-the next `get_store()` builds an empty in-memory store."""
+record from it, or from dfo-apis when the store holds none, once neither names its pair
+a `/v2` dataset version; `stored_mint_record` reads the store alone; `stored_version`
+reads the `/v2` dataset version a frame was read from off the trace the store keeps with
+it, and `stored_dataset` the dataset pair any frame was read from. Closing the store
+(`aclose_store`, logged at INFO) clears the holder, so the next `get_store()` builds an
+empty in-memory store."""
 
 from __future__ import annotations
 
@@ -81,41 +82,55 @@ class RecordUndecodable:
 async def frame_mint_record(
     spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> NamedRecord | StoreUnread | RecordUndecodable:
-    """The mint record the process's store keeps for the frame `{spec_id, content_version}`,
-    or what dfo-apis names for it (`record_lookup.named_record`):
+    """The mint record of the frame `{spec_id, content_version}`, read after asking
+    whether its pair is a `/v2` dataset version, which has no mint record and no version
+    1 route reads:
 
-    - the `MintRecord` the store keeps, or the one dfo-apis names;
+    - `FrameNotNamed` with its `version` for a frame the store holds as one read from a
+      `/v2` version (`stored_version`), then for a pair dfo-apis serves as one
+      (`record_lookup.served_version`). Both are asked before any stored record, so a
+      record written under a `/v2` pair never sends it to a version 1 reader;
+    - the `MintRecord` the store keeps, or the one dfo-apis names
+      (`record_lookup.named_record`);
     - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, and a pair
-      neither names; and with its `version` for a frame the store holds as one read
-      from a `/v2` dataset version (`stored_version`), or a pair the store does not hold
-      that dfo-apis serves as one (`record_lookup.served_version`, asked before the
-      version 1 lookup), whose record dfo-apis' version 1 route never names, so it is
-      not asked;
+      neither names;
     - `NameOutsideContract` for a dfo-apis answer outside the route's contract or a
       fault in the lookup's code;
     - `FrameGone` and `FrameRevoked` for a file or dataset version dfo-apis no longer
-      serves, `NameUnread` for a read a retry may mend;
+      serves, `NameUnread` for a read a retry may mend, the version read's included;
     - `StoreUnread` for a failed store read, logged on the caller's `logger`;
-    - `RecordUndecodable` for a stored record that does not decode (dfo-apis is not asked).
+    - `RecordUndecodable` for a stored record that does not decode (dfo-apis' renderings
+      route is not asked).
 
     `record_verdict.verdict_of` says what each reader does with each outcome. Only a
     `spec_` pair reads the store, so any other pair builds no default store.
     """
-    stored = await stored_mint_record(spec_id, content_version, logger=logger)
-    if stored is not None:
-        return stored
-    version = await stored_version(spec_id, content_version, logger=logger)
-    if isinstance(version, StoreUnread):
+    if not spec_id.startswith("spec_"):
+        return FrameNotNamed()
+    try:
+        ref = FrameRef(spec_id=spec_id, content_version=content_version)
+    except ValidationError:
+        return FrameNotNamed()
+    version = await version_of(ref, logger=logger)
+    if isinstance(version, StoreUnread | NameUnread):
         return version
     if version is not None:
         return FrameNotNamed(version=version)
-    ref = FrameRef(spec_id=spec_id, content_version=content_version)
-    served = await served_version(ref, logger=logger)
-    if isinstance(served, NameUnread):
-        return served
-    if served is not None:
-        return FrameNotNamed(version=served)
-    return await named_record(ref, logger=logger)
+    stored = await stored_mint_record(spec_id, content_version, logger=logger)
+    return stored if stored is not None else await named_record(ref, logger=logger)
+
+
+async def version_of(
+    ref: FrameRef, *, logger: logging.Logger
+) -> FrameRef | StoreUnread | NameUnread | None:
+    """The `/v2` dataset version the `spec_` pair `ref` stands for: the one the store's
+    frame was read from (`stored_version`), else the one dfo-apis serves under it
+    (`record_lookup.served_version`), else `None`. `StoreUnread` or `NameUnread` for a
+    read a retry may mend, logged on `logger`."""
+    version = await stored_version(ref.spec_id, ref.content_version, logger=logger)
+    if version is not None:
+        return version
+    return await served_version(ref, logger=logger)
 
 
 async def stored_mint_record(
