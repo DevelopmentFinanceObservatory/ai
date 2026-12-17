@@ -108,9 +108,10 @@ async def resolve_definition(
         dict[str, Any] | None,
         Field(
             description=(
-                "Definition members to set once `scope_options` apply: `roles` and `facets` "
-                "merge by key, `window`, `unit` and `open_roles` are replaced whole, and "
-                "`shape` may change its slots but not its measure."
+                "Set definition members after applying `scope_options`. The API merges "
+                "`roles`, `slots` and `facets` by key. To change one slot, pass its property "
+                "and code in `set.slots`. A full `shape` must keep the same measure. "
+                "The API replaces `window`, `unit` and `open_roles` in full."
             )
         ),
     ] = None,
