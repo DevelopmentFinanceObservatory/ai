@@ -46,7 +46,11 @@ _V1_EDITS = {
 # the members as they were read when those keys were written, so a change to the view
 # cannot move them. They may name any member, `requested_window` included.
 _FROZEN = {
-    "services/harness/src/harness/db/price_key_rewrite.py": {"_old_priceless", "_old_source_unit"},
+    "services/harness/src/harness/db/price_key_rewrite.py": {
+        "_old_priceless",
+        "_old_requested_unit",
+        "_old_source_unit",
+    },
 }
 
 
