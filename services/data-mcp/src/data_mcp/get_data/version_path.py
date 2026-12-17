@@ -612,9 +612,10 @@ async def _register(
     version. With `csv_fetch`,
     the running fetch of the version's CSV file, the frame read holds the places' types
     (`with_place_types`) and is held as a rendering of `ref`, under the pair its columns
-    and the CSV's digest name (`frame_ref_for`, `register_rendering`). The CSV is awaited
-    once the canonical frame is read, while its rows are claimed, so it downloads while
-    the store is read and the Parquet file fetched.
+    and the CSV's digest name (`frame_ref_for`, `register_rendering`). The CSV downloads
+    while the store is read and the Parquet file fetched, and is awaited once
+    `register_canonical` returns: outside the store read's timeout, with no row claim
+    held across the download. `register_rendering` claims the rows again for its write.
 
     Raises:
         Refused: A refusal, or a degrade that leaves no registered frame.
@@ -636,14 +637,7 @@ async def _register(
     def trace(rows_sha256: str) -> MaterialisationTrace:
         return _trace(facts, ref=ref, dataset=ref, rows_sha256=rows_sha256)
 
-    typed: list[tuple[Frame, tuple[str, ...]]] = []
-
-    async def on_frame(frame: Frame) -> None:
-        if csv_fetch is not None:
-            # Shielded: a store read cut off by its deadline leaves the fetch running
-            # for the Parquet path that follows.
-            typed.append(with_place_types(frame, await asyncio.shield(csv_fetch)))
-
+    read: list[Frame] = []
     outcome = await register_canonical(
         ref,
         load_bytes=load,
@@ -653,15 +647,17 @@ async def _register(
         settings=settings,
         writer=writer,
         deadline=deadline,
-        on_frame=on_frame,
+        on_frame=read.append,
     )
     _registered_or_refused(outcome, ref=ref)
     assert outcome.role_keys is not None  # a registered outcome read the frame
     assert outcome.stat_var_count is not None
-    if csv_fetch is None or not typed or not typed[-1][1]:
+    if csv_fetch is None or not read:
         return ref, outcome.role_keys, outcome.stat_var_count
-    frame, columns = typed[-1]
-    csv_data = csv_fetch.result()
+    csv_data = await csv_fetch
+    frame, columns = with_place_types(read[-1], csv_data)
+    if not columns:
+        return ref, outcome.role_keys, outcome.stat_var_count
     rendering = frame_ref_for(
         spec_id=ref.spec_id,
         content_version=ref.content_version,

@@ -322,8 +322,8 @@ async def materialise_and_register(
 # and the reason a failed fetch degrades with: the bytes, checked against whatever names
 # them, or the outcome that ends the call.
 type LoadBytes = Callable[[float, DegradedReason], Awaitable[bytes | MaterialisationOutcome]]
-# Awaited with a frame a registration read or parsed, while its rows are claimed.
-type OnFrame = Callable[[Frame], Awaitable[None]]
+# Called with a frame a registration read or parsed, while its rows are claimed.
+type OnFrame = Callable[[Frame], None]
 
 
 async def register_canonical(
@@ -359,7 +359,7 @@ async def register_canonical(
     (`MaterialisationTrace.v2_version`), which `holder.stored_version` reads,
     and no version 1 route serves the pair a record would send it to.
     `kinds_asked` checks the party kind columns as `materialise_and_register` does.
-    `on_frame` is awaited with the frame whenever this call reads the held one or parses
+    `on_frame` is called with the frame whenever this call reads the held one or parses
     the fetched one, while its rows are still claimed.
     """
     store = get_store()
@@ -775,7 +775,7 @@ async def _check_store(
     since the pair may be held. A held pair's rows are claimed
     before it is read (`_read_held`), a claim that does not fit refuses
     `service_unavailable`, and a pair over `max_frame_rows` refuses `over_ceiling`.
-    `on_frame` is awaited with a held frame while its rows are claimed.
+    `on_frame` is called with a held frame while its rows are claimed.
     """
     read_deadline = (
         deadline.reserving(_STORE_WRITE_RESERVE_S + _MIN_FETCH_BUDGET_S)
@@ -860,7 +860,7 @@ async def _read_held(
     with row_budget().claim(rows) as claim:
         frame, _trace = await claim.hold_through(held.read(max_rows=rows))
         if on_frame is not None:
-            await on_frame(frame)
+            on_frame(frame)
         return _read_outcome(frame, ref=ref, attempts=0)
 
 
@@ -1119,7 +1119,7 @@ async def _put(
     on_frame: OnFrame | None = None,
 ) -> MaterialisationOutcome:
     """Store `frame` under `ref` before `write_deadline`, and the outcome of the write.
-    `on_frame` is awaited with the frame once the write ends or runs out."""
+    `on_frame` is called with the frame once the write ends or runs out."""
     try:
         async with asyncio.timeout(_seconds_left(write_deadline)):
             await claim.hold_through(store.put(ref, frame=frame, trace=trace, writer=writer))
@@ -1148,7 +1148,7 @@ async def _put(
     else:
         degraded_reason = None
     if on_frame is not None:
-        await on_frame(frame)
+        on_frame(frame)
     return _read_outcome(frame, ref=ref, attempts=1, degraded_reason=degraded_reason)
 
 

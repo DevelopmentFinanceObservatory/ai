@@ -28,6 +28,7 @@ from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from common.service.call_limit import CallDeadline
+from common.service.row_budget import row_budget
 from data_mcp.definitions.holder import set_store
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
@@ -736,6 +737,76 @@ async def test_the_csv_and_parquet_files_are_fetched_at_once(
     assert asked == set(files)
 
 
+async def test_a_failing_csv_of_a_held_version_refuses_with_no_row_claim_held(
+    frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the version's canonical frame held, a CSV the file store fails surfaces as
+    the CSV's refusal, with no second Parquet fetch, and the CSV is waited for once the
+    store read has returned, with no rows claimed."""
+    csv_bytes = _flow_csv()
+    _serve_files(monkeypatch, csv_bytes)
+    held = await _call_get_data(_flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET})
+    assert held.is_error is False, held.structured_content
+    set_frame_store(frame_store)
+    in_flight: list[int] = []
+
+    async def storage(request: httpx2.Request) -> httpx2.Response:
+        if str(request.url) != _CSV_URL:
+            return httpx2.Response(200, content=_FLOW_PARQUET)
+        await asyncio.sleep(0.2)
+        in_flight.append(row_budget().in_flight)
+        return httpx2.Response(503)
+
+    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    apis = _flow_apis(csv_bytes)
+
+    result = await _call_get_data(
+        apis, _StubStore(None), {"spec_id": _DATASET, "place_types": True}
+    )
+
+    assert result.is_error is True
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "service_unavailable"
+    assert "CSV file answered 503" in result.structured_content["message"]
+    assert [r.url.params["format"] for r in apis.calls if r.url.path == _ROWS] == ["csv"]
+    assert in_flight == [0]
+
+
+async def test_a_failing_parquet_file_cancels_the_csv_fetch(
+    frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Parquet file the file store fails refuses the read, and the CSV download still
+    running is cancelled, not left to finish."""
+    csv_bytes = _flow_csv()
+    csv_asked = asyncio.Event()
+    csv_ends: list[str] = []
+
+    async def storage(request: httpx2.Request) -> httpx2.Response:
+        if str(request.url) == _CSV_URL:
+            csv_asked.set()
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                csv_ends.append("cancelled")
+                raise
+            csv_ends.append("answered")
+            return httpx2.Response(200, content=csv_bytes)
+        await asyncio.wait_for(csv_asked.wait(), timeout=2)
+        return httpx2.Response(503)
+
+    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+
+    result = await _call_get_data(
+        _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
+    )
+
+    assert result.is_error is True
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "service_unavailable"
+    assert "Parquet file answered 503" in result.structured_content["message"]
+    assert csv_ends == ["cancelled"]
+
+
 async def test_a_csv_whose_rows_do_not_line_up_with_the_parquet_is_refused(
     frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1083,19 +1154,33 @@ async def test_a_second_read_of_a_held_version_requests_no_file(
     assert second.structured_content == first.structured_content
 
 
+@pytest.mark.parametrize("place_types", [False, True])
 async def test_a_version_read_writes_no_mint_record_and_reads_back_as_the_version(
-    frame_store: InMemoryMaterialisationStore,
+    frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, place_types: bool
 ) -> None:
     """The store holds the version's frame with no mint record, so a reader of the
-    pair finds the `/v2` version, which no version 1 route serves."""
-    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+    pair finds the `/v2` version, which no version 1 route serves. A frame read with
+    `place_types` is held under its own rendering pair, which reads back as the
+    version's canonical pair."""
+    if place_types:
+        csv_bytes = _flow_csv()
+        _serve_files(monkeypatch, csv_bytes)
+        apis = _flow_apis(csv_bytes)
+    else:
+        apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
 
-    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    result = await _call_get_data(
+        apis, _StubStore(None), {"spec_id": _DATASET, "place_types": place_types}
+    )
 
     assert result.is_error is False, result.structured_content
-    pair = FrameRef(spec_id=_DATASET, content_version=_CV)
-    assert await frame_store.get_mint_record(pair) is None
+    assert result.structured_content is not None
+    read_pair = FrameRef.model_validate(result.structured_content["frame_ref"])
+    assert (read_pair.content_version != _CV) is place_types
+    assert await frame_store.get_mint_record(read_pair) is None
     # The server's lifespan closed the store it served with; read the one it wrote to.
     set_frame_store(frame_store)
-    read = await frame_mint_record(_DATASET, _CV, logger=logging.getLogger(__name__))
-    assert read == FrameNotNamed(version=pair)
+    read = await frame_mint_record(
+        read_pair.spec_id, read_pair.content_version, logger=logging.getLogger(__name__)
+    )
+    assert read == FrameNotNamed(version=FrameRef(spec_id=_DATASET, content_version=_CV))
