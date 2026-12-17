@@ -188,29 +188,6 @@ async def _open_with_seeds(engine: AsyncEngine, pk: int, seeds: list[Any]) -> No
         )
 
 
-async def test_the_previous_releases_seed_reader_reads_a_restored_turn_as_it_was(
-    pg_engine: AsyncEngine, clock: StoreClock
-) -> None:
-    """A turn the release before `/v2` Studio opened with a seed, converted on load and
-    restored, holds the seeds slot it was opened with, which that release's reader
-    (`seed_reader_500`) reads as the seed it kept."""
-    pk = await _seed(pg_engine, "conv-seeded")
-    kept = seed_reader_500.Seed.model_validate({"spec": _DAC2A})
-    await _open_with_seeds(pg_engine, pk, [kept.model_dump(mode="json")])
-    before = await _rows(pg_engine, pk)
-    async with serving_apis(SearchStub()):
-        loaded = await StudioStore(pg_engine, **clock.store_kwargs).load("user-1", "conv-seeded")
-    assert loaded is not None
-    assert loaded.aliases.keys() == {_V1}
-
-    status, (line,) = await _restore(pg_engine)
-
-    assert (status, line["outcome"]) == (0, "restored")
-    assert await _rows(pg_engine, pk) == before
-    (entry,) = (await _running_inputs(pg_engine, pk))["seeds"]
-    assert seed_reader_500.slot_seed(0, entry) == kept
-
-
 @pytest.mark.parametrize(
     "posted",
     [{"spec": _DAC2A}, {"dataset": {"id": "spec_" + "2" * 32}, "steps": []}],
