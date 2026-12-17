@@ -64,12 +64,16 @@ async def test_an_adk_database_renames_all_six_tables_with_rows_and_foreign_key_
     conversations = await table_rows(pg_empty_engine, "conversations")
 
     assert await apply_pending(pg_empty_engine) == through_the_last_migration()
+    # 0008 adds `conversations.last_write_xid`, which invalidates the pool's prepared reads.
+    await pg_empty_engine.dispose()
 
     await _stays_and_renames(pg_empty_engine, stays={"conversation_card_lineage"})
     for table in ARCHIVED:
         assert before[table]
         assert await table_rows(pg_empty_engine, f"adk_archive_{table}") == before[table]
-    assert await table_rows(pg_empty_engine, "conversations") == conversations
+    assert await table_rows(pg_empty_engine, "conversations") == [
+        row | {"last_write_xid": None} for row in conversations
+    ]
     assert await foreign_key_target(pg_empty_engine) == "adk_archive_sessions"
 
 
@@ -141,7 +145,14 @@ async def _runtime_user(
         yield runtime
     finally:
         await runtime.dispose()
-        await execute(engine, f"DROP OWNED BY {role}", f"DROP ROLE {role}")
+        # Tables of the schema reference the ones the role owns, so ownership goes back
+        # before its grants are dropped.
+        await execute(
+            engine,
+            f"REASSIGN OWNED BY {role} TO CURRENT_USER",
+            f"DROP OWNED BY {role}",
+            f"DROP ROLE {role}",
+        )
 
 
 async def test_a_role_holding_only_usage_and_create_on_its_schema_runs_the_migration(
@@ -152,16 +163,19 @@ async def test_a_role_holding_only_usage_and_create_on_its_schema_runs_the_migra
     await migrate_through_0004(pg_empty_engine, tmp_path)
     await execute(pg_empty_engine, *ADK_V1_DDL, *ADK_ROWS)
 
-    # The runtime user applied 0004, so it owns the lineage tables 0006 alters.
+    # The runtime user applied 0001 to 0004, so it owns the lineage tables 0006 alters
+    # and the tables 0008 alters or puts triggers on; DFA02 reads `conversations`.
     owns = (
         *ARCHIVED,
         "harness_schema_migrations",
         "conversation_card_lineage",
         "turn_frame_lineage",
+        "conversations",
+        "conversation_turns",
+        "conversation_components",
+        "turn_cursors",
     )
     async with _runtime_user(pg_empty_engine, owns=owns) as runtime:
-        # DFA02 reads `conversations`, which the deployed runtime user owns.
-        await execute(pg_empty_engine, "GRANT SELECT ON conversations TO PUBLIC")
         assert await apply_pending(runtime) == through_the_last_migration()
 
 
