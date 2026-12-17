@@ -118,8 +118,8 @@ from common.materialisation.frame_ref import FrameRef
 MINT_RECORD_SCHEMA_VERSION = 1
 
 # The `options` of a mint that sums nothing and selects no columns. Its frame is
-# read from the version's canonical frame
-# (`data_mcp.frames.register.CANONICAL_FRAME_RENDERING`), and the requested
+# read from the version's canonical frame (the snapshot route's `{"format": "frame"}`
+# rendering), and the requested
 # rendering itself is never fetched. A mint cannot ask for the canonical frame alone,
 # since apis' `MintOptions.format` is `csv`, `xlsx` or `parquet` and every mint renders
 # one of them, so this asks for the cheapest, a bare parquet file in the frame layout,

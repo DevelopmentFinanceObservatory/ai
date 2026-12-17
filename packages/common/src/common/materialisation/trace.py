@@ -56,8 +56,7 @@ class MaterialisationTrace:
     registered under a pair `common.materialisation.frame_name.frame_ref_for` derives
     from its columns and groupby carries what that pair was derived from.
 
-    `enrichment_stamp` is the stamp the pair is named under
-    (`data_mcp.frames.register.recorded_stamp`): set on a frame minted with
+    `enrichment_stamp` is the stamp the pair is named under: set on a frame minted with
     party kinds whose artifact carried one, and `None` on any other frame and on one
     registered with a trace that lacks the member.
 

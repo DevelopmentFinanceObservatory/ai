@@ -7,22 +7,24 @@ import decimal
 import hashlib
 import io
 import threading
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from common.apis.auth import TOKEN_HEADER, AuthProvider
 from common.materialisation.frame_codec import (
-    frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
 )
-from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
+from common.materialisation.frame_name import (
+    KIND_COLUMNS,
+    frame_ref_for,
+    frame_ref_for_options,
+    requests_kinds,
+)
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord, encode_mint_record
+from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.store import FrameIntegrityError, FrameTooLarge, HeldFrame
 from common.materialisation.stores import gcs as gcs_store
 from common.materialisation.stores.gcs import GcsMaterialisationStore
@@ -38,17 +40,16 @@ from common.service.row_budget import (
     row_budget,
     set_row_budget,
 )
-from data_mcp.frames import fetch, parse, register
-from data_mcp.frames.fetch import _ARTIFACT_GET_ATTEMPTS
+from data_mcp.frames import parse, register
 from data_mcp.frames.register import (
-    CANONICAL_FRAME_RENDERING,
+    DegradedReason,
     MaterialisationOutcome,
-    materialise_and_register,
+    register_canonical,
+    verify_parse_and_register,
 )
 from data_mcp.get_data.manifest import Manifest, strip_manifest
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.settings import Settings
-from data_mcp.upstream import holder as client_holder
 from dfo_frame_grammar import (
     ComposedUnit,
     Frame,
@@ -65,8 +66,6 @@ from testkit.gcs import FakeBlob, FakeBucket
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from ..support.artifacts import content_version_of, digest_of
-from ..support.upstream_client import ID_TOKEN, Handler, _client, id_token_auth
-from ..support.upstream_client import _settings as _upstream_settings
 
 _SPEC_ID = "spec_" + "1" * 32
 _ARTIFACT_DIGEST = "sha256:" + "3" * 64
@@ -105,7 +104,6 @@ def _parquet_bytes(
 
 _CONTENT_VERSION = content_version_of(_parquet_bytes())
 _FRAME_REF = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
-_LINK = f"/api/datasets/{_SPEC_ID}/{_CONTENT_VERSION}/files/{_ARTIFACT_DIGEST}"
 
 
 def _settings(**overrides: Any) -> Settings:
@@ -115,36 +113,46 @@ def _settings(**overrides: Any) -> Settings:
 
 
 async def _register(
-    data: bytes,
+    data: bytes | None,
     *,
     artifact_digest: str | None = None,
     manifest: Manifest | None = None,
     settings: Settings | None = None,
-    get_handler: Handler | None = None,
+    on_load: Callable[[], None] | None = None,
     deadline: CallDeadline | None = None,
-    auth: AuthProvider | None = None,
+    writer: str = "tester",
 ) -> MaterialisationOutcome:
-    """`materialise_and_register` of `manifest` (by default one listing `artifact_digest`),
-    the snapshot answering the link under `artifact_digest` (the digest of `data` by
-    default) and the link GET answered by `get_handler`, which serves `data` by default."""
-    digest = artifact_digest if artifact_digest is not None else digest_of(data)
+    """`register_canonical` of the pair `manifest` names (by default one listing
+    `artifact_digest`), whose `load_bytes` calls `on_load` and serves `data` checked
+    against `artifact_digest` (the digest of `data` by default). With no `data`, a load
+    fails the test."""
+    manifest = manifest or _manifest(
+        artifact_digest=artifact_digest
+        or (digest_of(data) if data is not None else _ARTIFACT_DIGEST)
+    )
+    ref = FrameRef(spec_id=manifest.definition.spec_id, content_version=manifest.content_version)
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
+    async def load(budget_s: float, reason: DegradedReason) -> bytes | MaterialisationOutcome:
+        del budget_s, reason
+        if data is None:
+            raise AssertionError("no load is expected")
+        if on_load is not None:
+            on_load()
+        digest = artifact_digest if artifact_digest is not None else digest_of(data)
+        refused = register._digest_refusal(data, artifact_digest=digest, ref=ref)
+        return data if refused is None else refused
 
-    def serve(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
-    async with _client(snapshot_handler, auth=auth) as upstream:
-        client_holder.set_client(upstream)
-        return await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest or _manifest(artifact_digest=digest),
-            settings=settings or _settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler or serve),
-            deadline=deadline,
-        )
+    return await register_canonical(
+        ref,
+        load_bytes=load,
+        verify=register._mints_content_version(ref),
+        trace=lambda _rows_sha256: register._mint_trace(
+            manifest, options=_OPTIONS, stamp=None, ref=ref, rendered_content_version=None
+        ),
+        settings=settings or _settings(),
+        writer=writer,
+        deadline=deadline,
+    )
 
 
 def _manifest(
@@ -183,39 +191,6 @@ def _manifest(
     }
     payload["definition"] = {"schema_version": 1, "spec_id": spec_id, "identity": {}}
     return strip_manifest(payload)
-
-
-def _snapshot_payload(
-    *,
-    subject_id: str = _SPEC_ID,
-    content_version: str = _CONTENT_VERSION,
-    artifact_digest: str = _ARTIFACT_DIGEST,
-    url: str = _LINK,
-    rendering: dict[str, object] | None = None,
-) -> dict[str, Any]:
-    """The snapshot route's own response shape `read_artifact` re-validates and reads
-    the link from, listing one artifact under `rendering`, by default the canonical
-    frame a default mint reads."""
-    return {
-        "schema_version": 1,
-        "definition": {"schema_version": 1, "spec_id": subject_id, "identity": {}},
-        "content_version": content_version,
-        "coverage": {"rows": 1, "dimensions": []},
-        "citation": {"text": "OECD DAC2a", "sources": []},
-        "trace": {},
-        "warnings": [],
-        "artifacts": [
-            {
-                "artifact_digest": artifact_digest,
-                "rendering": rendering or dict(CANONICAL_FRAME_RENDERING),
-                "bytes": 100,
-                "media_type": "application/vnd.apache.parquet",
-                "created_at": "2026-08-11T00:00:00+00:00",
-                "tier": "working",
-                "url": url,
-            }
-        ],
-    }
 
 
 class _RecordingMaterialisationStore:
@@ -335,7 +310,7 @@ class _RowCeilingMaterialisationStore:
         pass
 
 
-async def test_materialise_and_register_registers_a_real_frame() -> None:
+async def test_register_canonical_registers_a_real_frame() -> None:
     data = _parquet_bytes()
     manifest = _manifest(artifact_digest=digest_of(data))
     set_frame_store(InMemoryMaterialisationStore())
@@ -358,9 +333,7 @@ async def test_materialise_and_register_registers_a_real_frame() -> None:
     frame, trace = stored
     assert frame.num_rows == 1
     assert trace.upstream_trace == manifest.trace
-    assert await get_frame_store().get_mint_record(_FRAME_REF) == MintRecord(
-        frame=_FRAME_REF, dataset=_FRAME_REF, options=_OPTIONS, stat_var_count=1
-    )
+    assert await get_frame_store().get_mint_record(_FRAME_REF) is None
 
 
 def _family_parquet_bytes() -> bytes:
@@ -417,47 +390,19 @@ async def test_a_held_frames_stat_vars_are_read_off_its_rows(
     store.seed(ref, frame=parse.frame_from_parquet_bytes(data))
     set_frame_store(store)
 
-    def unreachable(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no upstream call is expected on the already-held path")
-
-    async with _client(unreachable) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=_manifest(),
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(unreachable),
-        )
+    outcome = await _register(None)
 
     assert outcome.attempts == 0
     assert (outcome.stat_var_count, outcome.family_summed) == (stat_var_count, family_summed)
 
 
 async def test_already_held_pair_is_a_no_op_fetch() -> None:
-    manifest = _manifest()
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = _RecordingMaterialisationStore()
     store.seed(ref, frame=parse.frame_from_parquet_bytes(_parquet_bytes()))
     set_frame_store(store)
-    scope = {"entities": {"recipient": ["country/UGA"]}}
 
-    def unreachable_get(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no GET is expected on the already-held path")
-
-    def unreachable_snapshot(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no read_artifact call is expected on the already-held path")
-
-    async with _client(unreachable_snapshot) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            scope=scope,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(unreachable_get),
-        )
+    outcome = await _register(None)
 
     assert outcome == MaterialisationOutcome(
         status="registered",
@@ -468,16 +413,11 @@ async def test_already_held_pair_is_a_no_op_fetch() -> None:
         family_summed=False,
         frame_ref=_FRAME_REF,
     )
-    # No fetch and no `put` on this path. The held pair is read once, so it passes every
-    # check the store's read makes.
+    # No load and no `put` on this path. The held pair is read once, so it passes every
+    # check the store's read makes, and no mint record is written.
     assert store.put_calls == []
     assert store.reads == 1
-    # The frame was held before this call and still gains its mint record.
-    assert store.mint_records == [
-        MintRecord(
-            frame=_FRAME_REF, dataset=_FRAME_REF, options=_OPTIONS, scope=scope, stat_var_count=1
-        )
-    ]
+    assert store.mint_records == []
 
 
 async def test_cache_check_integrity_failure_refuses_without_refetching() -> None:
@@ -485,23 +425,11 @@ async def test_cache_check_integrity_failure_refuses_without_refetching() -> Non
     check on read: the store is content-addressed and insert-only, so falling through
     to re-fetch and re-`put` could never heal it -- refuses instead, and never
     attempts the fetch or the `put`."""
-    manifest = _manifest()
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = _FailingGetMaterialisationStore(FrameIntegrityError(ref, reason="digest mismatch"))
     set_frame_store(store)
 
-    def unreachable(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no upstream call is expected on the integrity-failure path")
-
-    async with _client(unreachable) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(unreachable),
-        )
+    outcome = await _register(None)
 
     assert outcome.status == "refused"
     assert outcome.attempts == 0
@@ -516,23 +444,11 @@ async def test_cache_check_too_large_failure_refuses_without_refetching() -> Non
     ceiling: the held bytes are exactly what was written, just too large for this
     store's contract to serve back, so this is retryable -- with a narrower scope, not
     with the identical call."""
-    manifest = _manifest()
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = _FailingGetMaterialisationStore(FrameTooLarge(ref, reason="stored object is huge"))
     set_frame_store(store)
 
-    def unreachable(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no upstream call is expected on the too-large path")
-
-    async with _client(unreachable) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(unreachable),
-        )
+    outcome = await _register(None)
 
     assert outcome.status == "refused"
     assert outcome.attempts == 0
@@ -578,18 +494,7 @@ async def test_a_cache_hit_whose_recomputed_content_version_mismatches_refuses()
     )
     set_frame_store(store)
 
-    def unreachable(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no upstream call is expected on a held pair")
-
-    async with _client(unreachable) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=_manifest(),
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(unreachable),
-        )
+    outcome = await _register(None)
 
     assert outcome.status == "refused"
     assert outcome.attempts == 0
@@ -625,25 +530,16 @@ async def _gcs_store_holding(rows: int, *, record_rows: bool) -> GcsMaterialisat
 
 
 async def _materialise_held() -> MaterialisationOutcome:
-    """`materialise_and_register` for the manifest's pair under the lowered ceiling and
-    budget, failing on any upstream call."""
+    """`register_canonical` for the manifest's pair under the lowered ceiling and budget,
+    failing on any load."""
     set_row_budget(RowBudget(max_rows=2 * _LOWERED_MAX_FRAME_ROWS))
-
-    def unreachable(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no upstream call is expected on a held pair")
-
-    async with _client(unreachable) as upstream:
-        client_holder.set_client(upstream)
-        return await materialise_and_register(
-            options=_OPTIONS,
-            manifest=_manifest(),
-            settings=_settings(
-                max_frame_rows=_LOWERED_MAX_FRAME_ROWS,
-                frame_rows_in_flight_max=2 * _LOWERED_MAX_FRAME_ROWS,
-            ),
-            writer="tester",
-            transport=httpx2.MockTransport(unreachable),
-        )
+    return await _register(
+        None,
+        settings=_settings(
+            max_frame_rows=_LOWERED_MAX_FRAME_ROWS,
+            frame_rows_in_flight_max=2 * _LOWERED_MAX_FRAME_ROWS,
+        ),
+    )
 
 
 async def test_a_cache_hit_with_no_recorded_row_count_resolves_under_a_lowered_ceiling() -> None:
@@ -702,26 +598,15 @@ async def test_a_cache_hit_with_a_recorded_row_count_over_the_ceiling_refuses_be
 
 async def test_a_cache_hit_is_refused_while_the_row_budget_is_full() -> None:
     """A held pair's rows are claimed before it is read, so a full budget refuses the
-    retryable `service_unavailable` the fetch path refuses, with nothing read."""
+    retryable `service_unavailable` the load path refuses, with nothing read."""
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
     store = _RecordingMaterialisationStore()
     store.seed(ref, frame=parse.frame_from_parquet_bytes(_parquet_bytes()))
     set_frame_store(store)
     set_row_budget(RowBudget(max_rows=1))
 
-    def unreachable(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no upstream call is expected on a held pair")
-
-    async with _client(unreachable) as upstream:
-        client_holder.set_client(upstream)
-        with row_budget().claim(1):
-            outcome = await materialise_and_register(
-                options=_OPTIONS,
-                manifest=_manifest(),
-                settings=_settings(),
-                writer="tester",
-                transport=httpx2.MockTransport(unreachable),
-            )
+    with row_budget().claim(1):
+        outcome = await _register(None)
 
     assert outcome.status == "refused"
     assert outcome.refusal is not None
@@ -761,22 +646,11 @@ class _ThreadedSlowReadStore:
 async def test_a_store_read_that_outruns_the_deadline_keeps_its_rows_claimed_until_it_ends() -> (
     None
 ):
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no fetch is expected with under the fetch floor left")
-
     store = _ThreadedSlowReadStore()
     set_frame_store(store)
     try:
-        async with _client(handler) as upstream, asyncio.timeout(5.0):
-            client_holder.set_client(upstream)
-            outcome = await materialise_and_register(
-                options=_OPTIONS,
-                manifest=_manifest(),
-                settings=_settings(),
-                writer="tester",
-                transport=httpx2.MockTransport(handler),
-                deadline=CallDeadline.after(14.05, clock=FakeClock()),
-            )
+        async with asyncio.timeout(5.0):
+            outcome = await _register(None, deadline=CallDeadline.after(14.05, clock=FakeClock()))
 
         assert outcome.degraded_reason == "store_unchecked"
         assert store.reading.is_set()
@@ -789,40 +663,20 @@ async def test_a_store_read_that_outruns_the_deadline_keeps_its_rows_claimed_unt
 
 
 async def test_a_cache_hit_by_a_second_caller_is_still_a_no_op_fetch() -> None:
-    """A second `materialise_and_register` call for the same manifest, from a different
-    `writer`, hits the already-held path -- a no-op fetch, no re-registration."""
+    """A second registration of the same pair, from a different `writer`, hits the
+    already-held path: no load, no re-registration."""
     data = _parquet_bytes()
-    digest = digest_of(data)
-    manifest = _manifest(artifact_digest=digest)
-    get_calls = 0
+    loads = 0
 
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        nonlocal get_calls
-        get_calls += 1
-        return httpx2.Response(200, content=data)
+    def count() -> None:
+        nonlocal loads
+        loads += 1
 
     store = _RecordingMaterialisationStore()
     set_frame_store(store)
 
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        first = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="writer-one",
-            transport=httpx2.MockTransport(get_handler),
-        )
-        second = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="writer-two",
-            transport=httpx2.MockTransport(get_handler),
-        )
+    first = await _register(data, on_load=count, writer="writer-one")
+    second = await _register(data, on_load=count, writer="writer-two")
 
     assert first.status == "registered"
     assert second == MaterialisationOutcome(
@@ -834,20 +688,8 @@ async def test_a_cache_hit_by_a_second_caller_is_still_a_no_op_fetch() -> None:
         family_summed=False,
         frame_ref=_FRAME_REF,
     )
-    assert get_calls == 1
+    assert loads == 1
     assert store.put_calls == [FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)]
-
-
-async def test_a_malformed_manifest_spec_id_refuses_rather_than_raising() -> None:
-    manifest = _manifest(content_version="not-a-valid-content-version")
-
-    outcome = await materialise_and_register(
-        options=_OPTIONS, manifest=manifest, settings=_settings(), writer="tester"
-    )
-
-    assert outcome.status == "refused"
-    assert outcome.refusal is not None
-    assert outcome.refusal.code.value == "upstream_error"
 
 
 # A done operation lists every rendering apis stores under the pair. Dev listed
@@ -855,262 +697,13 @@ async def test_a_malformed_manifest_spec_id_refuses_rather_than_raising() -> Non
 _SUM_GROUPBY: dict[str, object] = {"by": ["time_period", "crsPurpose"], "op": "sum"}
 
 
-_SUM_SIBLING_RENDERING: dict[str, object] = {
-    "bundle": False,
-    "format": "parquet",
-    "layout": "frame",
-    "groupby": _SUM_GROUPBY,
-}
 _TYPED_OPTIONS: dict[str, object] = _OPTIONS | {"columns": ["observationAbout_type"]}
-_STATISTICS_RENDERING: dict[str, object] = {"statistics": "series"}
 
 
 def _bytes_by_digest(count: int) -> dict[str, bytes]:
     """`count` distinct one-row Parquet blobs, keyed by their own digests."""
     blobs = [_parquet_bytes(values=[float(i)]) for i in range(count)]
     return {digest_of(blob): blob for blob in blobs}
-
-
-@pytest.mark.parametrize(
-    ("listed", "options", "requested_at", "named_by"),
-    [
-        (
-            [_OPTIONS, _SUM_SIBLING_RENDERING, _STATISTICS_RENDERING],
-            _SUM_SIBLING_RENDERING,
-            1,
-            {"groupby": _SUM_GROUPBY},
-        ),
-        (
-            [_OPTIONS, _TYPED_OPTIONS],
-            _TYPED_OPTIONS,
-            1,
-            {"columns": ("observationAbout_type",)},
-        ),
-    ],
-    ids=["sum-listed-after-the-plain-rendering", "place-types-listed-after-the-plain-rendering"],
-)
-async def test_the_fetched_artifact_is_the_one_whose_rendering_the_mint_requested(
-    monkeypatch: pytest.MonkeyPatch,
-    listed: list[dict[str, object]],
-    options: dict[str, object],
-    requested_at: int,
-    named_by: dict[str, Any],
-) -> None:
-    blobs = _bytes_by_digest(len(listed))
-    digests = list(blobs)
-    fetched: list[str] = []
-
-    async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
-        fetched.append(artifact_digest)
-        return blobs[artifact_digest]
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
-    set_frame_store(InMemoryMaterialisationStore())
-    outcome = await materialise_and_register(
-        options=options,
-        manifest=_manifest(renderings=dict(zip(digests, listed, strict=True))),
-        settings=_settings(),
-        writer="tester",
-    )
-
-    assert outcome.status == "registered"
-    assert fetched == [digests[requested_at]]
-    ref = frame_ref_for(
-        spec_id=_SPEC_ID,
-        content_version=_CONTENT_VERSION,
-        artifact_digest=digests[requested_at],
-        **named_by,
-    )
-    assert outcome.frame_ref == ref
-    # The mint record sits under the frame's pair and names apis' own.
-    assert await get_frame_store().get_mint_record(ref) == MintRecord(
-        frame=ref,
-        dataset=_FRAME_REF,
-        options=options,
-        stat_var_count=1,
-        artifact_digest=digests[requested_at],
-    )
-
-
-@pytest.mark.parametrize("deadline_s", [None, 4.0], ids=["no-deadline", "under-the-fetch-floor"])
-async def test_a_manifest_without_the_requested_rendering_refuses_without_fetching(
-    monkeypatch: pytest.MonkeyPatch, deadline_s: float | None
-) -> None:
-    """The refusal holds whatever deadline is left, under the 5 s fetch floor too."""
-
-    async def unreachable(**_: Any) -> bytes:
-        raise AssertionError("no fetch is expected without the requested rendering")
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", unreachable)
-    set_frame_store(InMemoryMaterialisationStore())
-    blobs = _bytes_by_digest(2)
-    outcome = await materialise_and_register(
-        options=_TYPED_OPTIONS,
-        manifest=_manifest(
-            renderings=dict(
-                zip(blobs, [_SUM_SIBLING_RENDERING, _STATISTICS_RENDERING], strict=True)
-            )
-        ),
-        settings=_settings(),
-        writer="tester",
-        deadline=None if deadline_s is None else CallDeadline.after(deadline_s, clock=FakeClock()),
-    )
-
-    assert outcome.status == "refused"
-    assert outcome.attempts == 0
-    assert outcome.refusal is not None
-    assert outcome.refusal.code == ToolErrorCode.UPSTREAM_ERROR
-    assert outcome.refusal.retry_mode == RetryMode.DO_NOT_RETRY
-
-
-async def test_fetch_failure_after_the_retry_budget_returns_degraded_not_refused() -> None:
-    def failing_get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(500, content=b"boom")
-
-    set_frame_store(InMemoryMaterialisationStore())
-    outcome = await _register(
-        b"", artifact_digest=_ARTIFACT_DIGEST, get_handler=failing_get_handler
-    )
-
-    assert outcome.status == "degraded"
-    assert outcome.attempts == _ARTIFACT_GET_ATTEMPTS
-    assert outcome.refusal is None
-    assert outcome.degraded_reason == "fetch"
-    # No frame was read, so the record is written without a StatVar count.
-    record = await get_frame_store().get_mint_record(_FRAME_REF)
-    assert record is not None
-    assert record.dataset == _FRAME_REF
-    assert record.stat_var_count is None
-
-
-async def test_fetch_budget_timeout_returns_degraded() -> None:
-    async def slow_get_handler(_request: httpx2.Request) -> httpx2.Response:
-        await asyncio.sleep(0.2)
-        return httpx2.Response(200, content=_parquet_bytes())
-
-    set_frame_store(InMemoryMaterialisationStore())
-    outcome = await _register(
-        b"",
-        artifact_digest=_ARTIFACT_DIGEST,
-        settings=_settings(artifact_fetch_budget_s=0.02),
-        get_handler=slow_get_handler,
-    )
-
-    assert outcome.status == "degraded"
-    assert outcome.refusal is None
-    # The budget crosses mid-GET, before the first attempt's response ever lands --
-    # honestly zero, never assumed to be `_ARTIFACT_GET_ATTEMPTS`.
-    assert outcome.attempts == 0
-
-
-async def test_a_sign_failure_before_any_get_returns_degraded_with_zero_attempts() -> None:
-    manifest = _manifest()
-
-    def failing_snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=b"not valid json")
-
-    def unreachable_get(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no GET is expected when signing itself already failed")
-
-    set_frame_store(InMemoryMaterialisationStore())
-    async with _client(failing_snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(unreachable_get),
-        )
-
-    assert outcome.status == "degraded"
-    assert outcome.attempts == 0
-    assert outcome.refusal is None
-
-
-async def test_an_id_token_that_cannot_mint_fails_each_get_as_a_transport_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The snapshot read takes the first token. Every mint for the link GET fails
-    and is retried as a failed GET is, and the fetch degrades with nothing sent."""
-    monkeypatch.setattr(fetch, "_ARTIFACT_GET_BACKOFF_S", 0.0)
-    seen: list[httpx2.Request] = []
-
-    def get_handler(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request)
-        return httpx2.Response(500)
-
-    set_frame_store(InMemoryMaterialisationStore())
-    outcome = await _register(
-        b"",
-        artifact_digest=_ARTIFACT_DIGEST,
-        get_handler=get_handler,
-        auth=id_token_auth(mints=1),
-    )
-
-    assert outcome.status == "degraded"
-    assert outcome.degraded_reason == "fetch"
-    assert outcome.attempts == _ARTIFACT_GET_ATTEMPTS
-    assert seen == []
-
-
-async def test_the_link_is_followed_across_origins_carrying_no_credentials() -> None:
-    data = _parquet_bytes()
-    digest = digest_of(data)
-    manifest = _manifest(artifact_digest=digest)
-    seen: list[httpx2.Request] = []
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request)
-        if request.url.host == "storage.example":
-            return httpx2.Response(200, content=data)
-        return httpx2.Response(
-            302, headers={"Location": "https://storage.example/signed?X-Goog-Signature=abc"}
-        )
-
-    set_frame_store(InMemoryMaterialisationStore())
-    # The site origin is the model-facing one. This fetch must not use it.
-    upstream_settings = _upstream_settings(dfo_site_origin="https://site.example")
-    async with _client(
-        snapshot_handler, settings=upstream_settings, auth=id_token_auth()
-    ) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
-
-    assert outcome.status == "registered"
-    assert [(r.url.host, r.url.path) for r in seen] == [
-        ("localhost", _LINK),
-        ("storage.example", "/signed"),
-    ]
-    assert seen[0].headers[TOKEN_HEADER] == ID_TOKEN
-    assert TOKEN_HEADER not in seen[1].headers
-    credential_headers = {"authorization", "cookie", "x-dfo-principal"}
-    for request in seen:
-        assert credential_headers.isdisjoint(request.headers.keys())
-
-
-async def test_a_link_answering_410_degrades_without_retrying() -> None:
-    get_attempts = 0
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        nonlocal get_attempts
-        get_attempts += 1
-        return httpx2.Response(410, json={"code": "artifact_expired"})
-
-    set_frame_store(InMemoryMaterialisationStore())
-    outcome = await _register(_parquet_bytes(), get_handler=get_handler)
-
-    assert outcome.status == "degraded"
-    assert get_attempts == 1
 
 
 async def test_bytes_not_matching_the_artifact_digest_refuse_with_no_store_write() -> None:
@@ -1206,36 +799,14 @@ async def test_a_fetched_artifact_is_refused_while_the_row_budget_is_full() -> N
         time_periods=["2020", "2021", "2022"],
         values=[1.0, 2.0, 3.0],
     )
-    digest = digest_of(data)
-    manifest = _manifest(artifact_digest=digest, content_version=content_version_of(data))
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=data)
-
+    manifest = _manifest(artifact_digest=digest_of(data), content_version=content_version_of(data))
     set_row_budget(RowBudget(max_rows=4))
     store = _BudgetRecordingStore()
     set_frame_store(store)
 
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        with row_budget().claim(2):
-            refused = await materialise_and_register(
-                options=_OPTIONS,
-                manifest=manifest,
-                settings=_settings(),
-                writer="tester",
-                transport=httpx2.MockTransport(get_handler),
-            )
-        registered = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
+    with row_budget().claim(2):
+        refused = await _register(data, manifest=manifest)
+    registered = await _register(data, manifest=manifest)
 
     assert refused.status == "refused"
     assert refused.refusal is not None
@@ -1299,12 +870,11 @@ async def test_an_expired_held_entry_is_treated_as_not_held_and_heals_on_put() -
     """
     data = _parquet_bytes()
     ref = FrameRef(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
-    get_calls = 0
+    loads = 0
 
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        nonlocal get_calls
-        get_calls += 1
-        return httpx2.Response(200, content=data)
+    def count() -> None:
+        nonlocal loads
+        loads += 1
 
     seed_time = datetime(2026, 1, 1, tzinfo=UTC)
     past_ttl = seed_time + FRAME_TTL + timedelta(seconds=1)
@@ -1321,33 +891,34 @@ async def test_an_expired_held_entry_is_treated_as_not_held_and_heals_on_put() -
     await store.put(ref, frame=seeded_frame, trace=seeded_trace, writer="stale-writer")
     set_frame_store(store)
 
-    outcome = await _register(data, get_handler=get_handler)
+    outcome = await _register(data, on_load=count)
 
     assert outcome.status == "registered"
     assert outcome.attempts == 1
-    assert get_calls == 1
+    assert loads == 1
     stored = await store.get(ref)
     assert stored is not None
     frame, _trace = stored
     assert frame.num_rows == 1
 
 
-async def _fetch_budget_under(
-    monkeypatch: pytest.MonkeyPatch, *, deadline: CallDeadline | None
-) -> float | None:
-    """The `budget_s` `materialise_and_register` hands its fetch under `deadline`, or
-    `None` when it degrades without starting one."""
+async def _fetch_budget_under(deadline: CallDeadline | None) -> float | None:
+    """The `budget_s` `register_canonical` hands its load under `deadline`, or `None`
+    when it degrades without starting one."""
     budgets: list[float] = []
 
-    async def fake_fetch(*, budget_s: float, **_: Any) -> bytes | None:
+    async def load(budget_s: float, reason: DegradedReason) -> MaterialisationOutcome:
         budgets.append(budget_s)
-        return None
+        return MaterialisationOutcome(status="degraded", attempts=0, degraded_reason=reason)
 
-    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     set_frame_store(InMemoryMaterialisationStore())
-    outcome = await materialise_and_register(
-        options=_TYPED_OPTIONS,
-        manifest=_manifest(renderings={_ARTIFACT_DIGEST: _TYPED_OPTIONS}),
+    outcome = await register_canonical(
+        _FRAME_REF,
+        load_bytes=load,
+        verify=register._mints_content_version(_FRAME_REF),
+        trace=lambda _rows_sha256: MaterialisationTrace(
+            upstream_trace={}, spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
+        ),
         settings=_settings(artifact_fetch_budget_s=60.0),
         writer="tester",
         deadline=deadline,
@@ -1356,16 +927,14 @@ async def _fetch_budget_under(
     return budgets[0] if budgets else None
 
 
-async def test_the_fetch_budget_is_cut_to_the_deadline_less_the_store_write_reserve(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_the_fetch_budget_is_cut_to_the_deadline_less_the_store_write_reserve() -> None:
     clock = FakeClock()
 
-    cut = await _fetch_budget_under(monkeypatch, deadline=CallDeadline.after(35.0, clock=clock))
-    capped = await _fetch_budget_under(monkeypatch, deadline=CallDeadline.after(165.0, clock=clock))
-    floor = await _fetch_budget_under(monkeypatch, deadline=CallDeadline.after(15.0, clock=clock))
-    spent = await _fetch_budget_under(monkeypatch, deadline=CallDeadline.after(14.0, clock=clock))
-    unbounded = await _fetch_budget_under(monkeypatch, deadline=None)
+    cut = await _fetch_budget_under(CallDeadline.after(35.0, clock=clock))
+    capped = await _fetch_budget_under(CallDeadline.after(165.0, clock=clock))
+    floor = await _fetch_budget_under(CallDeadline.after(15.0, clock=clock))
+    spent = await _fetch_budget_under(CallDeadline.after(14.0, clock=clock))
+    unbounded = await _fetch_budget_under(None)
 
     assert (cut, capped, floor, spent, unbounded) == (25.0, 60.0, 5.0, None, 60.0)
 
@@ -1392,20 +961,9 @@ async def test_a_store_read_that_outruns_the_deadline_counts_as_a_miss() -> None
 
 
 async def test_a_store_read_that_outruns_the_deadline_degrades_with_no_time_to_fetch() -> None:
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        raise AssertionError("no fetch is expected with under the fetch floor left")
-
     set_frame_store(_SlowMaterialisationStore(get_delay_s=60.0))
-    async with _client(handler) as upstream, asyncio.timeout(5.0):
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=_manifest(),
-            settings=_settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(handler),
-            deadline=CallDeadline.after(14.05, clock=FakeClock()),
-        )
+    async with asyncio.timeout(5.0):
+        outcome = await _register(None, deadline=CallDeadline.after(14.05, clock=FakeClock()))
 
     assert outcome == MaterialisationOutcome(
         status="degraded", attempts=0, degraded_reason="store_unchecked", frame_ref=_FRAME_REF
@@ -1413,19 +971,18 @@ async def test_a_store_read_that_outruns_the_deadline_degrades_with_no_time_to_f
 
 
 async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() -> None:
-    """The GET leaves 5.05s, and the write must end with 5s left, so it gets 0.05s."""
+    """The load leaves 3.05s, and the write must end with 3s left, so it gets 0.05s."""
     data = _parquet_bytes()
     clock = FakeClock()
 
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        clock.now += 14.95
-        return httpx2.Response(200, content=data)
+    def spend() -> None:
+        clock.now += 16.95
 
     store = _SlowMaterialisationStore(put_delay_s=60.0)
     set_frame_store(store)
     async with asyncio.timeout(5.0):
         outcome = await _register(
-            data, get_handler=get_handler, deadline=CallDeadline.after(20.0, clock=clock)
+            data, on_load=spend, deadline=CallDeadline.after(20.0, clock=clock)
         )
 
     assert outcome == MaterialisationOutcome(
@@ -1438,162 +995,6 @@ async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() ->
         frame_ref=_FRAME_REF,
     )
     assert store.put_calls == []
-
-
-class _SlowMintRecordStore(InMemoryMaterialisationStore):
-    """An in-memory store whose frame read takes 16.95s of `clock` and whose mint
-    record write never ends."""
-
-    def __init__(self, clock: FakeClock) -> None:
-        super().__init__()
-        self._clock = clock
-
-    async def open(self, ref: FrameRef) -> HeldFrame | None:
-        held = await super().open(ref)
-        self._clock.now += 16.95
-        return held
-
-    async def put_mint_record(self, record: MintRecord) -> None:
-        del record
-        await asyncio.sleep(60.0)
-
-
-async def test_a_mint_record_write_that_outruns_its_slice_leaves_the_frame_registered(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(register, "_RECORD_WRITE_S", 0.05)
-    clock = FakeClock()
-    store = _SlowMintRecordStore(clock)
-    await store.put(
-        _FRAME_REF,
-        frame=parse.frame_from_parquet_bytes(_parquet_bytes()),
-        trace=MaterialisationTrace(
-            upstream_trace={}, spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
-        ),
-        writer="tester",
-    )
-    set_frame_store(store)
-
-    async with asyncio.timeout(5.0):
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=_manifest(),
-            settings=_settings(),
-            writer="tester",
-            deadline=CallDeadline.after(20.0, clock=clock),
-        )
-
-    assert outcome.status == "registered"
-    assert outcome.frame_ref == _FRAME_REF
-
-
-class _RecordingSlowPutStore(_SlowMaterialisationStore):
-    """A store whose frame write never ends and whose mint record write lands after one
-    yield, which a spent deadline would cancel."""
-
-    def __init__(self) -> None:
-        super().__init__(put_delay_s=60.0)
-        self.records: list[MintRecord] = []
-
-    async def put_mint_record(self, record: MintRecord) -> None:
-        await asyncio.sleep(0)
-        self.records.append(record)
-
-
-async def test_a_frame_write_that_runs_to_its_cutoff_leaves_the_record_write_its_slice(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """On the real monotonic clock, with the reserves scaled down so the test runs in a
-    second: the frame write ends at its cutoff, and the record write still lands."""
-    monkeypatch.setattr(register, "_STORE_WRITE_RESERVE_S", 0.1)
-    monkeypatch.setattr(register, "_MIN_FETCH_BUDGET_S", 0.1)
-    monkeypatch.setattr(register, "_AFTER_WRITE_RESERVE_S", 0.2)
-    monkeypatch.setattr(register, "_RECORD_WRITE_S", 0.3)
-    store = _RecordingSlowPutStore()
-    set_frame_store(store)
-    async with asyncio.timeout(5.0):
-        outcome = await _register(_parquet_bytes(), deadline=CallDeadline.after(1.0))
-
-    assert outcome.status == "degraded"
-    assert outcome.degraded_reason == "store_write"
-    assert [record.frame for record in store.records] == [_FRAME_REF]
-
-
-class _FailingMintRecordStore(InMemoryMaterialisationStore):
-    """An in-memory store whose mint record write raises."""
-
-    async def put_mint_record(self, record: MintRecord) -> None:
-        del record
-        raise ConnectionError("store down")
-
-
-async def test_a_fetch_degrade_of_a_rendering_stores_its_record_without_a_count(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def failed_fetch(**_: Any) -> None:
-        return None
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", failed_fetch)
-    set_frame_store(InMemoryMaterialisationStore())
-    digest = digest_of(_parquet_bytes())
-
-    outcome = await materialise_and_register(
-        options=_TYPED_OPTIONS,
-        manifest=_manifest(renderings={digest: _TYPED_OPTIONS}),
-        settings=_settings(),
-        writer="tester",
-    )
-
-    assert outcome.status == "degraded"
-    assert outcome.degraded_reason == "fetch"
-    assert outcome.frame_ref is not None
-    assert outcome.frame_ref != _FRAME_REF
-    record = await get_frame_store().get_mint_record(outcome.frame_ref)
-    assert record is not None
-    assert record.dataset == _FRAME_REF
-    assert record.stat_var_count is None
-
-
-@pytest.mark.parametrize("frame_read", [True, False], ids=["registered", "degraded"])
-async def test_a_mint_record_write_that_raises_leaves_the_outcome_and_is_logged(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, frame_read: bool
-) -> None:
-    async def failed_fetch(**_: Any) -> None:
-        return None
-
-    store = _FailingMintRecordStore()
-    set_frame_store(store)
-    monkeypatch.setattr(register, "fetch_artifact_bytes", failed_fetch)
-    digest = digest_of(_parquet_bytes())
-    ref = frame_ref_for(
-        spec_id=_SPEC_ID,
-        content_version=_CONTENT_VERSION,
-        artifact_digest=digest,
-        columns=("observationAbout_type",),
-    )
-    if frame_read:
-        await store.put(
-            ref,
-            frame=parse.frame_from_parquet_bytes(_parquet_bytes()),
-            trace=MaterialisationTrace(
-                upstream_trace={}, spec_id=_SPEC_ID, content_version=_CONTENT_VERSION
-            ),
-            writer="tester",
-        )
-
-    with caplog.at_level("WARNING", logger=fetch.logger.name):
-        outcome = await materialise_and_register(
-            options=_TYPED_OPTIONS,
-            manifest=_manifest(renderings={digest: _TYPED_OPTIONS}),
-            settings=_settings(),
-            writer="tester",
-        )
-
-    assert outcome.status == ("registered" if frame_read else "degraded")
-    assert outcome.frame_ref == ref
-    assert any(
-        _SPEC_ID in record.getMessage() and record.exc_info is not None for record in caplog.records
-    )
 
 
 class _ThreadedSlowPutStore(InMemoryMaterialisationStore):
@@ -1619,9 +1020,8 @@ async def test_a_store_write_that_outruns_the_deadline_keeps_its_rows_claimed_un
     )
     clock = FakeClock()
 
-    def get_handler(_request: httpx2.Request) -> httpx2.Response:
+    def spend() -> None:
         clock.now += 16.95
-        return httpx2.Response(200, content=data)
 
     store = _ThreadedSlowPutStore()
     set_frame_store(store)
@@ -1632,7 +1032,7 @@ async def test_a_store_write_that_outruns_the_deadline_keeps_its_rows_claimed_un
                 manifest=_manifest(
                     artifact_digest=digest_of(data), content_version=content_version_of(data)
                 ),
-                get_handler=get_handler,
+                on_load=spend,
                 deadline=CallDeadline.after(20.0, clock=clock),
             )
 
@@ -2504,81 +1904,6 @@ def test_a_stamped_groupby_sum_of_kinds_is_named_apart_from_the_unstamped_one() 
     assert len(refs) == 3
 
 
-async def test_two_manifests_differing_in_the_enrichment_stamp_register_two_frames(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    blob = _parquet_bytes()
-
-    async def fake_fetch(**_: Any) -> bytes:
-        return blob
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
-    store = InMemoryMaterialisationStore()
-    set_frame_store(store)
-
-    outcomes = {
-        stamp: await materialise_and_register(
-            options=_KIND_OPTIONS,
-            manifest=_manifest(
-                renderings={digest_of(blob): _KIND_OPTIONS},
-                stamps={digest_of(blob): stamp},
-            ),
-            settings=_settings(),
-            writer="tester",
-        )
-        for stamp in ("stamp-a", "stamp-b")
-    }
-
-    refs = {stamp: outcome.frame_ref for stamp, outcome in outcomes.items()}
-    assert all(outcome.status == "registered" for outcome in outcomes.values())
-    assert refs["stamp-a"] != refs["stamp-b"]
-    for stamp, ref in refs.items():
-        assert ref == frame_ref_for(
-            spec_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            columns=("party_kind",),
-            enrichment_stamp=stamp,
-            artifact_digest=digest_of(blob),
-        )
-        record = await store.get_mint_record(ref)
-        assert record is not None
-        assert record.enrichment_stamp == stamp
-        _, trace = await store.get(ref)
-        assert trace.enrichment_stamp == stamp
-
-
-async def test_a_manifest_without_a_stamp_keeps_todays_ref_and_a_record_without_one(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    blob = _parquet_bytes()
-
-    async def fake_fetch(**_: Any) -> bytes:
-        return blob
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
-    store = InMemoryMaterialisationStore()
-    set_frame_store(store)
-
-    outcome = await materialise_and_register(
-        options=_KIND_OPTIONS,
-        manifest=_manifest(renderings={digest_of(blob): _KIND_OPTIONS}),
-        settings=_settings(),
-        writer="tester",
-    )
-
-    assert outcome.frame_ref == frame_ref_for(
-        spec_id=_SPEC_ID,
-        content_version=_CONTENT_VERSION,
-        columns=("party_kind",),
-        artifact_digest=digest_of(blob),
-    )
-    assert outcome.frame_ref is not None
-    record = await store.get_mint_record(outcome.frame_ref)
-    assert record is not None
-    assert record.enrichment_stamp is None
-    assert b"enrichment_stamp" not in encode_mint_record(record)
-
-
 @pytest.mark.parametrize(
     ("sent", "rendered"),
     [
@@ -2605,51 +1930,6 @@ def test_a_groupby_artifact_is_matched_whatever_order_its_by_was_rendered_in(
 
 _SORTED_KINDS = ["party_class", "party_kind", "party_whole"]
 _UNSORTED_KINDS = ["party_kind", "party_class", "party_whole"]
-
-
-@pytest.mark.parametrize("sent", [_UNSORTED_KINDS, _SORTED_KINDS], ids=["unsorted", "sorted"])
-async def test_a_mint_pins_thecanonical_columns_file_whatever_order_it_sent(
-    monkeypatch: pytest.MonkeyPatch, sent: list[str]
-) -> None:
-    """A version can link a file for each order of one column set, and apis reads a
-    root's file under its columns sorted. The frame is read from, and its record pins,
-    that file for either order sent, the caller-order file listed first."""
-    blobs = _bytes_by_digest(2)
-    unsorted, sorted_ = blobs
-    fetched: list[str] = []
-
-    async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
-        fetched.append(artifact_digest)
-        return blobs[artifact_digest]
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
-    store = InMemoryMaterialisationStore()
-    set_frame_store(store)
-    manifest = _manifest(
-        renderings={
-            unsorted: _OPTIONS | {"columns": _UNSORTED_KINDS},
-            sorted_: _OPTIONS | {"columns": _SORTED_KINDS},
-        }
-    )
-
-    outcome = await materialise_and_register(
-        options=_OPTIONS | {"columns": sent},
-        manifest=manifest,
-        settings=_settings(),
-        writer="tester",
-    )
-
-    assert outcome.status == "registered"
-    assert fetched == [sorted_]
-    assert outcome.frame_ref == frame_ref_for(
-        spec_id=_SPEC_ID,
-        content_version=_CONTENT_VERSION,
-        columns=tuple(sent),
-        artifact_digest=sorted_,
-    )
-    record = await store.get_mint_record(outcome.frame_ref)
-    assert record is not None
-    assert record.artifact_digest == sorted_
 
 
 @pytest.mark.parametrize(
@@ -2687,116 +1967,6 @@ def test_columns_are_sorted_for_a_frame_layout_alone_and_only_when_they_are_name
 
     assert selected is not None
     assert selected.artifact_digest == digests[selected_index]
-
-
-def test_a_default_enrichment_resolves_two_orders_of_one_column_set_as_one_rendering() -> None:
-    """A manifest listing a file for each order of one column set served one rendering."""
-    digests = list(_bytes_by_digest(2))
-    manifest = _manifest(
-        renderings={
-            digests[0]: _OPTIONS | {"columns": _UNSORTED_KINDS},
-            digests[1]: _OPTIONS | {"columns": _SORTED_KINDS},
-        }
-    )
-
-    resolved = register.resolved_options(
-        _OPTIONS | {register.ENRICHMENT: register.DEFAULT_ENRICHMENT},
-        manifest=manifest,
-    )
-
-    assert register.ENRICHMENT not in resolved
-    assert sorted(resolved["columns"]) == _SORTED_KINDS
-
-
-async def test_a_groupby_mint_records_its_options_as_sent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """apis renders a mint under its options as sent, `groupby.by` in the order given,
-    so the record keeps that order beside the digest of the artifact it names. The
-    frame's pair names `by` sorted (`frame_ref_for`)."""
-    blob = _parquet_bytes()
-
-    async def fake_fetch(**_: Any) -> bytes:
-        return blob
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
-    store = InMemoryMaterialisationStore()
-    set_frame_store(store)
-    unsorted = _OPTIONS | {"groupby": {"by": ["time_period", "stat_var"], "op": "sum"}}
-
-    outcome = await materialise_and_register(
-        options=unsorted,
-        manifest=_manifest(renderings={digest_of(blob): unsorted}),
-        settings=_settings(),
-        writer="tester",
-    )
-
-    assert outcome.frame_ref is not None
-    record = await store.get_mint_record(outcome.frame_ref)
-    assert record is not None
-    assert record.options == unsorted
-    assert record.artifact_digest == digest_of(blob)
-
-
-async def test_a_frame_is_named_under_the_stamp_of_the_artifact_it_is_read_from(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """One manifest lists a pinned kind file rendered under an earlier code index, which
-    apis sends without a stamp, beside a kind file rendered under the current one. Each frame is named
-    by its own file's stamp, and the pinned one unsalted."""
-    blobs = _bytes_by_digest(2)
-    pinned, current = blobs
-    summed = _KIND_OPTIONS | {"groupby": _SUM_GROUPBY}
-
-    async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
-        return blobs[artifact_digest]
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
-    store = InMemoryMaterialisationStore()
-    set_frame_store(store)
-    manifest = _manifest(
-        renderings={pinned: _KIND_OPTIONS, current: summed}, stamps={current: "stamp-a"}
-    )
-
-    for options, stamp, digest in ((_KIND_OPTIONS, None, pinned), (summed, "stamp-a", current)):
-        outcome = await materialise_and_register(
-            options=options, manifest=manifest, settings=_settings(), writer="tester"
-        )
-        assert outcome.status == "registered"
-        assert outcome.frame_ref == frame_ref_for(
-            spec_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            columns=("party_kind",),
-            groupby=options.get("groupby"),
-            enrichment_stamp=stamp,
-            artifact_digest=digest,
-        )
-        record = await store.get_mint_record(outcome.frame_ref)
-        assert record is not None
-        assert record.enrichment_stamp == stamp
-        _, trace = await store.get(outcome.frame_ref)
-        assert trace.enrichment_stamp == stamp
-
-
-async def test_a_stamped_default_mint_records_no_stamp() -> None:
-    """A default frame is the version's canonical one, so its pair does not depend on the
-    stamp and its record, a function of the pair, does not hold one."""
-    canonical = _parquet_bytes()
-    store = InMemoryMaterialisationStore()
-    set_frame_store(store)
-
-    outcome, _snapshot_paths, _fetched = await _register_default(
-        snapshot=_snapshot_listing(
-            (digest_of(canonical), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK)
-        ),
-        served={_CANONICAL_LINK: canonical},
-        manifest=_manifest(stamps={_ARTIFACT_DIGEST: "stamp-a"}),
-    )
-
-    assert outcome.frame_ref == _FRAME_REF
-    assert await store.get_mint_record(_FRAME_REF) == MintRecord(
-        frame=_FRAME_REF, dataset=_FRAME_REF, options=_OPTIONS, stat_var_count=1
-    )
 
 
 def test_a_stamped_manifest_selects_the_artifact_whose_rendering_equals_the_options() -> None:
@@ -2839,172 +2009,16 @@ def test_a_request_reads_an_incomplete_twin_when_apis_lists_no_complete_file(
     assert selected.artifact_digest == digests[selected_index]
 
 
-def test_a_default_enrichment_resolves_an_incomplete_twin_to_its_complete_rendering() -> None:
-    """A `place_types` request's `enrichment: "default"` resolves to the rendering of the
-    one file apis served, without the `metadata` member a failed graph read added."""
-    manifest = _manifest(renderings={_ARTIFACT_DIGEST: _INCOMPLETE_TYPED})
-
-    resolved = register.resolved_options(
-        _OPTIONS | {register.ENRICHMENT: register.DEFAULT_ENRICHMENT},
-        manifest=manifest,
-    )
-
-    assert resolved == _TYPED_OPTIONS
-
-
-# A mint response lists the requested rendering and its statistics. The snapshot of
-# the same version lists them and the version's canonical frame.
-_RENDERED_LINK = f"/api/datasets/{_SPEC_ID}/{_CONTENT_VERSION}/files/rendered"
-_CANONICAL_LINK = f"/api/datasets/{_SPEC_ID}/{_CONTENT_VERSION}/files/canonical"
-
-
-def _snapshot_listing(*entries: tuple[str, dict[str, object], str]) -> dict[str, Any]:
-    """A snapshot response listing one artifact per `(digest, rendering, url)`."""
-    payload = _snapshot_payload()
-    payload["artifacts"] = [
-        {**payload["artifacts"][0], "artifact_digest": digest, "rendering": rendering, "url": url}
-        for digest, rendering, url in entries
-    ]
-    return payload
-
-
-async def _register_default(
-    *,
-    snapshot: dict[str, Any] | Callable[[], Awaitable[httpx2.Response]],
-    served: dict[str, bytes],
-    manifest: Manifest,
-    settings: Settings | None = None,
-) -> tuple[MaterialisationOutcome, list[str], list[str]]:
-    """`materialise_and_register` of a default mint whose snapshot read answers
-    `snapshot`, or what it returns, and whose link GETs answer `served` by path, with
-    the paths read."""
-    snapshot_paths: list[str] = []
-    fetched: list[str] = []
-
-    async def snapshot_handler(request: httpx2.Request) -> httpx2.Response:
-        snapshot_paths.append(request.url.path)
-        if callable(snapshot):
-            return await snapshot()
-        return httpx2.Response(200, json=snapshot)
-
-    def get_handler(request: httpx2.Request) -> httpx2.Response:
-        fetched.append(request.url.path)
-        return httpx2.Response(200, content=served[request.url.path])
-
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=_OPTIONS,
-            manifest=manifest,
-            settings=settings or _settings(),
-            writer="tester",
-            transport=httpx2.MockTransport(get_handler),
-        )
-    return outcome, snapshot_paths, fetched
-
-
-async def test_a_default_mint_registers_the_snapshots_canonical_frame() -> None:
-    """The rendering the mint lists carries a decoded column the canonical frame does
-    not, so registering it would hold a frame its pair does not name."""
-    canonical = _parquet_bytes()
-    rendered = _decoded_column_parquet()
-    manifest = _manifest(artifact_digest=digest_of(rendered))
-    snapshot = _snapshot_listing(
-        (digest_of(rendered), _OPTIONS, _RENDERED_LINK),
-        (digest_of(canonical), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK),
-    )
-    set_frame_store(InMemoryMaterialisationStore())
-
-    outcome, snapshot_paths, fetched = await _register_default(
-        snapshot=snapshot,
-        served={_RENDERED_LINK: rendered, _CANONICAL_LINK: canonical},
-        manifest=manifest,
-    )
-
-    assert outcome.status == "registered"
-    assert outcome.frame_ref == _FRAME_REF
-    assert snapshot_paths == [f"/api/datasets/{_SPEC_ID}/{_CONTENT_VERSION}"]
-    assert fetched == [_CANONICAL_LINK]
-    held = await get_frame_store().get(_FRAME_REF)
-    assert held is not None
-    assert mint_content_version(frame_sha256=frame_sha256(held[0])) == _CONTENT_VERSION
-    assert held[0] == frame_from_verified_parquet_bytes(canonical)
-    assert held[1].options == _OPTIONS
-
-
-async def test_a_snapshot_without_a_canonical_frame_refuses_without_fetching() -> None:
-    rendered = _parquet_bytes()
-    set_frame_store(InMemoryMaterialisationStore())
-
-    outcome, _snapshot_paths, fetched = await _register_default(
-        snapshot=_snapshot_listing((digest_of(rendered), _OPTIONS, _RENDERED_LINK)),
-        served={_RENDERED_LINK: rendered},
-        manifest=_manifest(artifact_digest=digest_of(rendered)),
-    )
-
-    assert outcome.status == "refused"
-    assert outcome.attempts == 0
-    assert outcome.refusal is not None
-    assert outcome.refusal.code == ToolErrorCode.UPSTREAM_ERROR
-    assert outcome.refusal.retry_mode == RetryMode.DO_NOT_RETRY
-    assert fetched == []
-    assert await get_frame_store().get(_FRAME_REF) is None
-
-
-async def _unavailable() -> httpx2.Response:
-    return httpx2.Response(503, json={"code": "service_unavailable", "retryable": True})
-
-
-async def _slower_than_the_budget() -> httpx2.Response:
-    await asyncio.sleep(1.0)
-    return httpx2.Response(200, json=_snapshot_payload())
-
-
-@pytest.mark.parametrize(
-    ("snapshot", "budget_s"),
-    [(_unavailable, 5.0), (_slower_than_the_budget, 0.05)],
-    ids=["snapshot-unavailable", "snapshot-past-the-budget"],
-)
-async def test_a_failed_snapshot_read_degrades_without_fetching(
-    snapshot: Callable[[], Awaitable[httpx2.Response]], budget_s: float
-) -> None:
-    canonical = _parquet_bytes()
-    set_frame_store(InMemoryMaterialisationStore())
-
-    outcome, snapshot_paths, fetched = await _register_default(
-        snapshot=snapshot,
-        served={_CANONICAL_LINK: canonical},
-        manifest=_manifest(),
-        settings=_settings(artifact_fetch_budget_s=budget_s),
-    )
-
-    assert outcome.status == "degraded"
-    assert outcome.degraded_reason == "fetch"
-    assert outcome.attempts == 0
-    assert snapshot_paths
-    assert fetched == []
-    assert await get_frame_store().get(_FRAME_REF) is None
-    record = await get_frame_store().get_mint_record(_FRAME_REF)
-    assert record is not None
-    assert record.stat_var_count is None
-
-
 async def test_a_canonical_frame_that_does_not_mint_its_content_version_refuses(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The bytes match the digest the snapshot lists, and their frame hashes to
-    another version than the pair names. The refusal names the pair, and a warning
-    records it with the token the frame re-mints."""
+    """The bytes match their digest, and their frame hashes to another version than the
+    pair names. The refusal names the pair, and a warning records it with the token the
+    frame re-mints."""
     other = _parquet_bytes(values=[2.5])
     set_frame_store(InMemoryMaterialisationStore())
 
-    outcome, _snapshot_paths, fetched = await _register_default(
-        snapshot=_snapshot_listing(
-            (digest_of(other), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK)
-        ),
-        served={_CANONICAL_LINK: other},
-        manifest=_manifest(),
-    )
+    outcome = await _register(other)
 
     assert content_version_of(other) != _CONTENT_VERSION
     assert outcome.status == "refused"
@@ -3012,7 +2026,6 @@ async def test_a_canonical_frame_that_does_not_mint_its_content_version_refuses(
     assert outcome.refusal is not None
     assert outcome.refusal.code == ToolErrorCode.UPSTREAM_ERROR
     assert outcome.refusal.retry_mode == RetryMode.DO_NOT_RETRY
-    assert fetched == [_CANONICAL_LINK]
     assert _SPEC_ID in outcome.refusal.message
     assert _CONTENT_VERSION in outcome.refusal.message
     assert [
@@ -3021,7 +2034,6 @@ async def test_a_canonical_frame_that_does_not_mint_its_content_version_refuses(
         if record.name == register.__name__ and record.levelname == "WARNING"
     ] == [(_SPEC_ID, _CONTENT_VERSION, content_version_of(other))]
     assert await get_frame_store().get(_FRAME_REF) is None
-    assert await get_frame_store().get_mint_record(_FRAME_REF) is None
 
 
 def _reordered_canonical_parquet(order: list[int]) -> bytes:
@@ -3049,77 +2061,52 @@ async def test_a_canonical_frame_whose_rows_no_frame_holds_refuses(order: list[i
     data = _reordered_canonical_parquet(order)
     set_frame_store(InMemoryMaterialisationStore())
 
-    outcome, _snapshot_paths, fetched = await _register_default(
-        snapshot=_snapshot_listing(
-            (digest_of(data), dict(CANONICAL_FRAME_RENDERING), _CANONICAL_LINK)
-        ),
-        served={_CANONICAL_LINK: data},
-        manifest=_manifest(),
-    )
+    outcome = await _register(data)
 
     assert outcome.status == "refused"
     assert outcome.attempts == 1
     assert outcome.refusal is not None
     assert outcome.refusal.code == ToolErrorCode.UPSTREAM_ERROR
     assert outcome.refusal.retry_mode == RetryMode.DO_NOT_RETRY
-    assert fetched == [_CANONICAL_LINK]
     assert await get_frame_store().get(_FRAME_REF) is None
-    assert await get_frame_store().get_mint_record(_FRAME_REF) is None
 
 
-def _decoded_column_parquet() -> bytes:
-    """`_parquet_bytes()`'s row in the rendering's frame layout, with the decoded
-    `stat_var_dac2aAidType` column apis adds to it."""
-    table = pq.read_table(io.BytesIO(_parquet_bytes())).replace_schema_metadata(None)
-    table = table.add_column(2, "stat_var_dac2aAidType", pa.array(["A01"], type=pa.string()))
-    buf = io.BytesIO()
-    pq.write_table(table, buf)
-    return buf.getvalue()
-
-
-async def test_a_groupby_mint_registers_its_rendering_under_the_pair_naming_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A sum is held apart from the version's canonical frame, read from the
-    rendering the mint lists and with no snapshot read."""
-    summed = _parquet_bytes(values=[9.0], stat_vars=[f"dcid:{_SPEC_ID}"])
-    fetched: list[tuple[str, str | None]] = []
-
-    async def fake_fetch(*, artifact_digest: str, link: str | None, **_: Any) -> bytes:
-        fetched.append((artifact_digest, link))
-        return summed
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
-    set_frame_store(InMemoryMaterialisationStore())
-
-    outcome = await materialise_and_register(
-        options=_SUM_SIBLING_RENDERING,
-        manifest=_manifest(renderings={digest_of(summed): _SUM_SIBLING_RENDERING}),
-        settings=_settings(),
+async def _verified(
+    data: bytes, *, options: Mapping[str, object], settings: Settings
+) -> tuple[MaterialisationOutcome, FrameRef]:
+    """`verify_parse_and_register` of `data` read for `options` into the installed store,
+    and the pair it registers under: the version's own pair for `_OPTIONS`, else the one
+    `frame_ref_for_options` gives the rendering `options` names."""
+    digest = digest_of(data)
+    manifest = _manifest(renderings={digest: dict(options)})
+    canonical = options == _OPTIONS
+    columns = options.get("columns")
+    ref = (
+        _FRAME_REF
+        if canonical
+        else frame_ref_for_options(
+            spec_id=_SPEC_ID,
+            content_version=_CONTENT_VERSION,
+            options=options,
+            enrichment_stamp=None,
+            artifact_digest=digest,
+        )
+    )
+    outcome = await verify_parse_and_register(
+        fetched=data,
+        artifact_digest=digest,
+        canonical=canonical,
+        ref=ref,
+        manifest=manifest,
+        options=options,
+        stamp=None,
+        settings=settings,
         writer="tester",
+        store=get_frame_store(),
+        kinds_asked=isinstance(columns, list) and requests_kinds(columns),
+        write_deadline=None,
     )
-
-    expected = frame_ref_for(
-        spec_id=_SPEC_ID,
-        content_version=_CONTENT_VERSION,
-        groupby=_SUM_GROUPBY,
-        artifact_digest=digest_of(summed),
-    )
-    assert outcome.status == "registered"
-    assert outcome.frame_ref == expected
-    assert expected != _FRAME_REF
-    assert fetched == [(digest_of(summed), None)]
-    held = await get_frame_store().get(expected)
-    assert held is not None
-    assert held[1].options == _SUM_SIBLING_RENDERING
-    assert await get_frame_store().get(_FRAME_REF) is None
-    assert await get_frame_store().get_mint_record(expected) == MintRecord(
-        frame=expected,
-        dataset=_FRAME_REF,
-        options=_SUM_SIBLING_RENDERING,
-        stat_var_count=1,
-        artifact_digest=digest_of(summed),
-    )
+    return outcome, ref
 
 
 def _flow_artifact(role: str, *, kinds: bool) -> bytes:
@@ -3148,36 +2135,24 @@ def _flow_artifact(role: str, *, kinds: bool) -> bytes:
     ids=["creditor-without-kinds", "creditor-with-kinds", "over-ceiling-without-kinds"],
 )
 async def test_a_kinds_request_needs_the_kinds_of_every_flow_party_role_within_the_ceiling(
-    monkeypatch: pytest.MonkeyPatch,
-    role: str,
-    kinds: bool,
-    max_frame_rows: int,
-    outcome: str,
+    role: str, kinds: bool, max_frame_rows: int, outcome: str
 ) -> None:
     """apis gives every flow-axis role column its kinds, so a frame naming its party side
     `creditor` needs `creditor_party_kind` as a CRS frame needs `financingProvider_party_kind`.
     A frame over the row ceiling refuses `over_ceiling` whatever its columns, since only a
     narrower scope gets past it."""
-    blob = _flow_artifact(role, kinds=kinds)
-
-    async def fake_fetch(**_: Any) -> bytes:
-        return blob
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
 
-    result = await materialise_and_register(
+    result, ref = await _verified(
+        _flow_artifact(role, kinds=kinds),
         options=_KIND_OPTIONS,
-        manifest=_manifest(renderings={digest_of(blob): _KIND_OPTIONS}),
         settings=_settings(max_frame_rows=max_frame_rows),
-        writer="tester",
     )
 
     if outcome == "registered":
         assert result.status == "registered"
-        assert result.frame_ref is not None
-        assert await store.get(result.frame_ref) is not None
+        assert await store.get(ref) is not None
         return
     assert result.status == "refused"
     assert result.refusal is not None
@@ -3222,39 +2197,19 @@ def _checking_gcs_store(client: _FakeGcsClient) -> GcsMaterialisationStore:
 
 
 async def _mint_into(
-    store: GcsMaterialisationStore,
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    options: dict[str, object],
-    check_on: bool = True,
+    store: GcsMaterialisationStore, *, options: dict[str, object], check_on: bool = True
 ) -> FrameRef:
-    """The reference `materialise_and_register` registers `_parquet_bytes`' frame under
+    """The reference `verify_parse_and_register` registers `_parquet_bytes`' frame under
     in `store`: the version's canonical frame for `_OPTIONS`, else the rendering
     `options` names, minted with the content-version check on or off."""
-    data = _parquet_bytes()
-    digest = digest_of(data)
-
-    async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
-        assert artifact_digest == digest
-        return data
-
-    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
-
-    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     set_frame_store(store)
-    async with _client(snapshot_handler) as upstream:
-        client_holder.set_client(upstream)
-        outcome = await materialise_and_register(
-            options=options,
-            manifest=_manifest(renderings={digest: options}),
-            settings=_settings(frame_store_verify_content_version=check_on),
-            writer="tester",
-        )
+    outcome, ref = await _verified(
+        _parquet_bytes(),
+        options=options,
+        settings=_settings(frame_store_verify_content_version=check_on),
+    )
     assert outcome.status == "registered"
-    assert outcome.frame_ref is not None
-    assert (outcome.frame_ref == _FRAME_REF) == (options == _OPTIONS)
-    return outcome.frame_ref
+    return ref
 
 
 def _tamper_value(client: _FakeGcsClient, ref: FrameRef) -> None:
@@ -3277,14 +2232,14 @@ def _tamper_value(client: _FakeGcsClient, ref: FrameRef) -> None:
 @pytest.mark.parametrize("options", [_OPTIONS, _TYPED_OPTIONS], ids=["canonical", "rendering"])
 @pytest.mark.parametrize("tampered", [False, True], ids=["intact", "tampered-row"])
 async def test_a_minted_frame_reads_back_through_the_content_version_check(
-    monkeypatch: pytest.MonkeyPatch, options: dict[str, object], tampered: bool
+    options: dict[str, object], tampered: bool
 ) -> None:
     """A rendering's pair hashes its options and its file's digest, so the check reads the
     frame's own content version from the trace the mint wrote, as it reads the canonical
     frame's from its pair."""
     client = _FakeGcsClient()
     store = _checking_gcs_store(client)
-    ref = await _mint_into(store, monkeypatch, options=options)
+    ref = await _mint_into(store, options=options)
     if tampered:
         _tamper_value(client, ref)
         with pytest.raises(FrameIntegrityError):
@@ -3294,12 +2249,12 @@ async def test_a_minted_frame_reads_back_through_the_content_version_check(
 
 
 async def test_a_rendering_minted_with_the_check_off_is_read_back_unchecked(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A mint with the check off records no rendered content version, so a reader with
     it on serves the rendering's rows unchecked and logs it."""
     store = _checking_gcs_store(_FakeGcsClient())
-    ref = await _mint_into(store, monkeypatch, options=_TYPED_OPTIONS, check_on=False)
+    ref = await _mint_into(store, options=_TYPED_OPTIONS, check_on=False)
 
     with caplog.at_level("WARNING", logger=gcs_store.logger.name):
         assert await store.get(ref) is not None

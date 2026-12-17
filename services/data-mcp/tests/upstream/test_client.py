@@ -9,7 +9,6 @@ from collections.abc import AsyncIterator, Iterator, Mapping
 
 import httpx2
 import pytest
-from common.apis.auth import TOKEN_HEADER
 from common.service.call_limit import CallDeadline
 from common.service.caller import (
     CALLER_HEADER,
@@ -38,7 +37,6 @@ from starlette.requests import Request
 from testkit.clock import FakeClock
 
 from ..support.upstream_client import (
-    ID_TOKEN,
     _client,
     _counting_handler,
     _problem_body,
@@ -389,48 +387,6 @@ async def test_auth_callable_adds_header_default_adds_none() -> None:
         await client.request("GET", "/api/search/query", route="/api/search/query")
 
     assert requests[0].headers["authorization"] == "Bearer test-token"
-
-
-@pytest.mark.parametrize(
-    ("link", "sent"),
-    [("/api/artifacts/a1", True), ("https://other/x", False), ("//other/x", False)],
-    ids=["root-relative", "absolute", "scheme-relative"],
-)
-async def test_stream_link_sends_the_token_to_the_dfo_apis_origin_alone(
-    link: str, sent: bool
-) -> None:
-    """A link off the dfo-apis origin is refused before a token is minted. On it,
-    the token wins over a caller's header of the same name."""
-    seen: list[httpx2.Request] = []
-    mints = 0
-
-    async def auth() -> Mapping[str, str]:
-        nonlocal mints
-        mints += 1
-        return {TOKEN_HEADER: ID_TOKEN}
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request)
-        return httpx2.Response(200)
-
-    async def fetch() -> None:
-        async with client.stream_link(
-            link,
-            timeout_s=1.0,
-            headers={TOKEN_HEADER: "Bearer caller"},
-            transport=httpx2.MockTransport(handler),
-        ):
-            pass
-
-    async with _client(handler, auth=auth) as client:
-        if sent:
-            await fetch()
-        else:
-            with pytest.raises(ValueError, match="not on the dfo-apis origin"):
-                await fetch()
-
-    assert [r.headers[TOKEN_HEADER] for r in seen] == ([ID_TOKEN] if sent else [])
-    assert mints == (1 if sent else 0)
 
 
 async def test_default_accept_header_requests_the_buffered_body() -> None:
@@ -1128,33 +1084,6 @@ async def test_a_dfo_apis_call_names_its_caller_beside_the_principal(
             await client.request("GET", "/api/datasets/spec_1", route="/api/datasets/{id}")
 
     assert [_identity(request) for request in requests] == [sent]
-
-
-@pytest.mark.parametrize(
-    ("caller", "principal", "sent"),
-    [(_ADDRESS, _PRINCIPAL, _EXTERNAL), (_CONVERSATION, _PRINCIPAL, _STUDIO), (_ADDRESS, None, {})],
-    ids=["mcp-client", "studio", "unset"],
-)
-async def test_stream_link_names_the_caller_to_dfo_apis_and_not_to_the_signed_url_host(
-    caller: str, principal: str | None, sent: dict[str, str]
-) -> None:
-    seen: list[httpx2.Request] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request)
-        if request.url.host == "storage.test":
-            return httpx2.Response(200)
-        return httpx2.Response(302, headers={"Location": "https://storage.test/signed"})
-
-    async with _client(handler, settings=_settings(dfo_caller_principal=principal)) as client:
-        with set_http_request(_inbound(caller)):
-            async with client.stream_link(
-                "/api/artifacts/a1", timeout_s=1.0, transport=httpx2.MockTransport(handler)
-            ):
-                pass
-
-    assert seen[-1].url.host == "storage.test"
-    assert [_identity(request) for request in seen] == [sent, {}]
 
 
 # `on_sent` over a real socket: httpx's own transport and httpcore, with no stub.

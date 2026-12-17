@@ -91,7 +91,7 @@ class Dataset:
     the stamp in its record, as data-mcp does for a flow root minted with kinds. With an
     `artifact_digest`, a mint other than the default rendering also names its columns and
     the digest in its pair and keeps the digest in its record, as data-mcp does for a
-    mint whose manifest lists the file it reads (`data_mcp.frames.register._ref_or_refusal`)."""
+    mint whose manifest lists the file it reads (`frame_ref_for_options`)."""
 
     def __init__(self, store: InMemoryMaterialisationStore) -> None:
         self.names_groupby = True

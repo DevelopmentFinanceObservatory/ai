@@ -615,7 +615,7 @@ class ToolRefusal:
 
     @classmethod
     def frame_integrity_failed(cls, *, spec_id: str, content_version: str, reason: str) -> Self:
-        # Raised by `data_mcp.frames.register.materialise_and_register`'s own cache check:
+        # Raised by `data_mcp.frames.register._check_store`:
         # the frame store already holds an object under this exact
         # `{spec_id, content_version}` pair, and reading it back failed an integrity
         # check. The store is content-addressed and insert-only (`GcsMaterialisationStore`'s

@@ -464,7 +464,7 @@ def _kinds_from_record(record: MintRecord) -> bool:
     """Whether a replay reads `record`'s root with party kinds. A replay reads it with
     the places' types its recorded columns name
     (`data_mcp.get_data.version_path.read_recorded_root`), so those columns decide, and a recorded stamp says yes: only a mint that asked for kinds
-    keeps one (`recorded_stamp`)."""
+    keeps one."""
     return record.enrichment_stamp is not None or requests_kinds(
         record.options.get("columns") or ()
     )

@@ -117,7 +117,7 @@ def citation_line(citation: CitationModel) -> str:
 
 
 # A `get_data` with the same arguments names the same frame_ref and reads the store
-# first (`materialise_and_register`), so it confirms the columns.
+# first (`data_mcp.frames.register.register_canonical`), so it confirms the columns.
 DEGRADED_FRAME_NOTE = (
     "Note: this call could not read the frame's rows, so its columns are unconfirmed. "
     "Call get_data again with the same arguments to confirm them."

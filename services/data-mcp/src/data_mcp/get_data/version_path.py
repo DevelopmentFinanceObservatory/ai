@@ -656,7 +656,6 @@ async def _register(
         load_bytes=load,
         verify=verify,
         trace=trace,
-        record=None,
         settings=settings,
         writer=writer,
         deadline=deadline,

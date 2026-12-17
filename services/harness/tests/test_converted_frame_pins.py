@@ -110,7 +110,7 @@ async def store() -> AsyncIterator[InMemoryMaterialisationStore]:
 
 async def _register(store: InMemoryMaterialisationStore, artifact: bytes) -> dict[str, str]:
     """Decode `artifact` through data-mcp's own reader and hold it the way
-    `materialise_and_register` does, under a frame reference its rows name."""
+    `register_canonical` does, under a frame reference its rows name."""
     frame = frame_from_parquet_bytes(artifact)
     token = hashlib.sha256(canonical_frame_bytes(frame)).hexdigest()[:32]
     ref = FrameRef(spec_id=f"spec_{token}", content_version=f"cv_{token}")

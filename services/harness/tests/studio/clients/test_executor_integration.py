@@ -113,7 +113,7 @@ from testkit.env import clean_env
 from ...support.replay_support import FakeApis, data_mcp_client
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import result_table
-from ...support.studio.canonical_versions import serve_canonical_frames, version_of
+from ...support.studio.canonical_versions import version_of
 from ...support.studio.stand_in_child import serve_children
 from ...support.studio.stored_versions import StoredVersions, stored_versions
 
@@ -353,11 +353,6 @@ async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _parquet_bytes()
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
-
     mint_response = _with_statistics_artifact(_mint_response())
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=SPEC_ID, frame_file=_parquet_bytes(), citation=("World Bank",))
@@ -717,11 +712,6 @@ async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_serv
     largest *share* of its own total, so a rank that read the raw values
     instead of the shares would put France last, not first."""
 
-    async def fake_fetch(*, subject_id: str, **_kwargs: Any) -> bytes:
-        values = HEALTH_VALUES if subject_id == HEALTH_SPEC else TOTAL_VALUES
-        return _donor_parquet_bytes(spec_id=subject_id, values=values)
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
     versions = stored_versions(monkeypatch)
     for spec_id, values in ((HEALTH_SPEC, HEALTH_VALUES), (TOTAL_SPEC, TOTAL_VALUES)):
         versions.add(
@@ -981,10 +971,6 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_service
     Kenya between the rank and the growth. A fixture with every entity in
     every period would hide that hole."""
 
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _rank_parquet_bytes()
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=RANK_SPEC, frame_file=_rank_parquet_bytes())
 
@@ -1183,10 +1169,6 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     holds the three highest donors at their measured amounts, and the three
     cut donors reach the digest and the trace as a `beyond_limit` exclusion."""
 
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _top_donor_parquet_bytes()
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=TOP_DONOR_SPEC, frame_file=_top_donor_parquet_bytes())
 
@@ -1377,10 +1359,6 @@ async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_rang
     `category_match` on `time_period`, and a per-year rank. The run keeps the top three donors in each of the two years and
     no other year, and one chart draws them on the run's own frame."""
 
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _apart_parquet_bytes()
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=APART_SPEC, frame_file=_apart_parquet_bytes())
     mint_response = _with_statistics_artifact(_apart_mint_response())
@@ -1618,10 +1596,6 @@ def run_rolling_plan(
     ) -> tuple[Accepted, dict[str, Any], Accepted, list[tuple[str, dict[str, Any]]]]:
         last_years = _rolling_last_years(reporting_2024=reporting_2024)
 
-        async def fake_fetch(**_kwargs: Any) -> bytes:
-            return _rolling_parquet_bytes(last_years)
-
-        serve_canonical_frames(monkeypatch, fake_fetch)
         versions = stored_versions(monkeypatch)
         versions.add(spec_id=ROLLING_SPEC, frame_file=_rolling_parquet_bytes(last_years))
         mint_response = _with_statistics_artifact(_rolling_mint_response(last_years))
@@ -1847,10 +1821,6 @@ async def studio(
     """
     last_years = _rolling_last_years(reporting_2024=2)
 
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _rolling_parquet_bytes(last_years)
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=ROLLING_SPEC, frame_file=_rolling_parquet_bytes(last_years))
     mint_response = _with_statistics_artifact(_rolling_mint_response(last_years))
@@ -2367,10 +2337,6 @@ async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
     keeps the places typed Country, and the top two are the two largest countries:
     Earth and the World Bank's high-income group, both larger, are left out."""
 
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _gdp_parquet_bytes()
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
     versions = _stored_gdp(monkeypatch)
 
     mint_response = _with_statistics_artifact(_gdp_mint_response())
@@ -2825,10 +2791,6 @@ async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_t
     prices, is refused (`cross_frame_unit_mismatch`), naming each unit with its
     basis. The runner's replies are recorded from dfo-apis' own runner."""
 
-    async def fake_fetch(*, subject_id: str, **_kwargs: Any) -> bytes:
-        return _converted_parquet_bytes(subject_id)
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
     versions = stored_versions(monkeypatch)
     for spec_id in (DAC2A_SPEC, right_spec):
         versions.add(spec_id=spec_id, frame_file=_converted_parquet_bytes(spec_id))
