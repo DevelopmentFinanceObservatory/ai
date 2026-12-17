@@ -211,14 +211,22 @@ async def test_a_write_racing_a_held_fence_waits_for_it_and_never_deadlocks(
     trigger waits on A's share lock while A's cursor write waits on B's row,
     and Postgres aborts one with deadlock_detected (40P01). Under the
     FOR NO KEY UPDATE fence B waits at the fence until A commits and then
-    raises CursorStale, since A moved the cursor."""
+    raises CursorStale, since A moved the cursor. The lock watch runs on its own
+    engine, for A and B take both of `pg_engine`'s two pooled connections."""
     conversation = await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     opened = await _open(store)
-    async with pg_engine.connect() as holder, pg_engine.connect() as watch:
+    watcher = create_async_engine(pg_engine.url)
+    async with (
+        contextlib.AsyncExitStack() as stack,
+        pg_engine.connect() as holder,
+        watcher.connect() as watch,
+    ):
+        stack.push_async_callback(watcher.dispose)
         await holder.execute(
             turn_store._FENCE, {"conversation": conversation, "segment_id": SEGMENT}
         )
+        holder_pid = await holder.scalar(text("SELECT pg_backend_pid()"))
         advancing = asyncio.create_task(
             store.advance(
                 opened,
@@ -232,9 +240,10 @@ async def test_a_write_racing_a_held_fence_waits_for_it_and_never_deadlocks(
         for _ in range(500):
             waiting = await watch.scalar(
                 text(
-                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                    "AND wait_event_type = 'Lock'"
-                )
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE CAST(:holder AS int) = ANY(pg_blocking_pids(pid))"
+                ),
+                {"holder": holder_pid},
             )
             if waiting:
                 break
