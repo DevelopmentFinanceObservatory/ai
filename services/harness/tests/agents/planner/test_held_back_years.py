@@ -59,6 +59,7 @@ from harness.studio.answers import turn_opening
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.wire.requests import TurnRequest
+from testkit import identity_v2
 
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_agent import held_part, held_window
@@ -101,10 +102,14 @@ _SEARCHED = {
     },
 }
 _SEARCHED_SPEC = spec_id_for(canonicalize(_SEARCHED))
+# A version 2 pin over 2023 to 2024 alone.
+_FIXED_V2 = identity_v2.edited("no-family", window={"kind": "range", "from": 2023, "to": 2024})
+_FIXED_V2_SPEC = "spec_" + "ef" * 16
 _IDENTITIES = (
     (_FIXED_SPEC, _FIXED),
     (_OPEN_SPEC, _OPEN),
     (_SEARCHED_SPEC, _SEARCHED),
+    (_FIXED_V2_SPEC, _FIXED_V2),
 )
 
 
@@ -247,6 +252,24 @@ def _growth(start: int, end: int) -> GrowthRequirement:
     return GrowthRequirement(
         id="growth", decision_ids=("measure",), input_id="aid", window_start=start, window_end=end
     )
+
+
+def test_a_version_2_pin_already_over_the_period_is_read_as_it_stands(
+    decision: Callable[..., Decision],
+) -> None:
+    """A version 2 pin whose window is the requirement's period needs no copy, so
+    the plan reads the pin itself and nothing is refused."""
+    state: dict[str, Any] = {}
+
+    result = _propose(
+        [_aid(Period(start=2023, end=2024), spec=_FIXED_V2_SPEC)],
+        [decision()],
+        held_back=[],
+        state=state,
+    )
+
+    assert result["outcome"] == Outcome.OK.value, result
+    assert WINDOWED_PINS_SLOT.read(state) == {}
 
 
 @pytest.mark.parametrize(
