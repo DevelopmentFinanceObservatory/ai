@@ -1079,7 +1079,11 @@ async def test_a_settled_requirement_is_not_rediscovered_on_a_later_round(
     assert _retrieved_spec_id(captured[0], requirement.id) == SPEC_OTHER
 
 
-@pytest.mark.parametrize(("entity", "compiles"), [("Kenya", True), ("Ghana", False)])
+@pytest.mark.parametrize(
+    ("entity", "node", "compiles"),
+    [("Kenya", "country/KEN", True), ("Ghana", "country/GHA", False)],
+    ids=["Kenya-True", "Ghana-False"],
+)
 async def test_a_reused_block_whose_entities_miss_the_requirement_is_refused_at_compile(
     draft: DraftFactory,
     requirement: RequirementFactory,
@@ -1089,6 +1093,7 @@ async def test_a_reused_block_whose_entities_miss_the_requirement_is_refused_at_
     context_holding: ContextHolding,
     search_calls: list[dict[str, Any]],
     entity: str,
+    node: str,
     compiles: bool,
 ) -> None:
     """Reuse checks no entity: compiling refuses a shown block resolving
@@ -1105,7 +1110,7 @@ async def test_a_reused_block_whose_entities_miss_the_requirement_is_refused_at_
         SPEC_KENYA,
         f"debt service paid by {entity}",
         years=(2015, 2024),
-        places=[(entity, "country/X")],
+        places=[(entity, node)],
     )
     PIN_SOURCES_SLOT.write(
         context.state,
