@@ -1055,8 +1055,8 @@
          "declined": {
           "$ref": "#/components/examples/AnswerDeclined"
          },
-         "candidates_for_a_name": {
-          "$ref": "#/components/examples/AnswerCandidatesForAName"
+         "candidates": {
+          "$ref": "#/components/examples/AnswerCandidates"
          }
         }
        },
@@ -1395,7 +1395,7 @@
     "summary": "Route 7. Choices for one role or facet, with coverage",
     "x-route": 7,
     "x-cache-class": "short",
-    "x-cache-class-exception": "no-store when built from a cut read",
+    "x-cache-class-exception": "no-store on a page with partial true",
     "x-caller": "any",
     "x-metered": "read-heavy, for reads that reach the origin",
     "x-reads-headers": [
@@ -3694,375 +3694,103 @@
   },
   "examples": {
    "AnswerDefiniteWithAlternatives": {
-    "summary": "One definite part with every relation of alternative, a source the words excluded, a publisher code and the warnings that name members.",
+    "summary": "One definite part with its related datasets and the other sources that publish it, each with the edit that picks it.",
     "value": {
      "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "Aid from Germany to East Africa in 2022, not from OECD CRS.",
+     "question": "population of Kenya",
+     "as_of": "2026-06-23",
      "status": "definite",
-     "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
-     "as_of": "2026-12-14",
+     "sentence": "Kenya's total population, 1960 to 2024. World Development Indicators.",
      "parts": [
       {
        "index": 0,
        "status": "definite",
-       "question": "Aid from Germany to East Africa in 2022, not from OECD CRS.",
+       "question": "population",
        "dataset": {
-        "id": "spec_8e410000000000000000000000000000",
-        "href": "/v2/datasets/spec_8e410000000000000000000000000000"
+        "id": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+        "href": "/v2/datasets/spec_1a4ff5b922b87155baeb863c67ab35a5"
        },
-       "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
+       "sentence": "Kenya's total population, 1960 to 2024. World Development Indicators.",
        "tokens": [
         {
-         "kind": "text",
-         "text": "Aid from ",
+         "kind": "place",
+         "text": "Kenya",
+         "origin": "asked",
+         "about": "where:",
          "segment": "heading"
         },
         {
-         "kind": "provider",
-         "text": "Germany",
-         "node": "country/DEU",
+         "kind": "text",
+         "text": "'s ",
+         "segment": "heading"
+        },
+        {
+         "kind": "measure",
+         "text": "total population",
+         "node": "count",
          "origin": "asked",
          "segment": "heading"
         },
         {
          "kind": "text",
-         "text": " to ",
-         "segment": "heading"
-        },
-        {
-         "kind": "recipient",
-         "text": "East Africa",
-         "node": "group/EastAfrica",
-         "origin": "asked",
-         "segment": "heading"
-        },
-        {
-         "kind": "text",
-         "text": " in ",
+         "text": ", ",
          "segment": "heading"
         },
         {
          "kind": "period",
-         "text": "2022",
+         "text": "1960 to 2024",
          "origin": "asked",
          "about": "when:",
          "segment": "heading"
         },
         {
          "kind": "text",
-         "text": ", in ",
-         "segment": "heading"
-        },
-        {
-         "kind": "unit",
-         "text": "current US dollars",
-         "node": "CurrencyUSD",
-         "origin": "assumed",
+         "text": ".",
          "segment": "heading"
         },
         {
          "kind": "text",
-         "text": ", from ",
-         "segment": "heading"
+         "text": " ",
+         "segment": "byline"
         },
         {
          "kind": "source",
-         "text": "OECD DAC2a",
-         "node": "dc/s/OECD_DAC2a",
-         "origin": "provider_reported",
-         "segment": "heading"
+         "text": "World Development Indicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "origin": "asked",
+         "segment": "byline"
         },
         {
          "kind": "text",
          "text": ".",
-         "segment": "heading"
+         "segment": "byline"
         }
        ],
        "names": [
         {
-         "kind": "provider",
-         "node": "country/DEU",
-         "label": "Germany",
-         "role": "asked"
+         "kind": "place",
+         "label": "Kenya",
+         "role": "asked",
+         "about": "where:"
         },
         {
-         "kind": "recipient",
-         "node": "group/EastAfrica",
-         "label": "East Africa",
+         "kind": "measure",
+         "node": "count",
+         "label": "total population",
          "role": "asked"
         },
         {
          "kind": "period",
-         "label": "2022",
+         "label": "1960 to 2024",
          "role": "asked",
          "about": "when:"
         },
         {
-         "kind": "unit",
-         "node": "CurrencyUSD",
-         "label": "current US dollars",
-         "role": "assumed"
-        },
-        {
          "kind": "source",
-         "node": "dc/s/OECD_DAC2a",
-         "label": "OECD DAC2a",
-         "role": "provider_reported"
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "label": "World Development Indicators",
+         "role": "served"
         },
-        {
-         "kind": "source",
-         "node": "dc/s/OECD_CRS",
-         "label": "OECD CRS",
-         "role": "excluded"
-        },
-        {
-         "kind": "code",
-         "text": "1A",
-         "exact": true
-        }
-       ],
-       "assumptions": [
-        {
-         "code": "expanded_to_children",
-         "about": "place",
-         "value": [
-          {
-           "id": "country/KEN",
-           "label": "Kenya"
-          },
-          {
-           "id": "country/TZA",
-           "label": "Tanzania"
-          }
-         ],
-         "detail": "East Africa is read as its member countries.",
-         "edit": {
-          "base": "spec_8e410000000000000000000000000000",
-          "clear": [
-           "roles.recipient"
-          ]
-         }
-        }
-       ],
-       "coverage": {
-        "places": 2,
-        "from": 2022,
-        "to": 2022,
-        "series": 2,
-        "rows": 2,
-        "rows_exact": true
-       },
-       "licence": {
-        "label": "OECD terms and conditions",
-        "url": "https://www.oecd.org/en/about/terms-conditions.html"
-       },
-       "open_axes": [
-        {
-         "axis": "flow_type",
-         "values": [
-          {
-           "value": "grants",
-           "count": 12
-          },
-          {
-           "value": "loans",
-           "count": 4
-          }
-         ],
-         "distinct": 2,
-         "unstated": 1
-        }
-       ],
-       "alternatives": [
-        {
-         "relation": "measure",
-         "label": "Commitments",
-         "axis": "measure",
-         "about": "Official development assistance committed in the year.",
-         "dataset": {
-          "id": "spec_7a100000000000000000000000000000",
-          "href": "/v2/datasets/spec_7a100000000000000000000000000000"
-         },
-         "rows": 38,
-         "rows_exact": true
-        },
-        {
-         "relation": "related",
-         "label": "Grant equivalent of ODA",
-         "reason": "ODA measures",
-         "dataset": {
-          "id": "spec_19d40000000000000000000000000000",
-          "href": "/v2/datasets/spec_19d40000000000000000000000000000"
-         }
-        },
-        {
-         "relation": "scope",
-         "axis": "unit",
-         "label": "Current US dollars",
-         "active": true,
-         "available": true
-        },
-        {
-         "relation": "scope",
-         "axis": "unit",
-         "label": "Constant 2022 US dollars",
-         "active": false,
-         "available": true,
-         "edit": {
-          "base": "spec_8e410000000000000000000000000000",
-          "set": {
-           "unit": {
-            "currency": "USD",
-            "prices": "constant",
-            "base_year": 2022
-           }
-          }
-         }
-        },
-        {
-         "relation": "scope",
-         "axis": "source",
-         "label": "OECD DAC2a",
-         "node": "dc/s/OECD_DAC2a",
-         "active": true,
-         "available": true
-        },
-        {
-         "relation": "scope",
-         "axis": "source",
-         "label": "OECD CRS",
-         "node": "dc/s/OECD_CRS",
-         "active": false,
-         "available": false,
-         "reason": "excluded_by_question"
-        }
-       ],
-       "alternatives_truncated": false,
-       "warnings": [
-        {
-         "code": "members_left_out",
-         "severity": "warn",
-         "detail": "Burundi is in the group and has no figure in this source.",
-         "params": {
-          "members": [
-           {
-            "id": "country/BDI",
-            "label": "Burundi"
-           }
-          ]
-         }
-        },
-        {
-         "code": "group_total_differs",
-         "severity": "info",
-         "detail": "The two countries sum to less than the published total of East Africa.",
-         "params": {
-          "members": [
-           {
-            "id": "country/KEN",
-            "label": "Kenya"
-           },
-           {
-            "id": "country/TZA",
-            "label": "Tanzania"
-           }
-          ]
-         }
-        },
-        {
-         "code": "unit_per_series",
-         "severity": "info",
-         "detail": "Each series is in its own unit.",
-         "params": {
-          "members": [
-           {
-            "id": "country/KEN",
-            "label": "Kenya"
-           }
-          ]
-         }
-        },
-        {
-         "code": "sums_components",
-         "severity": "info",
-         "detail": "The series sums grants and loans.",
-         "params": {
-          "members": [
-           {
-            "id": "flow/grants",
-            "label": "Grants"
-           },
-           {
-            "id": "flow/loans",
-            "label": "Loans"
-           }
-          ]
-         }
-        },
-        {
-         "code": "splices_components",
-         "severity": "info",
-         "detail": "The series joins the old and new reporting directives in 2018.",
-         "params": {
-          "members": [
-           {
-            "id": "series/DAC2a_old",
-            "label": "DAC2a to 2017"
-           },
-           {
-            "id": "series/DAC2a_new",
-            "label": "DAC2a from 2018"
-           }
-          ]
-         }
-        }
-       ]
-      }
-     ]
-    }
-   },
-   "AnswerMixed": {
-    "summary": "A two-part question with one definite part and one no_data part. The no_data refusal states the readings DFO elected.",
-    "value": {
-     "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "Aid from Germany to Kenya in 2022, and agricultural land in Kenya.",
-     "status": "mixed",
-     "parts": [
-      {
-       "index": 0,
-       "status": "definite",
-       "question": "Aid from Germany to Kenya in 2022",
-       "dataset": {
-        "id": "spec_8e410000000000000000000000000000",
-        "href": "/v2/datasets/spec_8e410000000000000000000000000000"
-       },
-       "sentence": "Aid from Germany to Kenya in 2022, in current US dollars, from OECD DAC2a."
-      },
-      {
-       "index": 1,
-       "status": "no_data",
-       "question": "Agricultural land in Kenya",
-       "sentence": "Agricultural land of Kenya, 2022, from the World Bank.",
-       "tokens": [
-        {
-         "kind": "text",
-         "text": "Agricultural land of ",
-         "segment": "heading"
-        },
-        {
-         "kind": "place",
-         "text": "Kenya",
-         "node": "country/KEN",
-         "origin": "asked",
-         "segment": "heading"
-        },
-        {
-         "kind": "text",
-         "text": ", 2022, from the World Bank.",
-         "segment": "heading"
-        }
-       ],
-       "names": [
         {
          "kind": "place",
          "node": "country/KEN",
@@ -4070,34 +3798,322 @@
          "role": "asked"
         }
        ],
+       "coverage": {
+        "kind": "exact",
+        "from": 1960,
+        "to": 2024,
+        "series": 1,
+        "rows": 65,
+        "rows_exact": true,
+        "gaps_known": false
+       },
+       "members": {
+        "count": 5,
+        "exact": false,
+        "served": 1,
+        "digest": "91d0fcd9c112872a49bcbf8318d0ec6822b1a0ec8238257c09186c45993bf451"
+       },
        "alternatives": [
         {
-         "relation": "nearest",
-         "label": "Agricultural land of Tanzania",
-         "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
-         "axis": "place",
+         "relation": "related",
+         "label": "Rate of Population Growth",
+         "reason": "dc/g/Demographics",
          "dataset": {
-          "id": "spec_5c020000000000000000000000000000",
-          "href": "/v2/datasets/spec_5c020000000000000000000000000000"
+          "id": "spec_2d1bac8d3baa6e0895cb897828979ead",
+          "href": "/v2/datasets/spec_2d1bac8d3baa6e0895cb897828979ead"
+         }
+        },
+        {
+         "relation": "related",
+         "label": "Life Expectancy",
+         "reason": "dc/g/Demographics",
+         "dataset": {
+          "id": "spec_c0cb13e50738ef10fe1ac63eeb8e3538",
+          "href": "/v2/datasets/spec_c0cb13e50738ef10fe1ac63eeb8e3538"
+         }
+        },
+        {
+         "relation": "related",
+         "label": "Population Density",
+         "reason": "dc/g/Demographics",
+         "dataset": {
+          "id": "spec_79aa6a101aa98aa979680cd69d69b91d",
+          "href": "/v2/datasets/spec_79aa6a101aa98aa979680cd69d69b91d"
+         }
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "WorldDevelopmentIndicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "active": true,
+         "available": true
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "WikidataPopulation",
+         "node": "dc/base/WikidataPopulation",
+         "active": false,
+         "available": true,
+         "edit": {
+          "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+          "set": {
+           "facets": {
+            "provenance": "dc/base/WikidataPopulation"
+           }
+          }
+         }
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "Subnational_Demographics_Stats",
+         "node": "dc/base/Subnational_Demographics_Stats",
+         "active": false,
+         "available": true,
+         "edit": {
+          "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+          "set": {
+           "facets": {
+            "provenance": "dc/base/Subnational_Demographics_Stats"
+           }
+          }
+         }
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "Kenya_Census",
+         "node": "dc/base/Kenya_Census",
+         "active": false,
+         "available": true,
+         "edit": {
+          "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+          "set": {
+           "facets": {
+            "provenance": "dc/base/Kenya_Census"
+           }
+          }
          }
         }
        ],
-       "alternatives_truncated": false,
-       "refusal": {
-        "code": "no_member_has_data_at_place",
-        "action": "fix",
-        "detail": "DFO elected 3 readings and none has data at Kenya.",
-        "params": {
-         "elected_count": 3
+       "alternatives_truncated": false
+      }
+     ]
+    }
+   },
+   "AnswerMixed": {
+    "summary": "A two-part question with one definite part and one no_data part, whose refusal says the words named no variable DFO holds.",
+    "value": {
+     "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
+     "question": "GDP of Kenya and the ten largest donors of aid to Kenya",
+     "as_of": "2026-06-23",
+     "status": "mixed",
+     "sentence": "Answered 1 of 2 parts. Kenya's GDP, 1960 to 2024. Current US dollars · World Development Indicators. No match for aid. Try a different wording or a related indicator. You asked for a ranking. Search does not compute rankings.",
+     "parts": [
+      {
+       "index": 0,
+       "status": "definite",
+       "question": "GDP",
+       "dataset": {
+        "id": "spec_9e86c1b9802d6ef99104d96a9af7941f",
+        "href": "/v2/datasets/spec_9e86c1b9802d6ef99104d96a9af7941f"
+       },
+       "sentence": "Kenya's GDP, 1960 to 2024. Current US dollars · World Development Indicators.",
+       "tokens": [
+        {
+         "kind": "place",
+         "text": "Kenya",
+         "origin": "asked",
+         "about": "where:",
+         "segment": "heading"
         },
-        "next": [
-         {
-          "tool": "describe",
-          "method": "GET",
-          "href": "/v2/datasets/spec_5c020000000000000000000000000000"
+        {
+         "kind": "text",
+         "text": "'s ",
+         "segment": "heading"
+        },
+        {
+         "kind": "measure",
+         "text": "GDP",
+         "node": "amount",
+         "origin": "asked",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ", ",
+         "segment": "heading"
+        },
+        {
+         "kind": "period",
+         "text": "1960 to 2024",
+         "origin": "asked",
+         "about": "when:",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ".",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " ",
+         "segment": "byline"
+        },
+        {
+         "kind": "unit",
+         "text": "Current US dollars",
+         "node": "USDollar",
+         "origin": "asked",
+         "about": "unit:",
+         "segment": "byline"
+        },
+        {
+         "kind": "text",
+         "text": " · ",
+         "segment": "byline"
+        },
+        {
+         "kind": "source",
+         "text": "World Development Indicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "origin": "asked",
+         "segment": "byline"
+        },
+        {
+         "kind": "text",
+         "text": ".",
+         "segment": "byline"
+        }
+       ],
+       "names": [
+        {
+         "kind": "place",
+         "label": "Kenya",
+         "role": "asked",
+         "about": "where:"
+        },
+        {
+         "kind": "measure",
+         "node": "amount",
+         "label": "GDP",
+         "role": "asked"
+        },
+        {
+         "kind": "period",
+         "label": "1960 to 2024",
+         "role": "asked",
+         "about": "when:"
+        },
+        {
+         "kind": "unit",
+         "node": "USDollar",
+         "label": "Current US dollars",
+         "role": "asked",
+         "about": "unit:"
+        },
+        {
+         "kind": "source",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "label": "World Development Indicators",
+         "role": "served"
+        },
+        {
+         "kind": "place",
+         "node": "country/KEN",
+         "label": "Kenya",
+         "role": "asked"
+        }
+       ],
+       "coverage": {
+        "kind": "exact",
+        "from": 1960,
+        "to": 2024,
+        "series": 1,
+        "rows": 65,
+        "rows_exact": true,
+        "gaps_known": false
+       },
+       "members": {
+        "count": 1,
+        "exact": false,
+        "served": 1,
+        "digest": "25dd33af1dfd92b9b177296a1437f7ac58a8b41efe829b98c8ed1a5448f72c70"
+       },
+       "alternatives": [
+        {
+         "relation": "related",
+         "label": "Gross domestic product growth rate",
+         "reason": "dc/g/EconomicActivity_ActivitySource-GrossDomesticProduction",
+         "dataset": {
+          "id": "spec_bc309269ec0011e5227b6cc86b0125be",
+          "href": "/v2/datasets/spec_bc309269ec0011e5227b6cc86b0125be"
          }
-        ]
-       }
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "WorldDevelopmentIndicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "active": true,
+         "available": true
+        }
+       ],
+       "alternatives_truncated": false
+      },
+      {
+       "index": 1,
+       "status": "no_data",
+       "question": "aid",
+       "sentence": "Could not match \"aid\" to a supported indicator. Try a different wording or a related indicator. You asked for a ranking. Search does not compute rankings.",
+       "tokens": [
+        {
+         "kind": "text",
+         "text": "Could not match \"aid\" to a supported indicator. Try a different wording or a related indicator.",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " You asked for a ranking. Search does not compute rankings.",
+         "segment": "departure"
+        }
+       ],
+       "names": [
+        {
+         "kind": "recipient",
+         "label": "Kenya",
+         "role": "asked"
+        }
+       ],
+       "steps": [
+        {
+         "verb": "rank",
+         "phrase": "ten largest",
+         "over": "origin"
+        }
+       ],
+       "departures": [
+        {
+         "code": "operation_not_applied",
+         "asked": "ten largest",
+         "detail": "You asked for a ranking. Search does not compute rankings."
+        }
+       ],
+       "refusal": {
+        "code": "variable_not_resolved",
+        "action": "fix",
+        "detail": "Could not match \"aid\" to a supported indicator. Try a different wording or a related indicator. No other dataset serves this."
+       },
+       "warnings": [
+        {
+         "code": "skills_not_matchable",
+         "severity": "warn",
+         "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+        }
+       ]
       }
      ]
     }
@@ -4106,13 +4122,14 @@
     "summary": "A question that asks for analysis. The answer has a refusal and no parts.",
     "value": {
      "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "Is aid to Kenya working?",
+     "question": "Should Germany give more aid to Kenya?",
+     "as_of": "2026-06-23",
      "status": "declined",
      "parts": [],
      "refusal": {
       "code": "requires_analysis",
       "action": "fix",
-      "detail": "Whether aid works is a question for analysis.",
+      "detail": "The question asks for an argument and names no data to show.",
       "next": [
        {
         "tool": "run_steps",
@@ -4123,36 +4140,81 @@
      }
     }
    },
-   "AnswerCandidatesForAName": {
-    "summary": "An ambiguous name. Every candidate is one reading with its own dataset and its own sentence.",
+   "AnswerCandidates": {
+    "summary": "A question with two readings. Every candidate is one reading with its own dataset and its own sentence.",
     "value": {
      "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "GDP of Congo, 2022.",
+     "question": "GDP of Ethiopia",
+     "as_of": "2026-06-23",
      "status": "candidates",
+     "sentence": "2 readings. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product per capita. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product.",
      "parts": [
       {
        "index": 0,
        "status": "candidates",
-       "question": "GDP of Congo, 2022.",
+       "question": "GDP",
+       "sentence": "2 readings. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product per capita. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product.",
+       "tokens": [
+        {
+         "kind": "text",
+         "text": "2 readings. Ethiopia's GDP.",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " 1960 to 2024 · Nominal gross domestic product per capita.",
+         "segment": "byline"
+        },
+        {
+         "kind": "text",
+         "text": " Ethiopia's GDP.",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " 1960 to 2024 · Nominal gross domestic product.",
+         "segment": "byline"
+        }
+       ],
        "candidates": [
         {
          "dataset": {
-          "id": "spec_a1b20000000000000000000000000000",
-          "href": "/v2/datasets/spec_a1b20000000000000000000000000000"
+          "id": "spec_6dc70caee61e09a224088d2a4d680a84",
+          "href": "/v2/datasets/spec_6dc70caee61e09a224088d2a4d680a84"
          },
-         "sentence": "GDP of the Republic of the Congo, 2022, in current US dollars, from the World Bank.",
-         "reason": "Congo read as the Republic of the Congo."
+         "sentence": "Ethiopia's GDP, 1960 to 2024 (spec_6dc70caee61e09a224088d2a4d680a84).",
+         "warnings": [
+          {
+           "code": "loose_match",
+           "severity": "info",
+           "params": {
+            "label": "Nominal gross domestic product per capita"
+           }
+          }
+         ]
         },
         {
          "dataset": {
-          "id": "spec_c3d40000000000000000000000000000",
-          "href": "/v2/datasets/spec_c3d40000000000000000000000000000"
+          "id": "spec_dabfc41406c55dd78b03d1e7666e0d97",
+          "href": "/v2/datasets/spec_dabfc41406c55dd78b03d1e7666e0d97"
          },
-         "sentence": "GDP of the Democratic Republic of the Congo, 2022, in current US dollars, from the World Bank.",
-         "reason": "Congo read as the Democratic Republic of the Congo."
+         "sentence": "Ethiopia's GDP, 1960 to 2024 (spec_dabfc41406c55dd78b03d1e7666e0d97).",
+         "reason": "structural"
         }
        ],
-       "candidates_total": 2
+       "candidates_total": 2,
+       "warnings": [
+        {
+         "code": "retrieval_score_weak",
+         "severity": "info",
+         "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
+        },
+        {
+         "code": "observations_omitted",
+         "severity": "warn",
+         "detail": "Observations were not fetched for this candidates part; resubmit a chosen candidate with include_observations to retrieve them."
+        }
+       ]
       }
      ]
     }
@@ -10071,7 +10133,8 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-     "items"
+     "items",
+     "partial"
     ],
     "properties": {
      "items": {
@@ -10079,6 +10142,10 @@
       "items": {
        "$ref": "#/components/schemas/OptionItem"
       }
+     },
+     "partial": {
+      "type": "boolean",
+      "description": "true when a read behind the listing was cut, on every page of that listing, or when the edit check of an item on this page went unanswered. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
      },
      "next_page_token": {
       "type": "string"

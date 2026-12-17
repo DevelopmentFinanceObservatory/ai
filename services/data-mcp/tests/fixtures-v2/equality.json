@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "c6b72b92a98714c294b0967750dc73a14a50ad849e5bcc26dc78b674d6618f93",
+  "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
   "consumer": "ai",
-  "contract_sha256": "c7b033f83b5885f67019d1c7a499f0c2d00df2c44e49ebc0d1fd3f6c4f376667",
+  "contract_sha256": "d1d859b918fbe209f3b1b90a6e9131bae1f6ced11a6b33426237eb4f082ae8d5",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
