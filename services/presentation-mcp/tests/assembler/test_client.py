@@ -2772,15 +2772,16 @@ async def test_the_pair_a_bare_create_draws_gets_a_mint_record_of_the_default_re
     assert await _bare_record_written(materialisation_store, lookup, create) is written
 
 
-# An unread version read refuses the lost pair's own read before the newest one.
-@pytest.mark.parametrize(("lookup", "written"), _BARE_LOOKUPS[:2])
+@pytest.mark.parametrize(("lookup", "written"), _BARE_LOOKUPS)
 async def test_the_pair_a_lost_spec_frame_is_read_at_gets_a_mint_record_of_the_default_rendering(
     materialisation_store: InMemoryMaterialisationStore,
     lookup: Callable[[httpx2.Request], httpx2.Response] | None,
     written: bool,
 ) -> None:
     """With `rebuild_lost_frames`, a lost `spec_` pair read at its Spec's newest version
-    records that version's pair as a bare read does."""
+    records that version's pair as a bare read does. The lost pair's own stored record
+    decides its read with no dfo-apis call, so only the newest pair's version read
+    decides whether it gets a record: a `/v2` pair never does."""
     await materialisation_store.put_mint_record(
         MintRecord(frame=_DERIVED_REF, dataset=_DERIVED_REF, options={})
     )
