@@ -9,15 +9,16 @@ from collections.abc import Callable
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
+from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.records.record_lookup import (
     FrameNotNamed,
     NameUnread,
     reset_record_lookup,
     set_record_lookup,
 )
-from common.materialisation.rendering import record_bare_read
+from common.materialisation.rendering import write_mint_record
 from common.materialisation.stores.holder import (
     StoreUnread,
     aclose_store,
@@ -289,6 +290,35 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
     assert (read, asked) == (expected, paths)
 
 
+_RENDERED_CV = "cv_" + "4" * 32
+_DATASET = FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)
+# One record of each kind a caller writes, each over the dataset pair `_DATASET`: a bare
+# read's default rendering (`rendering.record_bare_read`), a Spec root a runner recipe
+# read (analysis-mcp `record_spec_reads`), and a lost record a refresh moved
+# (presentation-mcp `_record_moved_pair`), which keeps no stamp, digest or count.
+_CALLER_RECORDS = {
+    "bare-read": MintRecord(frame=_DATASET, dataset=_DATASET, options=dict(DEFAULT_MINT_OPTIONS)),
+    "spec-read": MintRecord(
+        frame=FrameRef(spec_id=_SPEC, content_version=_RENDERED_CV),
+        dataset=_DATASET,
+        options={**DEFAULT_MINT_OPTIONS, "columns": ["party_kind"]},
+        stat_var_count=3,
+    ),
+    "moved-pair": MintRecord(
+        frame=frame_ref_for(
+            spec_id=_SPEC,
+            content_version=_FRAME_CV,
+            columns=(),
+            groupby={"by": ["time_period"], "op": "sum"},
+            without_party_totals=True,
+        ),
+        dataset=_DATASET,
+        options={"groupby": {"by": ["time_period"], "op": "sum"}, "without_party_totals": True},
+    ),
+}
+
+
+@pytest.mark.parametrize("caller", list(_CALLER_RECORDS))
 @pytest.mark.parametrize(
     ("version", "written"),
     [
@@ -299,25 +329,33 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
         pytest.param(_v2_problem(503, "service_unavailable", "retry"), False, id="unread"),
     ],
 )
-async def test_a_bare_read_records_no_pair_that_may_be_a_v2_version(
-    version: httpx2.Response, written: bool
+async def test_a_mint_record_is_written_only_over_a_dataset_pair_that_is_no_v2_version(
+    caller: str, version: httpx2.Response, written: bool
 ) -> None:
-    """`record_bare_read` writes a record only for a pair dfo-apis says is no `/v2`
-    version, which keeps every stored record a v1 pair's (`frame_mint_record`)."""
+    """`write_mint_record` writes a record only when dfo-apis says its dataset pair is no
+    `/v2` version, for every caller's record, which keeps every stored record a v1
+    pair's (`frame_mint_record`). The dataset pair decides, never the frame's."""
+    record = _CALLER_RECORDS[caller]
+    asked: list[str] = []
+
+    def route(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        if request.url.path == _V2_VERSION:
+            return version
+        return _v2_problem(404, "not_found", "stop")
+
     store = InMemoryMaterialisationStore()
     set_store(store)
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test",
-            transport=httpx2.MockTransport(lambda _: version),
-            max_attempts=1,
+            base_url="http://apis.test", transport=httpx2.MockTransport(route), max_attempts=1
         )
     )
     try:
-        await record_bare_read(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
+        took = await write_mint_record(record, logger=logging.getLogger(__name__))
     finally:
         await reset_record_lookup()
         set_store(None)
 
-    record = await store.get_mint_record(FrameRef(spec_id=_SPEC, content_version=_FRAME_CV))
-    assert (record is not None) is written
+    stored = await store.get_mint_record(record.frame)
+    assert (took, stored, asked) == (written, record if written else None, [_V2_VERSION])

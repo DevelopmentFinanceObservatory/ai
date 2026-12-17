@@ -89,10 +89,10 @@ async def frame_mint_record(
     """The mint record of the frame `{spec_id, content_version}`, or what says it has
     none.
 
-    Every stored mint record names a v1 pair: no shipped code wrote one for a `/v2`
-    frame, and every writer now refuses a `/v2` version (`rendering.record_bare_read`
-    asks `version_of`; `get_data`'s version path writes none), so a stored record
-    decides first, whether or not the store holds the frame, with no dfo-apis call.
+    Every stored mint record names a v1 dataset pair: no shipped code wrote one for a
+    `/v2` frame, and every record is written through `rendering.write_mint_record`,
+    which asks `version_of` of the record's dataset pair and writes none for a `/v2`
+    version or a pair it cannot read, so a stored record decides first, whether or not the store holds the frame, with no dfo-apis call.
     Without one, `version_of` tells a `/v2` version's pair, which no version 1 route
     reads, before dfo-apis' renderings route is asked:
 

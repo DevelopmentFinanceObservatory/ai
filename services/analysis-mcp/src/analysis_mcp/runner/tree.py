@@ -350,9 +350,10 @@ async def record_spec_reads(
 ) -> dict[str, tuple[FrameRef, ...]]:
     """The frames the runner read for the Spec roots of the request `tree` to compute
     `result`, each put in the store as its mint record, by the id sent. A frame whose
-    manifest or record cannot be read, or whose record cannot be stored, is left out,
-    so the caller is named no pair a later call cannot read again. The writes run
-    together under one bound (`write_mint_record`), since the answer already exists."""
+    manifest or record cannot be read, or whose record is not stored, is left out, so
+    the caller is named no pair a later call cannot read again. A record of a `/v2`
+    version's frame is never stored (`write_mint_record`). The writes run together,
+    each under `write_mint_record`'s bounds, since the answer already exists."""
     try:
         manifest = await read_derived_manifest(result)
     except DerivedUnread as exc:

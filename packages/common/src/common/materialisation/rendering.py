@@ -3,23 +3,23 @@
 A frame recovered at its Spec's newest version, or exported from the dataset version
 its record names, must hold the rows the caller's frame holds. Those rows depend on
 the frame's rendering: a `groupby` sums them and `without_party_totals` cuts them.
-`get_data` records the rendering of every frame it reads, default arguments included
-(`data_mcp.frames.register.materialise_and_register`), and dfo-apis names the
-frame of every file a mint lists. A record write that ran out of deadline, or a record
-the bucket's lifecycle rule deleted, leaves the store without one, and dfo-apis' name
-stands in (`record_lookup.named_record`). A pair neither names is one whose rendering
-nobody can state, such as a pair `get_data` never named.
+`get_data` stores no mint record. Three callers write one through `write_mint_record`:
+`record_bare_read` for the pair dfo-apis resolved a bare `spec_id` to, analysis-mcp's
+`runner.tree.record_spec_reads` for the Spec roots a runner recipe read, and
+presentation-mcp's `assembler.refusals._record_moved_pair` for a record a frame refresh
+moved. dfo-apis names the frame of every file a mint lists, so a pair with no stored
+record reads through its name (`record_lookup.named_record`). A pair neither names is
+one whose rendering nobody can state.
 
 `FrameRendering` states how a root of the frame is read from a record that stands. What
 each reader does with a frame's record, or with the outcome of reading one, is
 `record_verdict.verdict_of`.
 
-A pair dfo-apis resolved a bare `spec_id` to is the dataset version itself, the pair a
-default `get_data` names, so `record_bare_read` writes the record `get_data` writes for
-it, unless the pair is a `/v2` version, and neither order of the two can change what the
-other's caller reads. Only the call differs: a public verb reading a record of the plain
-rendering leaves `columns` out of its root, so dfo-apis adds the enrichment the
-version's roles take, and a Studio call reads the plain frame (`root_rendering`).
+A pair dfo-apis resolved a bare `spec_id` to is the dataset version itself, so
+`record_bare_read` writes the default rendering's record for it. A public verb reading a
+record of the plain rendering leaves `columns` out of its root, so dfo-apis adds the
+enrichment the version's roles take, and a Studio call reads the plain frame
+(`root_rendering`).
 """
 
 from __future__ import annotations
@@ -105,7 +105,32 @@ class FrameRendering:
 async def write_mint_record(record: MintRecord, *, logger: logging.Logger) -> bool:
     """Write `record`, reporting whether the store took it within
     `RECORD_WRITE_TIMEOUT_S`, for a reply that stands either way. A failed write is
-    logged on `logger`, the caller's own."""
+    logged on `logger`, the caller's own.
+
+    A record whose dataset pair stands for a `/v2` version (`holder.version_of`) is not
+    written: a `/v2` version has no mint record, and one written would send its frames
+    to a version 1 reader, since a stored record decides first
+    (`holder.frame_mint_record`). Nor is one whose dataset pair that read could not tell
+    for now, since a missing record reads through dfo-apis later and a wrong one stands.
+    The version read keeps its own bound (`record_lookup.served_version`). Every writer
+    comes through here, so every stored record names a v1 dataset pair."""
+    version = await version_of(record.dataset, logger=logger)
+    if isinstance(version, StoreUnread | NameUnread):
+        logger.warning(
+            "mint record of %s/%s not written: whether its dataset %s is a /v2 version is unread",
+            record.frame.spec_id,
+            record.frame.content_version,
+            record.dataset.content_version,
+        )
+        return False
+    if version is not None:
+        logger.info(
+            "mint record of %s/%s not written: its dataset is the /v2 version %s",
+            record.frame.spec_id,
+            record.frame.content_version,
+            version.content_version,
+        )
+        return False
     try:
         async with asyncio.timeout(RECORD_WRITE_TIMEOUT_S):
             await get_store().put_mint_record(record)
@@ -123,29 +148,14 @@ async def write_mint_record(record: MintRecord, *, logger: logging.Logger) -> bo
 
 
 async def record_bare_read(spec_id: str, content_version: str, *, logger: logging.Logger) -> None:
-    """Write the mint record of the pair dfo-apis resolved a bare `spec_id` to, the one a
-    default `get_data` writes for it. A value that is no pair writes nothing. The store
-    keeps the first record under a pair, so a record `get_data` wrote stands. No frame was
-    read, so the record has no `stat_var_count`.
-
-    A pair that stands for a `/v2` version (`holder.version_of`), as the store's frame
-    or as dfo-apis serves it, writes nothing: it has no mint record, and one written
-    would send it to a version 1 reader. So does a pair either read could not tell for
-    now, logged on `logger`, since a missing record reads through dfo-apis later and a
-    wrong one stands."""
+    """Write the mint record of the pair dfo-apis resolved a bare `spec_id` to, the
+    default rendering of that dataset pair, through `write_mint_record`, which writes
+    none for a `/v2` version. A value that is no pair writes nothing. The store keeps the
+    first record under a pair, so a record already held stands. No frame was read, so the
+    record has no `stat_var_count`."""
     try:
         pair = FrameRef(spec_id=spec_id, content_version=content_version)
     except ValidationError:
-        return
-    version = await version_of(pair, logger=logger)
-    if isinstance(version, StoreUnread | NameUnread):
-        logger.warning(
-            "mint record of %s/%s not written: whether it is a /v2 version is unread",
-            spec_id,
-            content_version,
-        )
-        return
-    if version is not None:
         return
     await write_mint_record(
         MintRecord(frame=pair, dataset=pair, options=dict(DEFAULT_MINT_OPTIONS)), logger=logger
