@@ -12,12 +12,14 @@ signed URL reaches its result and no file is pinned. A version lives until its
 record names, the store's or dfo-apis' (`Verdict.SEND_AS_GIVEN`). Which version holds
 the frame:
 
-- a `spec_` pair the frame store holds is a frame `get_data` read
-  from a `/v2` version (`data_mcp.get_data.version_path`), and the trace the store keeps
-  with it names that version (`common.materialisation.stores.holder.stored_version`);
-  its facts are the version read (route 10), and its retention the version list's
-  entry for it (route 9, `version=`);
-- a `spec_` pair the store does not hold is read as a version pair on routes 10 and 9;
+- a `spec_` pair is a `/v2` version's frame when `holder.version_of` names its
+  version: the mark on the trace the store keeps with a frame
+  `get_data` read from one (`data_mcp.get_data.version_path`), or dfo-apis' version
+  route for a legacy trace or a pair the store does not hold. Its facts are the version
+  read (route 10), and its retention the version list's entry for it (route 9,
+  `version=`);
+- a `spec_` pair `version_of` names no version of is read as a version pair on routes 10
+  and 9;
 - a bare `spec_id` is the dataset's latest version, from the version request
   (`POST /v2/datasets/{id}/versions`, route 8), followed through its job as `get_data`
   follows it. Its facts state whether each file is stored or still being written.
@@ -35,7 +37,8 @@ from typing import Any
 
 from common.apis.parsers import segment
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.stores.holder import StoreUnread, stored_version
+from common.materialisation.records.record_lookup import NameUnread
+from common.materialisation.stores.holder import StoreUnread, version_of
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import EXPORT_META_KEY
 from common.service.call_limit import CallDeadline
@@ -332,20 +335,27 @@ async def _held_facts(
     """
     if content_version is None:
         return await _latest_facts(spec_id, deadline=deadline)
-    version = await stored_version(spec_id, content_version, logger=logger)
+    try:
+        pair = FrameRef(spec_id=spec_id, content_version=content_version)
+    except ValidationError as exc:
+        # No version's pair; the version 1 door answers it.
+        raise _NotAVersion from exc
+    version = await version_of(pair, logger=logger)
     if isinstance(version, StoreUnread):
         return ToolRefusal.service_unavailable(
             service="the frame store",
             retry_after_s=DEADLINE_RETRY_AFTER_S,
             detail=f"the frame {spec_id}, {content_version} could not be read",
         )
+    if isinstance(version, NameUnread):
+        return ToolRefusal.service_unavailable(
+            service="dfo-apis",
+            retry_after_s=DEADLINE_RETRY_AFTER_S,
+            detail=f"whether {spec_id}, {content_version} is a /v2 version could not be read",
+        )
     stored = version is not None
     if version is None:
-        try:
-            version = FrameRef(spec_id=spec_id, content_version=content_version)
-        except ValidationError as exc:
-            # No version's pair; the version 1 door answers it.
-            raise _NotAVersion from exc
+        version = pair
     return await _pair_facts(version, deadline=deadline, stored=stored)
 
 
