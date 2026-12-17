@@ -4,6 +4,7 @@ refusal of a call asking for a derived dataset."""
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import io
@@ -659,7 +660,7 @@ async def test_place_types_are_read_from_the_version_csv(
     )
 
     assert result.is_error is False, result.structured_content
-    assert [f"{r.method} {r.url.path}?{r.url.params['format']}" for r in apis.calls[1:]] == [
+    assert sorted(f"{r.method} {r.url.path}?{r.url.params['format']}" for r in apis.calls[1:]) == [
         f"GET {_ROWS}?csv",
         f"GET {_ROWS}?parquet",
     ]
@@ -700,6 +701,36 @@ async def test_place_types_are_read_from_the_version_csv(
     canonical = await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV))
     assert canonical is not None
     assert not set(columns) & set(canonical[0].columns)
+
+
+async def test_the_csv_and_parquet_files_are_fetched_at_once(
+    frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    csv_bytes = _flow_csv()
+    files = {_SIGNED_URL: _FLOW_PARQUET, _CSV_URL: csv_bytes}
+    asked: set[str] = set()
+    both_asked = asyncio.Event()
+
+    async def storage(request: httpx2.Request) -> httpx2.Response:
+        # Each file answers only once the other is asked for, so a fetch of one after
+        # the other ends never sees both and fails.
+        asked.add(str(request.url))
+        if asked == set(files):
+            both_asked.set()
+        try:
+            await asyncio.wait_for(both_asked.wait(), timeout=2)
+        except TimeoutError:
+            return httpx2.Response(503)
+        return httpx2.Response(200, content=files[str(request.url)])
+
+    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+
+    result = await _call_get_data(
+        _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
+    )
+
+    assert result.is_error is False, result.structured_content
+    assert asked == set(files)
 
 
 async def test_a_csv_whose_rows_do_not_line_up_with_the_parquet_is_refused(
@@ -977,7 +1008,7 @@ async def test_a_recorded_root_with_type_columns_is_read_with_the_places_types(
     assert isinstance(read, version_path.RootRead)
     assert read.dataset == FrameRef(spec_id=_DATASET, content_version=_CV)
     assert read.frame != read.dataset
-    assert [r.url.params["format"] for r in apis.calls[1:]] == ["csv", "parquet"]
+    assert sorted(r.url.params["format"] for r in apis.calls[1:]) == ["csv", "parquet"]
     assert await frame_store.get(read.frame) is not None
 
 

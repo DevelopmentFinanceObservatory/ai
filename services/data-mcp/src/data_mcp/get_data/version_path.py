@@ -27,7 +27,7 @@ is read back with no file request, a fetched file registers once its rows hash t
 facts' `rows_sha256`, and each read writes the pair's mint record.
 
 A call that asks for `place_types` reads the version's CSV file beside the Parquet file
-(route 11 `format=csv`, a third API call). The CSV holds the same rows in the same order,
+(route 11 `format=csv`, a third API call), the two fetched at once. The CSV holds the same rows in the same order,
 then per role its `_label` and `_code` and the enrichment columns a v1 mint's
 `options.enrichment: "default"` gave: `{role}_type`, and on a flow party role
 `{role}_party_kind`, `{role}_party_class` and `{role}_party_whole`. `with_place_types`
@@ -596,7 +596,7 @@ async def _register(
     settings: Settings,
     writer: str,
     deadline: CallDeadline,
-    csv_data: bytes | None = None,
+    csv_fetch: asyncio.Task[bytes] | None = None,
 ) -> tuple[FrameRef, tuple[str, ...], int]:
     """Register the version's canonical frame under `ref` through `register_canonical`,
     and return the pair the frame read is held under, its role keys and its distinct
@@ -605,10 +605,12 @@ async def _register(
     A pair the store holds is read back with no file request. Otherwise the Parquet file
     is fetched (`_fetch_file`), checked against the facts' `sha256`, and registered once
     its rows hash to their `rows_sha256`. The mint record names the pair as both frame
-    and dataset, with the options of a v1 mint of the canonical frame. With `csv_data`,
-    the version's CSV file, the frame read holds the places' types (`with_place_types`)
-    and is held as a rendering of `ref`, under the pair its columns and the CSV's digest
-    name (`frame_ref_for`, `register_rendering`).
+    and dataset, with the options of a v1 mint of the canonical frame. With `csv_fetch`,
+    the running fetch of the version's CSV file, the frame read holds the places' types
+    (`with_place_types`) and is held as a rendering of `ref`, under the pair its columns
+    and the CSV's digest name (`frame_ref_for`, `register_rendering`). The CSV is awaited
+    once the canonical frame is read, while its rows are claimed, so it downloads while
+    the store is read and the Parquet file fetched.
 
     Raises:
         Refused: A refusal, or a degrade that leaves no registered frame.
@@ -632,9 +634,11 @@ async def _register(
 
     typed: list[tuple[Frame, tuple[str, ...]]] = []
 
-    def on_frame(frame: Frame) -> None:
-        if csv_data is not None:
-            typed.append(with_place_types(frame, csv_data))
+    async def on_frame(frame: Frame) -> None:
+        if csv_fetch is not None:
+            # Shielded: a store read cut off by its deadline leaves the fetch running
+            # for the Parquet path that follows.
+            typed.append(with_place_types(frame, await asyncio.shield(csv_fetch)))
 
     outcome = await register_canonical(
         ref,
@@ -650,9 +654,10 @@ async def _register(
     _registered_or_refused(outcome, ref=ref)
     assert outcome.role_keys is not None  # a registered outcome read the frame
     assert outcome.stat_var_count is not None
-    if csv_data is None or not typed or not typed[-1][1]:
+    if csv_fetch is None or not typed or not typed[-1][1]:
         return ref, outcome.role_keys, outcome.stat_var_count
     frame, columns = typed[-1]
+    csv_data = csv_fetch.result()
     rendering = frame_ref_for(
         spec_id=ref.spec_id,
         content_version=ref.content_version,
@@ -961,21 +966,34 @@ async def _read_frame(
         # Refused before any file is read, so a version past the ceiling stays out of
         # memory. The Parquet footer's count is checked again once the file is read.
         _checked_against_ceiling(rows, settings=settings)
-    csv_data = None
+    csv_fetch = None
     if place_types:
         link = _file_link(facts, "csv", dataset=ref.spec_id, cv=ref.content_version)
-        csv_data = await _fetch_file(client, link, deadline=deadline, what="CSV file")
-        _checked_against_facts(csv_data, facts, file_format="csv")
-    registered, role_keys, stat_var_count = await _register(
-        client,
-        ref=ref,
-        facts=facts,
-        settings=settings,
-        writer=writer,
-        deadline=deadline,
-        csv_data=csv_data,
-    )
+        csv_fetch = asyncio.create_task(_fetch_csv(client, link, facts=facts, deadline=deadline))
+    try:
+        registered, role_keys, stat_var_count = await _register(
+            client,
+            ref=ref,
+            facts=facts,
+            settings=settings,
+            writer=writer,
+            deadline=deadline,
+            csv_fetch=csv_fetch,
+        )
+    finally:
+        if csv_fetch is not None:
+            csv_fetch.cancel()
+            await asyncio.gather(csv_fetch, return_exceptions=True)
     return facts, registered, role_keys, stat_var_count
+
+
+async def _fetch_csv(
+    client: UpstreamClient, link: str, *, facts: Mapping[str, Any], deadline: CallDeadline
+) -> bytes:
+    """The version's CSV file, checked against the sha256 its facts name."""
+    data = await _fetch_file(client, link, deadline=deadline, what="CSV file")
+    _checked_against_facts(data, facts, file_format="csv")
+    return data
 
 
 async def read_stored_version(
