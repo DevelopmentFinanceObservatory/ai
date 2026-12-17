@@ -17,9 +17,15 @@ from testkit import identity_v2
 def _pinned(stat_var: str, fields: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """`fields` as a source whose `/v2` definition pins `stat_var`, the one StatVar
     `search` serves for it: two such sources overlap only when they pin one StatVar.
-    The definition members `fields` states win over the pin."""
+    The definition members `fields` states win over the pin: those of its `identity`
+    that differ from the vector `identity_v2.made` edits, so a `made` identity's
+    default shape leaves the pin in place."""
     fields = dict(fields or {})
-    identity = identity_v2.made(shape={"variable": stat_var}) | fields.pop("identity", {})
+    base = identity_v2.made()
+    stated = {
+        key: value for key, value in fields.pop("identity", {}).items() if base.get(key) != value
+    }
+    identity = identity_v2.made(shape={"variable": stat_var}) | stated
     return {
         "served_count": 1,
         "shape_member_digest": member_digest([stat_var]),
