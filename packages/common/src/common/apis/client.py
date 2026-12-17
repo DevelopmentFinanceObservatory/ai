@@ -78,6 +78,7 @@ from common.apis.errors import (
     LiveApisUnreadableAnswerError,
     absent_route_group,
 )
+from common.apis.identity_view import is_version_2
 from common.apis.models import (
     ComponentRead,
     Current,
@@ -382,7 +383,7 @@ class LiveApisClient:
         path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
         response = await self._send("GET", path, follow_redirects=True)
         definition = json_object(response, "dataset").get("definition")
-        if not isinstance(definition, dict) or definition.get("identity_version") != 2:
+        if not isinstance(definition, dict) or not is_version_2(definition):
             raise invalid(response, "dataset")
         return definition
 
@@ -428,7 +429,7 @@ class LiveApisClient:
         if (
             text(dataset.get("id")) is None
             or not isinstance(imported, dict)
-            or imported.get("identity_version") != 2
+            or not is_version_2(imported)
         ):
             raise invalid(response, "dataset")
         return dataset
