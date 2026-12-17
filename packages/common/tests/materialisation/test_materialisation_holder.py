@@ -17,6 +17,7 @@ from common.materialisation.records.record_lookup import (
     reset_record_lookup,
     set_record_lookup,
 )
+from common.materialisation.rendering import record_bare_read
 from common.materialisation.stores.holder import (
     StoreUnread,
     aclose_store,
@@ -138,58 +139,39 @@ def _v2_problem(status: int, code: str, action: str) -> httpx2.Response:
 
 
 @pytest.mark.parametrize(
-    ("version", "expected", "paths", "stored"),
+    ("version", "expected", "paths"),
     [
         pytest.param(
             httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}),
             FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
             [_V2_VERSION],
-            False,
             id="served",
         ),
         pytest.param(
             _v2_problem(404, "not_found", "stop"),
             FrameNotNamed(),
             [_V2_VERSION, _RENDERINGS],
-            False,
             id="no-v2-version",
         ),
         pytest.param(
             httpx2.Response(308, headers={"Location": "/v2/datasets/x"}),
             FrameNotNamed(),
             [_V2_VERSION, _RENDERINGS],
-            False,
             id="pinned-v1-pair",
         ),
         pytest.param(
             _v2_problem(503, "service_unavailable", "retry"),
             NameUnread(),
             [_V2_VERSION],
-            False,
             id="unread",
-        ),
-        pytest.param(
-            httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}),
-            FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
-            [_V2_VERSION],
-            True,
-            id="served-over-a-stored-record",
-        ),
-        pytest.param(
-            _v2_problem(404, "not_found", "stop"),
-            _RECORD,
-            [_V2_VERSION],
-            True,
-            id="stored-record",
         ),
     ],
 )
 async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
-    version: httpx2.Response, expected: object, paths: list[str], stored: bool
+    version: httpx2.Response, expected: object, paths: list[str]
 ) -> None:
-    """A `spec_` pair is read on the `/v2` version route before the store's mint record
-    and the version 1 renderings route, so a `/v2` version's pair reaches neither, even
-    under a record written before it was known as one."""
+    """A `spec_` pair the store holds nothing for is read on the `/v2` version route
+    before the version 1 renderings route, which a `/v2` version's pair never reaches."""
     asked: list[str] = []
 
     def lookup(request: httpx2.Request) -> httpx2.Response:
@@ -198,10 +180,7 @@ async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
             return version
         return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
 
-    store = InMemoryMaterialisationStore()
-    if stored:
-        await store.put_mint_record(_RECORD)
-    set_store(store)
+    set_store(InMemoryMaterialisationStore())
     set_record_lookup(
         LiveApisClient(
             base_url="http://apis.test", transport=httpx2.MockTransport(lookup), max_attempts=1
@@ -249,7 +228,7 @@ def _serving(request: httpx2.Request) -> httpx2.Response:
         pytest.param(_held_trace(), True, _unreachable, _RECORD, [], id="current-v1-frame"),
         pytest.param(
             _held_trace(v2=True),
-            True,
+            False,
             _unreachable,
             FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
             [],
@@ -258,6 +237,7 @@ def _serving(request: httpx2.Request) -> httpx2.Response:
         pytest.param(
             _held_trace(legacy=True), True, _unreachable, _RECORD, [], id="legacy-frame-recorded"
         ),
+        pytest.param(None, True, _unreachable, _RECORD, [], id="unheld-pair-recorded"),
         pytest.param(
             _held_trace(legacy=True),
             False,
@@ -270,21 +250,21 @@ def _serving(request: httpx2.Request) -> httpx2.Response:
 )
 async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_dfo_apis(
     monkeypatch: pytest.MonkeyPatch,
-    trace: MaterialisationTrace,
+    trace: MaterialisationTrace | None,
     recorded: bool,
     lookup: Callable[[httpx2.Request], httpx2.Response],
     expected: object,
     paths: list[str],
 ) -> None:
-    """A frame held under a current-format trace is a `/v2` version or not by its mark,
-    so it is read with dfo-apis unreachable and asks it nothing. A legacy-format frame's
-    stored record is a v1 mint's and decides alike; with no record its trace cannot
+    """A stored mint record names a v1 pair and decides, whether or not the frame is
+    held, with dfo-apis unreachable and asked nothing. Without one, a current-format
+    trace is a `/v2` version or not by its mark alone, and a legacy-format trace cannot
     say, so dfo-apis' version route is asked."""
     store = InMemoryMaterialisationStore()
     if recorded:
         await store.put_mint_record(_RECORD)
 
-    async def get_trace(ref: FrameRef) -> MaterialisationTrace:
+    async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
         return trace
 
     monkeypatch.setattr(store, "get_trace", get_trace)
@@ -307,3 +287,37 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
         set_store(None)
 
     assert (read, asked) == (expected, paths)
+
+
+@pytest.mark.parametrize(
+    ("version", "written"),
+    [
+        pytest.param(
+            httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}), False, id="v2"
+        ),
+        pytest.param(_v2_problem(404, "not_found", "stop"), True, id="v1"),
+        pytest.param(_v2_problem(503, "service_unavailable", "retry"), False, id="unread"),
+    ],
+)
+async def test_a_bare_read_records_no_pair_that_may_be_a_v2_version(
+    version: httpx2.Response, written: bool
+) -> None:
+    """`record_bare_read` writes a record only for a pair dfo-apis says is no `/v2`
+    version, which keeps every stored record a v1 pair's (`frame_mint_record`)."""
+    store = InMemoryMaterialisationStore()
+    set_store(store)
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test",
+            transport=httpx2.MockTransport(lambda _: version),
+            max_attempts=1,
+        )
+    )
+    try:
+        await record_bare_read(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
+    finally:
+        await reset_record_lookup()
+        set_store(None)
+
+    record = await store.get_mint_record(FrameRef(spec_id=_SPEC, content_version=_FRAME_CV))
+    assert (record is not None) is written
