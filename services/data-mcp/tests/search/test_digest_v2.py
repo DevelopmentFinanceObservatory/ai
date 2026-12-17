@@ -360,10 +360,9 @@ def _counts(row: Mapping[str, str]) -> dict[str, Any]:
     if row["blocked"] or not row["v2_path"]:
         return {"v1_present": sum(eq.v1_holds(row, v1) for _, v1, _ in pairs)}
     if row["v2_path"] == eq.ROUTE_7:
-        # dfo-apis builds route 7's pages; a pair whose v1 side holds the member is equal or
-        # different there, any other is not evidenced.
-        held = sum(eq.v1_holds(row, v1) for _, v1, _ in pairs)
-        return {"held": held, "not_evidenced": len(pairs) - held}
+        # dfo-apis judges a route 7 row on the pages its replay reads; a projected pair calls
+        # no route 7, so every pair is not evidenced.
+        return {"equal": 0, "different": 0, "not_evidenced": len(pairs)}
     tally: Counter[str] = Counter()
     different: list[str] = []
     for name, v1, v2 in pairs:
@@ -382,13 +381,7 @@ def _counts(row: Mapping[str, str]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("row", _ROWS, ids=[row["member"] for row in _ROWS])
 def test_each_register_row_counts_as_the_manifest_counts_it(row: dict[str, str]) -> None:
-    expected = _MANIFEST["equality"][row["member"]]
-    if row["v2_path"] == eq.ROUTE_7 and not row["blocked"]:
-        expected = {
-            "held": expected["equal"] + expected["different"],
-            "not_evidenced": expected["not_evidenced"],
-        }
-    assert _counts(row) == expected
+    assert _counts(row) == _MANIFEST["equality"][row["member"]]
 
 
 def _edit(label: str, *entities: dict[str, Any]) -> dict[str, Any]:
