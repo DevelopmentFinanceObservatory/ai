@@ -1440,9 +1440,11 @@ async def read_rows(conn: Any, pk: int) -> list[Row]:
 
 
 async def ensure_tables(conn: Any) -> None:
-    """Create the tables `record` writes where `--drop-backup` dropped them. The
-    schema migrations create them (`0007_rewrite_record_tables.sql`); the jobs
-    call this under the migrations' advisory lock, the request path never."""
+    """Create the tables `record` writes where `--drop-backup` dropped them, with
+    the record's `written_xid`, which a table an earlier release created lacks. The
+    schema migrations create them (`0007_rewrite_record_tables.sql`,
+    `0008_conversation_last_write_xid.sql`); the jobs call this under the
+    migrations' advisory lock, the request path never."""
     await conn.execute(
         f"CREATE TABLE IF NOT EXISTS {BACKUP_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, table_name text NOT NULL, "
@@ -1450,6 +1452,13 @@ async def ensure_tables(conn: Any) -> None:
         f"CREATE TABLE IF NOT EXISTS {CONVERSATIONS_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, targets text NOT NULL, "
         "PRIMARY KEY (rewrite_id, conversation)); "
+        # Altered only where the column is missing, so a held table takes no lock.
+        "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_attribute "
+        f"WHERE attrelid = '{CONVERSATIONS_TABLE}'::regclass AND attname = 'written_xid' "
+        f"AND NOT attisdropped) THEN ALTER TABLE {CONVERSATIONS_TABLE} "
+        "ADD COLUMN written_xid xid8; "
+        f"ALTER TABLE {CONVERSATIONS_TABLE} "
+        "ALTER COLUMN written_xid SET DEFAULT pg_current_xact_id(); END IF; END $$; "
         f"CREATE TABLE IF NOT EXISTS {MAP_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, old_revision text NOT NULL, "
         "new_revision text NOT NULL, PRIMARY KEY (rewrite_id, conversation, old_revision))",
@@ -1466,8 +1475,10 @@ async def record(
     targets: str,
 ) -> None:
     """Record that run `rewrite_id` wrote conversation `pk` under the targets
-    named `targets`, moving `revisions` (none when only shapes moved). The tables
-    are the migrations' (`ensure_tables`)."""
+    named `targets`, moving `revisions` (none when only shapes moved). The record's
+    `written_xid` takes its default, this transaction's id, which
+    `harness.db.conversion_restore` compares with `conversations.last_write_xid`.
+    The tables are the migrations' (`ensure_tables`)."""
     await conn.execute(
         f"INSERT INTO {CONVERSATIONS_TABLE} (rewrite_id, conversation, targets) "
         "VALUES ($1, $2, $3)",

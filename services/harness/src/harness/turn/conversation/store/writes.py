@@ -307,9 +307,12 @@ async def write_delta(
     is made here, and bumps `conversations.version` with it; a card lineage is
     inserted (`insert_card_lineage`) only beside the delta write of the card that
     lands, and a cursor's state is written only with its own `version` bumped
-    (`harness.turn.store`). `harness.db.conversion_restore` relies on this rule to
-    tell a conversation written since its conversion, and
-    `test_every_write_a_restore_puts_back_bumps_a_version` holds the code to it."""
+    (`harness.turn.store`). `test_every_write_a_restore_puts_back_bumps_a_version`
+    holds the code to this rule. `harness.db.conversion_restore` tells a
+    conversation written since its conversion by `conversations.last_write_xid`,
+    which triggers set on each of these writes and never on `version`
+    (`0008_conversation_last_write_xid.sql`), so the version returned here is the
+    one the next write's compare-and-swap expects."""
     return await _run_delta_write(conn, pk, _delta_write(delta, lease_clock=lease_clock))
 
 
