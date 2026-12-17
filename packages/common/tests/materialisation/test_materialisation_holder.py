@@ -244,37 +244,45 @@ def _serving(request: httpx2.Request) -> httpx2.Response:
 
 
 @pytest.mark.parametrize(
-    ("trace", "lookup", "expected", "paths"),
+    ("trace", "recorded", "lookup", "expected", "paths"),
     [
-        pytest.param(_held_trace(), _unreachable, _RECORD, [], id="current-v1-frame"),
+        pytest.param(_held_trace(), True, _unreachable, _RECORD, [], id="current-v1-frame"),
         pytest.param(
             _held_trace(v2=True),
+            True,
             _unreachable,
             FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
             [],
             id="current-v2-frame",
         ),
         pytest.param(
+            _held_trace(legacy=True), True, _unreachable, _RECORD, [], id="legacy-frame-recorded"
+        ),
+        pytest.param(
             _held_trace(legacy=True),
+            False,
             _serving,
             FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
             [_V2_VERSION],
-            id="legacy-frame",
+            id="legacy-frame-unrecorded",
         ),
     ],
 )
 async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_dfo_apis(
     monkeypatch: pytest.MonkeyPatch,
     trace: MaterialisationTrace,
+    recorded: bool,
     lookup: Callable[[httpx2.Request], httpx2.Response],
     expected: object,
     paths: list[str],
 ) -> None:
     """A frame held under a current-format trace is a `/v2` version or not by its mark,
-    so it is read with dfo-apis unreachable and asks it nothing; a legacy-format trace
-    cannot say, so dfo-apis' version route is asked."""
+    so it is read with dfo-apis unreachable and asks it nothing. A legacy-format frame's
+    stored record is a v1 mint's and decides alike; with no record its trace cannot
+    say, so dfo-apis' version route is asked."""
     store = InMemoryMaterialisationStore()
-    await store.put_mint_record(_RECORD)
+    if recorded:
+        await store.put_mint_record(_RECORD)
 
     async def get_trace(ref: FrameRef) -> MaterialisationTrace:
         return trace

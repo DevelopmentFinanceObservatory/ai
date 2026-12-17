@@ -92,9 +92,10 @@ async def frame_mint_record(
 
     - `FrameNotNamed` with its `version` for a pair that stands for a `/v2` version
       (`version_of`): a frame whose current-format trace marks it one, or a pair dfo-apis
-      serves as one where the store holds no frame of it or only a legacy-format trace.
-      It is asked before any stored record, so a record written under a `/v2` pair never
-      sends it to a version 1 reader;
+      serves as one where the store holds no frame of it, or a legacy-format trace and no
+      record. It is asked before any stored record, so a record written under a `/v2`
+      pair never sends it to a version 1 reader. A legacy-format frame's stored record
+      decides first, with no dfo-apis call;
     - the `MintRecord` the store keeps, or the one dfo-apis names
       (`record_lookup.named_record`);
     - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, and a pair
@@ -110,18 +111,26 @@ async def frame_mint_record(
     `record_verdict.verdict_of` says what each reader does with each outcome. Only a
     `spec_` pair reads the store, so any other pair builds no default store.
     """
-    if not spec_id.startswith("spec_"):
+    ref = _storable(spec_id, content_version)
+    if ref is None:
         return FrameNotNamed()
-    try:
-        ref = FrameRef(spec_id=spec_id, content_version=content_version)
-    except ValidationError:
-        return FrameNotNamed()
-    version = await version_of(ref, logger=logger)
-    if isinstance(version, StoreUnread | NameUnread):
+    trace = await _stored_trace(spec_id, content_version, logger=logger)
+    if isinstance(trace, StoreUnread):
+        return trace
+    stored = None
+    if _legacy(trace):
+        # No shipped code wrote a record for a `/v2` frame, so a legacy frame's record
+        # is a v1 mint's and decides.
+        stored = await stored_mint_record(spec_id, content_version, logger=logger)
+        if stored is not None:
+            return stored
+    version = await _version_of_trace(trace, ref, logger=logger)
+    if isinstance(version, NameUnread):
         return version
     if version is not None:
         return FrameNotNamed(version=version)
-    stored = await stored_mint_record(spec_id, content_version, logger=logger)
+    if not _legacy(trace):
+        stored = await stored_mint_record(spec_id, content_version, logger=logger)
     return stored if stored is not None else await named_record(ref, logger=logger)
 
 
@@ -140,9 +149,32 @@ async def version_of(
     trace = await _stored_trace(ref.spec_id, ref.content_version, logger=logger)
     if isinstance(trace, StoreUnread):
         return trace
-    if isinstance(trace, MaterialisationTrace) and trace.format_version >= TRACE_FORMAT_VERSION:
+    return await _version_of_trace(trace, ref, logger=logger)
+
+
+async def _version_of_trace(
+    trace: StoredFrameTrace | None, ref: FrameRef, *, logger: logging.Logger
+) -> FrameRef | NameUnread | None:
+    """`version_of` for the frame the store holds under `trace`, `None` where none."""
+    if isinstance(trace, MaterialisationTrace) and not _legacy(trace):
         return _dataset_pair(trace, spec_id=ref.spec_id) if trace.v2_version else None
     return await served_version(ref, logger=logger)
+
+
+def _storable(spec_id: str, content_version: str) -> FrameRef | None:
+    """The `spec_` pair `{spec_id, content_version}`, or `None` for no storable pair."""
+    if not spec_id.startswith("spec_"):
+        return None
+    try:
+        return FrameRef(spec_id=spec_id, content_version=content_version)
+    except ValidationError:
+        return None
+
+
+def _legacy(trace: StoredFrameTrace | None) -> bool:
+    """Whether `trace` is a frame's legacy-format trace, which cannot say whether the
+    frame was read from a `/v2` version."""
+    return isinstance(trace, MaterialisationTrace) and trace.format_version < TRACE_FORMAT_VERSION
 
 
 async def stored_mint_record(
