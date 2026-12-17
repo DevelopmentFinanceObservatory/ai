@@ -241,7 +241,7 @@ def test_a_definite_parts_window_is_its_definitions_completed_from_coverage(
         "dataset": {"id": "spec_" + "d" * 32},
         "coverage": {"kind": "exact", "from": 2010, "to": 2022},
     }
-    definitions = None if window is None else {"spec_" + "d" * 32: {"window": window}}
+    definitions = None if window is None else {"spec_" + "d" * 32: identity_v2.made(window=window)}
 
     digest = answer_digest(
         {"status": "definite", "parts": [part]}, skill_descriptions={}, definitions=definitions
