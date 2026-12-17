@@ -220,7 +220,9 @@ def build_resume(
         carry: InterruptResponse | None = None
         try:
             name_callers(principal, conversation_id, end_caller)
-            conversation = await studio.store.load(principal, conversation_id)
+            conversation = await studio.store.load(
+                principal, conversation_id, end_caller=end_caller
+            )
             if conversation is None:
                 hold.release()
                 return unknown_conversation_response(conversation_id)

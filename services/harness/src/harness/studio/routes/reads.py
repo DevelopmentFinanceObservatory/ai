@@ -33,6 +33,7 @@ from harness.studio.answers import (
     places_unavailable_response,
 )
 from harness.studio.auth import principal_for
+from harness.studio.routes.claim import studio_caller
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.digest import PLAN_LINK_KEY, REPLACED_CARD_KEY
 from harness.turn.conversation.state import ConversationState, recorded_reply, tool_error_response
@@ -318,6 +319,7 @@ def build_state(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         conversation_id: str,
         since: int | None = Query(default=None, ge=0),
         authorization: str | None = Header(default=None),
+        x_dfo_caller: str | None = Header(default=None),
     ) -> Response:
         """The conversation as stored (`harness.wire.ConversationRead`), read
         with no lock and no lease (`StudioStore.peek`), so it answers while a
@@ -325,9 +327,15 @@ def build_state(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         last turn the client holds; the closed turns after it come back,
         oldest first, at most `MAX_CLOSED_SINCE`. An unknown conversation
         answers 404 `not_found`. Members with no value are left out, as a
-        stream's frames leave them out."""
+        stream's frames leave them out. A conversion the read makes names the
+        conversation's caller and the `x-dfo-caller` the request carries
+        (`harness.studio.routes.claim.studio_caller`)."""
         principal = principal_for(authorization, settings=settings)
-        stored = await studio.store.peek(principal, conversation_id)
+        stored = await studio.store.peek(
+            principal,
+            conversation_id,
+            end_caller=studio_caller(caller=x_dfo_caller, settings=settings),
+        )
         if stored is None:
             return unknown_conversation_response(conversation_id)
         read = _conversation_read(stored, since=since, places=places_offered(studio.place_options))
@@ -344,6 +352,7 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         component_id: str,
         role: str,
         authorization: str | None = Header(default=None),
+        x_dfo_caller: str | None = Header(default=None),
     ) -> Response:
         """The places role `role` of card `component_id` can change to
         (`harness.wire.PlacesOptions`), read from route 7 for the dataset the card draws
@@ -360,9 +369,14 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         misses its deadline 503 `transient_unavailable`
         (`place_options_unavailable`), to retry; and an apis learnt to mount no
         `/v2` datasets routes (`harness.cards.units.place_options.places_offered`),
-        503 `capability_unavailable`."""
+        503 `capability_unavailable`. A conversion the read makes names its callers
+        as `/state`'s does."""
         principal = principal_for(authorization, settings=settings)
-        stored = await studio.store.peek(principal, conversation_id)
+        stored = await studio.store.peek(
+            principal,
+            conversation_id,
+            end_caller=studio_caller(caller=x_dfo_caller, settings=settings),
+        )
         if stored is None:
             return unknown_conversation_response(conversation_id)
         reader = offering(studio)

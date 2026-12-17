@@ -95,6 +95,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from common.service.caller import set_supplied_caller, set_supplied_end_caller
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -116,6 +117,12 @@ from harness.db.engine import DATABASE_NOW
 from harness.db.plan_rewrite import DATABASE_ERRORS
 from harness.db.price_key_rewrite import Outcome, convert_conversation
 from harness.pipeline.execution.ledger import RunStatus
+from harness.pipeline.surface.context import (
+    current_conversation_caller,
+    current_conversation_id,
+    current_conversation_key,
+    ledger_conversation_id,
+)
 from harness.pipeline.surface.tool_surface import transient
 from harness.turn.conversation.draft import PROCESS_LOCAL, TurnDraft
 from harness.turn.conversation.state import ConversationState
@@ -244,6 +251,19 @@ LEASE_MARGIN_S = 10
 # The longest a write that carries a turn line reads the status of a
 # transaction whose COMMIT raised (`_committing_lines`).
 COMMIT_READ_BACK_LIMIT_S = 5.0
+
+
+async def _named[T](
+    principal: str, conversation_id: str, end_caller: str | None, work: Awaitable[T]
+) -> T:
+    """`work`, awaited with `principal`'s `conversation_id` named as the current
+    conversation and its caller, and `end_caller` as the caller it serves. Run as its
+    own task, the names stay in the task's copy of the context."""
+    current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
+    current_conversation_key.set((principal, conversation_id))
+    set_supplied_caller(current_conversation_caller())
+    set_supplied_end_caller(end_caller)
+    return await work
 
 
 @dataclass
@@ -531,7 +551,12 @@ class StudioStore:
         return row, flat, cursor, status
 
     async def load(
-        self, principal: str, conversation_id: str, *, convert: bool = True
+        self,
+        principal: str,
+        conversation_id: str,
+        *,
+        convert: bool = True,
+        end_caller: str | None = None,
     ) -> ConversationState | None:
         """Reload `conversation_id`'s durable fields. `None` when the store
         does not hold the conversation. An open turn's spec blocks are left
@@ -557,15 +582,21 @@ class StudioStore:
         (`_convert`), and one that could not be is served to no request. A Stop
         loads with `convert` false: closing a turn reads and writes no dataset, so it
         runs on the conversation as stored, which stays unconverted for the next load.
+        `end_caller` is the caller the request serves, when it carries one, which the
+        conversion's dfo-apis calls name beside the conversation's own.
 
         Raises:
             ConversionPendingError: If the conversation could not be converted.
         """
         entry = self._entry(principal, conversation_id)
         async with entry.write_lock:
-            return await self._load(entry, principal, conversation_id, convert=convert)
+            return await self._load(
+                entry, principal, conversation_id, convert=convert, end_caller=end_caller
+            )
 
-    async def peek(self, principal: str, conversation_id: str) -> StoredConversation | None:
+    async def peek(
+        self, principal: str, conversation_id: str, *, end_caller: str | None = None
+    ) -> StoredConversation | None:
         """`conversation_id` as its row stands, for a read that changes
         nothing but a conversion: no lock, no lease, and this instance's live state left as
         it is, so a stream running here keeps its own. `None` when the store
@@ -581,14 +612,14 @@ class StudioStore:
 
         A conversation stored before Studio read `/v2` datasets is converted
         first, as `load` converts it (`_convert`), so no read serves its
-        version 1 records.
+        version 1 records. `end_caller` is as `load` takes it.
 
         Raises:
             ConversionPendingError: If the conversation could not be converted.
         """
         stored = await self._read(principal, conversation_id)
         if stored is not None and stored[1].get(KEY_CONVERTED) is not True:
-            await self._convert(stored[0].id)
+            await self._convert(stored[0].id, principal, conversation_id, end_caller=end_caller)
             stored = await self._read(principal, conversation_id)
         if stored is None:
             return None
@@ -611,7 +642,13 @@ class StudioStore:
         )
 
     async def _load(
-        self, entry: _RuntimeEntry, principal: str, conversation_id: str, *, convert: bool
+        self,
+        entry: _RuntimeEntry,
+        principal: str,
+        conversation_id: str,
+        *,
+        convert: bool,
+        end_caller: str | None,
     ) -> ConversationState | None:
         """`load`'s read and copy. The caller holds the write lock."""
         stamp = self._clock()
@@ -619,7 +656,7 @@ class StudioStore:
         if stored is None:
             return None
         if convert and stored[1].get(KEY_CONVERTED) is not True:
-            await self._convert(stored[0].id)
+            await self._convert(stored[0].id, principal, conversation_id, end_caller=end_caller)
             stored = await self._read(principal, conversation_id)
             if stored is None:
                 return None
@@ -668,7 +705,9 @@ class StudioStore:
             entry.state.turn.specs = {}
         return entry.state
 
-    async def _convert(self, pk: int) -> None:
+    async def _convert(
+        self, pk: int, principal: str, conversation_id: str, *, end_caller: str | None
+    ) -> None:
         """Convert conversation `pk`'s records to `/v2` datasets, stamp them and move its
         price decisions' keys (`convert_conversation`): the rows read with no lock, the
         imports and describes asked with no connection or lock held, and the write made
@@ -676,6 +715,12 @@ class StudioStore:
         conversation another load converted meanwhile is found stamped, and one gone
         meanwhile is left to the reread. The imports and describes are bounded by
         `CONVERSION_DEADLINE_S`.
+
+        Every import and describe names the conversation's caller, and `end_caller`
+        when the request carries one (`common.service.caller.vouched_caller_headers`):
+        the conversion runs in a task whose context names `principal`'s
+        `conversation_id` and `end_caller`, so it names them whichever request loads
+        the conversation and leaves the request's own context as it was.
 
         Raises:
             ConversionPendingError: If the conversion failed for a reason a later
@@ -685,12 +730,19 @@ class StudioStore:
                 serves no unconverted conversation.
         """
         try:
-            rewritten = await convert_conversation(
-                self._engine,
-                pk,
-                convert=converted,
-                deadline_s=CONVERSION_DEADLINE_S,
-                time_sql=self._time_sql,
+            rewritten = await asyncio.create_task(
+                _named(
+                    principal,
+                    conversation_id,
+                    end_caller,
+                    convert_conversation(
+                        self._engine,
+                        pk,
+                        convert=converted,
+                        deadline_s=CONVERSION_DEADLINE_S,
+                        time_sql=self._time_sql,
+                    ),
+                )
             )
         except TimeoutError as exc:
             logger.warning("studio store: converting conversation %s ran past its deadline", pk)

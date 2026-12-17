@@ -139,7 +139,9 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
         saving: str | None = None
         try:
             name_callers(principal, body.conversation_id, end_caller)
-            conversation = await studio.store.load(principal, body.conversation_id)
+            conversation = await studio.store.load(
+                principal, body.conversation_id, end_caller=end_caller
+            )
             if conversation is None:
                 hold.release()
                 return unknown_conversation_response(body.conversation_id)

@@ -152,23 +152,47 @@ async def test_a_stop_closes_a_paused_turn_of_an_unconverted_conversation_with_n
 _ACCOUNT: Final = "user:" + "0123456789abcdef" * 2
 
 
+_READ: Final[_Json] = {"conversation_id": _CONVERSATION}
+
+
 @pytest.mark.parametrize(
-    ("path", "body"),
+    ("method", "path", "request_members", "end_caller"),
     [
-        ("/api/studio/turn", {**studio_turn_body(), "conversation_id": _CONVERSATION}),
         (
-            "/api/studio/interrupt",
-            {**interrupt_body("int_1", "approve"), "conversation_id": _CONVERSATION},
+            "POST",
+            "/api/studio/turn",
+            {"json": {**studio_turn_body(), "conversation_id": _CONVERSATION}},
+            _ACCOUNT,
         ),
-        ("/api/studio/resume", resume_body(1, _CONVERSATION)),
+        (
+            "POST",
+            "/api/studio/interrupt",
+            {"json": {**interrupt_body("int_1", "approve"), "conversation_id": _CONVERSATION}},
+            _ACCOUNT,
+        ),
+        ("POST", "/api/studio/resume", {"json": resume_body(1, _CONVERSATION)}, _ACCOUNT),
+        ("GET", "/api/studio/state", {"params": _READ}, _ACCOUNT),
+        ("GET", "/api/studio/state", {"params": _READ}, None),
+        (
+            "GET",
+            "/api/studio/places",
+            {"params": {**_READ, "component_id": "c1", "role": "donor"}},
+            _ACCOUNT,
+        ),
     ],
-    ids=["turn", "interrupt", "resume"],
+    ids=["turn", "interrupt", "resume", "state", "state-no-end-caller", "places"],
 )
 async def test_a_load_converts_under_the_conversation_and_the_end_caller(
-    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, path: str, body: _Json
+    pg_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    path: str,
+    request_members: _Json,
+    end_caller: str | None,
 ) -> None:
-    """The conversion a request's load runs sends dfo-apis the conversation's caller
-    and the end caller the request's `x-dfo-caller` names, as the turn's own calls do."""
+    """The conversion a request's load or read runs sends dfo-apis the conversation's
+    caller always, and the end caller only when the request's `x-dfo-caller` names
+    one, as the turn's own calls do."""
     sent: list[dict[str, str]] = []
 
     async def converting(values: Any) -> Any:
@@ -181,14 +205,15 @@ async def test_a_load_converts_under_the_conversation_and_the_end_caller(
         {"turn_index": 1, "turn_recorded": True},
         {"user": "Aid to Kenya?", "assistant": "Here.", "specs": {_V1: _DAC2A}},
     )
+    headers = AUTH if end_caller is None else {**AUTH, CALLER_HEADER: end_caller}
     app = build_app(engine=pg_engine, settings=Settings(studio_api_token="test-token"))
     async with app_client(app) as client:
-        response = await client.post(path, json=body, headers={**AUTH, CALLER_HEADER: _ACCOUNT})
+        response = await client.request(method, path, headers=headers, **request_members)
 
     assert response.status_code == 503, response.text
-    (headers,) = sent
-    assert headers.get(CALLER_HEADER, "").startswith("conversation:")
-    assert headers.get(END_CALLER_HEADER) == _ACCOUNT
+    (named,) = sent
+    assert named.get(CALLER_HEADER, "").startswith("conversation:")
+    assert named.get(END_CALLER_HEADER) == end_caller
 
 
 @pytest.mark.parametrize("imports", [True, False], ids=["converted", "converting"])

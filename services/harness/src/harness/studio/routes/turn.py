@@ -134,7 +134,9 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         begun: ConversationState | None = None
         try:
             name_callers(principal, body.conversation_id, end_caller)
-            conversation = await studio.store.load(principal, body.conversation_id)
+            conversation = await studio.store.load(
+                principal, body.conversation_id, end_caller=end_caller
+            )
             if conversation is None:
                 if (
                     body.component_ref is not None
@@ -156,7 +158,9 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                     # to the claim below. Its compare-and-swap decides the
                     # race, and a lost claim is the `ConversationStale`
                     # 409, not a bare 500.
-                    conversation = await studio.store.load(principal, body.conversation_id)
+                    conversation = await studio.store.load(
+                        principal, body.conversation_id, end_caller=end_caller
+                    )
                     assert conversation is not None
             elif await studio.store.stop_live(principal, body.conversation_id):
                 # A Stop live for the turn left open, by a stream whose close
@@ -167,7 +171,9 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                     return await unclaimed(
                         studio.store, principal, body.conversation_id, hold, refused
                     )
-                conversation = await studio.store.load(principal, body.conversation_id)
+                conversation = await studio.store.load(
+                    principal, body.conversation_id, end_caller=end_caller
+                )
                 assert conversation is not None
             # Every dataset id the request names enters through `canonical_request`.
             canonical = canonical_request(conversation, body)
@@ -295,7 +301,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             # version. Every change is made on a working copy, which the save
             # swaps into the live state once it commits, with the new turn's
             # frame numbers reserved.
-            await studio.store.load(principal, body.conversation_id)
+            await studio.store.load(principal, body.conversation_id, end_caller=end_caller)
             work = studio.store.draft(principal, body.conversation_id)
             # The card and the chip are checked on the conversation as
             # reloaded: a turn on another instance between the first load
