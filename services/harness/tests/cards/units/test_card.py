@@ -997,9 +997,9 @@ def test_a_roles_noun_is_the_one_its_coverage_states(noun: object, nouns: object
     assert card_unit.UnitCard.from_json(card.as_json()) == card
 
 
-_KENYA = {"recipient": ["country/KEN"]}
+_KENYA_ROLES = {"recipient": ["country/KEN"]}
 _V2_YEARS = {"kind": "range", "from": 2015, "to": 2020}
-_V2_BASE = identity_v2.edited("no-family", roles=_KENYA, window=_V2_YEARS)
+_V2_BASE = identity_v2.edited("no-family", roles=_KENYA_ROLES, window=_V2_YEARS)
 
 
 @pytest.mark.parametrize(
@@ -1007,7 +1007,7 @@ _V2_BASE = identity_v2.edited("no-family", roles=_KENYA, window=_V2_YEARS)
     [
         (
             identity_v2.edited(
-                "no-family", roles=_KENYA, window={"kind": "range", "from": 2010, "to": 2023}
+                "no-family", roles=_KENYA_ROLES, window={"kind": "range", "from": 2010, "to": 2023}
             ),
             {},
         ),
@@ -1019,7 +1019,7 @@ _V2_BASE = identity_v2.edited("no-family", roles=_KENYA, window=_V2_YEARS)
         (
             identity_v2.edited(
                 "no-family",
-                roles=_KENYA,
+                roles=_KENYA_ROLES,
                 window=_V2_YEARS,
                 facets={"measurement_method": "OECD"},
             ),
@@ -1319,7 +1319,9 @@ def test_a_years_change_keeps_the_include_on_record_or_is_refused(
         spec_id=_SPEC,
         window=WindowOffer(start_year=2015, end_year=2023, first_year=1978, last_year=2024),
     )
-    definition = {"window": {"kind": "all", "include": include}}
+    # Spread rather than `edited`, since the schema refuses an `include` outside route 5's
+    # contract, which a definition on record can still state.
+    definition = {**identity_v2.vector("no-family"), "window": {"kind": "all", "include": include}}
     change = WindowChange(kind="window", start_year=2010, end_year=2020)
 
     edit, words = moves._window_move(card, definition, offer, change)
