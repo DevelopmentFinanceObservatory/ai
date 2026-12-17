@@ -466,6 +466,28 @@ An image refuses to start with `MigrationChecksumError` when an applied file's b
 | The release that added the conversation tables | 0001 to 0006 recorded | yes, logs 0003 to 0006             | unsupported: it reads ADK's tables, which 0005 archived, so `restore --apply` must run first (above) |
 | The revision before the import                 | any                   | yes, it runs no harness migrations | unsupported, as above                                                                                |
 
+An image older than `0008_conversation_last_write_xid.sql` keeps that migration's triggers, since migrations only go forward, but fences a turn write with `FOR SHARE`. Each trigger updates the conversation row, so two turn writes racing on one conversation can deadlock, and Postgres aborts one of them with `deadlock_detected` (SQLSTATE 40P01) where the current image raises `CursorStale`. After a rollback to such an image, drop the triggers and their functions:
+
+```sql
+DROP TRIGGER IF EXISTS turn_state_written ON conversations;
+DROP TRIGGER IF EXISTS conversation_turns_inserted ON conversation_turns;
+DROP TRIGGER IF EXISTS conversation_turns_updated ON conversation_turns;
+DROP TRIGGER IF EXISTS conversation_turns_deleted ON conversation_turns;
+DROP TRIGGER IF EXISTS conversation_components_inserted ON conversation_components;
+DROP TRIGGER IF EXISTS conversation_components_updated ON conversation_components;
+DROP TRIGGER IF EXISTS conversation_components_deleted ON conversation_components;
+DROP TRIGGER IF EXISTS turn_cursors_inserted ON turn_cursors;
+DROP TRIGGER IF EXISTS turn_cursors_updated ON turn_cursors;
+DROP TRIGGER IF EXISTS turn_cursors_deleted ON turn_cursors;
+DROP TRIGGER IF EXISTS conversation_card_lineage_inserted ON conversation_card_lineage;
+DROP TRIGGER IF EXISTS conversation_card_lineage_updated ON conversation_card_lineage;
+DROP TRIGGER IF EXISTS conversation_card_lineage_deleted ON conversation_card_lineage;
+DROP FUNCTION IF EXISTS conversation_rows_written();
+DROP FUNCTION IF EXISTS conversation_state_written();
+```
+
+The `conversations.last_write_xid` column stays, and the rolled-back image ignores it. With the triggers gone nothing sets it, so `conversation_restore` can no longer tell a conversation written since its conversion: restore the triggers by running `0008_conversation_last_write_xid.sql` by hand before any `conversation_restore --apply` is trusted, and rerun its dry run to read the `written_since` lines. It runs only after the drop above, since `CREATE TRIGGER` refuses a trigger that exists.
+
 The harness admits the chart limits that dfo-apis' `/api/presentation/release` states once, at startup. A dfo-apis release that moves the presentation `capability_version` is therefore followed by a new revision of this image. With `PRESENTATION_RELEASE_REQUIRED` on, as every deployment runs, the harness refuses to start against a dfo-apis release whose `/api/presentation/release` lacks `limits`, which dfo-apis added in DevelopmentFinanceObservatory/apis#623. So dfo-apis must not be rolled back past that change while this image serves.
 
 ## Plan rewrite job
