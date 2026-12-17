@@ -39,7 +39,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Final, Literal, NamedTuple
 
-from common.apis.identity_view import engine_view
+from common.apis.identity_view import engine_view, is_version_2
 from pydantic import ValidationError
 
 from harness.pipeline.evidence.series import requested_unit as requested_unit_of
@@ -784,7 +784,7 @@ def measure_of(definition: object) -> dict[str, Any] | None:
     definition it measures as (`harness.turn.conversation.store.convert`),
     which the harness does not restate. `None` when `definition` is no version 2
     definition."""
-    if not isinstance(definition, Mapping) or definition.get("identity_version") != 2:
+    if not isinstance(definition, Mapping) or not is_version_2(definition):
         return None
     measure = {k: v for k, v in definition.items() if k not in _NOT_MEASURE}
     shape = measure.get("shape")

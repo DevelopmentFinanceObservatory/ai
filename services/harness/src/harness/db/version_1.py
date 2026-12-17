@@ -18,6 +18,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, TypeIs
 
+from common.apis.identity_view import is_version_2
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, PartyClass
 from pydantic import TypeAdapter
 
@@ -55,7 +56,7 @@ def is_identity(value: object) -> TypeIs[Mapping[str, Any]]:
     return (
         isinstance(value, Mapping)
         and isinstance(value.get("shape"), Mapping)
-        and value.get("identity_version") != 2
+        and not is_version_2(value)
     )
 
 

@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
+from common.apis.identity_view import is_version_2
 from common.mcp.refusal import RetryMode
 from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from fastapi.responses import JSONResponse
@@ -1230,7 +1231,7 @@ class ConversationState:
         (`aliases`), as a converted card's stored version names its dataset by its
         version 1 id. `None` when none did."""
         recorded = self.recorded_identity(self.aliases.get(spec_id, spec_id))
-        if recorded is None or recorded.identity.get("identity_version") != 2:
+        if recorded is None or not is_version_2(recorded.identity):
             return None
         return dict(recorded.identity)
 

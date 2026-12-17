@@ -64,6 +64,7 @@ from typing import Any, Final
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
+from common.apis.identity_view import is_version_2
 from common.materialisation.frame_ref import FrameRef
 from common.reading.periods import period_year
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -1139,7 +1140,7 @@ def _differ_by_scope(base: Any, served: Any, *, bound: Mapping[str, str]) -> boo
     so such a served definition matches no block."""
     if not (isinstance(base, Mapping) and isinstance(served, Mapping)):
         return False
-    if base.get("identity_version") != 2 or served.get("identity_version") != 2:
+    if not is_version_2(base) or not is_version_2(served):
         return False
     places, window = served.get("roles"), served.get("window")
     moved = places != base.get("roles")

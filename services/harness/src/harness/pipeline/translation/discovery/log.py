@@ -10,6 +10,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Final, Literal, NamedTuple
 from weakref import WeakValueDictionary
 
+from common.apis.identity_view import is_version_2
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field, ValidationError
@@ -613,7 +614,7 @@ class DiscoveryLog(StrictModel):
                 identity = identities.get(spec_id)
                 if identity is None:
                     continue
-                if identity.get("identity_version") == 2 and source.spec_id == spec_id:
+                if is_version_2(identity) and source.spec_id == spec_id:
                     return _RecordedSourceDefinition(
                         identity, source.groups, source.resolved_sources
                     )

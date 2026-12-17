@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Literal
 
+from common.apis.identity_view import is_version_2
 from pydantic import BaseModel, ValidationError
 
 from harness.cards.records.text import SearchReading
@@ -498,7 +499,7 @@ def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, A
         if (definition := held.get(spec_id)) is not None:
             return definition
         recorded = recorded_identity(spec_id)
-        if recorded is not None and recorded.identity.get("identity_version") == 2:
+        if recorded is not None and is_version_2(recorded.identity):
             return recorded.identity
         return None
 

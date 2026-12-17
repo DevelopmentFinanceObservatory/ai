@@ -6,6 +6,8 @@ import logging
 from collections.abc import Sequence
 from typing import NamedTuple
 
+from common.apis.identity_view import is_version_2
+
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.describe import current_draft
 from harness.pipeline.translation.discovery.discover_source import pin_source, record_honoured_pin
@@ -294,7 +296,7 @@ def _totals_side(source: SelectedSource, word: str) -> bool:
     definition."""
     side = flow_side(word)
     definition = source.identity
-    if side is None or definition is None or definition.get("identity_version") != 2:
+    if side is None or definition is None or not is_version_2(definition):
         return False
     columns = (
         *(entity.role for entity in source.entities),

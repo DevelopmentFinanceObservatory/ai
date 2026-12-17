@@ -296,7 +296,7 @@ _SPEC_ID: Final = re.compile(r"spec_[0-9a-f]{32}")
 
 
 def _is_v2_definition(value: object) -> TypeIs[Mapping[str, Any]]:
-    return isinstance(value, Mapping) and value.get("identity_version") == 2
+    return isinstance(value, Mapping) and is_version_2(value)
 
 
 @dataclass

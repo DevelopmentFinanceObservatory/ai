@@ -25,6 +25,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, overload
 
+from common.apis.identity_view import is_version_2
+
 from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
     answer_measure_key,
@@ -114,9 +116,7 @@ def part_key_of_record(spec_id: str, recorded: RecordOfPart) -> str | None:
     through its import is the conversion's (`harness.db.price_key_rewrite.imported_part_key`).
     `None` when no version 2 definition is on record, or none keys (`part_key` answering
     the spec_id itself)."""
-    definition = next(
-        (one for one in recorded.definitions if one.get("identity_version") == 2), None
-    )
+    definition = next((one for one in recorded.definitions if is_version_2(one)), None)
     if definition is None:
         return None
     block = recorded.blocks[0] if recorded.blocks else None

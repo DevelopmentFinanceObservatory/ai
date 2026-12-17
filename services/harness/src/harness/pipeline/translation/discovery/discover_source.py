@@ -94,7 +94,7 @@ from functools import cached_property
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from common.apis.identity_view import identity_window
+from common.apis.identity_view import identity_window, is_version_2
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from pydantic import JsonValue
 
@@ -831,7 +831,7 @@ async def _version_2_definition(spec_id: str) -> Mapping[str, Any] | None:
     describes such a dataset on route 4 with no record of a search in the session.
     `None` for any other dataset, or where dfo-apis did not serve it."""
     definition = await read_dataset_definition(spec_id)
-    if definition is None or definition.get("identity_version") != 2:
+    if definition is None or not is_version_2(definition):
         return None
     return definition
 
@@ -1786,7 +1786,7 @@ def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
     for source, block in zip(outcome.sources, outcome.blocks, strict=True):
         held = dict(block) if definite else scope_unread(block)
-        if source.identity is not None and source.identity.get("identity_version") == 2:
+        if source.identity is not None and is_version_2(source.identity):
             held[DEFINITION_BLOCK_KEY] = dict(source.identity)
         digest: dict[str, Any] = {"spec_block": held}
         mark_searched_axes(digest, spec_id=source.spec_id)

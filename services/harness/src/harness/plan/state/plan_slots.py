@@ -9,7 +9,7 @@ from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
-from common.apis.identity_view import engine_view, without_window
+from common.apis.identity_view import engine_view, is_version_2, without_window
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field
@@ -446,7 +446,7 @@ def full_history(block: Mapping[str, Any]) -> FullHistory | None:
         return None
     spec_id = block.get("spec_id")
     recorded = recorded_identity(spec_id) if isinstance(spec_id, str) else None
-    if recorded is None or recorded.identity.get("identity_version") != 2:
+    if recorded is None or not is_version_2(recorded.identity):
         return None
     return answer_full_history(part, recorded.identity)
 
