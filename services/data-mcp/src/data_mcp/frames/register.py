@@ -209,6 +209,10 @@ async def materialise_and_register(
 ) -> MaterialisationOutcome:
     """Fetch, parse, and register the frame `manifest` names, or report why it couldn't.
 
+    The version 1 mint path. Nothing in data-mcp calls it: `get_data` reads `/v2`
+    versions (`data_mcp.get_data.version_path`), which register through
+    `register_canonical` and `register_rendering` and write no mint record.
+
     `options` is the mint request's `options`. The frame registers under the
     reference `frame_ref_for` gives the manifest's pair, `options.columns`,
     `options.groupby` and `options.without_party_totals`. With none of them, that is
