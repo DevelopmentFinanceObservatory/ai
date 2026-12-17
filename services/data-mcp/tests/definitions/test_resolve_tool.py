@@ -81,6 +81,10 @@ async def _call(handler: Handler, arguments: dict[str, Any]) -> CallToolResult:
     [
         pytest.param({"scope_options": ["provider:inclusive"]}, id="options"),
         pytest.param(
+            {"clear": ["open_roles.debt-creditor", "roles.counterpart.area", "roles.dc/Côte"]},
+            id="role-nouns",
+        ),
+        pytest.param(
             {
                 "set": {"window": {"kind": "range", "from": 2015, "to": 2020}},
                 "clear": ["roles.recipient"],
@@ -110,6 +114,14 @@ async def test_an_edit_is_stored_on_route_5_and_the_stored_dataset_described(
     assert result.meta[SEARCH_ANSWER_META_KEY] == _described()
     # A describe may walk a family's whole subject set, past the read timeout a search waits.
     assert apis.read_timeouts == [pytest.approx(RESOLVE_READ_TIMEOUT_S, abs=0.01)] * 2
+
+
+@pytest.mark.parametrize("path", ["roles.a:b", "open_roles.a b", "facets.debt-creditor"])
+async def test_invalid_clear_paths_never_reach_route_5(path: str) -> None:
+    apis = _Apis()
+    result = await _call(apis, {"spec_id": _BASE, "clear": [path]})
+    assert result.is_error
+    assert apis.posted == []
 
 
 async def test_a_dataset_with_no_edit_is_described_as_it_stands() -> None:

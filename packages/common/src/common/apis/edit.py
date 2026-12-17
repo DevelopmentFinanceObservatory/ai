@@ -17,9 +17,18 @@ role the base leaves open is closed by `clear: ["open_roles.<role>"]` beside its
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+from pydantic.json_schema import SkipJsonSchema
 
 # A node id, as a definition binds one.
 type Node = Annotated[str, StringConstraints(min_length=1)]
@@ -32,10 +41,21 @@ type RoleName = Annotated[
 
 _AXIS_NAMES = frozenset({"origin", "destination", "observationAbout"})
 
-# A path `clear` returns to unstated.
-type ClearPath = Annotated[
-    str, StringConstraints(pattern=r"^(roles|open_roles|facets)\.[A-Za-z0-9_]+$")
-]
+# EditClear excludes control, format and surrogate characters from role names.
+# A compiled Python pattern supports the contract's strict end assertion and
+# surrogate range. A facet axis keeps its narrower ASCII grammar.
+_ROLE_CLEAR = re.compile(
+    r"^(roles|open_roles)\.[^:\s\u0000-\u001f\u007f-\u009f\u00ad\u0600-\u0605\u061c"
+    r"\u06dd\u070f\u0890-\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064"
+    r"\u2066-\u206f\ud800-\udfff\ufeff\ufff9-\ufffb"
+    "\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3"
+    "\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f"
+    r"]{1,1024}(?![\s\S])"
+)
+type ClearPath = (
+    Annotated[str, StringConstraints(pattern=r"^facets\.[A-Za-z0-9_]+$")]
+    | Annotated[str, StringConstraints(pattern=_ROLE_CLEAR)]
+)
 
 # A scope option id route 4 offers, such as `provider:inclusive`.
 type ScopeOption = Annotated[
@@ -129,12 +149,12 @@ class EditSet(_Closed):
         description='Role -> place node ids, e.g. {"recipient": ["country/GHA"]}. '
         "Each role named is replaced whole; every other role stays.",
     )
-    slots: dict[str, Node] = Field(
-        default_factory=dict,
-        exclude_if=lambda slots: not slots,
-        min_length=1,
-        max_length=64,
-        description="One code per constraint property. Other slots keep their bindings.",
+    slots: Annotated[dict[str, Node], Field(min_length=1, max_length=64)] | SkipJsonSchema[None] = (
+        Field(
+            default_factory=lambda: None,
+            exclude_if=lambda slots: slots is None,
+            description="One code per constraint property. Other slots keep their bindings.",
+        )
     )
     open_roles: list[RoleName] | None = Field(
         default=None,
@@ -154,6 +174,14 @@ class EditSet(_Closed):
     party_totals: Literal["left_out", "kept"] | None = Field(
         default=None, description="Whether a group's published totals are kept."
     )
+
+    @field_validator("slots")
+    @classmethod
+    def _stated_slots(cls, slots: dict[str, str] | None) -> dict[str, str]:
+        # None is the omitted default. An explicit null cannot set a slot.
+        if slots is None:
+            raise ValueError("slots must name a code for each property")
+        return slots
 
     @model_validator(mode="after")
     def _role_nouns(self) -> Self:
