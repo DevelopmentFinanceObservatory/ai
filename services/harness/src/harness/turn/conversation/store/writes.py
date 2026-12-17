@@ -301,7 +301,15 @@ async def write_delta(
     """Write `delta`'s flat keys to their columns and rows (`_delta_write`),
     bump the turn state's version, and return the new version and the
     stored lease expiry. The caller holds the row lock and decided the
-    write is allowed."""
+    write is allowed.
+
+    Every write of a conversation's `turn_state`, turn records and component entries
+    is made here, and bumps `conversations.version` with it; a card lineage is
+    inserted (`insert_card_lineage`) only beside the delta write of the card that
+    lands, and a cursor's state is written only with its own `version` bumped
+    (`harness.turn.store`). `harness.db.conversion_restore` relies on this rule to
+    tell a conversation written since its conversion, and
+    `test_every_write_a_restore_puts_back_bumps_a_version` holds the code to it."""
     return await _run_delta_write(conn, pk, _delta_write(delta, lease_clock=lease_clock))
 
 

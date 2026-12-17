@@ -25,7 +25,12 @@ conversation this job:
 3. Compares the conversation's `version`, and each converted cursor's, with the one
    the conversion wrote, its before-image's plus one. Another means a write followed
    the conversion, a `/v2` turn say, which the before-images do not hold and a
-   restore would lose: the conversation is left as it is (`written_since`).
+   restore would lose: the conversation is left as it is (`written_since`). The
+   comparison holds because every write of a row this job puts back bumps one of
+   those versions: the Studio store writes a conversation's `turn_state`, turn
+   records, component entries and card lineages only with `conversations.version`
+   bumped (`harness.turn.conversation.store.writes.write_delta`), and a cursor's
+   state only with the cursor's `version` bumped, as the rewrite jobs do too.
 4. Writes the before-images back: the conversation's `turn_state`, each turn
    record, card entry and cursor state, and each card lineage, inserted again where
    the conversion deleted it; and deletes each turn record the conversion added. It

@@ -4,10 +4,15 @@ as it is, and a restored conversation loads and converts again once `/v2` return
 
 from __future__ import annotations
 
+import ast
 import io
 import json
-from typing import Any
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, Final
 
+import harness
 import pytest
 from harness.db import conversion_restore, plan_rewrite
 from harness.db.conversion_restore import Mode
@@ -19,7 +24,9 @@ from harness.db.price_key_rewrite import (
     StoredValues,
 )
 from harness.db.price_key_rewrite import Mode as RewriteMode
+from harness.turn.conversation.store.serialize import COMPONENT_ITEM_PREFIX, TURN_ITEM_PREFIX
 from harness.turn.conversation.store.store import StudioStore
+from harness.turn.conversation.store.writes import _delta_write
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import SearchStub, serving_apis
@@ -366,3 +373,84 @@ async def test_a_conversation_whose_restore_raises_is_reported_and_the_run_goes_
     assert outcomes[bad]["outcome"] == "error"
     assert outcomes[bad]["error"] == "DataError"
     assert await _rows(pg_engine, bad) == held
+
+
+# A statement writing a table a restore puts back rows of, and an assignment of
+# `turn_state`.
+_WRITE: Final = re.compile(
+    r"\b(?:INSERT INTO|UPDATE|DELETE FROM)\s+(conversation_turns|conversation_components"
+    r"|conversation_card_lineage|turn_cursors)\b|\bturn_state\s*=",
+    re.IGNORECASE,
+)
+_BUMP: Final = re.compile(r"\bversion\s*=\s*version\s*\+\s*1\b")
+# The writes that bump no version of their own, each with what bumps beside it.
+_BUMPED_BESIDE: Final = {
+    # The lineage of the card a canvas write lands, beside the card's delta write.
+    ("turn/conversation/store/writes.py", "_INSERT_CARD_LINEAGE", "conversation_card_lineage"),
+    # The delta write's `turn_state` assignment, set beside its version bump.
+    ("turn/conversation/store/writes.py", "_delta_write", "turn_state"),
+    # A new turn's cursor, opened in the claim's save beside the delta write of its turn.
+    ("turn/store.py", "open_turn_on", "turn_cursors"),
+}
+
+
+def _strings_and_calls(path: Path) -> Iterator[tuple[str, str, str]]:
+    """Each string in `path`, an f-string's fields as `{}`, and the attribute name of
+    each method call, as `("string", owner, text)` and `("call", owner, name)`, with
+    the function, method or module constant each belongs to."""
+
+    def walk(node: ast.AST, owner: str) -> Iterator[tuple[str, str, str]]:
+        for child in ast.iter_child_nodes(node):
+            named = owner
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                named = f"{owner}.{child.name}" if owner else child.name
+            elif isinstance(child, ast.Assign) and not owner:
+                (target, *_) = child.targets
+                named = target.id if isinstance(target, ast.Name) else owner
+            if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute):
+                yield "call", named, child.func.attr
+            if isinstance(child, ast.Constant) and isinstance(child.value, str):
+                yield "string", named, child.value
+            elif isinstance(child, ast.JoinedStr):
+                yield (
+                    "string",
+                    named,
+                    "".join(
+                        str(part.value) if isinstance(part, ast.Constant) else "{}"
+                        for part in child.values
+                    ),
+                )
+                continue
+            yield from walk(child, named)
+
+    yield from walk(ast.parse(path.read_text()), "")
+
+
+def test_every_write_a_restore_puts_back_bumps_a_version() -> None:
+    """`written_since` holds only while each write of a row a restore puts back bumps
+    `conversations.version` or the cursor's `version`
+    (`harness.turn.conversation.store.writes.write_delta`). Each such statement in the
+    harness bumps one, or is one of `_BUMPED_BESIDE`, and the turn records and
+    component entries are upserted only by the delta write, which always bumps."""
+    root = Path(harness.__file__).parent
+    unbumped: set[tuple[str, str, str]] = set()
+    upserts: set[tuple[str, str]] = set()
+    for path in sorted(root.rglob("*.py")):
+        relative = path.relative_to(root).as_posix()
+        for kind, owner, value in _strings_and_calls(path):
+            if kind == "call":
+                if value == "upsert":
+                    upserts.add((relative, owner))
+                continue
+            for match in _WRITE.finditer(value):
+                if not _BUMP.search(value):
+                    unbumped.add((relative, owner, match.group(1) or "turn_state"))
+
+    assert unbumped == _BUMPED_BESIDE
+    assert upserts == {("turn/conversation/store/writes.py", "_run_delta_write")}
+    for delta in (
+        {f"{TURN_ITEM_PREFIX}0": {}},
+        {f"{COMPONENT_ITEM_PREFIX}c1": {}},
+        {"turn_index": 1},
+    ):
+        assert "version = version + 1" in _delta_write(delta).sets
