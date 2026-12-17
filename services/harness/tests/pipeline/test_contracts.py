@@ -115,7 +115,7 @@ def test_reading_facts_keep_only_the_held_back_runs_the_reads_window_reaches(
         {"from": served[0], "to": served[1], "held_back_runs": [_CRS_PARTIAL, _IDS_PROJECTED]}
     )
     definition = (
-        {"window": {"kind": "range", "from": window[0], "to": window[1]}}
+        {"identity_version": 2, "window": {"kind": "range", "from": window[0], "to": window[1]}}
         if window is not None
         else None
     )
@@ -131,7 +131,7 @@ def test_reading_facts_end_a_served_run_where_the_reads_window_ends() -> None:
     block = _held_back_block(
         {"from": 2020, "to": 2027, "held_back_runs": [{**_IDS_PROJECTED, "served": True}]}
     )
-    definition = {"window": {"kind": "range", "from": 2020, "to": 2027}}
+    definition = {"identity_version": 2, "window": {"kind": "range", "from": 2020, "to": 2027}}
 
     facts = reading_facts(block, definition=definition)
 
