@@ -4,6 +4,7 @@ correctly -- not a re-test of `Holder` itself (see `test_holder.py` for that).""
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 import httpx2
 import pytest
@@ -24,7 +25,7 @@ from common.materialisation.stores.holder import (
     set_store,
 )
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from common.materialisation.trace import MaterialisationTrace
+from common.materialisation.trace import LEGACY_TRACE_FORMAT, MaterialisationTrace
 
 _SPEC = "spec_" + "1" * 32
 _FRAME_CV = "cv_" + "2" * 32
@@ -204,6 +205,91 @@ async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
     set_record_lookup(
         LiveApisClient(
             base_url="http://apis.test", transport=httpx2.MockTransport(lookup), max_attempts=1
+        )
+    )
+    try:
+        read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
+    finally:
+        await reset_record_lookup()
+        set_store(None)
+
+    assert (read, asked) == (expected, paths)
+
+
+def _held_trace(*, v2: bool = False, legacy: bool = False) -> MaterialisationTrace:
+    """The trace of the frame `{_SPEC, _FRAME_CV}`, read from that pair's dataset."""
+    if legacy:
+        return MaterialisationTrace(
+            upstream_trace={},
+            spec_id=_SPEC,
+            content_version=_FRAME_CV,
+            dataset_content_version=_FRAME_CV,
+            format_version=LEGACY_TRACE_FORMAT,
+        )
+    return MaterialisationTrace(
+        upstream_trace={},
+        spec_id=_SPEC,
+        content_version=_FRAME_CV,
+        dataset_content_version=_FRAME_CV,
+        v2_version=v2,
+    )
+
+
+def _unreachable(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError("refused", request=request)
+
+
+def _serving(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC})
+
+
+@pytest.mark.parametrize(
+    ("trace", "lookup", "expected", "paths"),
+    [
+        pytest.param(_held_trace(), _unreachable, _RECORD, [], id="current-v1-frame"),
+        pytest.param(
+            _held_trace(v2=True),
+            _unreachable,
+            FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
+            [],
+            id="current-v2-frame",
+        ),
+        pytest.param(
+            _held_trace(legacy=True),
+            _serving,
+            FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
+            [_V2_VERSION],
+            id="legacy-frame",
+        ),
+    ],
+)
+async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_dfo_apis(
+    monkeypatch: pytest.MonkeyPatch,
+    trace: MaterialisationTrace,
+    lookup: Callable[[httpx2.Request], httpx2.Response],
+    expected: object,
+    paths: list[str],
+) -> None:
+    """A frame held under a current-format trace is a `/v2` version or not by its mark,
+    so it is read with dfo-apis unreachable and asks it nothing; a legacy-format trace
+    cannot say, so dfo-apis' version route is asked."""
+    store = InMemoryMaterialisationStore()
+    await store.put_mint_record(_RECORD)
+
+    async def get_trace(ref: FrameRef) -> MaterialisationTrace:
+        return trace
+
+    monkeypatch.setattr(store, "get_trace", get_trace)
+    asked: list[str] = []
+
+    def route(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        return lookup(request)
+
+    set_store(store)
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(route), max_attempts=1
         )
     )
     try:

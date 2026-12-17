@@ -28,7 +28,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from common.materialisation.trace import MaterialisationTrace
+from common.materialisation.trace import LEGACY_TRACE_FORMAT, MaterialisationTrace
 
 
 class TraceCodecUnknown(Exception):  # noqa: N818 -- named for the situation it names, not a generic "Error"
@@ -108,17 +108,20 @@ class _MaterialisationTraceRecord(BaseModel):
     dataset_content_version: str | None = None
     rendered_content_version: str | None = None
     v2_version: bool = False
+    format_version: int = LEGACY_TRACE_FORMAT
 
 
 def _encode_materialisation_trace(trace: MaterialisationTrace) -> dict[str, Any]:
     """The trace's members. `options`, `enrichment_stamp`, `artifact_digest`,
     `dataset_content_version`, `rendered_content_version` and `v2_version` are written
     only when set, so a trace without them encodes with the members of an older trace,
-    and a reader without a member ignores it (`_MaterialisationTraceRecord`)."""
+    and a reader without a member ignores it (`_MaterialisationTraceRecord`).
+    `format_version` is always written; a record without it is a legacy trace."""
     encoded: dict[str, Any] = {
         "upstream_trace": trace.upstream_trace,
         "spec_id": trace.spec_id,
         "content_version": trace.content_version,
+        "format_version": trace.format_version,
     }
     if trace.options is not None:
         encoded["options"] = trace.options
@@ -147,6 +150,7 @@ def _decode_materialisation_trace(record: dict[str, Any]) -> MaterialisationTrac
         dataset_content_version=parsed.dataset_content_version,
         rendered_content_version=parsed.rendered_content_version,
         v2_version=parsed.v2_version,
+        format_version=parsed.format_version,
     )
 
 

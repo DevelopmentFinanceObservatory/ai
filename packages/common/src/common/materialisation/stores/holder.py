@@ -30,7 +30,11 @@ from common.materialisation.store import (
     MaterialisationStore,
 )
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from common.materialisation.trace import MaterialisationTrace, StoredFrameTrace
+from common.materialisation.trace import (
+    TRACE_FORMAT_VERSION,
+    MaterialisationTrace,
+    StoredFrameTrace,
+)
 from common.service.holder import Holder
 
 logger = logging.getLogger(__name__)
@@ -86,10 +90,11 @@ async def frame_mint_record(
     whether its pair is a `/v2` dataset version, which has no mint record and no version
     1 route reads:
 
-    - `FrameNotNamed` with its `version` for a frame the store holds as one read from a
-      `/v2` version (`stored_version`), then for a pair dfo-apis serves as one
-      (`record_lookup.served_version`). Both are asked before any stored record, so a
-      record written under a `/v2` pair never sends it to a version 1 reader;
+    - `FrameNotNamed` with its `version` for a pair that stands for a `/v2` version
+      (`version_of`): a frame whose current-format trace marks it one, or a pair dfo-apis
+      serves as one where the store holds no frame of it or only a legacy-format trace.
+      It is asked before any stored record, so a record written under a `/v2` pair never
+      sends it to a version 1 reader;
     - the `MintRecord` the store keeps, or the one dfo-apis names
       (`record_lookup.named_record`);
     - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, and a pair
@@ -123,13 +128,20 @@ async def frame_mint_record(
 async def version_of(
     ref: FrameRef, *, logger: logging.Logger
 ) -> FrameRef | StoreUnread | NameUnread | None:
-    """The `/v2` dataset version the `spec_` pair `ref` stands for: the one the store's
-    frame was read from (`stored_version`), else the one dfo-apis serves under it
-    (`record_lookup.served_version`), else `None`. `StoreUnread` or `NameUnread` for a
-    read a retry may mend, logged on `logger`."""
-    version = await stored_version(ref.spec_id, ref.content_version, logger=logger)
-    if version is not None:
-        return version
+    """The `/v2` dataset version the `spec_` pair `ref` stands for, or `None` for a pair
+    that is none.
+
+    A frame the store holds under a current-format trace
+    (`MaterialisationTrace.format_version`) is answered by its `v2_version` mark alone,
+    with no dfo-apis call. A legacy-format trace cannot say, and a pair the store holds
+    no frame of has none, so those ask dfo-apis' version route
+    (`record_lookup.served_version`). `StoreUnread` or `NameUnread` for a read a retry
+    may mend, logged on `logger`."""
+    trace = await _stored_trace(ref.spec_id, ref.content_version, logger=logger)
+    if isinstance(trace, StoreUnread):
+        return trace
+    if isinstance(trace, MaterialisationTrace) and trace.format_version >= TRACE_FORMAT_VERSION:
+        return _dataset_pair(trace, spec_id=ref.spec_id) if trace.v2_version else None
     return await served_version(ref, logger=logger)
 
 

@@ -34,6 +34,12 @@ class StoredFrameTrace(Protocol):
         ...
 
 
+# The format of a trace written now, whose `v2_version` is authoritative, and of a
+# trace stored before it had the member.
+TRACE_FORMAT_VERSION = 2
+LEGACY_TRACE_FORMAT = 1
+
+
 @dataclass(frozen=True, kw_only=True)
 class MaterialisationTrace:
     """The trace for a frame nobody computed -- a direct materialisation,
@@ -72,6 +78,11 @@ class MaterialisationTrace:
     whose trace names its dataset pair too, and on one registered with a trace that
     lacks the member.
 
+    `format_version` is `TRACE_FORMAT_VERSION` on every trace written now, and
+    `LEGACY_TRACE_FORMAT` on one stored before the trace kept `v2_version`. In a current
+    trace `v2_version` decides whether the frame was read from a `/v2` version; a legacy
+    trace cannot say (`common.materialisation.stores.holder.version_of`).
+
     `rendered_content_version` is a rendering's own frame-grammar `cv_`
     (`mint_content_version` over the stored frame's `dfo_frame_grammar.frame_sha256`, the hash of its rows), which its pair does
     not hash. data-mcp records it while the frame store checks content versions on read
@@ -88,6 +99,7 @@ class MaterialisationTrace:
     dataset_content_version: str | None = None
     rendered_content_version: str | None = None
     v2_version: bool = False
+    format_version: int = TRACE_FORMAT_VERSION
 
     @property
     def frame_content_version(self) -> str:
