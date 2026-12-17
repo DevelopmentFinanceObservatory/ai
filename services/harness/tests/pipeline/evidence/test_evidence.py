@@ -901,6 +901,34 @@ def test_a_version_2_role_binding_a_set_s_node_is_compared_as_the_rows_search_bo
     )
 
 
+def test_a_set_read_as_its_total_binds_that_total_alone_beside_another_set(
+    requirement: RequirementFactory, source: SourceFactory
+) -> None:
+    # Africa and Asia share the destination column, each read as its published total;
+    # a definition binding Africa alone leaves Asia's total unbound.
+    rows = (
+        ResolvedEntity(role="destination", ref="DACAfrica", label="Africa, Total"),
+        ResolvedEntity(role="destination", ref="DACAsia", label="Asia, Total"),
+    )
+    groups = (
+        ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica"),
+        ResolvedGroup(role="destination", label="Asia", ref="asia", total="DACAsia"),
+    )
+    identity = identity_v2.edited("no-family", roles={"recipient": ["africa"]})
+
+    codes = _scope_codes(
+        requirement(
+            entities=[
+                Entity(name="Africa", role="recipient"),
+                Entity(name="Asia", role="recipient"),
+            ]
+        ),
+        source(entities=rows, groups=groups, identity=identity),
+    )
+
+    assert [code for code, _ in codes] == ["scope_entities_unbound"]
+
+
 @pytest.mark.parametrize(
     ("start_year", "expected"),
     [

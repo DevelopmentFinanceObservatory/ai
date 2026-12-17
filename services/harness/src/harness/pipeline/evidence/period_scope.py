@@ -184,16 +184,23 @@ def _identity_entities(
 
 
 def _set_parties(ref: str, axis: str, evidence: RetrievalEvidence) -> set[str]:
-    """The refs of the parties `evidence` resolves on the role column of the set whose own
-    node or registry id is `ref` on `axis` (`ResolvedGroup.ref`, `ResolvedGroup.group_id`):
-    its published total or its members, the rows Search bound for it. Empty where `ref`
-    names no such set or the source resolves no party for it."""
-    columns = {
-        group.role
+    """The refs of the parties `evidence` resolves for the set whose own node or registry
+    id is `ref` on `axis` (`ResolvedGroup.ref`, `ResolvedGroup.group_id`), the rows
+    Search bound for it: its published total (`ResolvedGroup.total`) where it is read as
+    one, else every party on its role column, since no row says which set's members it
+    is. Empty where `ref` names no such set or the source resolves no party for it."""
+    groups = [
+        group
         for group in evidence.groups
         if ref in (group.ref, group.group_id) and identity_side(group.role) == axis
+    ]
+    totals = {group.role: group.total for group in groups if group.total is not None}
+    return {
+        one.ref
+        for one in evidence.entities
+        if (one.role in totals and one.ref == totals[one.role])
+        or (one.role not in totals and any(group.role == one.role for group in groups))
     }
-    return {one.ref for one in evidence.entities if one.role in columns}
 
 
 def _unnamed_axes_issue(
