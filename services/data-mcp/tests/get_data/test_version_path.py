@@ -9,6 +9,7 @@ import csv
 import hashlib
 import io
 import json
+import logging
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -21,6 +22,8 @@ from common.materialisation.frame_codec import (
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
+from common.materialisation.records.record_lookup import FrameNotNamed
+from common.materialisation.stores.holder import frame_mint_record
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
@@ -748,11 +751,6 @@ async def test_a_csv_whose_rows_do_not_line_up_with_the_parquet_is_refused(
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
     assert "do not line up" in result.structured_content["message"]
-    # The canonical frame is checked and stored before its types are read; the refused
-    # read records no mint.
-    assert (
-        await frame_store.get_mint_record(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
-    )
 
 
 def _series(label: str, unit: str, first: float, latest: float) -> dict[str, Any]:
@@ -1085,15 +1083,19 @@ async def test_a_second_read_of_a_held_version_requests_no_file(
     assert second.structured_content == first.structured_content
 
 
-async def test_a_version_read_writes_its_mint_record(
+async def test_a_version_read_writes_no_mint_record_and_reads_back_as_the_version(
     frame_store: InMemoryMaterialisationStore,
 ) -> None:
+    """The store holds the version's frame with no mint record, so a reader of the
+    pair finds the `/v2` version, which no version 1 route serves."""
     apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
 
     result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
 
     assert result.is_error is False, result.structured_content
     pair = FrameRef(spec_id=_DATASET, content_version=_CV)
-    assert await frame_store.get_mint_record(pair) == MintRecord(
-        frame=pair, dataset=pair, options=dict(DEFAULT_MINT_OPTIONS), stat_var_count=1
-    )
+    assert await frame_store.get_mint_record(pair) is None
+    # The server's lifespan closed the store it served with; read the one it wrote to.
+    set_frame_store(frame_store)
+    read = await frame_mint_record(_DATASET, _CV, logger=logging.getLogger(__name__))
+    assert read == FrameNotNamed(version=pair)

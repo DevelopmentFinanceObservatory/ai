@@ -2386,7 +2386,9 @@ async def test_a_typed_read_after_a_plain_read_of_the_same_version_holds_its_typ
         typed_ref = (typed.structured_content or {})["frame_ref"]
         held = await get_frame_store().get(FrameRef.model_validate(typed_ref))
 
-    assert versions.read == ["parquet", "parquet", "csv"]
+    # The typed read reads the canonical frame the plain read stored, and fetches only
+    # the CSV file.
+    assert versions.read == ["parquet", "csv"]
     assert typed_ref != (plain.structured_content or {})["frame_ref"]
     assert held is not None
     types = dict(

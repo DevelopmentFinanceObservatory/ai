@@ -24,7 +24,10 @@ as `definition_not_held`. The Parquet file is the version's canonical frame. It
 registers through `data_mcp.frames.register.register_canonical`, the registration a v1
 mint of the canonical frame uses, under `{dataset, cv}`: a pair the store already holds
 is read back with no file request, a fetched file registers once its rows hash to the
-facts' `rows_sha256`, and each read writes the pair's mint record.
+facts' `rows_sha256`. No read writes a mint record: the frame's trace names the
+version (`MaterialisationTrace.dataset_content_version`), so a reader of the pair finds
+a `/v2` frame (`common.materialisation.stores.holder.stored_version`), which no version 1
+route serves.
 
 A call that asks for `place_types` reads the version's CSV file beside the Parquet file
 (route 11 `format=csv`, a third API call), the two fetched at once. The CSV holds the same rows in the same order,
@@ -55,7 +58,7 @@ from common.apis.move_facts import MoveFacts
 from common.apis.parsers import segment
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
+from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
@@ -604,8 +607,8 @@ async def _register(
 
     A pair the store holds is read back with no file request. Otherwise the Parquet file
     is fetched (`_fetch_file`), checked against the facts' `sha256`, and registered once
-    its rows hash to their `rows_sha256`. The mint record names the pair as both frame
-    and dataset, with the options of a v1 mint of the canonical frame. With `csv_fetch`,
+    its rows hash to their `rows_sha256`. No mint record is written: the trace names the
+    version. With `csv_fetch`,
     the running fetch of the version's CSV file, the frame read holds the places' types
     (`with_place_types`) and is held as a rendering of `ref`, under the pair its columns
     and the CSV's digest name (`frame_ref_for`, `register_rendering`). The CSV is awaited
@@ -645,7 +648,7 @@ async def _register(
         load_bytes=load,
         verify=verify,
         trace=trace,
-        record=MintRecord(frame=ref, dataset=ref, options=dict(DEFAULT_MINT_OPTIONS)),
+        record=None,
         settings=settings,
         writer=writer,
         deadline=deadline,

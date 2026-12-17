@@ -332,7 +332,7 @@ async def register_canonical(
     load_bytes: LoadBytes,
     verify: Callable[[str], ToolRefusal | None],
     trace: Callable[[str], MaterialisationTrace],
-    record: MintRecord,
+    record: MintRecord | None,
     settings: Settings,
     writer: str,
     deadline: CallDeadline | None,
@@ -354,7 +354,10 @@ async def register_canonical(
     propagates.
 
     Every outcome but a refusal writes `record`, with the frame's distinct StatVar count
-    when this call read one, at the end of the call (`_write_mint_record`).
+    when this call read one, at the end of the call (`_write_mint_record`). A `/v2`
+    version read passes `None` and writes no record: the trace names the version
+    (`MaterialisationTrace.dataset_content_version`), which `holder.stored_version` reads,
+    and no version 1 route serves the pair a record would send it to.
     `kinds_asked` checks the party kind columns as `materialise_and_register` does.
     `on_frame` is awaited with the frame whenever this call reads the held one or parses
     the fetched one, while its rows are still claimed.
@@ -399,8 +402,8 @@ async def register_rendering(
 
     The frame's rows are claimed from the row budget for the write, a claim that does not
     fit refuses `service_unavailable`, and the write ends by the deadline a canonical
-    write keeps (`_write_deadline`). No mint record is written: the canonical frame's
-    record is the one `register_canonical` writes.
+    write keeps (`_write_deadline`). No mint record is written: `trace` names the
+    version the rendering was read from.
 
     `register_canonical` cannot store a rendering: it loads bytes and decodes them in
     the canonical layout, which refuses a rendering's added columns, and its `verify`
@@ -470,9 +473,14 @@ async def _load_and_put(
 
 
 async def _recorded(
-    outcome: MaterialisationOutcome, *, ref: FrameRef, record: MintRecord, kinds_asked: bool
+    outcome: MaterialisationOutcome,
+    *,
+    ref: FrameRef,
+    record: MintRecord | None,
+    kinds_asked: bool,
 ) -> MaterialisationOutcome:
-    """`outcome` with `ref` set once `record` is written, or the refusal it ends in.
+    """`outcome` with `ref` set once `record` is written (none for a `None` record), or
+    the refusal it ends in.
 
     A call that asked for the kinds refuses `service_unavailable` with a wait when the
     frame's columns were never read (a `"fetch"` or `"store_unchecked"` degrade)."""
@@ -490,7 +498,10 @@ async def _recorded(
                 retry_after_s=DEADLINE_RETRY_AFTER_S,
             ),
         )
-    await _write_mint_record(record.model_copy(update={"stat_var_count": outcome.stat_var_count}))
+    if record is not None:
+        await _write_mint_record(
+            record.model_copy(update={"stat_var_count": outcome.stat_var_count})
+        )
     return replace(outcome, frame_ref=ref)
 
 
