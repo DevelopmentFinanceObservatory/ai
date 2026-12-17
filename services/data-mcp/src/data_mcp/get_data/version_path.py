@@ -516,8 +516,9 @@ async def _fetch_file(
     budget_s: float | None = None,
 ) -> bytes:
     """The bytes of the version's file `what` names: the rows route answers 302 to a
-    signed storage URL, which is read with no dfo-apis credential, within `budget_s`
-    where given."""
+    signed storage URL, which is read with no dfo-apis credential. The whole read ends
+    within `_STORAGE_GET_TIMEOUT_S`, `budget_s` where given, and what `deadline` leaves,
+    whichever is least, or refuses `service_unavailable`."""
     response = await client.request(
         "GET", link, route=ROWS_ROUTE, retry=False, deadline=deadline, redirects=True
     )
@@ -532,10 +533,23 @@ async def _fetch_file(
         max(deadline.remaining(), 0.0),
     )
     try:
-        async with httpx2.AsyncClient(
-            transport=storage_transport, timeout=httpx2.Timeout(timeout)
-        ) as storage:
+        # `asyncio.timeout` bounds the whole GET, the body's stream included, where
+        # `httpx2.Timeout` bounds each connect or read alone.
+        async with (
+            asyncio.timeout(timeout),
+            httpx2.AsyncClient(
+                transport=storage_transport, timeout=httpx2.Timeout(timeout)
+            ) as storage,
+        ):
             stored = await storage.get(url)
+    except TimeoutError as exc:
+        raise Refused(
+            ToolRefusal.service_unavailable(
+                service="the file store",
+                detail=f"the version's {what} was not read within {timeout:.1f} s",
+                retry_after_s=DEADLINE_RETRY_AFTER_S,
+            )
+        ) from exc
     except httpx2.HTTPError as exc:
         raise Refused(
             ToolRefusal.service_unavailable(

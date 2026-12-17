@@ -391,6 +391,35 @@ async def test_facts_naming_another_pair_than_the_route_that_answered_refuse(
     assert await frame_store.list_frames() == []
 
 
+class _Trickle(httpx2.AsyncByteStream):
+    """A file body that sends one chunk and then stalls, as a slow stream does."""
+
+    async def __aiter__(self) -> Any:
+        yield b"PAR1"
+        await asyncio.sleep(3600)
+
+
+async def test_a_storage_read_that_trickles_past_the_deadline_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        version_path,
+        "storage_transport",
+        httpx2.MockTransport(lambda request: httpx2.Response(200, stream=_Trickle())),
+    )
+    apis = _apis(_STORED_FILE)
+
+    with pytest.raises(version_path.Refused) as refused:
+        await asyncio.wait_for(
+            version_path._fetch_file(
+                _client(apis), f"{_ROWS}?format=parquet", deadline=CallDeadline.after(0.3)
+            ),
+            timeout=10.0,
+        )
+
+    assert refused.value.refusal.code == "service_unavailable"
+
+
 async def test_a_version_past_the_row_ceiling_refuses_before_its_file_is_read() -> None:
     apis = _apis(
         {
