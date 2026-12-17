@@ -18,7 +18,7 @@ version 2 one as its engine view under the version 1 marker, so keys hashed from
 match across versions. An identity posted to Search is the one stated, never a view.
 
 The view never raises. On a document dfo-apis refuses, it leaves out each slot or facet
-binding and each open role it cannot read, and keeps every other member as written: an
+binding and each open role it cannot read (`unread_slots` names the slots), and keeps every other member as written: an
 unknown role, facet axis or window member, a `variable` beside `slots`, or both a
 top-level `unit` and `facets.unit`, where the top-level `unit` wins.
 
@@ -165,6 +165,15 @@ def engine_view(identity: Mapping[str, Any]) -> Mapping[str, Any]:
     """`identity` in the engine form: itself for version 1, the expansion dfo-apis
     reads a version 2 identity as (`engine_definition`) otherwise. A view for reading."""
     return _engine_view(identity) if is_version_2(identity) else identity
+
+
+def unread_slots(identity: Mapping[str, Any]) -> list[str]:
+    """The properties of the slots a version 2 `identity` binds in a form the view
+    cannot read, which `engine_view` leaves out; none for a version 1 identity."""
+    if not is_version_2(identity):
+        return []
+    slots = _mapping(_mapping(identity.get("shape")).get("slots"))
+    return [str(key) for key, value in slots.items() if _binding(value) is None]
 
 
 def dataset_view(identity: Mapping[str, Any]) -> dict[str, Any]:

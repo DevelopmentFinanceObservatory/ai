@@ -6,7 +6,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from enum import Enum, StrEnum
 from typing import Final
 
-from common.apis.identity_view import engine_view, is_version_2
+from common.apis.identity_view import engine_view, is_version_2, unread_slots
 from common.canonical import canonical_digest
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 
@@ -111,7 +111,8 @@ def family_overlap(left: SelectedSource, right: SelectedSource) -> FamilyOverlap
     slot whose widened codes are not stated where the verdict rests on them,
     two families that each bind a property the other leaves open, and two
     that would nest but whose shapes differ in a field one side leaves out,
-    leaves unresolved, or spells another way.
+    leaves unresolved, or spells another way, and a definition binding a slot in a
+    form no reader reads (`UnreadSlotBindingError`).
     """
     pinned = [pinned_stat_var(source.identity) for source in (left, right)]
     if pinned[0] is not None and pinned[1] is not None:
@@ -131,7 +132,11 @@ def _described_overlap(left: SelectedSource, right: SelectedSource) -> FamilyOve
         return FamilyOverlap.DISJOINT
     family = _family(left)
     same_family = family is not None and family == _family(right)
-    left_slots, right_slots = _definition_slots(left.identity), _definition_slots(right.identity)
+    try:
+        left_slots = _definition_slots(left.identity)
+        right_slots = _definition_slots(right.identity)
+    except UnreadSlotBindingError:
+        return FamilyOverlap.UNDECIDED
     admitted = [
         (
             _admitted(left, left_slots.get(prop), prop, same_family=same_family),
@@ -235,6 +240,9 @@ def definition_slot_codes(
     widened to, `None` where no assumption states a widening, since nothing then
     says whether its nodes have descendants. An unbound slot and `{"absent": true}`
     admit no stated code and are left out.
+
+    Raises:
+        UnreadSlotBindingError: If the definition binds a slot in a form no reader reads.
     """
     if not _is_definition(definition) or pinned_stat_var(definition) is not None:
         return None
@@ -268,6 +276,9 @@ def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
     the definition does not list, and a source with no definition name none. These
     are the codes the question named, before the code index widened them to their
     descendants (`SelectedSource.slot_codes`).
+
+    Raises:
+        UnreadSlotBindingError: If the definition binds a slot in a form no reader reads.
     """
     binding = _definition_slots(source.identity).get(prop)
     if isinstance(binding, str):
@@ -284,13 +295,30 @@ def _is_definition(identity: Mapping[str, object] | None) -> bool:
     return is_version_2(identity or {})
 
 
+class UnreadSlotBindingError(ValueError):
+    """A `/v2` definition binds a slot in a form no reader of it reads, so what the slot
+    admits is unknown. Only a definition dfo-apis refuses binds one."""
+
+    def __init__(self, properties: Sequence[str]) -> None:
+        self.properties = tuple(properties)
+        super().__init__(f"the definition binds the slots {', '.join(properties)} unreadably")
+
+
 def _definition_slots(identity: Mapping[str, object] | None) -> Mapping[str, object]:
     """The slots `identity` states as a `/v2` definition, by property, each binding in
     the definition's form (`_stated_binding`) as its engine view reads it
     (`common.apis.identity_view.engine_view`); empty for any other identity, and for a
-    definition stating none."""
+    definition stating none.
+
+    Raises:
+        UnreadSlotBindingError: If the definition binds a slot the view cannot read
+            (`common.apis.identity_view.unread_slots`), which a slot left out would
+            read as admitting every code.
+    """
     if not _is_definition(identity):
         return {}
+    if unread := unread_slots(identity or {}):
+        raise UnreadSlotBindingError(unread)
     slots = engine_view(identity or {}).get("slots")
     return {
         slot["property"]: _stated_binding(mapping(slot.get("binding")))

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable
 from typing import Any
 
@@ -19,7 +20,10 @@ from harness.plan.search.envelope import (
     with_origin_showing_keys,
 )
 from harness.plan.search.families import (
+    FamilyOverlap,
+    UnreadSlotBindingError,
     definition_slot_codes,
+    family_overlap,
     is_family,
     pinned_stat_var,
     stat_var_count,
@@ -295,6 +299,28 @@ def test_a_definition_slot_admits_its_named_codes_and_their_widening(
 )
 def test_only_a_described_definition_states_slot_codes(definition: dict[str, Any] | None) -> None:
     assert definition_slot_codes(definition, {"assumptions": [_HEALTH_WIDENED]}) is None
+
+
+def test_a_slot_bound_in_a_form_no_reader_reads_is_refused() -> None:
+    """A slot bound in a form dfo-apis refuses admits codes no reader knows: the family
+    reads refuse it, so one family over it holds no narrower one, where a slot left out
+    would admit every code."""
+    health = identity_v2.edited(
+        "absent",
+        shape={**identity_v2.vector("absent")["shape"], "slots": {"sector": "Health"}},
+    )
+    unread = copy.deepcopy(health)
+    unread["shape"]["slots"]["sector"] = {"absent": False}
+    sources = [
+        SelectedSource(
+            spec_id="spec_" + digit * 32, sentence="aid", has_data=True, identity=identity
+        )
+        for digit, identity in (("1", unread), ("2", health))
+    ]
+
+    assert family_overlap(*sources) is FamilyOverlap.UNDECIDED
+    with pytest.raises(UnreadSlotBindingError):
+        definition_slot_codes(unread, {})
 
 
 def test_a_resubmit_posts_each_set_without_its_total() -> None:
