@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from common.apis.identity_view import engine_view, identity_window
+from common.apis.identity_view import engine_view, identity_window, is_version_2
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.entities import RetrievalEvidence, coverage_severity, named_members
@@ -114,7 +114,8 @@ def scope_issues(
     is compared as the parties the source resolves on that set's role column,
     the rows Search bound for it (`DACAfrica`, or the set's members), as a
     requirement naming the set is (`named_members`). The window is compared in
-    the engine form (`identity_window`).
+    the engine form (`identity_window`), a version 2 `latest` window as the year it
+    elects (`_requested_window`).
     """
     if not evidence.identity:
         return []
@@ -127,10 +128,30 @@ def scope_issues(
         unnamed = sorted(bound.keys() - named.keys())
         if named and unnamed:
             issues.append(_unnamed_axes_issue(requirement, {axis: bound[axis] for axis in unnamed}))
-    requested = identity_window(evidence.identity)
+    requested = _requested_window(evidence)
     if isinstance(requested, dict):
         issues.extend(_scope_window_issues(requirement, requested))
     return issues
+
+
+def _requested_window(evidence: RetrievalEvidence) -> dict[str, JsonValue] | None:
+    """The years `evidence`'s identity asks for, in the engine form (`identity_window`).
+
+    A version 2 definition's `latest` window is the year Search elected, the last year
+    the source's coverage states (`harness.pipeline.answer_digest.answer_window`), so it
+    reads as a range over that one year, and as nothing to compare where the coverage
+    states no window (`period_issues` reports that). A version 1 `latest` window stays
+    as stated: the latest observation of each series, which no fixed period holds."""
+    identity = evidence.identity or {}
+    requested = identity_window(identity)
+    if not (
+        isinstance(requested, dict) and requested.get("kind") == "latest" and is_version_2(identity)
+    ):
+        return requested
+    if evidence.window is None:
+        return None
+    year = evidence.window.end
+    return {"kind": "range", "start_year": year, "end_year": year}
 
 
 def _named_axes(

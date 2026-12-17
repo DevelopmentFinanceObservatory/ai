@@ -813,6 +813,25 @@ def test_an_identity_requesting_only_the_latest_observation_can_never_cover_the_
 
 
 @pytest.mark.parametrize(
+    ("end", "expected"),
+    [(2024, []), (2022, [("scope_window_short", "error")])],
+    ids=["elected-year-is-the-period", "elected-year-before-the-period"],
+)
+def test_a_version_2_latest_window_is_the_year_its_coverage_ends(
+    requirement: RequirementFactory, source: SourceFactory, end: int, expected: list[Any]
+) -> None:
+    identity = identity_v2.made(window={"kind": "latest"})
+
+    assert (
+        _scope_codes(
+            requirement(period=Period(start=2024, end=2024)),
+            source(identity=identity, coverage_window=Period(start=2010, end=end)),
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
     "window",
     [
         {"kind": "all"},
