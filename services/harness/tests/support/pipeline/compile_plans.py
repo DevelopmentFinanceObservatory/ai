@@ -11,6 +11,7 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.search.families import member_digest
 from harness.plan.terms.operations import Operation, Translation
+from testkit import identity_v2
 
 
 def _pinned(stat_var: str, fields: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -18,7 +19,7 @@ def _pinned(stat_var: str, fields: Mapping[str, Any] | None = None) -> dict[str,
     `search` serves for it: two such sources overlap only when they pin one StatVar.
     The definition members `fields` states win over the pin."""
     fields = dict(fields or {})
-    identity = {"identity_version": 2, "shape": {"variable": stat_var}} | fields.pop("identity", {})
+    identity = identity_v2.made(shape={"variable": stat_var}) | fields.pop("identity", {})
     return {
         "served_count": 1,
         "shape_member_digest": member_digest([stat_var]),

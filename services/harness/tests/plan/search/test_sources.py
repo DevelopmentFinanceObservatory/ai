@@ -33,6 +33,7 @@ from harness.plan.search.groups import (
     wire_groups,
 )
 from harness.plan.terms.workflow import BoundEntity, ResolvedGroup, SelectedSource
+from testkit import identity_v2
 
 from ...support.pipeline.converted_blocks import converted_block
 
@@ -201,10 +202,10 @@ def test_a_source_is_one_statvar_exactly_when_search_states_it_serves_one(
 @pytest.mark.parametrize(
     ("identity", "pinned"),
     [
-        ({"identity_version": 2, "shape": {"variable": "Count_Person"}}, "Count_Person"),
-        ({"identity_version": 2, "shape": {"population_type": "Person"}}, None),
+        (identity_v2.made(shape={"variable": "Count_Person"}), "Count_Person"),
+        (identity_v2.made(shape={"population_type": "Person"}), None),
         ({"shape": {"kind": "stat_var", "id": "Count_Person"}}, None),
-        ({"identity_version": 2}, None),
+        (identity_v2.made(), None),
         (None, None),
     ],
     ids=["pinned", "described", "version-1-pin", "no-shape", "no-identity"],
@@ -278,7 +279,7 @@ _HEALTH_WIDENED = {
 def test_a_definition_slot_admits_its_named_codes_and_their_widening(
     slots: dict[str, Any], assumptions: list[dict[str, Any]], codes: dict[str, Any]
 ) -> None:
-    definition = {"identity_version": 2, "shape": {"measure": "amount", "slots": slots}}
+    definition = identity_v2.made(shape={"measure": "amount", "slots": slots})
 
     assert definition_slot_codes(definition, {"assumptions": assumptions}) == codes
 
@@ -286,7 +287,7 @@ def test_a_definition_slot_admits_its_named_codes_and_their_widening(
 @pytest.mark.parametrize(
     "definition",
     [
-        {"identity_version": 2, "shape": {"variable": "Count_Person"}},
+        identity_v2.made(shape={"variable": "Count_Person"}),
         {"shape": {"kind": "statvar_schema", "slots": []}},
         None,
     ],

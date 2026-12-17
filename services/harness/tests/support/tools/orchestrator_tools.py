@@ -28,6 +28,7 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.slots.frames import PlanStepRef
 from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import (
     DataMcpDefinitions,
     StubDataset,
@@ -203,11 +204,10 @@ def describing(*envelopes: Mapping[str, Any]) -> DataMcpDefinitions:
 # The definition dfo-apis stores for US total ODA, net disbursements of official
 # development assistance from the United States, 2010 to 2023, served in current US
 # dollars (route 6), and the id it stores it under.
-US_TOTAL_DEFINITION: dict[str, Any] = {
-    "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
-    "identity_version": 2,
-    "roles": {"provider": ["country/USA"]},
-    "shape": {
+US_TOTAL_DEFINITION: dict[str, Any] = identity_v2.made(
+    family="provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["country/USA"]},
+    shape={
         "measure": "amount",
         "measurement_qualifier": "Nominal",
         "population_type": "FinancialFlow",
@@ -218,8 +218,8 @@ US_TOTAL_DEFINITION: dict[str, Any] = {
         },
         "stat_type": "measuredValue",
     },
-    "window": {"from": 2010, "kind": "range", "to": 2023},
-}
+    window={"from": 2010, "kind": "range", "to": 2023},
+)
 _US_TOTAL_ID = "spec_0aca559d012e59097f96e6052e97c2ce"
 US_TOTAL_SENTENCE = (
     "USA's net disbursements for official development assistance, 2010 to 2023. "

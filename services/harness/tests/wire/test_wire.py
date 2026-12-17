@@ -65,6 +65,7 @@ from harness.wire.seed import (
 )
 from harness.wire.units import CardChanges, PlacesOptions, UnitOffer
 from pydantic import ValidationError
+from testkit import identity_v2
 
 FIXTURES = Path(__file__).parents[1] / "wire_fixtures" / "studio"
 
@@ -1026,7 +1027,7 @@ def _no_identity(seed: dict[str, Any]) -> None:
 
 
 def _second_identity(seed: dict[str, Any]) -> None:
-    seed["spec"]["definition"]["identity"]["identity_version"] = 2
+    seed["spec"]["definition"]["identity"] = identity_v2.vector("no-family")
 
 
 _V2 = "request-11-turn-seeded.json"

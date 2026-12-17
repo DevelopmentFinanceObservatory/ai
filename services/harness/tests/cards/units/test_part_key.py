@@ -12,16 +12,16 @@ from typing import Any
 
 from harness.cards.units.price_decisions import part_key
 from harness.plan.search.answer import spec_block_view
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import described_part
 
 # A `/v2` definition of US total ODA in current US dollars, as route 6 serves it.
-_V2_DEFINITION: dict[str, Any] = {
-    "identity_version": 2,
-    "shape": {"measure": "dcid:Amount", "population_type": "dcid:ODA"},
-    "roles": {"provider": ["country/USA"]},
-    "window": {"kind": "all"},
-    "unit": {"currency": "USD", "prices": "current"},
-}
+_V2_DEFINITION: dict[str, Any] = identity_v2.made(
+    shape={"measure": "dcid:Amount", "population_type": "dcid:ODA"},
+    roles={"provider": ["country/USA"]},
+    window={"kind": "all"},
+    unit={"currency": "USD", "prices": "current"},
+)
 
 
 def _v2_view(dataset: str) -> dict[str, Any]:

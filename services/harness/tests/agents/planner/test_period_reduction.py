@@ -102,6 +102,7 @@ from harness.plan.terms.records import (
     ValueThreshold,
 )
 from pydantic import ValidationError
+from testkit import identity_v2
 
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_tools import (
@@ -1371,7 +1372,7 @@ _NEWEST = RelativePeriod(offset=0)
 
 def _every_year(stat_var: str) -> dict[str, Any]:
     """The definition dfo-apis stores for `stat_var` over every year it holds."""
-    return {"identity_version": 2, "window": {"kind": "all"}, "shape": {"variable": stat_var}}
+    return identity_v2.made(window={"kind": "all"}, shape={"variable": stat_var})
 
 
 def _shown_every_year(spec_id: str, definition: dict[str, Any]) -> PinSource:

@@ -162,6 +162,7 @@ from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import ChartLimits, Refusal
+from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import serving_apis
 from testkit.harness.turn_driver import unconnected_store
@@ -1750,12 +1751,9 @@ def _v2_definitions(
     definition with that dataset's window."""
 
     async def read(dataset_id: str) -> dict[str, Any] | None:
-        return {
-            "identity_version": 2,
-            "roles": {"destination": ["country/KEN"]},
-            "open_roles": [],
-            "window": dict(windows[dataset_id]),
-        }
+        return identity_v2.made(
+            roles={"recipient": ["country/KEN"]}, open_roles=[], window=dict(windows[dataset_id])
+        )
 
     monkeypatch.setattr(fetch_, "read_dataset_definition", read)
 
@@ -9211,12 +9209,11 @@ async def test_a_chip_turn_takes_the_default() -> None:
 
 # The definition dfo-apis stores for US bilateral ODA to Kenya in 2019, in current US
 # dollars, which binds its provenance (`provenance/ONEDAC2aBilateral`).
-_US_TO_KENYA_DEFINITION: dict[str, Any] = {
-    "facets": {"provenance": "provenance/ONEDAC2aBilateral"},
-    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-    "identity_version": 2,
-    "roles": {"provider": ["country/USA"], "recipient": ["country/KEN"]},
-    "shape": {
+_US_TO_KENYA_DEFINITION: dict[str, Any] = identity_v2.made(
+    facets={"provenance": "provenance/ONEDAC2aBilateral"},
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["country/USA"], "recipient": ["country/KEN"]},
+    shape={
         "measure": "amount",
         "measurement_qualifier": "Nominal",
         "population_type": "FinancialFlow",
@@ -9227,8 +9224,8 @@ _US_TO_KENYA_DEFINITION: dict[str, Any] = {
         },
         "stat_type": "measuredValue",
     },
-    "window": {"from": 2019, "kind": "range", "to": 2019},
-}
+    window={"from": 2019, "kind": "range", "to": 2019},
+)
 _US_TO_KENYA_ID = "spec_bb3d9a6f736e7435996fd415efa2928b"
 
 

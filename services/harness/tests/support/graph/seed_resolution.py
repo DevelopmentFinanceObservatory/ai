@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import StubDataset, recorded_part
 
 # The answer dfo-apis served for gross ODA to Kenya and to Ghana: two definite CRS parts.
@@ -16,14 +17,13 @@ GHANA_ID = "spec_e0b88efd4d93e87aa32a40f3fd385a54"
 
 def _crs_definition(recipient: str) -> dict[str, Any]:
     """A route 6 definition of gross ODA to `recipient` from every provider, 1973 to 2024."""
-    return {
-        "identity_version": 2,
-        "shape": {"measure": "amount", "population_type": "ODA"},
-        "roles": {"recipient": [recipient]},
-        "open_roles": ["provider"],
-        "window": {"kind": "range", "from": 1973, "to": 2024},
-        "facets": {"provenance": "provenance/OECDCreditorReportingSystem"},
-    }
+    return identity_v2.made(
+        shape={"measure": "amount", "population_type": "ODA"},
+        roles={"recipient": [recipient]},
+        open_roles=["provider"],
+        window={"kind": "range", "from": 1973, "to": 2024},
+        facets={"provenance": "provenance/OECDCreditorReportingSystem"},
+    )
 
 
 # Gross ODA disbursements to Kenya from 86 providers, as dfo-apis described it, with the

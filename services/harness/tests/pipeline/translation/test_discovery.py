@@ -136,6 +136,7 @@ from harness.plan.terms.workflow import (
     ResolvedEntity,
     SelectedSource,
 )
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import (
     DataMcpDefinitions,
     SearchStub,
@@ -1775,12 +1776,11 @@ async def test_discovery_refuses_a_v2_part_that_left_out_a_stated_choice(
 
 
 # The definition dfo-apis stores for aid to Kenya, over the window a test states.
-_KENYA_AID: dict[str, Any] = {
-    "identity_version": 2,
-    "family": "provenance/OECDCRS@FinancialFlow|amount|measuredValue|Nominal|",
-    "roles": {"destination": ["country/KEN"]},
-    "shape": {"measure": "amount", "population_type": "FinancialFlow"},
-}
+_KENYA_AID: dict[str, Any] = identity_v2.made(
+    family="provenance/OECDCRS@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"recipient": ["country/KEN"]},
+    shape={"measure": "amount", "population_type": "FinancialFlow"},
+)
 _SINCE_2015 = {"kind": "range", "from": 2015, "to": 2025}
 # The Kenya row a search in the words "debt service paid by Kenya" binds.
 _KENYA_ROW = BoundEntity(identity="Kenya", text="Kenya", role="by", refs=("country/KEN",))
@@ -2170,7 +2170,7 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
             years=_MATCHING_YEARS,
             entity_axes=[{"role": "provider", "members": 55}] if axis_open else [],
         )
-        shown_definition = {"identity_version": 2, "open_roles": ["provider"] if axis_open else []}
+        shown_definition = identity_v2.made(open_roles=["provider"] if axis_open else [])
         surface_used: ToolSurface = surface
     else:
         answered = copy.deepcopy(_KENYA_OVER["2010-2023"])
@@ -3713,10 +3713,12 @@ def _health_and_population_source() -> SelectedSource:
         spec_id="spec_" + "d" * 32,
         sentence="ODA to Kenya for health and population",
         has_data=True,
-        identity={
-            "identity_version": 2,
-            "shape": {"slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}},
-        },
+        identity=identity_v2.made(
+            shape={
+                "measure": "amount",
+                "slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}},
+            }
+        ),
     )
 
 
@@ -3778,12 +3780,12 @@ async def test_a_named_code_with_no_children_link_reads_as_a_leaf() -> None:
     )
     named = _health_and_population_source().model_copy(
         update={
-            "identity": {
-                "identity_version": 2,
-                "shape": {
-                    "slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode12220"]}}
-                },
-            }
+            "identity": identity_v2.made(
+                shape={
+                    "measure": "amount",
+                    "slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode12220"]}},
+                }
+            )
         }
     )
 
@@ -4624,11 +4626,7 @@ def test_a_v2_sources_stored_definition_is_on_record_as_read() -> None:
     hashes as dfo-apis hashes it, so the log records it as read; a version 1 identity
     that does not hash to its spec_id is not on record."""
     spec_id = "spec_" + "e" * 32
-    definition = {
-        "identity_version": 2,
-        "shape": {"measure": {"ref": "dc/ODA"}},
-        "window": {"kind": "all"},
-    }
+    definition = identity_v2.made(shape={"measure": "dc/ODA"}, window={"kind": "all"})
     v2 = SelectedSource(
         spec_id=spec_id, sentence="Aid to Kenya.", has_data=True, identity=definition
     )

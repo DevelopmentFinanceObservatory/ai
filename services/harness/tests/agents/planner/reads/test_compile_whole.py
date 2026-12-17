@@ -26,6 +26,7 @@ from harness.plan.state.plan_slots import (
     drop_release_tied_wholes,
 )
 from harness.plan.state.slot import SessionState
+from testkit import identity_v2
 
 from ....support.agents.basis_alignment import (
     TOTAL,
@@ -191,12 +192,11 @@ _WHOLE_PART = {
     "alternatives": [],
 }
 _RELEASE = "r" * 64
-_DEFINITION = {
-    "identity_version": 2,
-    "shape": {"measure": "amount", "population_type": "FinancialFlow"},
-    "roles": {"recipient": ["country/KEN"]},
-    "window": {"kind": "range", "from": 2022, "to": 2022},
-}
+_DEFINITION = identity_v2.made(
+    shape={"measure": "amount", "population_type": "FinancialFlow"},
+    roles={"recipient": ["country/KEN"]},
+    window={"kind": "range", "from": 2022, "to": 2022},
+)
 
 
 class _Route5:

@@ -65,6 +65,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, problem
 
 # What a `/v2` part states as settling a scope choice of each v1 provenance.
@@ -726,26 +727,28 @@ def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
         axis.column for axis in block_open_axes(block.get("resolved") or {})
     }
     open_roles = sorted(_PUBLIC_ROLE.get(column, column) for column in open_columns)
-    definition: dict[str, Any] = {
-        "identity_version": 2,
-        "shape": {
-            key: value
-            for key, value in (
-                ("population_type", shape.get("population_type")),
-                ("measure", shape.get("measured_property")),
-                ("stat_type", shape.get("stat_type")),
-                ("measurement_qualifier", shape.get("measurement_qualifier")),
-            )
-            if isinstance(value, str)
-        },
-        "roles": {
+    # The schema requires a shape stating a measure, a population type, a stat type, a
+    # qualifier or a denominator; a block whose identity states none is read as `amount`.
+    shape: dict[str, Any] = {
+        key: value
+        for key, value in (
+            ("population_type", shape.get("population_type")),
+            ("measure", shape.get("measured_property")),
+            ("stat_type", shape.get("stat_type")),
+            ("measurement_qualifier", shape.get("measurement_qualifier")),
+        )
+        if isinstance(value, str)
+    } or {"measure": "amount"}
+    if slots := definition_slots(block):
+        shape["slots"] = slots
+    definition: dict[str, Any] = identity_v2.made(
+        shape=shape,
+        roles={
             _PUBLIC_ROLE.get(column, column): list(refs)
             for column, refs in (identity.get("entities") or {}).items()
         },
-        "window": dataset_window(window),
-    }
-    if slots := definition_slots(block):
-        definition["shape"]["slots"] = slots
+        window=dataset_window(window),
+    )
     if open_roles:
         definition["open_roles"] = open_roles
     return definition

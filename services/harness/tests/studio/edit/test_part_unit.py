@@ -23,6 +23,7 @@ from harness.turn.price_gate import serve_part
 from harness.turn.slots.keys import ORCHESTRATOR_PRICE_DECISIONS_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
 from harness.turn.slots.units import price_decision
 from harness.wire.units import UnitChoice, WindowChange
+from testkit import identity_v2
 
 from ...support.studio.apply_unit import (
     CONSTANT_2023,
@@ -46,11 +47,10 @@ from ...support.tools.orchestrator_tools import (
 )
 
 # The definition dfo-apis stores for France's gross aid to Kenya (route 6).
-_FRANCE_KENYA_DEFINITION = {
-    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-    "identity_version": 2,
-    "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
-    "shape": {
+_FRANCE_KENYA_DEFINITION = identity_v2.made(
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+    shape={
         "measure": "amount",
         "measurement_qualifier": "Nominal",
         "population_type": "FinancialFlow",
@@ -61,8 +61,8 @@ _FRANCE_KENYA_DEFINITION = {
         },
         "stat_type": "measuredValue",
     },
-    "window": {"kind": "all"},
-}
+    window={"kind": "all"},
+)
 _CURRENT = UnitChoice.model_validate({"currency": "USD", "prices": "current"})
 _PART = us_total_part(_US_TOTAL_ID)
 # US total ODA's `/v2` part as the readers that read blocks hold it.

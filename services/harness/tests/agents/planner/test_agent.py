@@ -309,6 +309,7 @@ from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import DataMcpDefinitions, described_part
 from testkit.harness.turn_driver import unconnected_store
 
@@ -3268,12 +3269,9 @@ def test_a_pin_the_user_elects_over_a_stated_source_not_found_replaces_it(
 # every year with data, and the same dataset as Search found it for "the last
 # five years": a closed range. Each is a version 2 definition under a dataset id of
 # its own.
-_AID_IDENTITY: dict[str, Any] = {
-    "identity_version": 2,
-    "shape": {"measure": "education aid"},
-    "roles": {},
-    "window": {"kind": "all"},
-}
+_AID_IDENTITY: dict[str, Any] = identity_v2.made(
+    shape={"measure": "education aid"}, roles={}, window={"kind": "all"}
+)
 _AID_SPEC = "spec_" + "a1" * 16
 _AID_2020_2024_WINDOW = {"kind": "range", "from": 2020, "to": 2024}
 _AID_2020_2024 = {**_AID_IDENTITY, "window": _AID_2020_2024_WINDOW}
@@ -3315,7 +3313,7 @@ def _propose_pinned(
     )
 
 
-_AID_V2_IDENTITY: dict[str, Any] = {"identity_version": 2, "window": {"kind": "all"}}
+_AID_V2_IDENTITY: dict[str, Any] = identity_v2.made(window={"kind": "all"})
 _AID_V2_SPEC = "spec_" + "ab" * 16
 
 
@@ -3485,11 +3483,7 @@ def test_a_version_2_pin_keeping_party_totals_is_copied_without_them_where_a_ste
     with no edit. Where a side naming one entity reads the requirement too, only a copy
     of the requirement read by the whole side moves, and the named side keeps the pin,
     which holds the row it names even where that is the group's own total."""
-    identity: dict[str, Any] = {
-        "identity_version": 2,
-        "open_roles": ["donor"],
-        "window": _FLOWS_V2_WINDOW,
-    }
+    identity: dict[str, Any] = identity_v2.made(open_roles=["donor"], window=_FLOWS_V2_WINDOW)
     if party_totals is not None:
         identity["party_totals"] = party_totals
     recorded = {_FLOWS_V2_SPEC: RecordedIdentity(identity=identity)}
@@ -3621,12 +3615,9 @@ def test_a_refused_copy_without_party_totals_refuses_the_plan_where_a_step_colla
     aggregate reads, the plan is refused with `PARTY_TOTALS_KEPT`, naming the pin: its
     own versions would count each group total as a party. A refused copy over the
     requirement's window alone, which no step collapses, leaves the pin as stated."""
-    identity: dict[str, Any] = {
-        "identity_version": 2,
-        "open_roles": ["donor"],
-        "party_totals": "kept",
-        "window": {"kind": "all"},
-    }
+    identity: dict[str, Any] = identity_v2.made(
+        open_roles=["donor"], party_totals="kept", window={"kind": "all"}
+    )
     recorded = {_FLOWS_V2_SPEC: RecordedIdentity(identity=identity)}
     token = current_recorded_identity.set(recorded.get)
     try:

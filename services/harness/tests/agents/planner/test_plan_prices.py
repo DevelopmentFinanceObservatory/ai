@@ -87,6 +87,7 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.slots.units import definitions_on_record, price_decision
 from harness.wire.units import UnitChoice
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
 
 from ...support.agents.planner_agent import _FakeToolContext
@@ -1372,9 +1373,7 @@ def _v2_read(*, by_window: Mapping[str, Any] | None = None) -> _PlanRead:
     block = spec_block_view(part_json)
     source = source_from_spec_block(block)
     if by_window is not None:
-        source = source.model_copy(
-            update={"identity": {"identity_version": 2, "window": dict(by_window)}}
-        )
+        source = source.model_copy(update={"identity": identity_v2.made(window=dict(by_window))})
     spec_id = _V2_PART["dataset"]["id"]
     part = Part(key=spec_id, spec_id=spec_id, block=block)
     return _PlanRead(

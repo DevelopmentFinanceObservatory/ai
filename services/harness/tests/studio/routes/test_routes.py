@@ -183,6 +183,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import (
     DataMcpDefinitions,
     SearchStub,
@@ -13710,12 +13711,9 @@ _SEED_ID = spec_id_for(canonicalize({"seed": "education aid"}))
 # Education aid from every donor, as dfo-apis describes it and route 6 stores it.
 _SEED = StubDataset(
     part=described_part(_SEED_ID, "Education aid from every donor"),
-    definition={
-        "identity_version": 2,
-        "shape": {"variable": "ODA_Education"},
-        "open_roles": ["provider"],
-        "window": {"kind": "all"},
-    },
+    definition=identity_v2.made(
+        shape={"measure": "ODA_Education"}, open_roles=["provider"], window={"kind": "all"}
+    ),
 )
 
 _RANK = {"verb": "rank", "phrase": "top 5 donors", "over": "origin"}

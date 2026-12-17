@@ -13,6 +13,7 @@ from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import NO_DATA_WARNING, UNSUPPORTED_WARNING, ResolverError
 from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.turn.slots.searches import store_search
+from testkit import identity_v2
 
 _FIXTURES = Path(__file__).parents[3] / "data-mcp/tests/fixtures-v2"
 
@@ -285,7 +286,7 @@ def test_a_stored_definite_reading_holds_the_axes_its_part_leaves_open(
     answer = json.loads((_FIXTURES / f"{fixture}_envelope.json").read_text())
     (part,) = answer["parts"]
     dataset = part["dataset"]["id"]
-    definitions = None if stated is None else {dataset: {"identity_version": 2, **stated}}
+    definitions = None if stated is None else {dataset: identity_v2.made(**stated)}
     state: dict[str, Any] = {}
 
     store_search(state, answer_digest(answer, skill_descriptions={}, definitions=definitions))

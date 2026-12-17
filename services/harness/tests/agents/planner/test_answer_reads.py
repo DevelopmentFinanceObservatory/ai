@@ -54,6 +54,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import Period
 from harness.plan.terms.workflow import BoundEntity
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, serving_apis
 
 from ...support.agents.decision_drafts import drafts
@@ -286,13 +287,12 @@ def test_a_shown_part_reads_with_the_rows_its_block_binds() -> None:
 
 
 # A base definition as dfo-apis' route 6 serves it (`read_dataset_definition`).
-_DEFINITION: dict[str, Any] = {
-    "identity_version": 2,
-    "shape": {"measure": "dcid:Amount", "population_type": "dcid:ODA"},
-    "roles": {"provider": ["country/GBR"]},
-    "window": {"kind": "all"},
-    "unit": {"currency": "USD", "prices": "constant", "base_year": 2022},
-}
+_DEFINITION: dict[str, Any] = identity_v2.made(
+    shape={"measure": "dcid:Amount", "population_type": "dcid:ODA"},
+    roles={"provider": ["country/GBR"]},
+    window={"kind": "all"},
+    unit={"currency": "USD", "prices": "constant", "base_year": 2022},
+)
 
 
 @pytest.mark.parametrize("definition", [_DEFINITION, None], ids=["read", "unread"])
@@ -407,7 +407,7 @@ async def test_an_alignment_on_a_v2_pin_posts_the_options_edit_and_pins_the_desc
 
     # Over the years the requirements read, so no copy over them is asked for.
     window = {"kind": "range", "from": 2015, "to": 2022}
-    stored = {"identity_version": 2, "shape": {"measure": "amount"}, "window": window}
+    stored = identity_v2.made(shape={"measure": "amount"}, window=window)
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
@@ -519,7 +519,7 @@ async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
     described = json.loads(json.dumps(_definite(stated_drop=False)))
     (part,) = described["parts"]
     part["dataset"] = dict(entry["dataset"])
-    definition = {"identity_version": 2, "shape": {"family": "oda"}}
+    definition = identity_v2.made(family="oda")
     asked: list[tuple[str, str, Any]] = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:

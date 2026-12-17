@@ -78,6 +78,15 @@ def edited(name: str, **members: Any) -> dict[str, Any]:
     return identity
 
 
+def made(**members: Any) -> dict[str, Any]:
+    """The contract vector `no-family` with `members` in place of its own, checked
+    against the schema. Its `window` stays only where `members` states one."""
+    identity = edited("no-family", **members)
+    if "window" not in members:
+        del identity["window"]
+    return identity
+
+
 @cache
 def _engine_pairs() -> dict[str, dict[str, Any]]:
     stored = json.loads((_HERE / "engine.json").read_text())

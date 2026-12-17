@@ -116,6 +116,7 @@ from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import StubDataset, recorded_import
 
 from ...support import drawn_cards
@@ -1604,7 +1605,7 @@ def test_a_windowed_copy_is_matched_to_a_version_1_origin_and_skips_a_version_2_
     """`copied_sources` finds the candidate a copy was windowed from. A version 2
     candidate has no local copy, so it is skipped and never raises."""
     origin, copy_ = _GDP_ALL_YEARS, _GDP_1960_2024
-    version_2 = {**origin["identity"], "identity_version": 2}
+    version_2 = identity_v2.vector("no-family")
     source = types.SimpleNamespace(spec_id=copy_["spec_id"], identity=copy_["identity"])
     candidates = {
         "version-2": RecordedIdentity(identity=version_2),

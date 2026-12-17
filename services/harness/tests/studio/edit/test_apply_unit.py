@@ -90,6 +90,7 @@ from harness.wire.units import (
 )
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import (
     DataMcpDefinitions,
@@ -1926,12 +1927,11 @@ def test_only_a_copy_that_is_the_spec_over_the_cards_places_gives_its_years(
 ) -> None:
     """A copy whose definition differs from the card's spec by more than the places
     the card shows is another dataset, so its years are not the card's."""
-    definition = {
-        "identity_version": 2,
-        "family": "f",
-        "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
-        "window": {"kind": "range", "from": 2010, "to": 2024},
-    }
+    definition = identity_v2.made(
+        family="f",
+        roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+        window={"kind": "range", "from": 2010, "to": 2024},
+    )
     places = {"destination": ["country/UGA"]}
     stored = {
         **definition,
@@ -6052,7 +6052,7 @@ async def _count_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
     search.search.hold(
         StubDataset(
             part=search.part_for({}, FRANCE_KENYA_NET),
-            definition={"identity_version": 2},
+            definition=identity_v2.made(),
         )
     )
     # The gross count's part offers the net count as another measure.
@@ -6247,11 +6247,10 @@ async def test_a_unit_change_of_a_card_drawing_an_unrecorded_copy_reads_its_defi
     carries the copy's places onto the spec in the new unit, so the change posts its
     edit instead of refusing the card."""
     copy_id = "spec_" + "7" * 32
-    definition = {
-        "identity_version": 2,
-        "roles": {"provider": ["country/DEU"], "recipient": ["country/UGA"]},
-        "window": {"from": 2018, "to": 2022},
-    }
+    definition = identity_v2.made(
+        roles={"provider": ["country/DEU"], "recipient": ["country/UGA"]},
+        window={"kind": "range", "from": 2018, "to": 2022},
+    )
     served: list[str] = []
 
     async def stored_definition(dataset_id: str) -> dict[str, Any]:
@@ -6303,10 +6302,7 @@ def test_a_copy_stored_for_a_places_edit_gives_its_years_with_no_definition_on_r
     """With no definition of the card's spec on record, a copy route 5 stored for an
     edit of that spec setting places alone is the spec over those places, so its years
     serve the card and no second edit is posted for them."""
-    stored = {
-        "identity_version": 2,
-        "roles": {"provider": ["country/DEU"], "recipient": ["country/UGA"]},
-    }
+    stored = identity_v2.made(roles={"provider": ["country/DEU"], "recipient": ["country/UGA"]})
     copy = WindowedPin(spec_id="spec_" + "1" * 32, identity=stored, windowed_from=SPEC, block={})
     places = {"origin": ["country/DEU"], "destination": ["country/UGA"]}
 

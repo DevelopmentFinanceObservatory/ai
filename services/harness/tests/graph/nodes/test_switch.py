@@ -132,6 +132,7 @@ from harness.turn.store import Cursor, TurnStatus
 from harness.wire.units import UnitChoice
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit import identity_v2
 from testkit.clock import until
 from testkit.harness.data_mcp_definitions import (
     ANSWER_PATH,
@@ -2128,7 +2129,7 @@ class _SectorSwitchedSearch(SearchStub):
         for alternative in part["alternatives"]:
             if alternative["available"] and not alternative["active"] and "id" in alternative:
                 alternative["edit"] = {"base": block["spec_id"], "options": [alternative["id"]]}
-        return StubDataset(part=part, definition={"identity_version": 2}, made_by=made_by)
+        return StubDataset(part=part, definition=identity_v2.made(), made_by=made_by)
 
     def _sector_edit(self, body: Mapping[str, Any]) -> StubDataset | None:
         base = self._blocks.get(str(body.get("base")))
@@ -2342,7 +2343,7 @@ def _other_count(block: Mapping[str, Any], label: str) -> StubDataset:
         *(a for a in part["alternatives"] if a.get("relation") != "measure"),
         back,
     ]
-    return StubDataset(part=part, definition={"identity_version": 2})
+    return StubDataset(part=part, definition=identity_v2.made())
 
 
 @_COUNT_ROW_ON_A_SUM

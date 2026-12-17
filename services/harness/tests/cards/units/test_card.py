@@ -54,6 +54,7 @@ from harness.wire.units import (
 from opentelemetry import trace
 from presentation_mcp.assembler.contract import ChartLimits
 from pydantic import ValidationError
+from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.turn_driver import unconnected_store
@@ -245,13 +246,12 @@ def _part_block(
 
 
 # The `/v2` definition dfo-apis stores for `_BASE`: France's aid to Kenya, 2015 to 2023.
-_BASE_DEFINITION: dict[str, Any] = {
-    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-    "identity_version": 2,
-    "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
-    "shape": {"measure": "amount", "slots": {"a": "A2", "b": "B1"}},
-    "window": {"kind": "range", "from": 2015, "to": 2023},
-}
+_BASE_DEFINITION: dict[str, Any] = identity_v2.made(
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+    shape={"measure": "amount", "slots": {"a": "A2", "b": "B1"}},
+    window={"kind": "range", "from": 2015, "to": 2023},
+)
 
 
 def _blocks(

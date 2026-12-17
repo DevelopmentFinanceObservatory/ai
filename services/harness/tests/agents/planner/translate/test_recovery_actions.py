@@ -77,6 +77,7 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import OpenAxis, SelectedSource
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub
 
 from ....pipeline.translation import conftest as translation_fixtures
@@ -1047,7 +1048,9 @@ def _by_sector(
     context = context_holding(draft(evidence_requirements=[by_sector, derived_requirement()]))
     refs = ["CRSPurposeCode120", "CRSPurposeCode130"]
     family = source(
-        identity={"identity_version": 2, "shape": {"slots": {"crsPurpose": {"set": refs}}}},
+        identity=identity_v2.made(
+            shape={"measure": "amount", "slots": {"crsPurpose": {"set": refs}}}
+        ),
         open_axes=(OpenAxis(property="crsPurpose", summable=True),),
         served_count=None,
         stat_var_member_count=30,

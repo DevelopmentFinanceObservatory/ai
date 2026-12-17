@@ -37,6 +37,7 @@ from harness.plan.terms.records import (
     ValueThreshold,
 )
 from harness.plan.terms.workflow import SelectedSource
+from testkit import identity_v2
 
 SPEC_THREE = "spec_ab387d3c06be9cea0806acd0aeb05425"
 RECIPIENTS = ("Afghanistan", "Somalia", "Haiti")
@@ -48,14 +49,13 @@ REFS = {
 
 # The definition dfo-apis stores for `SPEC_THREE`, as route 5 imported dev Search's
 # reading of the question (`services/data-mcp/tests/fixtures-v2/imports.json`).
-DEFINITION: dict[str, Any] = {
-    "facets": {"provenance": "provenance/ONEDAC2aBilateral"},
-    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-    "identity_version": 2,
-    "open_roles": ["provider"],
-    "party_totals": "kept",
-    "roles": {"recipient": sorted(REFS.values())},
-    "shape": {
+DEFINITION: dict[str, Any] = identity_v2.made(
+    facets={"provenance": "provenance/ONEDAC2aBilateral"},
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    open_roles=["provider"],
+    party_totals="kept",
+    roles={"recipient": sorted(REFS.values())},
+    shape={
         "measure": "amount",
         "measurement_qualifier": "Nominal",
         "population_type": "FinancialFlow",
@@ -66,8 +66,8 @@ DEFINITION: dict[str, Any] = {
         },
         "stat_type": "measuredValue",
     },
-    "window": {"from": 2020, "kind": "range", "to": 2020},
-}
+    window={"from": 2020, "kind": "range", "to": 2020},
+)
 
 
 def part() -> dict[str, Any]:

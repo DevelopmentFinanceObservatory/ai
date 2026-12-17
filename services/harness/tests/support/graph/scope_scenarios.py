@@ -8,6 +8,7 @@ import copy
 from typing import Any
 
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import StubDataset, described_part
 
 from ..cards.turn_records import (
@@ -128,6 +129,6 @@ def switch_datasets(scope: dict[str, Any]) -> tuple[StubDataset, StubDataset]:
     )
     edit = {"base": pin, "options": ["sector:120+130"]}
     return (
-        StubDataset(part=base, definition={"identity_version": 2}),
-        StubDataset(part=switched, definition={"identity_version": 2}, made_by=(edit,)),
+        StubDataset(part=base, definition=identity_v2.made()),
+        StubDataset(part=switched, definition=identity_v2.made(), made_by=(edit,)),
     )

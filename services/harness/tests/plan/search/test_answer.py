@@ -25,6 +25,7 @@ from harness.plan.search.answer import (
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.terms.records import ResolvedSourceMention
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity
+from testkit import identity_v2
 
 from ...support.cards.v2_units import CURRENT_USD, constant_usd, v2_block
 
@@ -268,10 +269,9 @@ def test_a_part_read_with_its_definition_states_the_codes_each_slot_admits() -> 
         "value": [{"id": "CRSPurposeCode121"}],
     }
     part = {**_one_part("definite")["parts"][0], "assumptions": [widened]}
-    definition = {
-        "identity_version": 2,
-        "shape": {"measure": "amount", "slots": {"crsPurpose": "CRSPurposeCode120"}},
-    }
+    definition = identity_v2.made(
+        shape={"measure": "amount", "slots": {"crsPurpose": "CRSPurposeCode120"}}
+    )
 
     assert source_of_answer(part, definition=definition).slot_codes == {
         "crsPurpose": ("CRSPurposeCode120", "CRSPurposeCode121")
@@ -295,13 +295,12 @@ def test_a_held_v2_block_reads_its_identity_open_roles_and_components_off_the_wi
         "warnings": [{"code": code, "severity": "info"} for code in warned],
     }
     (block,) = outcome_from_answer({**answer, "parts": [part]}).blocks
-    definition = {
-        "identity_version": 2,
-        "shape": {"measure": "amount"},
-        "roles": {"provider": ["country/GBR"]},
-        "open_roles": ["provider", "recipient"],
-        "window": {"kind": "all"},
-    }
+    definition = identity_v2.made(
+        shape={"measure": "amount"},
+        roles={"provider": ["country/GBR"]},
+        open_roles=["provider", "recipient"],
+        window={"kind": "all"},
+    )
 
     source = block_source(block, definition=definition)
     bare = block_source(block)
@@ -353,7 +352,7 @@ def test_a_role_the_part_counts_and_its_definition_binds_none_of_is_open(
         "entity_axes": [{"role": axis, "members": 210}],
     }
     (block,) = outcome_from_answer({**answer, "parts": [part]}).blocks
-    definition = {"identity_version": 2, "shape": {"measure": "amount"}, "roles": roles}
+    definition = identity_v2.made(shape={"measure": "amount"}, roles=roles)
 
     assert block_source(block, definition=definition).open_entity_axes == open_axes
 
@@ -391,11 +390,9 @@ def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provid
         ],
     }
     (block,) = outcome_from_answer({**answer, "parts": [part]}).blocks
-    definition = {
-        "identity_version": 2,
-        "roles": {"provider": ["country/GBR"]},
-        "open_roles": ["place", "provider", "recipient"],
-    }
+    definition = identity_v2.made(
+        roles={"provider": ["country/GBR"]}, open_roles=["place", "provider", "recipient"]
+    )
 
     source = block_source(block, definition=definition)
 
@@ -411,7 +408,7 @@ def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provid
     assert source.provider_counted == "Bilateral aid only"
 
 
-_NOMINAL = {"identity_version": 2, "shape": {"measurement_qualifier": "Nominal"}}
+_NOMINAL = identity_v2.made(shape={"measurement_qualifier": "Nominal"})
 _CONSTANT_2015 = {"currency": "USD", "prices": "constant", "base_year": 2015}
 
 

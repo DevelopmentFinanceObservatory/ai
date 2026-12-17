@@ -58,6 +58,7 @@ from fastmcp.tools import ToolResult
 from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, described_part
 
 DEBT_SPEC = "spec_" + "d" * 32
@@ -439,12 +440,11 @@ def _definition(stat_var: str) -> dict[str, Any]:
     """The definition dfo-apis stores for the dataset reading `stat_var`, over
     `_WINDOW`'s years."""
     window = _WINDOW["window"]
-    return {
-        "identity_version": 2,
-        "family": f"provenance/EvalStub@{stat_var}",
-        "shape": {"measure": stat_var},
-        "window": {"kind": "range", "from": window["start_year"], "to": window["end_year"]},
-    }
+    return identity_v2.made(
+        family=f"provenance/EvalStub@{stat_var}",
+        shape={"measure": stat_var},
+        window={"kind": "range", "from": window["start_year"], "to": window["end_year"]},
+    )
 
 
 # Route 6's answer for each dataset the stub can answer with.

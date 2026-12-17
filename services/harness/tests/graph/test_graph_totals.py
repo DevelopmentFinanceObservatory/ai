@@ -103,6 +103,7 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from harness.studio.translate.recording import RecordingSurface
+from testkit import identity_v2
 
 from ..support.pipeline.version_results import version_facts, version_result
 from ..support.plan.split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan
@@ -827,7 +828,7 @@ async def test_a_paired_step_that_left_members_out_states_each_side(
     value twice."""
 
     def pinned(spec_char: str, stat_var: str) -> SelectedSource:
-        identity = {"identity_version": 2, "shape": {"variable": stat_var}}
+        identity = identity_v2.made(shape={"variable": stat_var})
         return _single(spec_char, stat_var).model_copy(update={"identity": identity})
 
     plan = _two_sided(schemas, kind, pinned("a", "Grants"), pinned("b", "Loans"))

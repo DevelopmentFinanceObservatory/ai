@@ -96,6 +96,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
 from pydantic import JsonValue
+from testkit import identity_v2
 
 from ...support.pipeline.version_results import version_facts, version_result
 from ...support.runner_frames import hold_root, result_table
@@ -163,7 +164,7 @@ def _source(
 
 def _pinning(stat_var: str, spec_id: str) -> dict[str, Any]:
     """A `/v2` definition pinning `stat_var`, told apart per spec_id."""
-    return {"identity_version": 2, "shape": {"variable": stat_var}, "spec": spec_id}
+    return identity_v2.made(shape={"variable": stat_var}, facets={"provenance": spec_id})
 
 
 def _pinned(source: SelectedSource) -> str:

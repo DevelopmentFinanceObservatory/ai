@@ -21,6 +21,7 @@ from harness.plan.search.dataset_definition import (
     read_part_records,
 )
 from jsonschema import Draft202012Validator
+from testkit import identity_v2
 
 _CONTRACT = json.loads(
     (Path(__file__).parents[4] / "data-mcp/tests/contract-v2/openapi.json").read_text()
@@ -29,13 +30,12 @@ _DATASET = Draft202012Validator({**_CONTRACT, "$ref": "#/components/schemas/Data
 
 _V2_ID = "spec_" + "1" * 32
 _V1_ID = "spec_" + "2" * 32
-_DEFINITION: dict[str, Any] = {
-    "identity_version": 2,
-    "shape": {"measure": "dcid:Amount", "population_type": "dcid:ODA"},
-    "roles": {"provider": ["country/GBR"]},
-    "window": {"kind": "all"},
-    "unit": {"currency": "USD", "prices": "constant", "base_year": 2022},
-}
+_DEFINITION: dict[str, Any] = identity_v2.made(
+    shape={"measure": "dcid:Amount", "population_type": "dcid:ODA"},
+    roles={"provider": ["country/GBR"]},
+    window={"kind": "all"},
+    unit={"currency": "USD", "prices": "constant", "base_year": 2022},
+)
 _BODY: dict[str, Any] = {
     "id": _V2_ID,
     "kind": "base",

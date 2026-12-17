@@ -13,15 +13,15 @@ import pytest
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from harness.pipeline.window_copy import read_as_stored
+from testkit import identity_v2
 
 _SPEC = f"spec_{'a' * 32}"
 _COPY = f"spec_{'c' * 32}"
-_KENYA_DEFINITION = {
-    "identity_version": 2,
-    "roles": {"destination": ["country/KEN"]},
-    "open_roles": [],
-    "window": {"kind": "range", "from": 2010, "to": 2022},
-}
+_KENYA_DEFINITION = identity_v2.made(
+    roles={"recipient": ["country/KEN"]},
+    open_roles=[],
+    window={"kind": "range", "from": 2010, "to": 2022},
+)
 _WINDOW_EDIT = {"set": {"window": {"kind": "range", "from": 2015, "to": 2020}}}
 _PLACES_EDIT = {"set": {"roles": {"recipient": ["country/UGA"]}}}
 _UNAVAILABLE = {"status": 503, "code": "upstream_unavailable", "action": "retry"}
@@ -225,14 +225,13 @@ async def test_a_window_dfo_apis_copied_is_read_from_the_copy() -> None:
 
 
 _BASE = f"spec_{'0' * 32}"
-_DEFINITION = {
-    "identity_version": 2,
-    "shape": {"measure": "amount", "population_type": "FinancialFlow"},
-    "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
-    "open_roles": ["sector"],
-    "facets": {"provenance": "provenance/A"},
-    "window": {"kind": "range", "from": 2015, "to": 2020},
-}
+_DEFINITION = identity_v2.made(
+    shape={"measure": "amount", "population_type": "FinancialFlow"},
+    roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+    open_roles=["sector"],
+    facets={"provenance": "provenance/A"},
+    window={"kind": "range", "from": 2015, "to": 2020},
+)
 _PART = {
     "status": "definite",
     "dataset": {"id": _COPY, "href": f"/v2/datasets/{_COPY}"},

@@ -79,6 +79,7 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.searches import conversation_readings, store_search
 from harness.turn.slots.units import definitions_on_record
 from pydantic import TypeAdapter
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, recorded_imports, serving_apis
 
 from ....support.agents.planner_entry import LEGACY_PLANS, TASKS
@@ -2374,11 +2375,9 @@ def _gdp_every_place(*, places: int | None = 210) -> Searched:
     }
     if places is not None:
         part["entity_axes"] = [{"role": "place", "members": places}]
-    definition = {
-        "identity_version": 2,
-        "open_roles": ["observationAbout"],
-        "window": {"kind": "range", "from": 2022, "to": 2022},
-    }
+    definition = identity_v2.made(
+        open_roles=["place"], window={"kind": "range", "from": 2022, "to": 2022}
+    )
     answer = {"status": "definite", "release": "b" * 64, "parts": [part]}
     return answer, {_GDP_EVERY_PLACE: definition}
 
@@ -2412,7 +2411,7 @@ def _guatemala_latest() -> Searched:
             ]
         )
     ]
-    latest = {"identity_version": 2, "window": {"kind": "latest"}}
+    latest = identity_v2.made(window={"kind": "latest"})
     answer = {"status": "definite", "release": "b" * 64, "parts": parts}
     return answer, {_GUATEMALA_GDP: latest, _GUATEMALA_POPULATION: latest}
 

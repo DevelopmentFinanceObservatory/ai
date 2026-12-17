@@ -38,6 +38,7 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.transcript import Transcript
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import (
     DataMcpDefinitions,
     SearchStub,
@@ -91,12 +92,11 @@ def _dataset(name: str, *, window: Mapping[str, Any] | None = None) -> StubDatas
     dataset_id = spec_id_for(canonicalize({"seed": name}))
     return StubDataset(
         part=described_part(dataset_id, f"the reading {name}"),
-        definition={
-            "identity_version": 2,
-            "shape": {"variable": f"Count_{name}"},
-            "roles": {"place": ["country/KEN"]},
-            "window": dict(window or {"kind": "all"}),
-        },
+        definition=identity_v2.made(
+            shape={"variable": f"Count_{name}"},
+            roles={"place": ["country/KEN"]},
+            window=dict(window or {"kind": "all"}),
+        ),
     )
 
 

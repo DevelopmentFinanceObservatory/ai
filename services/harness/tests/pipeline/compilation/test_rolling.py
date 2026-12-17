@@ -120,6 +120,7 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from pydantic import JsonValue
+from testkit import identity_v2
 
 from ...support.pipeline.converted_blocks import converted_source
 
@@ -1675,12 +1676,12 @@ def _debt_against_gdp(
         discovered={
             # Two StatVars, so a sum of them counts no value twice.
             "annual_debt_service": source(
-                identity={"identity_version": 2, "shape": {"variable": "DebtServicePaid"}}
+                identity=identity_v2.made(shape={"variable": "DebtServicePaid"})
             ),
             "annual_gdp": source(
                 spec_id=SPEC_GDP,
                 shape_member_digest=member_digest(["Gdp"]),
-                identity={"identity_version": 2, "shape": {"variable": "Gdp"}},
+                identity=identity_v2.made(shape={"variable": "Gdp"}),
             ),
         },
     )

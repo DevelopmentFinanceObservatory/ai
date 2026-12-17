@@ -16,6 +16,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
 )
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import StubDataset
 
 from ..agents.route5_wholes import minted_id
@@ -25,11 +26,10 @@ AID = "aid from France to Kenya"
 
 # The definition dfo-apis stores for aid from France to Kenya, gross disbursements of
 # bilateral ODA, 2018 to 2022, served in current US dollars (route 6).
-FK_DEFINITION: dict[str, Any] = {
-    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-    "identity_version": 2,
-    "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
-    "shape": {
+FK_DEFINITION: dict[str, Any] = identity_v2.made(
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+    shape={
         "measure": "amount",
         "measurement_qualifier": "Nominal",
         "population_type": "FinancialFlow",
@@ -40,8 +40,8 @@ FK_DEFINITION: dict[str, Any] = {
         },
         "stat_type": "measuredValue",
     },
-    "window": {"kind": "range", "from": 2018, "to": 2022},
-}
+    window={"kind": "range", "from": 2018, "to": 2022},
+)
 FK_GROSS = minted_id(FK_DEFINITION)
 FK_SENTENCE = (
     "France's gross disbursements to Kenya for bilateral ODA, 2018 to 2022. "

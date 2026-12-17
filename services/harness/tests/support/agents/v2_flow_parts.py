@@ -19,6 +19,7 @@ from typing import Any
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.part_reads import asked_rows
 from harness.plan.state.plan_slots import PinSource
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import StubDataset
 
 # The `/v2` name kind, and the public role, of each role column.
@@ -143,13 +144,12 @@ def flow_definition(dataset: FlowDataset) -> dict[str, Any]:
     for entity in dataset.entities:
         roles.setdefault(_PUBLIC.get(entity["role"], entity["role"]), []).append(entity["ref"])
     start, end = dataset.years
-    definition: dict[str, Any] = {
-        "identity_version": 2,
-        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-        "shape": {"measure": "amount", "population_type": "FinancialFlow"},
-        "roles": roles,
-        "window": {"kind": "range", "from": start, "to": end},
-    }
+    definition: dict[str, Any] = identity_v2.made(
+        family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        shape={"measure": "amount", "population_type": "FinancialFlow"},
+        roles=roles,
+        window={"kind": "range", "from": start, "to": end},
+    )
     if dataset.open_counts:
         definition["open_roles"] = sorted(
             _PUBLIC.get(column, column) for column in dataset.open_counts

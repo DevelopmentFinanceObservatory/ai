@@ -106,6 +106,7 @@ from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.turn.slots.frames import frame_id_for, register_frames
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
+from testkit import identity_v2
 from testkit.env import clean_env
 
 from ...support.replay_support import FakeApis, data_mcp_client
@@ -2626,13 +2627,12 @@ def _converted_identity(spec_id: str) -> dict[str, Any]:
 def _converted_definition(spec_id: str) -> dict[str, Any]:
     """The `/v2` definition of `spec_id`, bound by request to constant 2024 US dollars
     with no deflation basis."""
-    return {
-        "identity_version": 2,
-        "shape": {"measure": f"dcid:{_CONVERTED[spec_id][0]}"},
-        "roles": {"recipient": ["country/KEN"]},
-        "window": {"kind": "all"},
-        "unit": USD_CONSTANT_2024,
-    }
+    return identity_v2.made(
+        shape={"measure": f"dcid:{_CONVERTED[spec_id][0]}"},
+        roles={"recipient": ["country/KEN"]},
+        window={"kind": "all"},
+        unit=USD_CONSTANT_2024,
+    )
 
 
 def _converted_parquet_bytes(spec_id: str) -> bytes:

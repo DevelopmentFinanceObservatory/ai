@@ -39,6 +39,7 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.search.answer import spec_block_view
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, serving_apis
 
 from ...support.pipeline.described_nodes import stat_var_node
@@ -213,13 +214,12 @@ def answered(variable: str, part: dict[str, Any]) -> dict[str, Any]:  # noqa: PL
 # The definition dfo-apis stores for each dataset `data_server` answers with, which
 # discovery reads from route 6 (`harness.plan.search.dataset_definition`): a debt service
 # series over Kenya, 2010 to 2024.
-DEFINITION: dict[str, Any] = {
-    "identity_version": 2,
-    "family": "provenance/WorldBankIDS@FinancialFlow|amount|measuredValue|Nominal|",
-    "roles": {"recipient": ["country/KEN"]},
-    "shape": {"measure": "amount", "population_type": "DebtService"},
-    "window": {"kind": "range", "from": 2010, "to": 2024},
-}
+DEFINITION: dict[str, Any] = identity_v2.made(
+    family="provenance/WorldBankIDS@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"recipient": ["country/KEN"]},
+    shape={"measure": "amount", "population_type": "DebtService"},
+    window={"kind": "range", "from": 2010, "to": 2024},
+)
 
 
 @pytest.fixture(autouse=True)

@@ -125,6 +125,7 @@ from harness.plan.terms.workflow import (
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from harness.turn.slots.searches import store_search
 from pydantic import TypeAdapter, ValidationError
+from testkit import identity_v2
 
 from ...support.pipeline import three_recipients
 from ...support.pipeline.compile_plans import _draft, _pinned, _translation
@@ -1161,13 +1162,12 @@ _G7_ANSWER = json.loads(
 # The search part the answer answers.
 _G7_ASKED = RECORDED_SEARCH_PARTS["aggregate-cumulative-oda-g7-africa"]
 # The definition dfo-apis stores for the G7 dataset.
-_G7_DEFINITION = {
-    "identity_version": 2,
-    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-    "roles": {"provider": ["GroupOfSeven"], "recipient": ["DACAfrica"]},
-    "shape": {"measure": "amount", "population_type": "FinancialFlow"},
-    "window": {"kind": "range", "from": 1965, "to": 2024},
-}
+_G7_DEFINITION = identity_v2.made(
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["GroupOfSeven"], "recipient": ["DACAfrica"]},
+    shape={"measure": "amount", "population_type": "FinancialFlow"},
+    window={"kind": "range", "from": 1965, "to": 2024},
+)
 
 
 def _stored_g7_source() -> SelectedSource:
@@ -2668,7 +2668,7 @@ def _bound_to(**unit: Any) -> dict[str, Any]:
     return {
         "unit_ref": "CurrencyUSD",
         "unit_label": "US Dollar",
-        "identity": {"identity_version": 2, "unit": unit},
+        "identity": identity_v2.made(unit=unit),
     }
 
 
@@ -3376,11 +3376,10 @@ def _summed(
 # when the question states its unit: the unit is a request, so the fetched frame
 # is converted and declares the request object, while the source's own unit ref
 # stays `CurrencyUSD`.
-_REQUEST_BOUND_UNIT = {
-    "identity_version": 2,
-    "unit": {"currency": "USD", "prices": "current"},
-    "facets": {"provenance": "provenance/ONEImputedMultilateralSectors"},
-}
+_REQUEST_BOUND_UNIT = identity_v2.made(
+    unit={"currency": "USD", "prices": "current"},
+    facets={"provenance": "provenance/ONEImputedMultilateralSectors"},
+)
 
 
 _BOUND_BY_REQUEST = {"unit_ref": "CurrencyUSD", "identity": _REQUEST_BOUND_UNIT}
@@ -3400,10 +3399,9 @@ _BOUND_BY_REQUEST = {"unit_ref": "CurrencyUSD", "identity": _REQUEST_BOUND_UNIT}
             {},
             {
                 "unit_ref": "CurrencyUSD",
-                "identity": {
-                    "identity_version": 2,
-                    "unit": {"currency": {"role": "origin"}, "prices": "current"},
-                },
+                "identity": identity_v2.made(
+                    unit={"currency": {"role": "provider"}, "prices": "current"}
+                ),
             },
             {"left_unit": "usd"},
             id="unit-request-by-role",
@@ -3590,11 +3588,11 @@ def test_a_sum_that_could_count_a_flow_twice_or_mix_units_is_refused(
 
 
 # The StatVar shape of a nominal series, as a definition's identity states it.
-_NOMINAL = {"identity_version": 2, "shape": {"measurement_qualifier": "Nominal"}}
+_NOMINAL = identity_v2.made(shape={"measurement_qualifier": "Nominal"})
 
 
 # A described definition stating no measurement qualifier, so no price basis.
-_NO_QUALIFIER = {"identity_version": 2, "shape": {"population_type": "FinancialFlow"}}
+_NO_QUALIFIER = identity_v2.made(shape={"population_type": "FinancialFlow"})
 
 # The unit WHO's domestic health spending is served in: constant US dollars
 # whose base year neither the id nor the label states.
@@ -3607,7 +3605,7 @@ _CONSTANT_UNSTATED_YEAR = {
 _OWN_UNIT = {"unit": None}
 _OWN_UNIT_PINNED = {"unit": None, "source_spec_id": SPEC_KENYA, "decision_ids": ["measure", "pin"]}
 # A definition bound by request to current euros, whatever its source's own unit.
-_REQUEST_BOUND_EUR = {"identity_version": 2, "unit": {"currency": "EUR", "prices": "current"}}
+_REQUEST_BOUND_EUR = identity_v2.made(unit={"currency": "EUR", "prices": "current"})
 # Two units naming no currency the reader recognises, one in each price basis.
 _CONSTANT_UNSTATED_YEAR_NO_CURRENCY = {
     "unit_ref": "undata/UNIT_MEASURE-XDC",
@@ -3772,10 +3770,7 @@ def test_two_sides_whose_frames_state_their_units_differently_are_refused_before
 # states the variable the definition pins.
 _CONSTANT_2024_BY_REQUEST = {
     "unit_ref": "CurrencyUSD",
-    "identity": {
-        "identity_version": 2,
-        "unit": {"currency": "USD", "prices": "constant", "base_year": 2024},
-    },
+    "identity": identity_v2.made(unit={"currency": "USD", "prices": "constant", "base_year": 2024}),
 }
 _CURRENT_USD = {"unit_ref": "CurrencyUSD", "identity": _NOMINAL}
 
@@ -3906,10 +3901,7 @@ def _two_sided(
 # currency per row, which no unit known ahead covers.
 _PER_ROW_UNIT = {
     "unit_ref": "CurrencyUSD",
-    "identity": {
-        "identity_version": 2,
-        "unit": {"currency": {"role": "origin"}, "prices": "current"},
-    },
+    "identity": identity_v2.made(unit={"currency": {"role": "provider"}, "prices": "current"}),
 }
 
 
@@ -4243,10 +4235,9 @@ def _family(
     StatVar, read from its `/v2` definition: the five-tuple, `slots` its `shape.slots`
     and `family` its `family`. `slot_codes` are the codes each bound slot widens to
     (`harness.plan.search.families.definition_slot_codes`)."""
-    definition: dict[str, object] = {
-        "identity_version": 2,
-        "shape": _ODA_SHAPE | shape | ({"slots": slots} if slots else {}),
-    }
+    definition: dict[str, object] = identity_v2.made(
+        shape=_ODA_SHAPE | shape | ({"slots": slots} if slots else {})
+    )
     if family is not None:
         definition["family"] = family
     return {
@@ -6683,22 +6674,20 @@ _RECORDINGS_V2 = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
 # The definitions dfo-apis stores for the datasets dev Search answered "humanitarian aid
 # by DAC donor in 2019 and 2023" and "the top ten recipients of IDA's disbursements in
 # 2022" with: each binds its provider and leaves its recipients open.
-_DAC_HUMANITARIAN_DEFINITION = {
-    "identity_version": 2,
-    "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
-    "roles": {"provider": ["groups/OECD.DAC"]},
-    "open_roles": ["recipient"],
-    "shape": {"measure": "amount", "population_type": "FinancialFlow"},
-    "window": {"kind": "range", "from": 2019, "to": 2023},
-}
-_IDA_DEFINITION = {
-    "identity_version": 2,
-    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-    "roles": {"provider": ["InternationalDevelopmentAssociation"]},
-    "open_roles": ["recipient"],
-    "shape": {"measure": "amount", "population_type": "FinancialFlow"},
-    "window": {"kind": "range", "from": 2022, "to": 2022},
-}
+_DAC_HUMANITARIAN_DEFINITION = identity_v2.made(
+    family="provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["groups/OECD.DAC"]},
+    open_roles=["recipient"],
+    shape={"measure": "amount", "population_type": "FinancialFlow"},
+    window={"kind": "range", "from": 2019, "to": 2023},
+)
+_IDA_DEFINITION = identity_v2.made(
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["InternationalDevelopmentAssociation"]},
+    open_roles=["recipient"],
+    shape={"measure": "amount", "population_type": "FinancialFlow"},
+    window={"kind": "range", "from": 2022, "to": 2022},
+)
 
 
 def _searched_source(question: str, definition: dict[str, Any]) -> SelectedSource:

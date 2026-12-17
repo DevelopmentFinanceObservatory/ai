@@ -146,6 +146,7 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from pydantic import BaseModel
+from testkit import identity_v2
 from testkit.harness.scripted_plan import scripted_plan
 
 from ...support.agents.route5_wholes import described
@@ -2793,10 +2794,12 @@ def test_a_breakdown_by_sector_reads_on_the_retrieval_the_total_and_the_rank(
 # A source naming health (120) and population (130), which share social
 # infrastructure (100) at the top level.
 _HEALTH_AND_POPULATION: dict[str, Any] = {
-    "identity": {
-        "identity_version": 2,
-        "shape": {"slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}},
-    },
+    "identity": identity_v2.made(
+        shape={
+            "measure": "amount",
+            "slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}},
+        }
+    ),
     "code_paths": {
         "CRSPurposeCode120": ("CRSPurposeCode100", "CRSPurposeCode120"),
         "CRSPurposeCode130": ("CRSPurposeCode100", "CRSPurposeCode130"),
