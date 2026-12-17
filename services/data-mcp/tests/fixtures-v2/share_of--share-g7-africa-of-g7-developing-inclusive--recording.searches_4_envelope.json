@@ -405,7 +405,7 @@
       ],
       "question": "net ODA",
       "refusal": {
-        "action": "stop",
+        "action": "fix",
         "code": "entity_role_not_admitted",
         "detail": "\"net ODA\" data is not reported for \"World\". No other dataset serves this."
       },

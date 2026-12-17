@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "a71cd69faade344d77ec30671bbbf134fc0743348e2f53371f13c1e038490909",
+  "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
   "consumer": "ai",
-  "contract_sha256": "34a3b1c8c14ba471b312f126fff5276947fdb773b2cf03cce062836e18830afa",
+  "contract_sha256": "d1d859b918fbe209f3b1b90a6e9131bae1f6ced11a6b33426237eb4f082ae8d5",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
@@ -3590,7 +3590,6 @@
     "elected_count_in_detail": "The refusal detail holds the v1 message, after the count of readings DFO elected and before the closing sentence when no dataset serves.",
     "flags_only_v2_states": "loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.",
     "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2.",
-    "group_total_warning": "A group whose total differs from its members' sum states group_total_differs with its members.",
     "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
     "parse_group_named_where_kept": "A parse-side group the resolution keeps is named by its total, its node or its members; one it dropped is named by nothing.",
     "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",
@@ -3886,7 +3885,6 @@
         "digest": {
           "v1_only": {},
           "v2_only": {
-            "warning:group_total_differs": "group_total_warning",
             "warning:loose_match": "flags_only_v2_states"
           }
         }
@@ -3907,7 +3905,6 @@
         "digest": {
           "v1_only": {},
           "v2_only": {
-            "warning:group_total_differs": "group_total_warning",
             "warning:loose_match": "flags_only_v2_states"
           }
         }
@@ -7369,7 +7366,7 @@
       "map": "",
       "member": "SlotOption.coverage",
       "read_by": "ai sdk-python sdk-typescript website",
-      "v1_paths": "event:slot_options:options[].coverage",
+      "v1_paths": "event:slot_options:options[].coverage parts[].spec.resolved.slot_options[].options[].coverage",
       "v2_home": "route 7 GET /v2/datasets/{id}/options: item.coverage",
       "v2_path": "route 7"
     },
@@ -7380,7 +7377,7 @@
       "map": "",
       "member": "SlotOption.value",
       "read_by": "ai sdk-python sdk-typescript website",
-      "v1_paths": "event:slot_options:options[].value",
+      "v1_paths": "event:slot_options:options[].value parts[].spec.resolved.slot_options[].options[].value",
       "v2_home": "route 7 GET /v2/datasets/{id}/options: item.id, item.label",
       "v2_path": "route 7"
     },

@@ -6,7 +6,7 @@
       "names": [],
       "question": "net financial flows on external debt",
       "refusal": {
-        "action": "stop",
+        "action": "fix",
         "code": "variable_not_resolved",
         "detail": "Could not match \"net financial flows on external debt\" to a supported indicator. Try a different wording or a related indicator. No other dataset serves this."
       },

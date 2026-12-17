@@ -112,7 +112,7 @@
       ],
       "question": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid",
       "refusal": {
-        "action": "stop",
+        "action": "fix",
         "code": "denominator_not_available",
         "detail": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. No other dataset serves this."
       },

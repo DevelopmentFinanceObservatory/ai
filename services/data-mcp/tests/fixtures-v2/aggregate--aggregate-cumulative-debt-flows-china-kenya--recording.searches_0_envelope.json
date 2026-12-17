@@ -203,7 +203,7 @@
       ],
       "question": "cumulative net flow of external debt",
       "refusal": {
-        "action": "stop",
+        "action": "fix",
         "code": "qualifier_not_bound",
         "detail": "DFO elected 2 readings. \"cumulative\" is not a distinction this data records. Try the question without it. No other dataset serves this.",
         "params": {

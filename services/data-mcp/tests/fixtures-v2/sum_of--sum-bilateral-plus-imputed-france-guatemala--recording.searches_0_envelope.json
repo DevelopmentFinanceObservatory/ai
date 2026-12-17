@@ -185,7 +185,7 @@
       ],
       "question": "total bilateral and imputed multilateral aid",
       "refusal": {
-        "action": "stop",
+        "action": "fix",
         "code": "qualifier_not_bound",
         "detail": "DFO elected 1 reading. \"bilateral\" names a category the search could not apply to this query. No other dataset serves this.",
         "params": {

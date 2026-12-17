@@ -19,7 +19,7 @@
   "content-type": "A POST to routes 4 or 8 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Without it the request answers 400 request_invalid. A page on another site cannot send JSON without a preflight and an Origin.",
   "origin": "A request to routes 4 or 8 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. A caller outside a browser sends no Origin and is unaffected.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
-  "cors": "Access-Control-Allow-Origin is * on public reads, and a first-party allow-list on route 4 and on writes.",
+  "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
   "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch or another Content-Type answers 400 request_invalid, and an Origin outside the first-party allow-list 403 forbidden."
  },
  "x-input-bounds": {
@@ -963,9 +963,10 @@
      "role_signature_incompatible",
      "open_role_unavailable",
      "requested_option_unavailable",
-     "conflicting_requested_options"
+     "conflicting_requested_options",
+     "identity_quarantined"
     ],
-    "x-note": "A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A derived base cannot be described and answers 200 with one unsupported part whose refusal is description_unavailable. A base at either identity version, with or without party_totals, is described.",
+    "x-note": "A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A derived base cannot be described and answers 200 with one unsupported part whose refusal is description_unavailable. A part that names a quarantined dataset id is an unsupported part whose refusal is identity_quarantined, so no event names the id. A base at either identity version, with or without party_totals, is described.",
     "x-sse-events": {
      "description": "Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.",
      "accepted": {
@@ -1054,8 +1055,8 @@
          "declined": {
           "$ref": "#/components/examples/AnswerDeclined"
          },
-         "candidates_for_a_name": {
-          "$ref": "#/components/examples/AnswerCandidatesForAName"
+         "candidates": {
+          "$ref": "#/components/examples/AnswerCandidates"
          }
         }
        },
@@ -1112,6 +1113,7 @@
      "datasets"
     ],
     "summary": "Route 5. Store a definition, apply an edit, derive, or import a version 1 definition",
+    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A derive step its input's lines rule out answers 422 at its member. A rank over a span of periods, the output of a growth or of a rank whose period is the last n periods with n of 2 or more, through any filter, ranks each line's whole span and takes only period latest, the default; any other period answers 422 derived_input_unusable at the rank's period, and a growth over a span answers it at the growth's input. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
     "x-route": 5,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -1149,6 +1151,8 @@
      "allowance_exhausted",
      "dataset_unknown",
      "dataset_not_carried_over",
+     "version_withdrawn",
+     "version_replaced",
      "identity_quarantined",
      "no_family",
      "placement_error",
@@ -1295,7 +1299,7 @@
     "tags": [
      "datasets"
     ],
-    "summary": "Route 6. Definition, sentence, members, latest version",
+    "summary": "Route 6. Definition, sentence, latest version",
     "description": "An identity version 1 spec_ id, or an ops_ id, that has a publishable mapping answers 308 to its identity version 2 dataset, for as long as the id map exists, which is for good. An ocv_ id is not mapped.",
     "x-route": 6,
     "x-cache-class": "short",
@@ -1391,7 +1395,7 @@
     "summary": "Route 7. Choices for one role or facet, with coverage",
     "x-route": 7,
     "x-cache-class": "short",
-    "x-cache-class-exception": "no-store when built from a cut read",
+    "x-cache-class-exception": "no-store on a page with partial true",
     "x-caller": "any",
     "x-metered": "read-heavy, for reads that reach the origin",
     "x-reads-headers": [
@@ -1405,7 +1409,7 @@
       "name": "role",
       "in": "query",
       "required": true,
-      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
+      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
       "schema": {
        "type": "string"
       }
@@ -1514,8 +1518,10 @@
     "x-route": 8,
     "x-cache-class": "no-store",
     "x-caller": "any; a signed-in user's token with scope builds over 100,000 rows or 40 source requests",
-    "x-row-checks": "Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with a next for a narrower request. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.",
-    "x-build-slots": "One inline slot per instance is kept for signed-in and first-party callers. An anonymous build that finds the other slots busy answers 503 capacity_exhausted. Anonymous callers have no background queue.",
+    "x-row-checks": "Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with next naming POST /v2/datasets, where it stores a narrower definition. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.",
+    "x-build-slots": "One inline slot per instance is kept for signed-in and first-party callers. An anonymous caller inserts no worker job, and priority=background answers it 401 unauthenticated. With no inline slot, or past the synchronous budget, it joins the build in flight for the same key. With none to join, a build within the synchronous budget answers 503 capacity_exhausted, and one past it, which only the worker runs, answers 401 unauthenticated with next naming POST /v2/datasets.",
+    "x-job-limits": "A job holds no tier. Every caller is admitted at the door by its own limits before it joins a job, so callers of every tier share one job, and each worker attempt is held to the contract ceilings of 2,000,000 rows or 800 source requests, failing 422 too_many_rows past them.",
+    "x-withdrawal": "A withdrawn latest version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, while the dataset's head is fresh. A build whose result is a withdrawn version answers the same 410. The version is read again when the answer is written, so a request that waited on a build and wakes after a takedown withdrew the version answers its 410.",
     "x-cors": "first-party allow-list",
     "x-join": "The join key is the request before any input is resolved, the dataset, the mode (latest, or rebuild of a named version) and the build-rule revision. Input versions are outside it. The job resolves them once per attempt and records them on its row, and the publication check reads the recorded ones. Prefer wait, format= and priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.",
     "x-freshness": "A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version.",
@@ -1577,7 +1583,7 @@
       "name": "rebuild",
       "in": "query",
       "required": false,
-      "description": "Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.",
+      "description": "Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild of an expired version that returns the same cv_ rewrites its facts and files together, and built_at is the rebuild's time. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.",
       "schema": {
        "$ref": "#/components/schemas/VersionId"
       }
@@ -1601,6 +1607,7 @@
      "not_found",
      "dataset_unknown",
      "dataset_not_carried_over",
+     "requested_option_unavailable",
      "unauthenticated",
      "invalid_api_key",
      "forbidden",
@@ -1812,7 +1819,7 @@
      "versions"
     ],
     "summary": "Route 9. Versions newest first",
-    "description": "Every item has kept, permanent and expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.",
+    "description": "Every item has kept and permanent, and an item that is not kept has expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.",
     "x-route": 9,
     "x-cache-class": "short",
     "x-caller": "any",
@@ -1921,6 +1928,7 @@
      "versions"
     ],
     "summary": "Route 10. Version facts",
+    "description": "files links each format the version can make. A version with no codebook lists no bundle, and no route lists the codebook. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
     "x-route": 10,
     "x-cache-class": "stored",
     "x-caller": "any",
@@ -1967,7 +1975,7 @@
         "$ref": "#/components/headers/DfoCommit"
        },
        "ETag": {
-        "$ref": "#/components/headers/ETagStrong"
+        "$ref": "#/components/headers/VersionETag"
        }
       },
       "content": {
@@ -2017,7 +2025,7 @@
      "versions"
     ],
     "summary": "Route 11. Files by format, or a paged JSON preview",
-    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx and the bundle are written from the csv, so a version with no csv makes neither. A version kept from a pinned frame has its parquet alone, so a request with no format, which asks for the csv, answers 404 not_found too.",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet, tool get_data. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
     "x-route": 11,
     "x-cache-class": [
      {
@@ -3565,11 +3573,11 @@
      "type": "string"
     }
    },
-   "ETagStrong": {
-    "description": "Strong ETag.",
+   "VersionETag": {
+    "description": "The facts' entity tag. It is strong on an uncompressed body, and a gzip body carries the same tag weakened (W/\"...\"). If-None-Match takes either form.",
     "schema": {
      "type": "string",
-     "pattern": "^\""
+     "pattern": "^(W/)?\""
     }
    },
    "ComponentETag": {
@@ -3686,375 +3694,103 @@
   },
   "examples": {
    "AnswerDefiniteWithAlternatives": {
-    "summary": "One definite part with every relation of alternative, a source the words excluded, a publisher code and the warnings that name members.",
+    "summary": "One definite part with its related datasets and the other sources that publish it, each with the edit that picks it.",
     "value": {
      "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "Aid from Germany to East Africa in 2022, not from OECD CRS.",
+     "question": "population of Kenya",
+     "as_of": "2026-06-23",
      "status": "definite",
-     "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
-     "as_of": "2026-12-14",
+     "sentence": "Kenya's total population, 1960 to 2024. World Development Indicators.",
      "parts": [
       {
        "index": 0,
        "status": "definite",
-       "question": "Aid from Germany to East Africa in 2022, not from OECD CRS.",
+       "question": "population",
        "dataset": {
-        "id": "spec_8e410000000000000000000000000000",
-        "href": "/v2/datasets/spec_8e410000000000000000000000000000"
+        "id": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+        "href": "/v2/datasets/spec_1a4ff5b922b87155baeb863c67ab35a5"
        },
-       "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
+       "sentence": "Kenya's total population, 1960 to 2024. World Development Indicators.",
        "tokens": [
         {
-         "kind": "text",
-         "text": "Aid from ",
+         "kind": "place",
+         "text": "Kenya",
+         "origin": "asked",
+         "about": "where:",
          "segment": "heading"
         },
         {
-         "kind": "provider",
-         "text": "Germany",
-         "node": "country/DEU",
+         "kind": "text",
+         "text": "'s ",
+         "segment": "heading"
+        },
+        {
+         "kind": "measure",
+         "text": "total population",
+         "node": "count",
          "origin": "asked",
          "segment": "heading"
         },
         {
          "kind": "text",
-         "text": " to ",
-         "segment": "heading"
-        },
-        {
-         "kind": "recipient",
-         "text": "East Africa",
-         "node": "group/EastAfrica",
-         "origin": "asked",
-         "segment": "heading"
-        },
-        {
-         "kind": "text",
-         "text": " in ",
+         "text": ", ",
          "segment": "heading"
         },
         {
          "kind": "period",
-         "text": "2022",
+         "text": "1960 to 2024",
          "origin": "asked",
          "about": "when:",
          "segment": "heading"
         },
         {
          "kind": "text",
-         "text": ", in ",
-         "segment": "heading"
-        },
-        {
-         "kind": "unit",
-         "text": "current US dollars",
-         "node": "CurrencyUSD",
-         "origin": "assumed",
+         "text": ".",
          "segment": "heading"
         },
         {
          "kind": "text",
-         "text": ", from ",
-         "segment": "heading"
+         "text": " ",
+         "segment": "byline"
         },
         {
          "kind": "source",
-         "text": "OECD DAC2a",
-         "node": "dc/s/OECD_DAC2a",
-         "origin": "provider_reported",
-         "segment": "heading"
+         "text": "World Development Indicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "origin": "asked",
+         "segment": "byline"
         },
         {
          "kind": "text",
          "text": ".",
-         "segment": "heading"
+         "segment": "byline"
         }
        ],
        "names": [
         {
-         "kind": "provider",
-         "node": "country/DEU",
-         "label": "Germany",
-         "role": "asked"
+         "kind": "place",
+         "label": "Kenya",
+         "role": "asked",
+         "about": "where:"
         },
         {
-         "kind": "recipient",
-         "node": "group/EastAfrica",
-         "label": "East Africa",
+         "kind": "measure",
+         "node": "count",
+         "label": "total population",
          "role": "asked"
         },
         {
          "kind": "period",
-         "label": "2022",
+         "label": "1960 to 2024",
          "role": "asked",
          "about": "when:"
         },
         {
-         "kind": "unit",
-         "node": "CurrencyUSD",
-         "label": "current US dollars",
-         "role": "assumed"
-        },
-        {
          "kind": "source",
-         "node": "dc/s/OECD_DAC2a",
-         "label": "OECD DAC2a",
-         "role": "provider_reported"
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "label": "World Development Indicators",
+         "role": "served"
         },
-        {
-         "kind": "source",
-         "node": "dc/s/OECD_CRS",
-         "label": "OECD CRS",
-         "role": "excluded"
-        },
-        {
-         "kind": "code",
-         "text": "1A",
-         "exact": true
-        }
-       ],
-       "assumptions": [
-        {
-         "code": "expanded_to_children",
-         "about": "place",
-         "value": [
-          {
-           "id": "country/KEN",
-           "label": "Kenya"
-          },
-          {
-           "id": "country/TZA",
-           "label": "Tanzania"
-          }
-         ],
-         "detail": "East Africa is read as its member countries.",
-         "edit": {
-          "base": "spec_8e410000000000000000000000000000",
-          "clear": [
-           "roles.recipient"
-          ]
-         }
-        }
-       ],
-       "coverage": {
-        "places": 2,
-        "from": 2022,
-        "to": 2022,
-        "series": 2,
-        "rows": 2,
-        "rows_exact": true
-       },
-       "licence": {
-        "label": "OECD terms and conditions",
-        "url": "https://www.oecd.org/en/about/terms-conditions.html"
-       },
-       "open_axes": [
-        {
-         "axis": "flow_type",
-         "values": [
-          {
-           "value": "grants",
-           "count": 12
-          },
-          {
-           "value": "loans",
-           "count": 4
-          }
-         ],
-         "distinct": 2,
-         "unstated": 1
-        }
-       ],
-       "alternatives": [
-        {
-         "relation": "measure",
-         "label": "Commitments",
-         "axis": "measure",
-         "about": "Official development assistance committed in the year.",
-         "dataset": {
-          "id": "spec_7a100000000000000000000000000000",
-          "href": "/v2/datasets/spec_7a100000000000000000000000000000"
-         },
-         "rows": 38,
-         "rows_exact": true
-        },
-        {
-         "relation": "related",
-         "label": "Grant equivalent of ODA",
-         "reason": "ODA measures",
-         "dataset": {
-          "id": "spec_19d40000000000000000000000000000",
-          "href": "/v2/datasets/spec_19d40000000000000000000000000000"
-         }
-        },
-        {
-         "relation": "scope",
-         "axis": "unit",
-         "label": "Current US dollars",
-         "active": true,
-         "available": true
-        },
-        {
-         "relation": "scope",
-         "axis": "unit",
-         "label": "Constant 2022 US dollars",
-         "active": false,
-         "available": true,
-         "edit": {
-          "base": "spec_8e410000000000000000000000000000",
-          "set": {
-           "unit": {
-            "currency": "USD",
-            "prices": "constant",
-            "base_year": 2022
-           }
-          }
-         }
-        },
-        {
-         "relation": "scope",
-         "axis": "source",
-         "label": "OECD DAC2a",
-         "node": "dc/s/OECD_DAC2a",
-         "active": true,
-         "available": true
-        },
-        {
-         "relation": "scope",
-         "axis": "source",
-         "label": "OECD CRS",
-         "node": "dc/s/OECD_CRS",
-         "active": false,
-         "available": false,
-         "reason": "excluded_by_question"
-        }
-       ],
-       "alternatives_truncated": false,
-       "warnings": [
-        {
-         "code": "members_left_out",
-         "severity": "warn",
-         "detail": "Burundi is in the group and has no figure in this source.",
-         "params": {
-          "members": [
-           {
-            "id": "country/BDI",
-            "label": "Burundi"
-           }
-          ]
-         }
-        },
-        {
-         "code": "group_total_differs",
-         "severity": "info",
-         "detail": "The two countries sum to less than the published total of East Africa.",
-         "params": {
-          "members": [
-           {
-            "id": "country/KEN",
-            "label": "Kenya"
-           },
-           {
-            "id": "country/TZA",
-            "label": "Tanzania"
-           }
-          ]
-         }
-        },
-        {
-         "code": "unit_per_series",
-         "severity": "info",
-         "detail": "Each series is in its own unit.",
-         "params": {
-          "members": [
-           {
-            "id": "country/KEN",
-            "label": "Kenya"
-           }
-          ]
-         }
-        },
-        {
-         "code": "sums_components",
-         "severity": "info",
-         "detail": "The series sums grants and loans.",
-         "params": {
-          "members": [
-           {
-            "id": "flow/grants",
-            "label": "Grants"
-           },
-           {
-            "id": "flow/loans",
-            "label": "Loans"
-           }
-          ]
-         }
-        },
-        {
-         "code": "splices_components",
-         "severity": "info",
-         "detail": "The series joins the old and new reporting directives in 2018.",
-         "params": {
-          "members": [
-           {
-            "id": "series/DAC2a_old",
-            "label": "DAC2a to 2017"
-           },
-           {
-            "id": "series/DAC2a_new",
-            "label": "DAC2a from 2018"
-           }
-          ]
-         }
-        }
-       ]
-      }
-     ]
-    }
-   },
-   "AnswerMixed": {
-    "summary": "A two-part question with one definite part and one no_data part. The no_data refusal states the readings DFO elected.",
-    "value": {
-     "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "Aid from Germany to Kenya in 2022, and agricultural land in Kenya.",
-     "status": "mixed",
-     "parts": [
-      {
-       "index": 0,
-       "status": "definite",
-       "question": "Aid from Germany to Kenya in 2022",
-       "dataset": {
-        "id": "spec_8e410000000000000000000000000000",
-        "href": "/v2/datasets/spec_8e410000000000000000000000000000"
-       },
-       "sentence": "Aid from Germany to Kenya in 2022, in current US dollars, from OECD DAC2a."
-      },
-      {
-       "index": 1,
-       "status": "no_data",
-       "question": "Agricultural land in Kenya",
-       "sentence": "Agricultural land of Kenya, 2022, from the World Bank.",
-       "tokens": [
-        {
-         "kind": "text",
-         "text": "Agricultural land of ",
-         "segment": "heading"
-        },
-        {
-         "kind": "place",
-         "text": "Kenya",
-         "node": "country/KEN",
-         "origin": "asked",
-         "segment": "heading"
-        },
-        {
-         "kind": "text",
-         "text": ", 2022, from the World Bank.",
-         "segment": "heading"
-        }
-       ],
-       "names": [
         {
          "kind": "place",
          "node": "country/KEN",
@@ -4062,34 +3798,322 @@
          "role": "asked"
         }
        ],
+       "coverage": {
+        "kind": "exact",
+        "from": 1960,
+        "to": 2024,
+        "series": 1,
+        "rows": 65,
+        "rows_exact": true,
+        "gaps_known": false
+       },
+       "members": {
+        "count": 5,
+        "exact": false,
+        "served": 1,
+        "digest": "91d0fcd9c112872a49bcbf8318d0ec6822b1a0ec8238257c09186c45993bf451"
+       },
        "alternatives": [
         {
-         "relation": "nearest",
-         "label": "Agricultural land of Tanzania",
-         "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
-         "axis": "place",
+         "relation": "related",
+         "label": "Rate of Population Growth",
+         "reason": "dc/g/Demographics",
          "dataset": {
-          "id": "spec_5c020000000000000000000000000000",
-          "href": "/v2/datasets/spec_5c020000000000000000000000000000"
+          "id": "spec_2d1bac8d3baa6e0895cb897828979ead",
+          "href": "/v2/datasets/spec_2d1bac8d3baa6e0895cb897828979ead"
+         }
+        },
+        {
+         "relation": "related",
+         "label": "Life Expectancy",
+         "reason": "dc/g/Demographics",
+         "dataset": {
+          "id": "spec_c0cb13e50738ef10fe1ac63eeb8e3538",
+          "href": "/v2/datasets/spec_c0cb13e50738ef10fe1ac63eeb8e3538"
+         }
+        },
+        {
+         "relation": "related",
+         "label": "Population Density",
+         "reason": "dc/g/Demographics",
+         "dataset": {
+          "id": "spec_79aa6a101aa98aa979680cd69d69b91d",
+          "href": "/v2/datasets/spec_79aa6a101aa98aa979680cd69d69b91d"
+         }
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "WorldDevelopmentIndicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "active": true,
+         "available": true
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "WikidataPopulation",
+         "node": "dc/base/WikidataPopulation",
+         "active": false,
+         "available": true,
+         "edit": {
+          "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+          "set": {
+           "facets": {
+            "provenance": "dc/base/WikidataPopulation"
+           }
+          }
+         }
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "Subnational_Demographics_Stats",
+         "node": "dc/base/Subnational_Demographics_Stats",
+         "active": false,
+         "available": true,
+         "edit": {
+          "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+          "set": {
+           "facets": {
+            "provenance": "dc/base/Subnational_Demographics_Stats"
+           }
+          }
+         }
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "Kenya_Census",
+         "node": "dc/base/Kenya_Census",
+         "active": false,
+         "available": true,
+         "edit": {
+          "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+          "set": {
+           "facets": {
+            "provenance": "dc/base/Kenya_Census"
+           }
+          }
          }
         }
        ],
-       "alternatives_truncated": false,
-       "refusal": {
-        "code": "no_member_has_data_at_place",
-        "action": "fix",
-        "detail": "DFO elected 3 readings and none has data at Kenya.",
-        "params": {
-         "elected_count": 3
+       "alternatives_truncated": false
+      }
+     ]
+    }
+   },
+   "AnswerMixed": {
+    "summary": "A two-part question with one definite part and one no_data part, whose refusal says the words named no variable DFO holds.",
+    "value": {
+     "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
+     "question": "GDP of Kenya and the ten largest donors of aid to Kenya",
+     "as_of": "2026-06-23",
+     "status": "mixed",
+     "sentence": "Answered 1 of 2 parts. Kenya's GDP, 1960 to 2024. Current US dollars · World Development Indicators. No match for aid. Try a different wording or a related indicator. You asked for a ranking. Search does not compute rankings.",
+     "parts": [
+      {
+       "index": 0,
+       "status": "definite",
+       "question": "GDP",
+       "dataset": {
+        "id": "spec_9e86c1b9802d6ef99104d96a9af7941f",
+        "href": "/v2/datasets/spec_9e86c1b9802d6ef99104d96a9af7941f"
+       },
+       "sentence": "Kenya's GDP, 1960 to 2024. Current US dollars · World Development Indicators.",
+       "tokens": [
+        {
+         "kind": "place",
+         "text": "Kenya",
+         "origin": "asked",
+         "about": "where:",
+         "segment": "heading"
         },
-        "next": [
-         {
-          "tool": "get_data",
-          "method": "GET",
-          "href": "/v2/datasets/spec_5c020000000000000000000000000000"
+        {
+         "kind": "text",
+         "text": "'s ",
+         "segment": "heading"
+        },
+        {
+         "kind": "measure",
+         "text": "GDP",
+         "node": "amount",
+         "origin": "asked",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ", ",
+         "segment": "heading"
+        },
+        {
+         "kind": "period",
+         "text": "1960 to 2024",
+         "origin": "asked",
+         "about": "when:",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ".",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " ",
+         "segment": "byline"
+        },
+        {
+         "kind": "unit",
+         "text": "Current US dollars",
+         "node": "USDollar",
+         "origin": "asked",
+         "about": "unit:",
+         "segment": "byline"
+        },
+        {
+         "kind": "text",
+         "text": " · ",
+         "segment": "byline"
+        },
+        {
+         "kind": "source",
+         "text": "World Development Indicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "origin": "asked",
+         "segment": "byline"
+        },
+        {
+         "kind": "text",
+         "text": ".",
+         "segment": "byline"
+        }
+       ],
+       "names": [
+        {
+         "kind": "place",
+         "label": "Kenya",
+         "role": "asked",
+         "about": "where:"
+        },
+        {
+         "kind": "measure",
+         "node": "amount",
+         "label": "GDP",
+         "role": "asked"
+        },
+        {
+         "kind": "period",
+         "label": "1960 to 2024",
+         "role": "asked",
+         "about": "when:"
+        },
+        {
+         "kind": "unit",
+         "node": "USDollar",
+         "label": "Current US dollars",
+         "role": "asked",
+         "about": "unit:"
+        },
+        {
+         "kind": "source",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "label": "World Development Indicators",
+         "role": "served"
+        },
+        {
+         "kind": "place",
+         "node": "country/KEN",
+         "label": "Kenya",
+         "role": "asked"
+        }
+       ],
+       "coverage": {
+        "kind": "exact",
+        "from": 1960,
+        "to": 2024,
+        "series": 1,
+        "rows": 65,
+        "rows_exact": true,
+        "gaps_known": false
+       },
+       "members": {
+        "count": 1,
+        "exact": false,
+        "served": 1,
+        "digest": "25dd33af1dfd92b9b177296a1437f7ac58a8b41efe829b98c8ed1a5448f72c70"
+       },
+       "alternatives": [
+        {
+         "relation": "related",
+         "label": "Gross domestic product growth rate",
+         "reason": "dc/g/EconomicActivity_ActivitySource-GrossDomesticProduction",
+         "dataset": {
+          "id": "spec_bc309269ec0011e5227b6cc86b0125be",
+          "href": "/v2/datasets/spec_bc309269ec0011e5227b6cc86b0125be"
          }
-        ]
-       }
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "WorldDevelopmentIndicators",
+         "node": "dc/base/WorldDevelopmentIndicators",
+         "active": true,
+         "available": true
+        }
+       ],
+       "alternatives_truncated": false
+      },
+      {
+       "index": 1,
+       "status": "no_data",
+       "question": "aid",
+       "sentence": "Could not match \"aid\" to a supported indicator. Try a different wording or a related indicator. You asked for a ranking. Search does not compute rankings.",
+       "tokens": [
+        {
+         "kind": "text",
+         "text": "Could not match \"aid\" to a supported indicator. Try a different wording or a related indicator.",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " You asked for a ranking. Search does not compute rankings.",
+         "segment": "departure"
+        }
+       ],
+       "names": [
+        {
+         "kind": "recipient",
+         "label": "Kenya",
+         "role": "asked"
+        }
+       ],
+       "steps": [
+        {
+         "verb": "rank",
+         "phrase": "ten largest",
+         "over": "origin"
+        }
+       ],
+       "departures": [
+        {
+         "code": "operation_not_applied",
+         "asked": "ten largest",
+         "detail": "You asked for a ranking. Search does not compute rankings."
+        }
+       ],
+       "refusal": {
+        "code": "variable_not_resolved",
+        "action": "fix",
+        "detail": "Could not match \"aid\" to a supported indicator. Try a different wording or a related indicator. No other dataset serves this."
+       },
+       "warnings": [
+        {
+         "code": "skills_not_matchable",
+         "severity": "warn",
+         "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+        }
+       ]
       }
      ]
     }
@@ -4098,56 +4122,99 @@
     "summary": "A question that asks for analysis. The answer has a refusal and no parts.",
     "value": {
      "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "Is aid to Kenya working?",
+     "question": "Should Germany give more aid to Kenya?",
+     "as_of": "2026-06-23",
      "status": "declined",
      "parts": [],
      "refusal": {
       "code": "requires_analysis",
       "action": "fix",
-      "detail": "Whether aid works is a question for analysis.",
+      "detail": "The question asks for an argument and names no data to show.",
       "next": [
        {
         "tool": "run_steps",
         "method": "POST",
-        "href": "/v2/datasets",
-        "body": {
-         "base": "spec_8e410000000000000000000000000000"
-        }
+        "href": "/v2/datasets"
        }
       ]
      }
     }
    },
-   "AnswerCandidatesForAName": {
-    "summary": "An ambiguous name. Every candidate is one reading with its own dataset and its own sentence.",
+   "AnswerCandidates": {
+    "summary": "A question with two readings. Every candidate is one reading with its own dataset and its own sentence.",
     "value": {
      "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
-     "question": "GDP of Congo, 2022.",
+     "question": "GDP of Ethiopia",
+     "as_of": "2026-06-23",
      "status": "candidates",
+     "sentence": "2 readings. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product per capita. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product.",
      "parts": [
       {
        "index": 0,
        "status": "candidates",
-       "question": "GDP of Congo, 2022.",
+       "question": "GDP",
+       "sentence": "2 readings. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product per capita. Ethiopia's GDP. 1960 to 2024 · Nominal gross domestic product.",
+       "tokens": [
+        {
+         "kind": "text",
+         "text": "2 readings. Ethiopia's GDP.",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " 1960 to 2024 · Nominal gross domestic product per capita.",
+         "segment": "byline"
+        },
+        {
+         "kind": "text",
+         "text": " Ethiopia's GDP.",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " 1960 to 2024 · Nominal gross domestic product.",
+         "segment": "byline"
+        }
+       ],
        "candidates": [
         {
          "dataset": {
-          "id": "spec_a1b20000000000000000000000000000",
-          "href": "/v2/datasets/spec_a1b20000000000000000000000000000"
+          "id": "spec_6dc70caee61e09a224088d2a4d680a84",
+          "href": "/v2/datasets/spec_6dc70caee61e09a224088d2a4d680a84"
          },
-         "sentence": "GDP of the Republic of the Congo, 2022, in current US dollars, from the World Bank.",
-         "reason": "Congo read as the Republic of the Congo."
+         "sentence": "Ethiopia's GDP, 1960 to 2024 (spec_6dc70caee61e09a224088d2a4d680a84).",
+         "warnings": [
+          {
+           "code": "loose_match",
+           "severity": "info",
+           "params": {
+            "label": "Nominal gross domestic product per capita"
+           }
+          }
+         ]
         },
         {
          "dataset": {
-          "id": "spec_c3d40000000000000000000000000000",
-          "href": "/v2/datasets/spec_c3d40000000000000000000000000000"
+          "id": "spec_dabfc41406c55dd78b03d1e7666e0d97",
+          "href": "/v2/datasets/spec_dabfc41406c55dd78b03d1e7666e0d97"
          },
-         "sentence": "GDP of the Democratic Republic of the Congo, 2022, in current US dollars, from the World Bank.",
-         "reason": "Congo read as the Democratic Republic of the Congo."
+         "sentence": "Ethiopia's GDP, 1960 to 2024 (spec_dabfc41406c55dd78b03d1e7666e0d97).",
+         "reason": "structural"
         }
        ],
-       "candidates_total": 2
+       "candidates_total": 2,
+       "warnings": [
+        {
+         "code": "retrieval_score_weak",
+         "severity": "info",
+         "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
+        },
+        {
+         "code": "observations_omitted",
+         "severity": "warn",
+         "detail": "Observations were not fetched for this candidates part; resubmit a chosen candidate with include_observations to retrieve them."
+        }
+       ]
       }
      ]
     }
@@ -4319,7 +4386,7 @@
      },
      "body": {
       "type": "object",
-      "description": "The body of the request, such as a derive for run_steps."
+      "description": "The body of the request, such as an edit for refine. A POST without it is the request whose body the caller writes, as run_steps after requires_analysis takes the caller's steps."
      }
     }
    },
@@ -5252,18 +5319,56 @@
      "verb",
      "phrase"
     ],
-    "x-provisional": true,
-    "x-note": "Member names only. Types guessed. over and period could be lists or objects.",
+    "description": "One computation the question asks for over the part's data. Search does not perform it. The part answers with the data it needs.",
     "properties": {
      "verb": {
-      "type": "string"
+      "type": "string",
+      "enum": [
+       "rank",
+       "aggregate",
+       "growth",
+       "share_of",
+       "explain",
+       "forecast",
+       "report"
+      ]
      },
      "phrase": {
       "type": "string",
-      "maxLength": 200
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$",
+      "description": "The words that ask for the computation, such as top 5 donors. One line, with no control characters or line separators, and not blank."
      },
-     "over": {},
-     "period": {}
+     "over": {
+      "type": "string",
+      "enum": [
+       "place",
+       "origin",
+       "destination",
+       "category",
+       "year"
+      ],
+      "description": "The axis the computation runs across. Absent when the verb names none, as explain does."
+     },
+     "period": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 2200,
+      "description": "The year a forecast projects to, such as 2050. Only a forecast has it."
+     }
+    },
+    "if": {
+     "required": [
+      "period"
+     ]
+    },
+    "then": {
+     "properties": {
+      "verb": {
+       "const": "forecast"
+      }
+     }
     }
    },
    "Members": {
@@ -5797,7 +5902,7 @@
      },
      "reason": {
       "type": "string",
-      "description": "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family or pinned_variable. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
+      "description": "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family, pinned_variable, requested_option_unavailable, invalid_role_ref or service_unavailable. There, requested_option_unavailable is a slot code or facet value the release does not hold, invalid_role_ref a role member the graph has no node for or whose kind the role does not take, and service_unavailable a check the graph did not answer, so asking again can offer the switch. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
      },
      "params": {
       "type": "object",
@@ -6003,7 +6108,7 @@
     "required": [
      "base"
     ],
-    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on with no model call. Every axis the options do not name keeps the option the base has, and is re-elected as a default is when that option conflicts with a switched one. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, with the cause option_not_applicable for options the base's definition cannot take together, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid. An unknown base, an unmapped ops_ id among them, answers 404 dataset_unknown. A derived base, or one whose definition the service does not read, answers 400 request_invalid at /base in every edit form, whole included.",
+    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on with no model call. Every axis the options do not name keeps the option the base has, and is re-elected as a default is when that option conflicts with a switched one. set and clear then apply to the result. set merges roles and facets by key and replaces shape, window, unit, open_roles and party_totals whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An edit whose result is the base itself answers the base with 200. A set shape of another measure, and a changed edit of a base stored without a family that the taxonomy has families for, answer 422 edit_changes_shape. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, with the cause option_not_applicable for options the base's definition cannot take together, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid. An unknown base, an unmapped ops_ id among them, answers 404 dataset_unknown. A derived base, or one whose definition the service does not read, answers 400 request_invalid at /base in every edit form, whole included.",
     "properties": {
      "base": {
       "$ref": "#/components/schemas/DatasetOrOldId"
@@ -6156,10 +6261,17 @@
    "EditClear": {
     "type": "array",
     "minItems": 1,
-    "description": "Paths to return to unstated. A path is roles.<role>, open_roles.<role> or facets.<axis>, such as roles.recipient or facets.provenance.",
+    "description": "Paths to return to unstated. A path is roles.<role>, open_roles.<role> or facets.<axis>, such as roles.recipient or facets.provenance. A role is named in the grammar of a definition's role names (DefinitionBase_roleName), so it may hold a slash, a hyphen, a dot or any letter, and is matched in its NFC form. A facet axis is ASCII letters, digits and underscores.",
     "items": {
      "type": "string",
-     "pattern": "^(roles|open_roles|facets)\\.[A-Za-z0-9_]+$"
+     "anyOf": [
+      {
+       "pattern": "^facets\\.[A-Za-z0-9_]+$"
+      },
+      {
+       "pattern": "^(roles|open_roles)\\.[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\udfff\\ufeff\\ufff9-\\ufffb𑂽𑃍𓐰-𓐿𛲠-𛲣𝅳-𝅺󠀁󠀠-󠁿]{1,1024}(?![\\s\\S])"
+      }
+     ]
     }
    },
    "AnswerRequest": {
@@ -6338,7 +6450,69 @@
        }
       ]
      }
-    }
+    },
+    "anyOf": [
+     {
+      "properties": {
+       "axis": {
+        "const": "sector"
+       },
+       "option_id": {
+        "pattern": "^sector:"
+       }
+      }
+     },
+     {
+      "properties": {
+       "axis": {
+        "const": "region"
+       },
+       "option_id": {
+        "pattern": "^region:"
+       }
+      }
+     },
+     {
+      "properties": {
+       "axis": {
+        "const": "measure_basis"
+       },
+       "option_id": {
+        "pattern": "^measure_basis:"
+       }
+      }
+     },
+     {
+      "properties": {
+       "axis": {
+        "const": "provider"
+       },
+       "option_id": {
+        "pattern": "^provider:"
+       }
+      }
+     },
+     {
+      "properties": {
+       "axis": {
+        "const": "donor"
+       },
+       "option_id": {
+        "pattern": "^donor:"
+       }
+      }
+     },
+     {
+      "properties": {
+       "axis": {
+        "const": "recipient"
+       },
+       "option_id": {
+        "pattern": "^recipient:"
+       }
+      }
+     }
+    ]
    },
    "AnswerPartRequest": {
     "type": "object",
@@ -6388,10 +6562,13 @@
         },
         "node": {
          "$ref": "#/components/schemas/NodeId",
+         "minLength": 1,
          "description": "Pins the entity. Name resolution is skipped."
         },
         "name": {
          "type": "string",
+         "minLength": 1,
+         "maxLength": 128,
          "description": "The entity's name where the words could name more than one and no node pins it. Not allowed beside node."
         },
         "role": {
@@ -6420,11 +6597,13 @@
      },
      "time": {
       "type": "string",
+      "minLength": 1,
       "maxLength": 100,
       "description": "The years in words, such as 2022, 2015 to 2020, since 2010, latest or last 5 years."
      },
      "unit": {
       "type": "string",
+      "minLength": 1,
       "maxLength": 100,
       "description": "The unit in words, such as constant 2022 US dollars."
      },
@@ -6437,10 +6616,13 @@
        "properties": {
         "text": {
          "type": "string",
-         "maxLength": 200
+         "minLength": 1,
+         "maxLength": 120
         },
         "node": {
-         "$ref": "#/components/schemas/NodeId"
+         "$ref": "#/components/schemas/NodeId",
+         "minLength": 1,
+         "maxLength": 200
         },
         "exclude": {
          "type": "boolean",
@@ -6552,9 +6734,6 @@
      },
      "definition": {
       "$ref": "#/components/schemas/StoredDefinitionV2"
-     },
-     "members": {
-      "$ref": "#/components/schemas/Members"
      },
      "latest_version": {
       "oneOf": [
@@ -8314,11 +8493,20 @@
    },
    "DefinitionSet": {
     "type": "object",
-    "description": "The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A set shape whose measure differs from the base's refuses 422 edit_changes_shape; its slots may change.",
+    "description": "The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A set shape whose measure differs from the base's refuses 422 edit_changes_shape; its slots may change. slots merges into the base shape's slots by property and keeps the measure, and goes without shape.",
     "additionalProperties": false,
     "properties": {
      "shape": {
       "$ref": "#/components/schemas/DefinitionBase/properties/shape"
+     },
+     "slots": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "description": "Constraint slots to bind, by property id, each to one code, which takes in its descendants. A named slot is replaced whole and every other slot stays. A slot bound to anything but one code answers 400 request_invalid at /set/slots, and so do a base whose shape names a variable and an edit that also sets shape. A code that is no code of the slot's code system answers 422 requested_option_unavailable at /set/slots/<property>. Each constraint-slot item of GET /v2/datasets/{id}/options carries the edit that sets its code here.",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/DefinitionBase_node"
+      }
      },
      "roles": {
       "$ref": "#/components/schemas/DefinitionBase/properties/roles"
@@ -8485,6 +8673,14 @@
      "edit": {
       "$ref": "#/components/schemas/Edit",
       "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit. A base_year item's edit states constant prices in its currency at that base year."
+     },
+     "add": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "On an entity item the dataset's role does not bind, the edit that binds the role to its members and this entity, ready to post to route 5. Absent on a bound item, on the items of every role but provider, recipient and place, and where route 5 refuses the edit."
+     },
+     "remove": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "On an entity item the dataset's role binds, the edit that binds the role to its members less this entity, ready to post to route 5. Absent on an unbound item, on the items of every role but provider, recipient and place, and where route 5 refuses the edit, as it refuses a role left with no member."
      },
      "active": {
       "type": "boolean",
@@ -8680,6 +8876,7 @@
      "series": {
       "type": "array",
       "maxItems": 500,
+      "description": "One entry per line of the rows, in frame order. An estimate continuation of a line, rows a source states as estimated beside the reported rows they continue, folds into the entry of the line it continues, in a base version and in a derived version whose inputs' base versions recorded the continuation, so series_total and coverage.series count the folded entry once.",
       "items": {
        "$ref": "#/components/schemas/Series"
       }
@@ -8780,12 +8977,33 @@
      "resolved_periods": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-       "period",
-       "rule",
-       "left_out"
+      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input hold, and every relative period of the tree counts from it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
+      "dependentRequired": {
+       "period": [
+        "rule",
+        "left_out"
+       ],
+       "rule": [
+        "period",
+        "left_out"
+       ],
+       "left_out": [
+        "period",
+        "rule"
+       ]
+      },
+      "anyOf": [
+       {
+        "required": [
+         "period"
+        ]
+       },
+       {
+        "required": [
+         "from"
+        ]
+       }
       ],
-      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input hold, and every relative period of the tree counts from it. A rebuild resolves them the same way.",
       "properties": {
        "period": {
         "type": "string",
@@ -8813,6 +9031,14 @@
            "type": "string"
           }
          }
+        }
+       },
+       "from": {
+        "type": "object",
+        "description": "The start each growth that states no from started at, by step name, the oldest period at least half the lines of its input hold. A rebuild starts each such growth there.",
+        "minProperties": 1,
+        "additionalProperties": {
+         "type": "string"
         }
        }
       }
@@ -9907,7 +10133,8 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-     "items"
+     "items",
+     "partial"
     ],
     "properties": {
      "items": {
@@ -9916,8 +10143,16 @@
        "$ref": "#/components/schemas/OptionItem"
       }
      },
+     "partial": {
+      "type": "boolean",
+      "description": "true when a read behind the listing was cut, on every page of that listing, or when the edit check of an item on this page went unanswered. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
+     },
      "next_page_token": {
       "type": "string"
+     },
+     "clear": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "On a page of provider, recipient or place, the edit that leaves the role unstated, clearing its members or its open_roles entry, ready to post to route 5. Absent when the dataset states no such role, on every other role, and where route 5 refuses the edit."
      }
     }
    },
