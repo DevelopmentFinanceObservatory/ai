@@ -223,10 +223,40 @@ def _serving(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC})
 
 
+def _naming_own_pair(request: httpx2.Request) -> httpx2.Response:
+    """dfo-apis' renderings route naming `{_SPEC, _FRAME_CV}` as its version's own pair."""
+    return httpx2.Response(
+        200,
+        json={
+            "spec_id": _SPEC,
+            "frame_version": _FRAME_CV,
+            "content_version": _FRAME_CV,
+            "rendering": {},
+            "artifact_digest": None,
+            "enrichment_stamp": None,
+            "artifact_rendering": None,
+            "current": True,
+            "created_at": None,
+        },
+    )
+
+
 @pytest.mark.parametrize(
     ("trace", "recorded", "lookup", "expected", "paths"),
     [
         pytest.param(_held_trace(), True, _unreachable, _RECORD, [], id="current-v1-frame"),
+        pytest.param(
+            _held_trace(),
+            False,
+            _naming_own_pair,
+            MintRecord(
+                frame=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV),
+                dataset=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV),
+                options=dict(DEFAULT_MINT_OPTIONS),
+            ),
+            [_RENDERINGS],
+            id="current-v1-frame-unrecorded",
+        ),
         pytest.param(
             _held_trace(v2=True),
             False,
@@ -260,7 +290,8 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
     """A stored mint record names a v1 pair and decides, whether or not the frame is
     held, with dfo-apis unreachable and asked nothing. Without one, a current-format
     trace is a `/v2` version or not by its mark alone, and a legacy-format trace cannot
-    say, so dfo-apis' version route is asked."""
+    say, so dfo-apis' version route is asked. A current v1 frame with no record, as a
+    failed record write leaves it, is named on the renderings route alone."""
     store = InMemoryMaterialisationStore()
     if recorded:
         await store.put_mint_record(_RECORD)
