@@ -1,6 +1,8 @@
 """`harness.db.conversion_restore`: a converted conversation goes back to its
 before-images, a conversation born on `/v2` or written since its conversion is left
-as it is, and a restored conversation loads and converts again once `/v2` returns."""
+as it is, and a restored conversation loads and converts again once `/v2` returns.
+A write since the conversion is any write of a row the restore puts back, whatever
+makes it (`0008_conversation_last_write_xid.sql`)."""
 
 from __future__ import annotations
 
@@ -8,13 +10,14 @@ import ast
 import io
 import json
 import re
-from collections.abc import Iterator
+from argparse import Namespace
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any, Final
 
 import harness
 import pytest
-from harness.db import conversion_restore, plan_rewrite
+from harness.db import conversion_restore, plan_rewrite, retire_legacy_plans
 from harness.db.conversion_restore import Mode
 from harness.db.price_key_rewrite import (
     CONVERSION_TARGETS,
@@ -26,7 +29,7 @@ from harness.db.price_key_rewrite import (
 from harness.db.price_key_rewrite import Mode as RewriteMode
 from harness.turn.conversation.store.serialize import COMPONENT_ITEM_PREFIX, TURN_ITEM_PREFIX
 from harness.turn.conversation.store.store import StudioStore
-from harness.turn.conversation.store.writes import _delta_write
+from harness.turn.conversation.store.writes import _delta_write, insert_card_lineage, write_delta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import SearchStub, serving_apis
@@ -180,7 +183,10 @@ async def test_a_conversation_born_on_v2_or_written_since_its_conversion_is_left
     assert status == 0
     async with pg_engine.begin() as conn:
         await conn.execute(
-            text("UPDATE conversations SET version = version + 1 WHERE id = :pk"), {"pk": written}
+            text(
+                "UPDATE conversations SET turn_state = turn_state || '{\"turn_index\": 2}' WHERE id = :pk"
+            ),
+            {"pk": written},
         )
     held = await _rows(pg_engine)
 
@@ -320,22 +326,230 @@ async def test_a_conversation_no_conversion_recorded_is_named_for_its_stamp(
         assert (held is None) is dropped
 
 
-async def test_a_cursor_written_since_the_conversion_leaves_the_conversation(
-    pg_engine: AsyncEngine, clock: StoreClock
+type _Write = Callable[[AsyncEngine, int], Awaitable[None]]
+
+
+async def _first_cursor(engine: AsyncEngine, pk: int) -> tuple[int, str]:
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT id, state::text FROM turn_cursors WHERE conversation = :pk "
+                    "ORDER BY id LIMIT 1"
+                ),
+                {"pk": pk},
+            )
+        ).one()
+    return row.id, row.state
+
+
+async def _by_delta_write(engine: AsyncEngine, pk: int) -> None:
+    async with engine.begin() as conn:
+        await write_delta(conn, pk, {f"{COMPONENT_ITEM_PREFIX}c9": {}})
+
+
+async def _by_lineage_alone(engine: AsyncEngine, pk: int) -> None:
+    """`change_canvas`'s lineage insert, with no delta write beside it."""
+    row = {
+        "component_id": "card_9",
+        "spec_id": _V1,
+        "content_version": "cv_9",
+        "requested_spec_id": None,
+        "requested_content_version": None,
+        "members": "[]",
+        "stat_var_count": None,
+        "warnings": "[]",
+    }
+    async with engine.begin() as conn:
+        await insert_card_lineage(conn, pk, row)
+
+
+async def _by_plan_rewrite(engine: AsyncEngine, pk: int) -> None:
+    cursor, state = await _first_cursor(engine, pk)
+    found = plan_rewrite.Analysis(updates={("turn_cursors", (cursor,)): {"state": state}})
+    async with engine.connect() as sa_conn:
+        conn = (await sa_conn.get_raw_connection()).driver_connection
+        assert conn is not None
+        async with conn.transaction():
+            await plan_rewrite._write(
+                conn,
+                pk=pk,
+                lease_lapsed=False,
+                rows=[],
+                found=found,
+                rewrite_id="plan-rewrite-run",
+                targets="plan_rewrite_targets",
+            )
+
+
+async def _by_price_key_rewrite(engine: AsyncEngine, pk: int) -> None:
+    """A later key move: a decision under an old key again, as a later release's key
+    change leaves one, with the conversation's own write of it set aside, then the
+    job."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE conversations SET turn_state = jsonb_set(turn_state, "
+                "'{turn_price_decisions}', CAST(:moved AS jsonb)) WHERE id = :pk"
+            ),
+            {"pk": pk, "moved": json.dumps({_OLD_V1: _DEFAULT})},
+        )
+    await _as_converted(engine, pk)
+    status, _, lines = await _run(engine, RewriteMode.APPLY, new_key=_new)
+    assert (status, [line["conversation"] for line in lines]) == (0, [pk])
+
+
+async def _by_retire_legacy_plans(engine: AsyncEngine, pk: int) -> None:
+    cursor, state = await _first_cursor(engine, pk)
+    read = retire_legacy_plans._Read(
+        row={"lease_segment_id": None},
+        rows=[],
+        selection=retire_legacy_plans.Selection(cursors={(cursor,): {"state": state}}),
+    )
+    # `_write` reads the pass's run id alone.
+    shared: Any = Namespace(rewrite_id="retire-run")
+    async with engine.connect() as sa_conn:
+        conn = (await sa_conn.get_raw_connection()).driver_connection
+        assert conn is not None
+        async with conn.transaction():
+            await retire_legacy_plans._write(conn, shared, pk, read)
+
+
+async def _by_raw_sql(engine: AsyncEngine, pk: int) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE turn_cursors SET node = node WHERE conversation = :pk"), {"pk": pk}
+        )
+
+
+async def _xids(engine: AsyncEngine, pk: int) -> tuple[str | None, str]:
+    """The conversation's `last_write_xid` and its conversion record's `written_xid`."""
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT c.last_write_xid::text AS last, r.written_xid::text AS conversion "
+                    f"FROM conversations c JOIN {plan_rewrite.CONVERSATIONS_TABLE} r "
+                    "ON r.conversation = c.id AND r.targets = :conversion WHERE c.id = :pk"
+                ),
+                {"pk": pk, "conversion": CONVERSION_TARGETS},
+            )
+        ).one()
+    return row.last, row.conversion
+
+
+async def _as_converted(engine: AsyncEngine, pk: int) -> None:
+    """Set `last_write_xid` back to the conversion's, as if nothing wrote since."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE conversations c SET last_write_xid = r.written_xid "
+                f"FROM {plan_rewrite.CONVERSATIONS_TABLE} r "
+                "WHERE r.conversation = c.id AND r.targets = :conversion AND c.id = :pk"
+            ),
+            {"pk": pk, "conversion": CONVERSION_TARGETS},
+        )
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        _by_delta_write,
+        _by_lineage_alone,
+        _by_plan_rewrite,
+        _by_price_key_rewrite,
+        _by_retire_legacy_plans,
+        _by_raw_sql,
+    ],
+    ids=["delta", "lineage_alone", "plan_rewrite", "price_key_rewrite", "retire", "raw_sql"],
+)
+async def test_a_write_by_any_path_after_the_conversion_is_written_since(
+    pg_engine: AsyncEngine, clock: StoreClock, write: _Write
 ) -> None:
-    await _seed(pg_engine, "conv-cursor")
+    """Whatever writes a row the restore puts back sets `last_write_xid` past the
+    conversion's transaction, a writer that bumps no version included, and the
+    restore leaves the conversation."""
+    pk = await _seed(pg_engine, "conv-written-by")
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
+    )
+    assert status == 0
+    last, conversion = await _xids(pg_engine, pk)
+    assert last == conversion is not None
+
+    await write(pg_engine, pk)
+
+    last, conversion = await _xids(pg_engine, pk)
+    assert last != conversion
+    held = await _rows(pg_engine)
+    status, (line,) = await _restore(pg_engine)
+    assert (status, line["outcome"]) == (0, "written_since")
+    assert await _rows(pg_engine) == held
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "lease_segment_id = 'seg_2', lease_owner = 'instance-2', lease_expires_at = 0",
+        "lease_expires_at = 1",
+        "stop_id = 'stop_1', stop_turn = 1, lease_cancel = true",
+        "composition = CAST('{}' AS jsonb)",
+        "canvas_writes = CAST('[\"w1\"]' AS jsonb)",
+        "seq_reserved = 9",
+        "version = version + 1, turn_state = turn_state",
+    ],
+    ids=["claim", "renew", "stop", "composition", "canvas_writes", "seq_reserved", "version"],
+)
+async def test_an_update_of_columns_a_restore_leaves_is_no_write_since(
+    pg_engine: AsyncEngine, clock: StoreClock, assignment: str
+) -> None:
+    """A lease, Stop, renewal, composition or version update writes no row the
+    restore puts back: `last_write_xid` stays the conversion's, and the restore runs."""
+    pk = await _seed(pg_engine, "conv-leased")
     status, _, _ = await _run(
         pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
     )
     assert status == 0
     async with pg_engine.begin() as conn:
-        await conn.execute(text("UPDATE turn_cursors SET version = version + 1"))
-    held = await _rows(pg_engine)
+        # A lease lapsed on the store's clock, so the restore does not find the
+        # conversation busy.
+        await conn.execute(
+            text(
+                "UPDATE conversations SET lease_segment_id = 'seg_1', "
+                "lease_owner = 'instance-1', lease_expires_at = 0 WHERE id = :pk"
+            ),
+            {"pk": pk},
+        )
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text(f"UPDATE conversations SET {assignment} WHERE id = :pk"), {"pk": pk}
+        )
 
+    last, conversion = await _xids(pg_engine, pk)
+    assert last == conversion is not None
     status, (line,) = await _restore(pg_engine)
+    assert (status, line["outcome"]) == (0, "restored")
 
-    assert (status, line["outcome"]) == (0, "written_since")
-    assert await _rows(pg_engine) == held
+
+async def test_a_save_after_a_save_passes_the_version_check(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    """The triggers leave `version`, so the version a delta write returns is the one
+    the next save compares, and two saves in a row both commit. A stale version
+    would raise `ConversationStale`."""
+    store = StudioStore(pg_engine, **clock.store_kwargs)
+    state = await store.create("user-1", "conv-saves")
+    store.claim_segment("user-1", "conv-saves")
+    state.begin_turn()
+    await store.save("user-1", "conv-saves")
+    state.turn.final_text = "first"
+    await store.save("user-1", "conv-saves")
+    state.turn.final_text = "second"
+    await store.save("user-1", "conv-saves")
+
+    reloaded = await StudioStore(pg_engine, **clock.store_kwargs).load("user-1", "conv-saves")
+    assert reloaded is not None
+    assert reloaded.turn.final_text == "second"
 
 
 async def test_a_conversation_whose_restore_raises_is_reported_and_the_run_goes_on(

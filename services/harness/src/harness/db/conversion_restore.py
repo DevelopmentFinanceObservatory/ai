@@ -6,7 +6,8 @@ version 1 datasets.
 
 A conversion (`harness.db.price_key_rewrite`, run by the sweep or by a load) records
 the conversation in `plan_rewrite_conversations` under targets `v2_conversion`
-(`price_key_rewrite.CONVERSION_TARGETS`), and in `plan_rewrite_backup` the before-image of the conversation's row and of each
+(`price_key_rewrite.CONVERSION_TARGETS`) with the id of its transaction (`written_xid`),
+and in `plan_rewrite_backup` the before-image of the conversation's row and of each
 row it changed, and the key of each turn record it added (`ADDED_ROW`). For each
 conversation this job:
 
@@ -15,22 +16,22 @@ conversation this job:
 2. Finds the latest record of it in `plan_rewrite_backup` that is a restore's or a
    conversion's. A `price_key_rewrite` record moved keys of a conversation already
    on `/v2`, and holds no version 1 rows. A restore's record means it is restored already
-   (`restored_already`). With neither, the conversation's stamp decides: unstamped,
+   (`restored_already`). A conversion's record with no `written_xid`, written before
+   migration `0008_conversation_last_write_xid.sql`, counts as none. With neither,
+   the conversation's stamp decides: unstamped,
    no conversion wrote it and the release it rolls back to reads it as it is
    (`not_converted`); stamped, it was born on `/v2`, created stamped
    (`harness.turn.conversation.store.store`), with no before-image to go back to
    (`v2_born`), or, when the run found no backup table, `--drop-backup` dropped its
    before-images (`no_backup`). Either is left as it is; the release it rolls back to
    cannot read it, and it reads again once `/v2` returns.
-3. Compares the conversation's `version`, and each converted cursor's, with the one
-   the conversion wrote, its before-image's plus one. Another means a write followed
-   the conversion, a `/v2` turn say, which the before-images do not hold and a
-   restore would lose: the conversation is left as it is (`written_since`). The
-   comparison holds because every write of a row this job puts back bumps one of
-   those versions: the Studio store writes a conversation's `turn_state`, turn
-   records, component entries and card lineages only with `conversations.version`
-   bumped (`harness.turn.conversation.store.writes.write_delta`), and a cursor's
-   state only with the cursor's `version` bumped, as the rewrite jobs do too.
+3. Compares the conversation's `last_write_xid` with the conversion's
+   `written_xid`. Triggers set `last_write_xid` to the writing transaction's id on
+   every write of a row this job puts back, whatever runs it
+   (`0008_conversation_last_write_xid.sql`). Another id means a write followed the
+   conversion, a `/v2` turn or a rewrite job say, which the before-images do not
+   hold and a restore would lose: the conversation is left as it is
+   (`written_since`).
 4. Writes the before-images back: the conversation's `turn_state`, each turn
    record, card entry and cursor state, and each card lineage, inserted again where
    the conversion deleted it; and deletes each turn record the conversion added. It
@@ -96,11 +97,16 @@ _RESTORED: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...], bool]]] = {
 }
 
 # The latest record of a conversation in the backup table that a conversion ($2) or
-# a restore ($3) wrote: its run, and which of the two it is.
+# a restore ($3) wrote: its run, which of the two it is, whether it holds the
+# transaction that wrote it, and whether a later transaction wrote a row a restore
+# puts back (`conversations.last_write_xid`).
 _LATEST: Final = (
-    f"SELECT b.rewrite_id, c.targets FROM {plan_rewrite.BACKUP_TABLE} b "
+    "SELECT b.rewrite_id, c.targets, c.written_xid IS NOT NULL AS has_xid, "
+    "v.last_write_xid IS DISTINCT FROM c.written_xid AS written_since "
+    f"FROM {plan_rewrite.BACKUP_TABLE} b "
     f"JOIN {plan_rewrite.CONVERSATIONS_TABLE} c "
     "ON c.rewrite_id = b.rewrite_id AND c.conversation = b.conversation "
+    "JOIN conversations v ON v.id = b.conversation "
     "WHERE b.conversation = $1 AND b.table_name = 'conversations' "
     "AND c.targets IN ($2, $3) "
     "ORDER BY b.taken_at DESC LIMIT 1"
@@ -208,10 +214,12 @@ async def restore_conversation(
         latest = await conn.fetchrow(
             _LATEST, pk, CONVERSION_TARGETS, TARGETS_NAME, timeout=MIGRATION_CALL_TIMEOUT_S
         )
-    if latest is None:
-        return await _unrecorded(conn, pk, backup_held=backup_held)
-    if latest["targets"] == TARGETS_NAME:
+    if latest is not None and latest["targets"] == TARGETS_NAME:
         return Outcome.RESTORED_ALREADY
+    if latest is None or not latest["has_xid"]:
+        return await _unrecorded(conn, pk, backup_held=backup_held)
+    if latest["written_since"]:
+        return Outcome.WRITTEN_SINCE
     images = await conn.fetch(
         f"SELECT table_name, row::text AS whole FROM {plan_rewrite.BACKUP_TABLE} "
         "WHERE rewrite_id = $1 AND conversation = $2 ORDER BY taken_at",
@@ -219,8 +227,6 @@ async def restore_conversation(
         pk,
         timeout=MIGRATION_CALL_TIMEOUT_S,
     )
-    if await _written_since(conn, row["version"], images):
-        return Outcome.WRITTEN_SINCE
     replaced: list[tuple[str, str]] = []
     for image in images:
         table, whole = image["table_name"], image["whole"]
@@ -245,36 +251,13 @@ async def restore_conversation(
 
 
 async def _unrecorded(conn: Any, pk: int, *, backup_held: bool) -> Outcome:
-    """The outcome of conversation `pk`, which no conversion or restore record names:
-    `not_converted` unstamped, else `v2_born`, or `no_backup` when the run found no
-    backup table."""
+    """The outcome of conversation `pk`, which no conversion or restore record names,
+    or whose latest record is a conversion's from before records held their
+    transaction: `not_converted` unstamped, else `v2_born`, or `no_backup` when the
+    run found no backup table."""
     if not await conn.fetchval(_STAMPED, pk, timeout=MIGRATION_CALL_TIMEOUT_S):
         return Outcome.NOT_CONVERTED
     return Outcome.V2_BORN if backup_held else Outcome.NO_BACKUP
-
-
-async def _written_since(conn: Any, version: int, images: Sequence[Any]) -> bool:
-    """Whether the conversation, at `version`, or a cursor the conversion wrote moved
-    past the version the conversion left it at: its before-image's in `images` plus
-    one."""
-    (before,) = [
-        json.loads(image["whole"]) for image in images if image["table_name"] == "conversations"
-    ]
-    if version != before["version"] + 1:
-        return True
-    cursors = [
-        json.loads(image["whole"]) for image in images if image["table_name"] == "turn_cursors"
-    ]
-    if not cursors:
-        return False
-    versions = dict(
-        await conn.fetch(
-            "SELECT id, version FROM turn_cursors WHERE id = ANY($1::bigint[])",
-            [cursor["id"] for cursor in cursors],
-            timeout=MIGRATION_CALL_TIMEOUT_S,
-        )
-    )
-    return any(versions.get(cursor["id"]) != cursor["version"] + 1 for cursor in cursors)
 
 
 @dataclass
