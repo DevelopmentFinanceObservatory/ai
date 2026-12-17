@@ -11,11 +11,36 @@
           "schema_version": 1,
           "spec_id": "spec_b606479ee85689bf3aa04db903b4d94e",
           "identity": {
+            "identity_version": "spec1",
             "shape": {
-              "measure": "amount",
-              "population_type": "HealthExpenditure"
+              "kind": "statvar_schema",
+              "population_type": "EconomicActivity",
+              "measured_property": "amount",
+              "stat_type": "measuredValue",
+              "measurement_denominator": {
+                "ref": "Count_Person"
+              }
             },
-            "bindings": {}
+            "slots": [
+              {
+                "property": "activitySource",
+                "binding": {
+                  "state": "value",
+                  "ref": "ExpenditureActivity"
+                }
+              },
+              {
+                "property": "expenditureType",
+                "binding": {
+                  "state": "value",
+                  "ref": "HealthcareExpenditure"
+                }
+              }
+            ],
+            "entities": {},
+            "requested_window": {
+              "kind": "all"
+            }
           }
         },
         "resolved": {
