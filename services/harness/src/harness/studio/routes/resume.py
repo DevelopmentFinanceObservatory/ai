@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from types import FunctionType
+from typing import Annotated
 
 from common.mcp.refusal import RetryMode
 from common.service.caller import (
@@ -24,6 +25,7 @@ from harness.studio.routes.claim import (
     acquire_or_conflict,
     answer_after_stop,
     name_callers,
+    name_visitor,
     release_claim,
     release_claim_save,
     streaming_conflict_response,
@@ -173,6 +175,7 @@ def build_resume(
         authorization: str | None = Header(default=None),
         x_dfo_account: str | None = Header(default=None),
         x_dfo_caller: str | None = Header(default=None),
+        x_dfo_visitor_token: Annotated[list[str] | None, Header()] = None,
     ) -> Response:
         """Carry on turn `turn_index` from its cursor, on a new stream, when
         it is the conversation's open turn, running, and no segment holds
@@ -201,6 +204,7 @@ def build_resume(
         every ending but another client that leaves, which keeps it for the
         next resume."""
         principal = principal_for(authorization, settings=settings)
+        name_visitor(x_dfo_visitor_token, settings=settings)
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )
@@ -334,6 +338,7 @@ def build_resume(
                     authorization=authorization,
                     x_dfo_account=x_dfo_account,
                     x_dfo_caller=x_dfo_caller,
+                    x_dfo_visitor_token=x_dfo_visitor_token,
                 ),
                 body.turn_index,
             )

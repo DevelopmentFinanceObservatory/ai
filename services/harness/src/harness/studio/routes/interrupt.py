@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from types import FunctionType
-from typing import Any
+from typing import Annotated, Any
 
 from common.mcp.refusal import RetryMode
 from common.service.caller import (
@@ -34,6 +34,7 @@ from harness.studio.routes.claim import (
     acquire_or_conflict,
     answer_after_stop,
     name_callers,
+    name_visitor,
     release_claim,
     release_claim_save,
     streaming_conflict_response,
@@ -120,8 +121,10 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
         authorization: str | None = Header(default=None),
         x_dfo_account: str | None = Header(default=None),
         x_dfo_caller: str | None = Header(default=None),
+        x_dfo_visitor_token: Annotated[list[str] | None, Header()] = None,
     ) -> Response:
         principal = principal_for(authorization, settings=settings)
+        name_visitor(x_dfo_visitor_token, settings=settings)
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )

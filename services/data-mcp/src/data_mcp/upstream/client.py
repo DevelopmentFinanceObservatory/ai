@@ -295,7 +295,9 @@ class UpstreamClient:
         base = self._client.base_url if self._public_origin is None else self._public_origin
         return str(httpx2.URL(base).join(link))
 
-    def caller_headers(self, *, caller_required: bool = False) -> dict[str, str]:
+    def caller_headers(
+        self, *, caller_required: bool = False, path: str | None = None
+    ) -> dict[str, str]:
         """The headers that name the current request's caller to dfo-apis, sent on
         every `request`.
 
@@ -313,7 +315,9 @@ class UpstreamClient:
         door that names the caller an allowance counts against, which gets
         none. Empty otherwise, and dfo-apis counts the call against this service.
         """
-        return vouched_caller_headers(self._caller_principal, caller_required=caller_required)
+        return vouched_caller_headers(
+            self._caller_principal, caller_required=caller_required, path=path
+        )
 
     async def request(
         self,
@@ -386,7 +390,7 @@ class UpstreamClient:
             raise UpstreamAuthUnavailable(detail=f"no dfo-apis ID token: {exc}") from exc
         sent_headers = {
             **(headers or {}),
-            **self.caller_headers(caller_required=caller_required),
+            **self.caller_headers(caller_required=caller_required, path=path),
             **auth,
         }
         # The budget bounds retrying, not one attempt a caller asked for.

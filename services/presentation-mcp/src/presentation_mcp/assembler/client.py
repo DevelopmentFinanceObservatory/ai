@@ -480,7 +480,7 @@ class PlatformAssembler:
             headers = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             return self._refusal(PlatformTransportError(detail=f"no dfo-apis ID token: {exc}"))
-        headers.update(vouched_caller_headers(self._caller_principal))
+        headers.update(vouched_caller_headers(self._caller_principal, path=path))
         timeout = self._attempt_timeout(max(self._retry_budget_s, self._read_timeout_s))
         try:
             return await self._client.post(path, json=dict(body), headers=headers, timeout=timeout)

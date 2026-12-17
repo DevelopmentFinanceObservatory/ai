@@ -52,13 +52,14 @@ account's or visitor's allowance, and names the conversation as its caller.
 from __future__ import annotations
 
 from collections.abc import Callable, Coroutine
-from typing import Any, ClassVar
+from typing import Any, ClassVar, override
 
 from common.mcp.refusal import RetryMode
+from common.service.caller import current_visitor_token
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from fastapi.routing import APIRoute
-from starlette.types import Receive, Scope
+from starlette.types import Receive, Scope, Send
 
 from harness.settings import Settings
 from harness.studio.routes.cancel import build_cancel
@@ -147,6 +148,14 @@ class _StudioRoute(APIRoute):
     """A studio route, which answers a request on a conversation its load could not
     convert to `/v2` datasets with `conversion_pending_response`, wherever the
     handler loaded it."""
+
+    @override
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        token = current_visitor_token.set(None)
+        try:
+            await super().handle(scope, receive, send)
+        finally:
+            current_visitor_token.reset(token)
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
