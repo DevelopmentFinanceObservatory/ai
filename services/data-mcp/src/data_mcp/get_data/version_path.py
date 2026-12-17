@@ -53,6 +53,7 @@ import math
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import unquote
 
 import httpx2
 import pyarrow as pa
@@ -325,7 +326,7 @@ async def _version_answered(
             ended.
     """
     if response.status_code in (200, 201):
-        return json_object(response, what="version facts")
+        return _answered_facts(response)
     job = json_object(response, what="version request's job")
     if not follow_job and job.get("status") in ("queued", "running"):
         job_id = job.get("id")
@@ -445,7 +446,31 @@ async def read_version_at(
     """The facts of the version route `path` names. A pinned version's `cv_` answers 308
     to its kept version under that version's own dataset, which is followed once."""
     response = await get_following(client, path, route=VERSION_ROUTE, deadline=deadline)
-    return json_object(response, what="version facts")
+    return _answered_facts(response)
+
+
+def _answered_facts(response: httpx2.Response) -> dict[str, Any]:
+    """The version facts `response` holds, once they name the pair of the route that
+    answered them: the dataset of the version request's route (route 8), or the dataset
+    and version of the version route (route 10). That route is the one asked for, or the
+    one a 308 named, dfo-apis' mapping of an identity version 1 id or a pinned version.
+
+    Raises:
+        Refused: `upstream_response_unusable` when the facts name another pair.
+    """
+    facts = json_object(response, what="version facts")
+    segments = [
+        unquote(part) for part in response.request.url.path.removeprefix(_DATASETS_PATH).split("/")
+    ]
+    asked = {"dataset": segments[0]}
+    if len(segments) == 3:
+        asked["id"] = segments[2]
+    answered = {key: facts.get(key) for key in asked}
+    if answered != asked:
+        raise _unusable(
+            f"the version facts name {answered}, not the {asked} of the route that answered"
+        )
+    return facts
 
 
 async def get_following(

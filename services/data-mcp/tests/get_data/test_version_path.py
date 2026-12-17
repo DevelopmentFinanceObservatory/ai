@@ -41,7 +41,7 @@ from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
-from ..support.upstream_client import _client, text_of
+from ..support.upstream_client import _client, _settings, text_of
 
 _DATASET = "spec_" + "a" * 32
 _OLD_ID = "spec_" + "b" * 32
@@ -342,6 +342,53 @@ async def test_a_succeeded_job_is_read_at_the_version_its_href_links(
 
     assert result.is_error is False, result.structured_content
     assert f"GET {_VERSIONS}/{_CV}" in apis.routes()
+
+
+_OTHER_CV = "cv_" + "d" * 32
+
+
+@pytest.mark.parametrize(
+    ("answers", "read"),
+    [
+        # The latest version of the dataset asked for, whose facts name another dataset.
+        ({("POST", _VERSIONS): [httpx2.Response(200, json=_facts(dataset=_OLD_ID))]}, None),
+        # A stored version asked for by its cv, whose facts name another version.
+        ({("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=_facts(id=_OTHER_CV))]}, _CV),
+        # A 308 to a pinned version's kept version, whose facts name the version asked for
+        # instead of the one the 308 named.
+        (
+            {
+                ("GET", f"{_VERSIONS}/{_CV}"): [
+                    httpx2.Response(308, headers={"Location": f"{_VERSIONS}/{_OTHER_CV}"})
+                ],
+                ("GET", f"{_VERSIONS}/{_OTHER_CV}"): [httpx2.Response(200, json=_facts())],
+            },
+            _CV,
+        ),
+    ],
+    ids=["latest", "stored", "redirected"],
+)
+async def test_facts_naming_another_pair_than_the_route_that_answered_refuse(
+    frame_store: InMemoryMaterialisationStore,
+    answers: dict[tuple[str, str], list[httpx2.Response]],
+    read: str | None,
+) -> None:
+    apis = _apis({**answers, **_STORED_FILE})
+
+    with pytest.raises(version_path.Refused) as refused:
+        await version_path._read_frame(
+            _client(apis),
+            _DATASET,
+            settings=_settings(),
+            writer="test",
+            deadline=CallDeadline.after(60.0),
+            place_types=False,
+            content_version=read,
+        )
+
+    assert refused.value.refusal.code == "upstream_error"
+    assert f"GET {_ROWS}" not in apis.routes()
+    assert await frame_store.list_frames() == []
 
 
 async def test_a_version_past_the_row_ceiling_refuses_before_its_file_is_read() -> None:
