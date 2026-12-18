@@ -9,6 +9,8 @@ from dataclasses import asdict
 from enum import StrEnum
 from typing import Any, Literal
 
+from common.apis.components import COMPONENT_ID
+from common.mcp.echoed_text import fenced_value
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import (
     COMPONENT_META_KEY,
@@ -249,6 +251,7 @@ def _write_result(
     image: ImageContent | None = None,
     view: dict[str, Any] | None = None,
     meta: dict[str, Any] | None = None,
+    structured: dict[str, Any] | None = None,
 ) -> ToolResult:
     """A successful write_component or describe_component result.
 
@@ -275,7 +278,7 @@ def _write_result(
     shell = {} if view is None else {VIEW_SHELL_META_KEY: view}
     return ToolResult(
         content=content,
-        structured_content=view if SHELL_IN_STRUCTURED_CONTENT else None,
+        structured_content=structured or (view if SHELL_IN_STRUCTURED_CONTENT else None),
         meta={
             **(meta or {}),
             **shell,
@@ -324,6 +327,11 @@ async def _component_reply(
             view=_notice(app, f"The request was refused: {_refusal_message(reply)}"),
         )
     payload = _payload(reply)
+    structured = _caller_content(payload)
+    if isinstance(payload.get("native_component"), dict):
+        return _native_component_result(
+            payload, structured=structured, include_projection=include_projection
+        )
     write_token = payload.pop(WRITE_TOKEN_KEY, None) if isinstance(reply, WriteReply) else None
     envelope = payload.pop("resolved_payload", None)
     # A write reply's period members leave the component payload for their own `_meta`
@@ -341,12 +349,13 @@ async def _component_reply(
             write_token=write_token,
             view=_notice(app, "The platform returned no revision of this component to draw."),
             meta=period_meta or None,
+            structured=structured,
         )
     meta = {RESOLVED_PAYLOAD_META_KEY: envelope, **period_meta}
     try:
         lead = _projection(
             envelope,
-            payload.get("changed", ()),
+            _fenced_changes(payload, structured),
             include_projection=include_projection,
             revise=revise,
         )
@@ -357,7 +366,12 @@ async def _component_reply(
                     envelope, include_projection=include_projection, component_id=component_id
                 )
             return _write_result(
-                payload, write_token=write_token, lead=lead, image=image, meta=meta
+                payload,
+                write_token=write_token,
+                lead=lead,
+                image=image,
+                meta=meta,
+                structured=structured,
             )
         return _write_result(
             payload,
@@ -365,6 +379,7 @@ async def _component_reply(
             lead=lead,
             view=app_shell(envelope, base_url=settings().presentation_public_url),
             meta={**meta, VIEW_STATE_META_KEY: view_state(envelope)},
+            structured=structured,
         )
     except Exception:
         log_unexpected_error(
@@ -375,7 +390,56 @@ async def _component_reply(
             write_token=write_token,
             view=_notice(app, "This revision of the component could not be drawn."),
             meta=meta,
+            structured=structured,
         )
+
+
+def _caller_content(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    text = payload.get("caller_text")
+    if not isinstance(text, dict) or not text:
+        return None
+    return {
+        "component_id": payload["component_id"],
+        "revision": payload["revision"],
+        **text,
+    }
+
+
+def _fenced_changes(payload: Mapping[str, Any], structured: Mapping[str, Any] | None) -> Any:
+    changed = payload.get("changed", ())
+    if structured is None:
+        return changed
+    return [
+        {
+            key: fenced_value(value)
+            if key in {"prior", "new"} and isinstance(value, str)
+            else value
+            for key, value in item.items()
+        }
+        if item.get("field") in {"title", "text"}
+        else item
+        for item in changed
+    ]
+
+
+def _native_component_result(
+    payload: dict[str, Any],
+    *,
+    structured: dict[str, Any] | None,
+    include_projection: IncludeProjection,
+) -> ToolResult:
+    lead = None
+    if include_projection != "none":
+        lead = f"Component {payload['component_id']}, revision {payload['revision']}."
+        if structured:
+            text = [
+                fenced_value(value["text"])
+                for value in structured.values()
+                if isinstance(value, dict)
+            ]
+            if text:
+                lead += " Caller-provided text " + " ".join(text)
+    return _write_result(payload, write_token=None, lead=lead, structured=structured)
 
 
 async def _chart_image(
@@ -524,12 +588,17 @@ async def write_component(
                 intent=intent, caller=caller, rebuild_lost_frames=rebuild_lost_frames
             )
         )
-    elif write_token is None:
+    elif write_token is None and not (
+        settings().v2_components_enabled and COMPONENT_ID.fullmatch(component_id)
+    ):
         reply = _missing_write_token(component_id)
     else:
         reply = await _safely(
             assembler.revise_component(
-                component_id=component_id, patch=intent, write_token=write_token, caller=caller
+                component_id=component_id,
+                patch=intent,
+                write_token=write_token or "",
+                caller=caller,
             )
         )
     return await _component_reply(

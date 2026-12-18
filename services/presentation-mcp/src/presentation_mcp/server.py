@@ -272,9 +272,11 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
         raise _ReleaseNotAdmittedError(msg)
     admitted = _admitted_release(release)
     try:
-        write_schema = write_component_schema(release=release)
+        write_schema = write_component_schema(
+            release=release, native=settings().v2_components_enabled
+        )
         frame_schema = describe_frame_schema(release=release)
-        describe_schema = describe_component_schema()
+        describe_schema = describe_component_schema(native=settings().v2_components_enabled)
         tool_names = _register_tools(
             write_schema=write_schema, frame_schema=frame_schema, describe_schema=describe_schema
         )
