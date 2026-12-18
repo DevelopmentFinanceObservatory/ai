@@ -2,7 +2,8 @@
 
 `python -m harness.db.conversion_restore [--apply] [--conversation PK ...]` walks the
 harness's conversations one transaction each, for a rollback to a release that reads
-version 1 datasets.
+version 1 datasets. `--drop-triggers` and `--create-triggers`, each with or without
+`--apply`, drop and put back the triggers it depends on instead (below).
 
 A conversion (`harness.db.price_key_rewrite`, run by the sweep or by a load) records
 the conversation in `plan_rewrite_conversations` under targets `v2_conversion`
@@ -54,8 +55,26 @@ next; a connection the database closed ends the run. Modes: the default dry run 
 every write in each conversation's transaction and rolls it back, so it commits
 nothing. `--apply` commits.
 
+A run refuses, with exit 1 and nothing changed, when one of the triggers of
+`0008_conversation_last_write_xid.sql` is missing or disabled: a write made without
+them leaves `last_write_xid` at the conversion's, and the restore would put a
+before-image over it. Two verbs act on those triggers, each in one transaction that
+locks the tables they are on in ACCESS EXCLUSIVE mode, rolled back unless `--apply` is
+given, and exit 3 when the locks are not granted in time:
+
+- `--drop-triggers` drops them and their functions, for an image older than the
+  migration, whose turn writes can deadlock on them. It refuses with exit 1, changing
+  nothing, while any conversation could still be restored, and names each.
+- `--create-triggers` runs the packaged migration file again, after dropping what is
+  left of its triggers. With all of them in place it changes nothing. It refuses with
+  exit 1 where the migration is not recorded as applied, since a start of this image
+  applies it. A conversation that could be restored when the triggers are missing may
+  hold a write nothing recorded, so it is marked written (`last_write_xid` takes this
+  transaction's id), and a restore then leaves it `written_since`.
+
 Output: a start line naming the mode and the `restore_id`, one JSON line per
 conversation with a change or a problem, and one summary line counting each outcome.
+A trigger verb prints the start line and one line naming its outcome instead.
 Exit status: 0 when nothing is left, 1 when a conversation errs or the database
 refused, 3 when only `busy` conversations remain, 2 on a usage error or with no
 database configured. `not_converted`, `v2_born`, `no_backup` and `written_since`
@@ -67,6 +86,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import sys
 import uuid
 from collections import Counter, defaultdict
@@ -75,11 +95,12 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final, TextIO
 
+import asyncpg
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db import plan_rewrite
 from harness.db.engine import DATABASE_NOW, run_job
-from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
+from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, MIGRATIONS_DIR, bound_and_lock
 from harness.db.price_key_rewrite import ADDED_ROW
 
 logger = logging.getLogger(__name__)
@@ -101,20 +122,26 @@ _RESTORED: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...], bool]]] = {
     ),
 }
 
-# The latest record of a conversation in the backup table that a conversion (either
-# of $2) or a restore ($3) wrote: its run, which of the two it is, whether it holds the
+# The latest record of each conversation in the backup table that a conversion (either
+# of $1) or a restore ($2) wrote: its run, which of the two it is, whether it holds the
 # transaction that wrote it, and whether a later transaction wrote a row a restore
-# puts back (`conversations.last_write_xid`).
-_LATEST: Final = (
-    "SELECT b.rewrite_id, c.targets, c.written_xid IS NOT NULL AS has_xid, "
+# puts back (`conversations.last_write_xid`). `{only}` narrows the conversations.
+_LATEST_RECORDS: Final = (
+    "SELECT DISTINCT ON (b.conversation) b.conversation, b.rewrite_id, c.targets, "
+    "c.written_xid IS NOT NULL AS has_xid, "
     "v.last_write_xid IS DISTINCT FROM c.written_xid AS written_since "
     f"FROM {plan_rewrite.BACKUP_TABLE} b "
     f"JOIN {plan_rewrite.CONVERSATIONS_TABLE} c "
     "ON c.rewrite_id = b.rewrite_id AND c.conversation = b.conversation "
     "JOIN conversations v ON v.id = b.conversation "
-    "WHERE b.conversation = $1 AND b.table_name = 'conversations' "
-    "AND (c.targets = ANY($2::text[]) OR c.targets = $3) "
-    "ORDER BY b.taken_at DESC LIMIT 1"
+    "WHERE b.table_name = 'conversations' AND (c.targets = ANY($1::text[]) OR c.targets = $2) "
+    "{only}ORDER BY b.conversation, b.taken_at DESC"
+)
+_LATEST: Final = _LATEST_RECORDS.format(only="AND b.conversation = $3 ")
+# The conversations a restore would put back, whether or not one is busy.
+_RESTORABLE: Final = (
+    f"SELECT conversation FROM ({_LATEST_RECORDS.format(only='')}) latest "
+    "WHERE targets = ANY($1::text[]) AND has_xid AND NOT written_since ORDER BY conversation"
 )
 # The targets a conversion is recorded under.
 _CONVERSIONS: Final = (
@@ -133,6 +160,24 @@ _STAMPED: Final = (
     "FROM conversations WHERE id = $1"
 )
 
+# The migration that sets `conversations.last_write_xid`, and the triggers, as
+# `(trigger, table)`, and functions it creates, read from the file itself.
+_TRIGGERS_MIGRATION: Final = MIGRATIONS_DIR / "0008_conversation_last_write_xid.sql"
+_TRIGGERS: Final[tuple[tuple[str, str], ...]] = tuple(
+    re.findall(r"^CREATE TRIGGER (\w+)\s[^;]*?\sON (\w+)", _TRIGGERS_MIGRATION.read_text(), re.M)
+)
+_TRIGGER_FUNCTIONS: Final[tuple[str, ...]] = tuple(
+    re.findall(r"^CREATE OR REPLACE FUNCTION (\w+)\(", _TRIGGERS_MIGRATION.read_text(), re.M)
+)
+# The tables the triggers are on, `conversations` first, as every writer locks them.
+_TRIGGER_TABLES: Final = tuple(dict.fromkeys(table for _, table in _TRIGGERS))
+# Which of the triggers $1, on the tables $2, are missing or do not fire.
+_MISSING_TRIGGERS: Final = (
+    "SELECT name FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS w(name, on_table, place) "
+    "WHERE NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = to_regclass(w.on_table) "
+    "AND t.tgname = w.name AND t.tgenabled IN ('O', 'A')) ORDER BY place"
+)
+
 
 class Outcome(StrEnum):
     RESTORED = "restored"
@@ -148,6 +193,11 @@ class Outcome(StrEnum):
 class Mode(StrEnum):
     DRY_RUN = "dry_run"
     APPLY = "apply"
+
+
+class TriggerVerb(StrEnum):
+    DROP = "drop_triggers"
+    CREATE = "create_triggers"
 
 
 def _where(key: Sequence[str], start: int) -> str:
@@ -228,7 +278,7 @@ async def restore_conversation(
     if backup_held:
         await plan_rewrite.ensure_tables(conn)
         latest = await conn.fetchrow(
-            _LATEST, pk, list(_CONVERSIONS), TARGETS_NAME, timeout=MIGRATION_CALL_TIMEOUT_S
+            _LATEST, list(_CONVERSIONS), TARGETS_NAME, pk, timeout=MIGRATION_CALL_TIMEOUT_S
         )
     if latest is not None and latest["targets"] == TARGETS_NAME:
         return Outcome.RESTORED_ALREADY
@@ -308,16 +358,131 @@ def _report(out: TextIO, line: dict[str, Any]) -> None:
     print(json.dumps(line, sort_keys=True), file=out, flush=True)
 
 
+async def _backup_held(conn: Any) -> bool:
+    return await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", plan_rewrite.BACKUP_TABLE)
+
+
+async def missing_triggers(conn: Any) -> list[str]:
+    """The triggers of `0008_conversation_last_write_xid.sql` that are missing or
+    disabled, in the file's order."""
+    records = await conn.fetch(
+        _MISSING_TRIGGERS,
+        [name for name, _ in _TRIGGERS],
+        [table for _, table in _TRIGGERS],
+        timeout=MIGRATION_CALL_TIMEOUT_S,
+    )
+    return [record["name"] for record in records]
+
+
+async def _restorable(conn: Any) -> list[int]:
+    """The conversations a restore would put back, the record tables read as
+    `restore_conversation` reads them."""
+    if not await _backup_held(conn):
+        return []
+    await plan_rewrite.ensure_tables(conn)
+    records = await conn.fetch(
+        _RESTORABLE, list(_CONVERSIONS), TARGETS_NAME, timeout=MIGRATION_CALL_TIMEOUT_S
+    )
+    return [record["conversation"] for record in records]
+
+
+async def _drop_triggers(conn: Any) -> None:
+    drops = [f"DROP TRIGGER IF EXISTS {name} ON {table}" for name, table in _TRIGGERS]
+    drops += [f"DROP FUNCTION IF EXISTS {name}()" for name in _TRIGGER_FUNCTIONS]
+    await conn.execute("; ".join(drops), timeout=MIGRATION_CALL_TIMEOUT_S)
+
+
+async def _change_triggers(conn: Any, verb: TriggerVerb, *, mode: Mode, out: TextIO) -> int:
+    """Run `verb` in one transaction on `conn`, committed only under `Mode.APPLY` and
+    when it does not refuse, print its line and return the exit status.
+
+    The tables are locked before anything is read, so a conversion in flight commits
+    first and is counted, and no write lands between the read and the change."""
+    line: dict[str, Any] = {"event": "conversion_restore_triggers", "verb": verb.value}
+    transaction = conn.transaction()
+    await transaction.start()
+    applied = False
+    try:
+        await bound_and_lock(conn)
+        await conn.execute(
+            f"LOCK TABLE {', '.join(_TRIGGER_TABLES)} IN ACCESS EXCLUSIVE MODE",
+            timeout=MIGRATION_CALL_TIMEOUT_S,
+        )
+        act = _drop if verb is TriggerVerb.DROP else _create
+        status, found = await act(conn)
+        line |= found
+        applied = status == 0 and mode is Mode.APPLY
+    except (asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError):
+        print(
+            f"conversion_restore: {verb.value} busy: another transaction holds one of "
+            f"{', '.join(_TRIGGER_TABLES)}; nothing changed, run it again",
+            file=sys.stderr,
+        )
+        status, line["outcome"] = 3, "busy"
+    finally:
+        if applied:
+            await transaction.commit()
+        else:
+            await transaction.rollback()
+    _report(out, line | {"mode": mode.value, "committed": applied})
+    return status
+
+
+async def _drop(conn: Any) -> tuple[int, dict[str, Any]]:
+    """`--drop-triggers`, as the module states it: its status and its line's fields."""
+    if restorable := await _restorable(conn):
+        print(
+            f"conversion_restore: --drop-triggers refused: {len(restorable)} converted "
+            "conversations could still be restored, and without the triggers a restore "
+            "cannot tell a later write; run the restore with --apply first; nothing changed",
+            file=sys.stderr,
+        )
+        return 1, {"outcome": "refused", "restorable": restorable}
+    missing = await missing_triggers(conn)
+    present = [name for name, _ in _TRIGGERS if name not in missing]
+    await _drop_triggers(conn)
+    return 0, {"outcome": "dropped" if present else "nothing_to_do", "triggers": present}
+
+
+async def _create(conn: Any) -> tuple[int, dict[str, Any]]:
+    """`--create-triggers`, as the module states it: its status and its line's fields."""
+    if not await conn.fetchval(
+        "SELECT EXISTS (SELECT FROM harness_schema_migrations WHERE version = $1)",
+        _TRIGGERS_MIGRATION.name,
+    ):
+        print(
+            f"conversion_restore: --create-triggers refused: {_TRIGGERS_MIGRATION.name} is "
+            "not recorded as applied, and a start of this image applies it; nothing changed",
+            file=sys.stderr,
+        )
+        return 1, {"outcome": "refused"}
+    missing = await missing_triggers(conn)
+    if not missing:
+        return 0, {"outcome": "nothing_to_do", "triggers": []}
+    await _drop_triggers(conn)
+    await conn.execute(_TRIGGERS_MIGRATION.read_text(), timeout=MIGRATION_CALL_TIMEOUT_S)
+    marked = await _restorable(conn)
+    await conn.execute(
+        "UPDATE conversations SET last_write_xid = pg_current_xact_id() "
+        "WHERE id = ANY($1::bigint[])",
+        marked,
+        timeout=MIGRATION_CALL_TIMEOUT_S,
+    )
+    return 0, {"outcome": "created", "triggers": missing, "marked_written": marked}
+
+
 async def run(
     engine: AsyncEngine,
     *,
     mode: Mode,
     conversations: Sequence[int] = (),
+    triggers: TriggerVerb | None = None,
     time_sql: str = DATABASE_NOW,
     out: TextIO = sys.stdout,
 ) -> int:
     """Restore `conversations` (every conversation when empty) on `engine` under
-    `mode`; print the report to `out` and return the exit status."""
+    `mode`, or run the verb `triggers` instead when given; print the report to `out`
+    and return the exit status."""
     summary = Summary(mode=mode, restore_id=uuid.uuid4().hex)
     _report(
         out,
@@ -334,10 +499,18 @@ async def run(
                 print("conversion_restore: another run holds the lock", file=sys.stderr)
                 return 1
             try:
-                backup_held = (
-                    await conn.fetchval("SELECT to_regclass($1)", plan_rewrite.BACKUP_TABLE)
-                    is not None
-                )
+                if triggers is not None:
+                    return await _change_triggers(conn, triggers, mode=mode, out=out)
+                if missing := await missing_triggers(conn):
+                    print(
+                        "conversion_restore: refused: a conversation written since its "
+                        f"conversion cannot be told without the triggers {', '.join(missing)}; "
+                        "nothing changed",
+                        file=sys.stderr,
+                    )
+                    _report(out, summary.line() | {"missing_triggers": missing})
+                    return 1
+                backup_held = await _backup_held(conn)
                 named = list(dict.fromkeys(conversations))
                 records = await conn.fetch(
                     "SELECT id, conversation_id FROM conversations "
@@ -410,7 +583,24 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         description="Restore conversations the /v2 conversion rewrote to their "
         "before-images. A dry run, rolled back, unless --apply is given.",
     )
-    parser.add_argument("--apply", action="store_true", help="commit each conversation's restore")
+    parser.add_argument(
+        "--apply", action="store_true", help="commit each conversation's restore, or the verb"
+    )
+    verbs = parser.add_mutually_exclusive_group()
+    verbs.add_argument(
+        "--drop-triggers",
+        dest="triggers",
+        action="store_const",
+        const=TriggerVerb.DROP,
+        help=f"drop the triggers of {_TRIGGERS_MIGRATION.name}, once nothing can be restored",
+    )
+    verbs.add_argument(
+        "--create-triggers",
+        dest="triggers",
+        action="store_const",
+        const=TriggerVerb.CREATE,
+        help=f"put back the triggers of {_TRIGGERS_MIGRATION.name}",
+    )
     parser.add_argument(
         "--conversation",
         type=int,
@@ -419,7 +609,10 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         metavar="PK",
         help="limit the run to this conversations.id; repeatable",
     )
-    return parser.parse_args(argv)
+    arguments = parser.parse_args(argv)
+    if arguments.triggers is not None and arguments.conversation:
+        parser.error("the triggers are every conversation's, so --conversation does not apply")
+    return arguments
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -428,7 +621,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode = Mode.APPLY if arguments.apply else Mode.DRY_RUN
 
     async def work(engine: AsyncEngine) -> int:
-        return await run(engine, mode=mode, conversations=arguments.conversation)
+        return await run(
+            engine,
+            mode=mode,
+            conversations=arguments.conversation,
+            triggers=arguments.triggers,
+        )
 
     return run_job(TARGETS_NAME, work)
 
