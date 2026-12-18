@@ -694,38 +694,6 @@
         "to": 2021
       }
     },
-    "spec_0b64f10a976ac8da64ef99607f42221d": {
-      "facets": {
-        "provenance": "provenance/ONEDAC2aBilateral"
-      },
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "open_roles": [
-        "provider"
-      ],
-      "party_totals": "kept",
-      "roles": {
-        "recipient": [
-          "country/KEN"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
-      }
-    },
     "spec_0b89d6c26bc89f1efd743a214c3ff4c6": {
       "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
       "identity_version": 2,
@@ -1015,32 +983,6 @@
         "kind": "all"
       }
     },
-    "spec_10267e9bdda190a917c18535fbc50379": {
-      "family": "dataset/InternationalAidTransparencyInitiative@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "crsTypeOfFlow": "CRSTypeOfFlow10",
-          "financialFlowType": "Disbursement",
-          "iatiTransactionType": "IATITransactionTypeDisbursements",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
-      }
-    },
     "spec_103bd60271f9462c20182ea60a8d51c5": {
       "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
       "identity_version": 2,
@@ -1205,28 +1147,6 @@
         "from": 2018,
         "kind": "range",
         "to": 2023
-      }
-    },
-    "spec_11e8ac9984e5a563d098073316a11ce9": {
-      "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "country/FRA"
-        ]
-      },
-      "shape": {
-        "measure": "grantEquivalent",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac1AidType": "DAC1AidType1010",
-          "financialFlowType": "Disbursement"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "kind": "latest"
       }
     },
     "spec_122c7b1748e825c3617d60c28135de92": {
@@ -1404,38 +1324,6 @@
         "from": 2015,
         "kind": "range",
         "to": 2021
-      }
-    },
-    "spec_1439df4eadfb75f9ecaa3b39368bcb28": {
-      "family": "provenance/OECDDAC2B@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "DACOfficialDonors"
-        ],
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2bAidType": "DAC2bAidType972",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "unit": {
-        "currency": "USD",
-        "prices": "current"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
       }
     },
     "spec_14585991ed36a1eec26cb212a1757c7d": {
@@ -1761,28 +1649,6 @@
         "kind": "range"
       }
     },
-    "spec_190b8bd39d6998543dad02199d7280f8": {
-      "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "country/DEU"
-        ]
-      },
-      "shape": {
-        "measure": "grantEquivalent",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac1AidType": "DAC1AidType1010",
-          "financialFlowType": "Disbursement"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "kind": "latest"
-      }
-    },
     "spec_19493d665dbdecaafae443b5875ff104": {
       "family": "@Person|lifeExpectancy|measuredValue||",
       "identity_version": 2,
@@ -1977,37 +1843,6 @@
         "kind": "all"
       }
     },
-    "spec_1b23846f59f79eafbcafd77097ca082f": {
-      "facets": {
-        "provenance": "provenance/ONEDAC2aBilateral"
-      },
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "DACOfficialDonors"
-        ],
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
-      }
-    },
     "spec_1c95ecb9bca869045e53ed41d5fd243a": {
       "facets": {
         "provenance": "dc/base/New_Zealand_Census"
@@ -2021,37 +1856,6 @@
       },
       "window": {
         "from": 2022,
-        "kind": "range",
-        "to": 2022
-      }
-    },
-    "spec_1ca8549eaa6e03bae66fc32c4287e60f": {
-      "facets": {
-        "provenance": "provenance/ONEDAC2aBilateral"
-      },
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "country/GBR"
-        ],
-        "recipient": [
-          "country/KEN"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
         "kind": "range",
         "to": 2022
       }
@@ -2422,240 +2226,6 @@
       },
       "window": {
         "from": 1990,
-        "kind": "range",
-        "to": 2024
-      }
-    },
-    "spec_1fc295c88a5a1eba2464fa9895282fef": {
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "country/FRA"
-        ],
-        "recipient": [
-          "DACAfricaUnallocated",
-          "DACAmericaUnallocated",
-          "DACAsiaUnallocated",
-          "DACBilateralUnallocated",
-          "DACCaribbeanAndCentralAmericaUnallocated",
-          "DACCaribbeanUnallocated",
-          "DACCentralAmericaUnallocated",
-          "DACCentralAsiaUnallocated",
-          "DACEasternAfricaUnallocated",
-          "DACEuropeUnallocated",
-          "DACExYugoslaviaUnallocated",
-          "DACFarEastAsiaUnallocated",
-          "DACMekongDeltaProject",
-          "DACMelanesiaUnallocated",
-          "DACMicronesiaUnallocated",
-          "DACMiddleAfricaUnallocated",
-          "DACMiddleEastUnallocated",
-          "DACNorthOfSaharaUnallocated",
-          "DACOceaniaUnallocated",
-          "DACPolynesiaUnallocated",
-          "DACSouthAmericaUnallocated",
-          "DACSouthAndCentralAsiaUnallocated",
-          "DACSouthAsiaUnallocated",
-          "DACSouthOfSaharaUnallocated",
-          "DACSouthernAfricaUnallocated",
-          "DACWesternAfricaUnallocated",
-          "EastAfricanCommunity",
-          "IndusBasinDevelopmentFund",
-          "country/ABW",
-          "country/AFG",
-          "country/AGO",
-          "country/AIA",
-          "country/ALB",
-          "country/ANT",
-          "country/ARE",
-          "country/ARG",
-          "country/ARM",
-          "country/ATG",
-          "country/AZE",
-          "country/BDI",
-          "country/BEN",
-          "country/BFA",
-          "country/BGD",
-          "country/BHR",
-          "country/BHS",
-          "country/BIH",
-          "country/BLR",
-          "country/BLZ",
-          "country/BMU",
-          "country/BOL",
-          "country/BRA",
-          "country/BRB",
-          "country/BRN",
-          "country/BTN",
-          "country/BWA",
-          "country/CAF",
-          "country/CHL",
-          "country/CHN",
-          "country/CIV",
-          "country/CMR",
-          "country/COD",
-          "country/COG",
-          "country/COK",
-          "country/COL",
-          "country/COM",
-          "country/CPV",
-          "country/CRI",
-          "country/CUB",
-          "country/CYM",
-          "country/CYP",
-          "country/DJI",
-          "country/DMA",
-          "country/DOM",
-          "country/DZA",
-          "country/ECU",
-          "country/EGY",
-          "country/ERI",
-          "country/ETH",
-          "country/FJI",
-          "country/FSM",
-          "country/GAB",
-          "country/GEO",
-          "country/GHA",
-          "country/GIB",
-          "country/GIN",
-          "country/GMB",
-          "country/GNB",
-          "country/GNQ",
-          "country/GRD",
-          "country/GTM",
-          "country/GUY",
-          "country/HKG",
-          "country/HND",
-          "country/HRV",
-          "country/HTI",
-          "country/IDN",
-          "country/IND",
-          "country/IRN",
-          "country/IRQ",
-          "country/ISR",
-          "country/JAM",
-          "country/JOR",
-          "country/KAZ",
-          "country/KEN",
-          "country/KGZ",
-          "country/KHM",
-          "country/KIR",
-          "country/KNA",
-          "country/KOR",
-          "country/KWT",
-          "country/LAO",
-          "country/LBN",
-          "country/LBR",
-          "country/LBY",
-          "country/LCA",
-          "country/LKA",
-          "country/LSO",
-          "country/MAC",
-          "country/MAR",
-          "country/MDA",
-          "country/MDG",
-          "country/MDV",
-          "country/MEX",
-          "country/MHL",
-          "country/MKD",
-          "country/MLI",
-          "country/MLT",
-          "country/MMR",
-          "country/MNE",
-          "country/MNG",
-          "country/MNP",
-          "country/MOZ",
-          "country/MRT",
-          "country/MSR",
-          "country/MUS",
-          "country/MWI",
-          "country/MYS",
-          "country/MYT",
-          "country/NAM",
-          "country/NCL",
-          "country/NER",
-          "country/NGA",
-          "country/NIC",
-          "country/NIU",
-          "country/NPL",
-          "country/NRU",
-          "country/OMN",
-          "country/PAK",
-          "country/PAN",
-          "country/PER",
-          "country/PHL",
-          "country/PLW",
-          "country/PNG",
-          "country/PRK",
-          "country/PRY",
-          "country/PSE",
-          "country/PYF",
-          "country/QAT",
-          "country/RWA",
-          "country/SAU",
-          "country/SDN",
-          "country/SEN",
-          "country/SGP",
-          "country/SHN",
-          "country/SLB",
-          "country/SLE",
-          "country/SLV",
-          "country/SOM",
-          "country/SRB",
-          "country/SSD",
-          "country/STP",
-          "country/SUR",
-          "country/SVN",
-          "country/SWZ",
-          "country/SYC",
-          "country/SYR",
-          "country/TCA",
-          "country/TCD",
-          "country/TGO",
-          "country/THA",
-          "country/TJK",
-          "country/TKL",
-          "country/TKM",
-          "country/TLS",
-          "country/TON",
-          "country/TTO",
-          "country/TUN",
-          "country/TUR",
-          "country/TUV",
-          "country/TWN",
-          "country/TZA",
-          "country/UGA",
-          "country/UKR",
-          "country/URY",
-          "country/UZB",
-          "country/VCT",
-          "country/VEN",
-          "country/VGB",
-          "country/VNM",
-          "country/VUT",
-          "country/WLF",
-          "country/WSM",
-          "country/XKS",
-          "country/YEM",
-          "country/ZAF",
-          "country/ZMB",
-          "country/ZWE"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2024,
         "kind": "range",
         "to": 2024
       }
@@ -3293,28 +2863,6 @@
         "to": 2019
       }
     },
-    "spec_24814e19149ab217a81cf55cf2c6fbc8": {
-      "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "open_roles": [
-        "provider"
-      ],
-      "party_totals": "kept",
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac1AidType": "DAC1AidType3000",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "kind": "all"
-      }
-    },
     "spec_2601de1ae04336c3fac55b74b66d6160": {
       "facets": {
         "provenance": "provenance/ONEDAC2aBilateralAndImputedMultilateral"
@@ -3654,36 +3202,6 @@
         "kind": "all"
       }
     },
-    "spec_290d19af05a7ae3a0dac9e332a645d25": {
-      "family": "dataset/InternationalAidTransparencyInitiative@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "crsTypeOfFlow": "CRSTypeOfFlow21",
-          "financialFlowType": "Disbursement",
-          "iatiTransactionType": "IATITransactionTypeDisbursements",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "unit": {
-        "currency": "USD",
-        "prices": "current"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
-      }
-    },
     "spec_297cea872efa41c4ac42ca400be6f3e9": {
       "family": "@Person|count|measuredValue||",
       "identity_version": 2,
@@ -3962,34 +3480,6 @@
         "from": 2021,
         "kind": "range",
         "to": 2021
-      }
-    },
-    "spec_2d514c00f51dc5d17e788b9e92271374": {
-      "family": "provenance/OECDDAC2B@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "DACOfficialDonors"
-        ],
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2bAidType": "DAC2bAidType972",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
       }
     },
     "spec_2d5cd9d718bf116cc311cc90025a0d3a": {
@@ -4439,41 +3929,6 @@
         "to": 2025
       }
     },
-    "spec_34661cabc34a3a9461795ea9deb381f6": {
-      "facets": {
-        "provenance": "provenance/ONEDAC2aBilateral"
-      },
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "DACOfficialDonors"
-        ],
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "unit": {
-        "currency": "USD",
-        "prices": "current"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
-      }
-    },
     "spec_3486b356c2e9538e4fed6192359325a1": {
       "facets": {
         "provenance": "provenance/ONEDAC2aBilateral"
@@ -4582,31 +4037,6 @@
         "kind": "all"
       }
     },
-    "spec_35d040b4634f3f0b96697e917ef9603c": {
-      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "crsTypeOfFlow": "CRSTypeOfFlow10",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
-      }
-    },
     "spec_35d9b42283ea37ce3829616e5ddd51a4": {
       "facets": {
         "provenance": "provenance/OECDCreditorReportingSystem"
@@ -4662,38 +4092,6 @@
         "from": 2023,
         "kind": "range",
         "to": 2025
-      }
-    },
-    "spec_36580cc62f61333f728a1bc1b3ab836f": {
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "DACOfficialDonors"
-        ],
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "unit": {
-        "currency": "USD",
-        "prices": "current"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
       }
     },
     "spec_370b72a1c085c39f5dfeb38075bafa05": {
@@ -6571,31 +5969,6 @@
         "to": 2023
       }
     },
-    "spec_515228034bd710b07a886d2dbb60dcab": {
-      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "crsTypeOfFlow": "CRSTypeOfFlow21",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
-      }
-    },
     "spec_51e694c433fdc65763fc10dbcb425cf5": {
       "facets": {
         "provenance": "provenance/ONEDAC2aBilateral"
@@ -7064,31 +6437,6 @@
         "to": 2024
       }
     },
-    "spec_5739172bd4ec3c88994bada53de9a821": {
-      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "recipient": [
-          "country/UGA"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "crsPurpose": "CRSPurposeCode110",
-          "crsTypeOfFlow": "CRSTypeOfFlow10",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range"
-      }
-    },
     "spec_5767875bf2c172f9b0779c6428a4d14f": {
       "facets": {
         "provenance": "provenance/OECDCreditorReportingSystem"
@@ -7143,34 +6491,6 @@
         "from": 1960,
         "kind": "range",
         "to": 2024
-      }
-    },
-    "spec_57e8910f35b96b2c786ce7d1291b9d1c": {
-      "family": "provenance/OECDDAC2B@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "DACOfficialDonors"
-        ],
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2bAidType": "DAC2bAidType972",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
       }
     },
     "spec_5862bf63e5899cf0fb0bcc1efc197349": {
@@ -7493,37 +6813,6 @@
         "to": 2023
       }
     },
-    "spec_5debca4101845c0aa99e6fd0d9518401": {
-      "facets": {
-        "provenance": "provenance/ONEDAC2aBilateral"
-      },
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "country/USA"
-        ],
-        "recipient": [
-          "country/KEN"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2022,
-        "kind": "range",
-        "to": 2022
-      }
-    },
     "spec_5deeae0bfd49cb8eda7096cb294049f1": {
       "facets": {
         "provenance": "provenance/ONEDAC2aBilateralAndImputedMultilateral"
@@ -7680,23 +6969,6 @@
         "from": 2003,
         "kind": "range",
         "to": 2024
-      }
-    },
-    "spec_5f1973deba513a335a36788de1c166ae": {
-      "family": "provenance/OECDDAC1@FinancialObligation|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialObligation",
-        "slots": {
-          "dac1AidType": "DAC1AidType1010",
-          "financialObligationType": "Commitment"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "kind": "all"
       }
     },
     "spec_5f5ebe8412f41146d222f1dea3335a79": {
@@ -8687,36 +7959,6 @@
         "from": 1960,
         "kind": "range",
         "to": 2024
-      }
-    },
-    "spec_69e5f0e17a1279e389eb4d9a3453293e": {
-      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "recipient": [
-          "country/UGA"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "crsPurpose": {
-            "set": [
-              "CRSPurposeCode120",
-              "CRSPurposeCode130"
-            ]
-          },
-          "crsTypeOfFlow": "CRSTypeOfFlow10",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range"
       }
     },
     "spec_6a43f32adc3323514cafbcc08c2c0162": {
@@ -9882,36 +9124,6 @@
         "from": 1975,
         "kind": "range",
         "to": 2024
-      }
-    },
-    "spec_736029a3730b7aba25103e45eb452d40": {
-      "facets": {
-        "provenance": "provenance/ONEDAC2aBilateral"
-      },
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "open_roles": [
-        "recipient"
-      ],
-      "party_totals": "kept",
-      "roles": {
-        "provider": [
-          "country/DEU"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "kind": "latest"
       }
     },
     "spec_736ca459fbf19e11850e777b05300462": {
@@ -12145,36 +11357,6 @@
         "to": 2024
       }
     },
-    "spec_8c851d498d3e806d71b21abb3f785f47": {
-      "facets": {
-        "provenance": "provenance/ONEDAC2aBilateral"
-      },
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "open_roles": [
-        "provider"
-      ],
-      "party_totals": "kept",
-      "roles": {
-        "recipient": [
-          "country/KEN"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "kind": "all"
-      }
-    },
     "spec_8cbee8c15d4d2e48581fe13b4c12a17c": {
       "facets": {
         "provenance": "provenance/ONEDAC2aBilateral"
@@ -12877,47 +12059,6 @@
         "from": 2015,
         "kind": "range",
         "to": 2021
-      }
-    },
-    "spec_999860e798252a3368e08288150a61bc": {
-      "family": "@Person|lifeExpectancy|measuredValue||",
-      "identity_version": 2,
-      "shape": {
-        "measure": "lifeExpectancy",
-        "population_type": "Person",
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "kind": "all"
-      }
-    },
-    "spec_99a9f2283aa3c90b03665186040b49c0": {
-      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "crsTypeOfFlow": "CRSTypeOfFlow10",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "unit": {
-        "currency": "USD",
-        "prices": "current"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
       }
     },
     "spec_99d0b5cf58e3b360e59035a1aff69151": {
@@ -15953,35 +15094,6 @@
         "to": 2022
       }
     },
-    "spec_b3e55910b1b68bf56442dc08850fe796": {
-      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "crsTypeOfFlow": "CRSTypeOfFlow21",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "unit": {
-        "currency": "USD",
-        "prices": "current"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
-      }
-    },
     "spec_b426b2f4f1dfb46a5c887c4af4701cae": {
       "family": "provenance/OECDCreditorReportingSystem@FinancialObligation|amount|measuredValue|Nominal|",
       "identity_version": 2,
@@ -16342,32 +15454,6 @@
         "from": 2021,
         "kind": "range",
         "to": 2021
-      }
-    },
-    "spec_b940f39775350d6a627ad6153c6bf76e": {
-      "family": "dataset/InternationalAidTransparencyInitiative@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "crsTypeOfFlow": "CRSTypeOfFlow21",
-          "financialFlowType": "Disbursement",
-          "iatiTransactionType": "IATITransactionTypeDisbursements",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
       }
     },
     "spec_b960a755f5f095256ccd18d4371ddec6": {
@@ -17170,240 +16256,6 @@
         "from": 2015,
         "kind": "range",
         "to": 2020
-      }
-    },
-    "spec_c47fe8c339e46058ef1f18f3aef86b61": {
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "country/DEU"
-        ],
-        "recipient": [
-          "DACAfricaUnallocated",
-          "DACAmericaUnallocated",
-          "DACAsiaUnallocated",
-          "DACBilateralUnallocated",
-          "DACCaribbeanAndCentralAmericaUnallocated",
-          "DACCaribbeanUnallocated",
-          "DACCentralAmericaUnallocated",
-          "DACCentralAsiaUnallocated",
-          "DACEasternAfricaUnallocated",
-          "DACEuropeUnallocated",
-          "DACExYugoslaviaUnallocated",
-          "DACFarEastAsiaUnallocated",
-          "DACMekongDeltaProject",
-          "DACMelanesiaUnallocated",
-          "DACMicronesiaUnallocated",
-          "DACMiddleAfricaUnallocated",
-          "DACMiddleEastUnallocated",
-          "DACNorthOfSaharaUnallocated",
-          "DACOceaniaUnallocated",
-          "DACPolynesiaUnallocated",
-          "DACSouthAmericaUnallocated",
-          "DACSouthAndCentralAsiaUnallocated",
-          "DACSouthAsiaUnallocated",
-          "DACSouthOfSaharaUnallocated",
-          "DACSouthernAfricaUnallocated",
-          "DACWesternAfricaUnallocated",
-          "EastAfricanCommunity",
-          "IndusBasinDevelopmentFund",
-          "country/ABW",
-          "country/AFG",
-          "country/AGO",
-          "country/AIA",
-          "country/ALB",
-          "country/ANT",
-          "country/ARE",
-          "country/ARG",
-          "country/ARM",
-          "country/ATG",
-          "country/AZE",
-          "country/BDI",
-          "country/BEN",
-          "country/BFA",
-          "country/BGD",
-          "country/BHR",
-          "country/BHS",
-          "country/BIH",
-          "country/BLR",
-          "country/BLZ",
-          "country/BMU",
-          "country/BOL",
-          "country/BRA",
-          "country/BRB",
-          "country/BRN",
-          "country/BTN",
-          "country/BWA",
-          "country/CAF",
-          "country/CHL",
-          "country/CHN",
-          "country/CIV",
-          "country/CMR",
-          "country/COD",
-          "country/COG",
-          "country/COK",
-          "country/COL",
-          "country/COM",
-          "country/CPV",
-          "country/CRI",
-          "country/CUB",
-          "country/CYM",
-          "country/CYP",
-          "country/DJI",
-          "country/DMA",
-          "country/DOM",
-          "country/DZA",
-          "country/ECU",
-          "country/EGY",
-          "country/ERI",
-          "country/ETH",
-          "country/FJI",
-          "country/FSM",
-          "country/GAB",
-          "country/GEO",
-          "country/GHA",
-          "country/GIB",
-          "country/GIN",
-          "country/GMB",
-          "country/GNB",
-          "country/GNQ",
-          "country/GRD",
-          "country/GTM",
-          "country/GUY",
-          "country/HKG",
-          "country/HND",
-          "country/HRV",
-          "country/HTI",
-          "country/IDN",
-          "country/IND",
-          "country/IRN",
-          "country/IRQ",
-          "country/ISR",
-          "country/JAM",
-          "country/JOR",
-          "country/KAZ",
-          "country/KEN",
-          "country/KGZ",
-          "country/KHM",
-          "country/KIR",
-          "country/KNA",
-          "country/KOR",
-          "country/KWT",
-          "country/LAO",
-          "country/LBN",
-          "country/LBR",
-          "country/LBY",
-          "country/LCA",
-          "country/LKA",
-          "country/LSO",
-          "country/MAC",
-          "country/MAR",
-          "country/MDA",
-          "country/MDG",
-          "country/MDV",
-          "country/MEX",
-          "country/MHL",
-          "country/MKD",
-          "country/MLI",
-          "country/MLT",
-          "country/MMR",
-          "country/MNE",
-          "country/MNG",
-          "country/MNP",
-          "country/MOZ",
-          "country/MRT",
-          "country/MSR",
-          "country/MUS",
-          "country/MWI",
-          "country/MYS",
-          "country/MYT",
-          "country/NAM",
-          "country/NCL",
-          "country/NER",
-          "country/NGA",
-          "country/NIC",
-          "country/NIU",
-          "country/NPL",
-          "country/NRU",
-          "country/OMN",
-          "country/PAK",
-          "country/PAN",
-          "country/PER",
-          "country/PHL",
-          "country/PLW",
-          "country/PNG",
-          "country/PRK",
-          "country/PRY",
-          "country/PSE",
-          "country/PYF",
-          "country/QAT",
-          "country/RWA",
-          "country/SAU",
-          "country/SDN",
-          "country/SEN",
-          "country/SGP",
-          "country/SHN",
-          "country/SLB",
-          "country/SLE",
-          "country/SLV",
-          "country/SOM",
-          "country/SRB",
-          "country/SSD",
-          "country/STP",
-          "country/SUR",
-          "country/SVN",
-          "country/SWZ",
-          "country/SYC",
-          "country/SYR",
-          "country/TCA",
-          "country/TCD",
-          "country/TGO",
-          "country/THA",
-          "country/TJK",
-          "country/TKL",
-          "country/TKM",
-          "country/TLS",
-          "country/TON",
-          "country/TTO",
-          "country/TUN",
-          "country/TUR",
-          "country/TUV",
-          "country/TWN",
-          "country/TZA",
-          "country/UGA",
-          "country/UKR",
-          "country/URY",
-          "country/UZB",
-          "country/VCT",
-          "country/VEN",
-          "country/VGB",
-          "country/VNM",
-          "country/VUT",
-          "country/WLF",
-          "country/WSM",
-          "country/XKS",
-          "country/YEM",
-          "country/ZAF",
-          "country/ZMB",
-          "country/ZWE"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "from": 2024,
-        "kind": "range",
-        "to": 2024
       }
     },
     "spec_c48b67f54a01a0ad171894095677b33f": {
@@ -19883,38 +18735,6 @@
         "to": 2020
       }
     },
-    "spec_e0a6bef9c20544b4752dc9ff6a8b31c2": {
-      "family": "provenance/OECDDAC2B@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "provider": [
-          "DACOfficialDonors"
-        ],
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2bAidType": "DAC2bAidType972",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "unit": {
-        "currency": "USD",
-        "prices": "current"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
-      }
-    },
     "spec_e12393c2e47ef1cf059d9cdb488a6cda": {
       "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
       "identity_version": 2,
@@ -19936,36 +18756,6 @@
       },
       "window": {
         "kind": "all"
-      }
-    },
-    "spec_e14259bfe2fba02a89aabe139c8e6a50": {
-      "family": "dataset/InternationalAidTransparencyInitiative@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "roles": {
-        "recipient": [
-          "country/ETH"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "crsTypeOfFlow": "CRSTypeOfFlow10",
-          "financialFlowType": "Disbursement",
-          "iatiTransactionType": "IATITransactionTypeDisbursements",
-          "nettingBasis": "Gross"
-        },
-        "stat_type": "measuredValue"
-      },
-      "unit": {
-        "currency": "USD",
-        "prices": "current"
-      },
-      "window": {
-        "from": 2015,
-        "kind": "range",
-        "to": 2022
       }
     },
     "spec_e1e680973b806ee33fe626f39cd0c508": {
@@ -20975,36 +19765,6 @@
         "to": 2021
       }
     },
-    "spec_f40bf1c9539c947b20a3708c402f9159": {
-      "facets": {
-        "provenance": "provenance/ONEDAC2aBilateral"
-      },
-      "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
-      "identity_version": 2,
-      "open_roles": [
-        "recipient"
-      ],
-      "party_totals": "kept",
-      "roles": {
-        "provider": [
-          "country/FRA"
-        ]
-      },
-      "shape": {
-        "measure": "amount",
-        "measurement_qualifier": "Nominal",
-        "population_type": "FinancialFlow",
-        "slots": {
-          "dac2aAidType": "DAC2aAidType206",
-          "financialFlowType": "Disbursement",
-          "nettingBasis": "Net"
-        },
-        "stat_type": "measuredValue"
-      },
-      "window": {
-        "kind": "latest"
-      }
-    },
     "spec_f5ec1fe7e53fc9a4af266cb8fc9a310c": {
       "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
       "identity_version": 2,
@@ -21815,10 +20575,6 @@
       "dataset": "spec_d2113122287aab7e0a975d498bcb7432",
       "status": 201
     },
-    "spec_09d07633305e8988b9143475013d70c8": {
-      "dataset": "spec_f40bf1c9539c947b20a3708c402f9159",
-      "status": 201
-    },
     "spec_0a63ba7a5525a03d56bd6000d06da87e": {
       "dataset": "spec_17a2503732158e2dc140580bac90b7b9",
       "status": 201
@@ -21959,10 +20715,6 @@
       "dataset": "spec_4c427f9b58c9369403050fa6f7b32ffc",
       "status": 201
     },
-    "spec_1842f1a75f2713522f1f96f8377670eb": {
-      "dataset": "spec_e0a6bef9c20544b4752dc9ff6a8b31c2",
-      "status": 201
-    },
     "spec_184fd5a47cfe184023c665d01c68932f": {
       "dataset": "spec_5a646f54a33e40923fe91f2296581fed",
       "status": 201
@@ -22067,10 +20819,6 @@
       "code": "pinned_variable",
       "status": 422
     },
-    "spec_223055ec3f19f26afb2467a1d33cb93e": {
-      "dataset": "spec_999860e798252a3368e08288150a61bc",
-      "status": 201
-    },
     "spec_234e8b2af192279e0c1ca7ddaa147f59": {
       "dataset": "spec_d4a94a531911408c77ee539926eb2fcd",
       "status": 201
@@ -22089,10 +20837,6 @@
     },
     "spec_248f25cbf61ca2b8c6884a69b219787c": {
       "dataset": "spec_94ba171c4f697a554a034fe84624024e",
-      "status": 201
-    },
-    "spec_2524b30908cb1d5bfa2965615bac026f": {
-      "dataset": "spec_8c851d498d3e806d71b21abb3f785f47",
       "status": 201
     },
     "spec_25c18e1a4d45b9f8455974bf3f055da5": {
@@ -22137,10 +20881,6 @@
     },
     "spec_27e89c3bdbb8cb4c7e10dbef1f4e6c65": {
       "dataset": "spec_44adeda234386eee6cedbb276bbd73cd",
-      "status": 201
-    },
-    "spec_28638d32538a8783857fafd607ea9249": {
-      "dataset": "spec_0b64f10a976ac8da64ef99607f42221d",
       "status": 201
     },
     "spec_287bd363576aa5502becc59511c5dd4a": {
@@ -22197,10 +20937,6 @@
     },
     "spec_2c1ddc1758a8a76aa558c51d6cf76533": {
       "dataset": "spec_6a6d1530cbee0dfdcd9e848e318f646d",
-      "status": 201
-    },
-    "spec_2c2d5883deee6df3bb54c5ffdbe91619": {
-      "dataset": "spec_5debca4101845c0aa99e6fd0d9518401",
       "status": 201
     },
     "spec_2cbdf03514a7f81faa84fcae3c6ab8b1": {
@@ -22367,10 +21103,6 @@
       "dataset": "spec_55387f26c1f068ad6d020351299581e2",
       "status": 201
     },
-    "spec_3d576acd1e6fc1229382df64a1f17afb": {
-      "dataset": "spec_99a9f2283aa3c90b03665186040b49c0",
-      "status": 201
-    },
     "spec_3da38110e888d273e43821111c0c1b1c": {
       "dataset": "spec_cf28c83b1fe4ce0c5052c8ce22195085",
       "status": 201
@@ -22443,10 +21175,6 @@
       "dataset": "spec_6cf1f79b806655335b602534ce671456",
       "status": 201
     },
-    "spec_43a4309be8c530ec96066fb6dd1d179d": {
-      "dataset": "spec_1ca8549eaa6e03bae66fc32c4287e60f",
-      "status": 201
-    },
     "spec_43d0ca6768fcad0ff465e6437e184ae6": {
       "dataset": "spec_409af3fdca3190ccc245df30677548ce",
       "status": 201
@@ -22469,10 +21197,6 @@
     },
     "spec_44d2731dfa1ad4ae57968d262d63761a": {
       "dataset": "spec_2791d7de0a63f4541aada91afbcbd9b3",
-      "status": 201
-    },
-    "spec_45c3b5f22046ea88b1bb3969f1d2cac4": {
-      "dataset": "spec_b3e55910b1b68bf56442dc08850fe796",
       "status": 201
     },
     "spec_4632bcb2a6d455c2f554a9b7dee5a9ac": {
@@ -22711,10 +21435,6 @@
       "dataset": "spec_5a78d92688cef6b5ddc9745dcb758667",
       "status": 201
     },
-    "spec_5de7be5b99efeb23cfa10b9b71ad20ac": {
-      "dataset": "spec_24814e19149ab217a81cf55cf2c6fbc8",
-      "status": 201
-    },
     "spec_5e7326f6ebd4c034f890505ded7bbbff": {
       "dataset": "spec_2202126f991533aa19d53ebf8c9fa968",
       "status": 201
@@ -22753,10 +21473,6 @@
     },
     "spec_6192e5d51ea1df89524b0d27fc409350": {
       "dataset": "spec_c48b67f54a01a0ad171894095677b33f",
-      "status": 201
-    },
-    "spec_61b0018d816b2c816f7a746d35ff7473": {
-      "dataset": "spec_34661cabc34a3a9461795ea9deb381f6",
       "status": 201
     },
     "spec_61c3cd73a53073fdfce1967f5588b1c9": {
@@ -22939,14 +21655,6 @@
       "dataset": "spec_a4b7b453165f5a430c0f42434ffe9289",
       "status": 201
     },
-    "spec_73dd3a2166c61592147965e814c86eed": {
-      "dataset": "spec_10267e9bdda190a917c18535fbc50379",
-      "status": 201
-    },
-    "spec_7476438cff6ada21c00785e42d47397e": {
-      "dataset": "spec_11e8ac9984e5a563d098073316a11ce9",
-      "status": 201
-    },
     "spec_74b81e13a5909c644c9df2b5bd6269c0": {
       "dataset": "spec_05f2e36a6ad6687ec6378c41176273c4",
       "status": 201
@@ -22977,10 +21685,6 @@
     },
     "spec_76f761bee6aff9d84d7037a61821826a": {
       "dataset": "spec_84262e8d7b197c8ef47d1b8c0f32bfe3",
-      "status": 201
-    },
-    "spec_777360501c3644608f2bea108c761b02": {
-      "dataset": "spec_57e8910f35b96b2c786ce7d1291b9d1c",
       "status": 201
     },
     "spec_78bbceb654991e9cb67cad6c1aff25db": {
@@ -23073,10 +21777,6 @@
     },
     "spec_808ca8120e4103d82c226cba7ff110a3": {
       "dataset": "spec_694f533a6221abe6099a817c66773d55",
-      "status": 201
-    },
-    "spec_808e0cfe6ed66957ff122999780cca1a": {
-      "dataset": "spec_290d19af05a7ae3a0dac9e332a645d25",
       "status": 201
     },
     "spec_813a71d2984ef1b6a9ac58a9e324a156": {
@@ -23283,10 +21983,6 @@
       "dataset": "spec_b2af186aac856070cd30a4fb137c614e",
       "status": 201
     },
-    "spec_954d8b34e66d21aedec8737e844a6732": {
-      "dataset": "spec_2d514c00f51dc5d17e788b9e92271374",
-      "status": 201
-    },
     "spec_964642afbbeab656f8281bfde4d4dd5d": {
       "dataset": "spec_132e82d97b6d34690957d76046c5fd21",
       "status": 201
@@ -23333,10 +22029,6 @@
     },
     "spec_9c711b9f0ac832c61e485f5c4316f3a6": {
       "dataset": "spec_6b2f66d3a24e8bf1640f38e651da1568",
-      "status": 201
-    },
-    "spec_9d063c5dcd47d7a83b3cc2f7d6d9db50": {
-      "dataset": "spec_515228034bd710b07a886d2dbb60dcab",
       "status": 201
     },
     "spec_9d39a36838a622855a4264d061cd575d": {
@@ -23419,10 +22111,6 @@
       "dataset": "spec_45ecb86579c30b17010e157d2da0e8d9",
       "status": 201
     },
-    "spec_a4dc99457b7ae8834bd41b4eab7ef86a": {
-      "dataset": "spec_e14259bfe2fba02a89aabe139c8e6a50",
-      "status": 201
-    },
     "spec_a5e26b2a3e4839887091abfd2411a856": {
       "dataset": "spec_bffa687c3dc92bf40a00f2bcadaf4e50",
       "status": 201
@@ -23495,10 +22183,6 @@
       "dataset": "spec_62e69269c230448217d2d345352ff993",
       "status": 201
     },
-    "spec_aea36f25291856bb66468be8abe537d3": {
-      "dataset": "spec_736029a3730b7aba25103e45eb452d40",
-      "status": 201
-    },
     "spec_aecff8ea4c26f94de35ea8dac5ac5d8b": {
       "dataset": "spec_b87b22ae1b0693c6b3191ad1cdecb79d",
       "status": 201
@@ -23549,10 +22233,6 @@
     },
     "spec_b4c3403fface6550813cfe653b9a2e3b": {
       "dataset": "spec_6b59f9e894cc36d73b07a2cafb963319",
-      "status": 201
-    },
-    "spec_b50c7aace7d386ce4a9837d5bb34818d": {
-      "dataset": "spec_1439df4eadfb75f9ecaa3b39368bcb28",
       "status": 201
     },
     "spec_b5581dc262c8ff67c186b3e52b746f3a": {
@@ -23631,10 +22311,6 @@
       "dataset": "spec_dd707a3931cd15691c7e4592f9db9422",
       "status": 201
     },
-    "spec_bd8673fc42acadfc84a667dea30c4321": {
-      "dataset": "spec_1fc295c88a5a1eba2464fa9895282fef",
-      "status": 201
-    },
     "spec_bda0c0d4dd2739b00672003fbbd2f888": {
       "dataset": "spec_43207b6a532d237b019acf85a46772e1",
       "status": 201
@@ -23687,10 +22363,6 @@
       "dataset": "spec_7a76d7293536561d73c311ea230b8a8c",
       "status": 201
     },
-    "spec_c284facb6e9016fd63b7c9ee2d48e271": {
-      "dataset": "spec_b940f39775350d6a627ad6153c6bf76e",
-      "status": 201
-    },
     "spec_c2e1a1a6361b28b6de519a1600d0217d": {
       "dataset": "spec_1f76743949599b74f2ed530d0688fba8",
       "status": 201
@@ -23709,10 +22381,6 @@
     },
     "spec_c5eb2e3b8796ec133ceb69fc5a777043": {
       "dataset": "spec_2dfd0a9e6ae38397f73d255badffeaaa",
-      "status": 201
-    },
-    "spec_c603a66bf2acf96697a6bf8201d19ffd": {
-      "dataset": "spec_36580cc62f61333f728a1bc1b3ab836f",
       "status": 201
     },
     "spec_c61845dedfef8cd45a95186c2deb10f8": {
@@ -23749,10 +22417,6 @@
     },
     "spec_c8e724fac680e9f94f9a430534642d99": {
       "dataset": "spec_5f7e73446ce88beea28aa4741fcf58f0",
-      "status": 201
-    },
-    "spec_c939f71122b74bcc420f57a2555dda4c": {
-      "dataset": "spec_69e5f0e17a1279e389eb4d9a3453293e",
       "status": 201
     },
     "spec_c9515b970ddb142da1118bdf16d676ce": {
@@ -23793,10 +22457,6 @@
     },
     "spec_cc292d22245a0c7e909ded1b6951af6d": {
       "dataset": "spec_9e13ed06f52990964108ddd770033b02",
-      "status": 201
-    },
-    "spec_cc30b9a4f336c5a5432d47f011b8b91b": {
-      "dataset": "spec_1b23846f59f79eafbcafd77097ca082f",
       "status": 201
     },
     "spec_cc34c1cb567ce34e1e378b144378f9a2": {
@@ -24007,10 +22667,6 @@
       "dataset": "spec_ff4cb275003dbaeefa03c73b1400580c",
       "status": 201
     },
-    "spec_db20c8883e4dd40a3ddb452ef024ff85": {
-      "dataset": "spec_5739172bd4ec3c88994bada53de9a821",
-      "status": 201
-    },
     "spec_db3a061aee8c44a564d96549e62224f0": {
       "dataset": "spec_cc0e9e1d7a0743b5c87e9b7d903697b0",
       "status": 201
@@ -24085,14 +22741,6 @@
     },
     "spec_e14699f9dcd167f0211081a726ae1031": {
       "dataset": "spec_bf589714bd4438bfacc978428d41606b",
-      "status": 201
-    },
-    "spec_e1765ee85e30939f41261b311b666abf": {
-      "dataset": "spec_190b8bd39d6998543dad02199d7280f8",
-      "status": 201
-    },
-    "spec_e17b80de4de9ed140f7f506aefc9d299": {
-      "dataset": "spec_c47fe8c339e46058ef1f18f3aef86b61",
       "status": 201
     },
     "spec_e237d1089b31e1066e01ce15a761ba05": {
@@ -24291,16 +22939,8 @@
       "dataset": "spec_4ae38703a1f26e4756cf8f8f51a0edc1",
       "status": 201
     },
-    "spec_f46f93d49ec6de58260b1a5df9cea133": {
-      "dataset": "spec_35d040b4634f3f0b96697e917ef9603c",
-      "status": 201
-    },
     "spec_f4c9480ced47fa2c1b7e17b3ec465976": {
       "dataset": "spec_6334bcaea336a258eaa1289ed6afd1f3",
-      "status": 201
-    },
-    "spec_f4d817439396d1b3f0272b968057de0e": {
-      "dataset": "spec_5f1973deba513a335a36788de1c166ae",
       "status": 201
     },
     "spec_f4e114277b9cfbd5505e334cb870856f": {

@@ -8,6 +8,8 @@ The parity tests run serially with `CHART_PARITY_RECORD=1`, so each request with
 recorded reply goes to dev's dfo-apis through the proxy and its reply joins the fixture
 (`chart_parity_platform`). `--fresh` deletes the fixture first, so every reply is dev's
 of today; without it only the requests the fixture lacks are sent.
+`CHART_PARITY_APIS_URL` records from another dfo-apis origin, such as a local dfo-apis on
+a free port.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from pathlib import Path
 _TESTS = Path(__file__).resolve().parents[2]
 _WORKSPACE = _TESTS.parents[2]
 _FIXTURE = _TESTS / "fixtures" / "cards" / "chart_parity"
-_DEV_APIS = "http://localhost:8083"
+_DEV_APIS = os.environ.get("CHART_PARITY_APIS_URL", "http://localhost:8083").rstrip("/")
 
 
 def main() -> int:

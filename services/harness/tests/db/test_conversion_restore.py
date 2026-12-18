@@ -27,6 +27,7 @@ from harness.db.price_key_rewrite import (
     StoredValues,
 )
 from harness.db.price_key_rewrite import Mode as RewriteMode
+from harness.graph.seeds import seeds_slot
 from harness.turn.conversation.store.serialize import COMPONENT_ITEM_PREFIX, TURN_ITEM_PREFIX
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.conversation.store.writes import _delta_write, insert_card_lineage, write_delta
@@ -34,8 +35,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import SearchStub, serving_apis
 
+from ..support.db import seed_reader_500
 from ..support.studio.store_clock import StoreClock
-from .test_price_key_rewrite import _DEFAULT, _OLD_V1, _V1, _new, _run, _seed
+from .test_price_key_rewrite import _DAC2A, _DEFAULT, _OLD_V1, _V1, _new, _run, _seed
 
 type _Json = dict[str, Any]
 
@@ -158,6 +160,56 @@ async def test_a_converted_conversation_restored_loads_and_converts_again(
     assert again is not None
     assert again.aliases == {_V1: new_id}
     assert set(again.turns[0]["specs"]) == {new_id}
+
+
+async def _running_inputs(engine: AsyncEngine, pk: int) -> _Json:
+    async with engine.connect() as conn:
+        return json.loads(
+            (
+                await conn.execute(
+                    text(
+                        "SELECT inputs::text FROM turn_cursors "
+                        "WHERE conversation = :pk AND status = 'running'"
+                    ),
+                    {"pk": pk},
+                )
+            ).scalar_one()
+        )
+
+
+async def _open_with_seeds(engine: AsyncEngine, pk: int, seeds: list[Any]) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE turn_cursors SET inputs = CAST(:inputs AS json) "
+                "WHERE conversation = :pk AND status = 'running'"
+            ),
+            {"pk": pk, "inputs": json.dumps({"message": "Aid to Kenya?", "seeds": seeds})},
+        )
+
+
+@pytest.mark.parametrize(
+    "posted",
+    [{"spec": _DAC2A}, {"dataset": {"id": "spec_" + "2" * 32}, "steps": []}],
+    ids=["version-1-seed", "v2-seed"],
+)
+async def test_the_previous_releases_seed_reader_refuses_a_seed_a_converted_turn_holds(
+    pg_engine: AsyncEngine, clock: StoreClock, posted: _Json
+) -> None:
+    """A turn opened on a converted conversation holds its seeds as this release's
+    `seeds_slot` keeps them, which the release before `/v2` Studio refuses
+    `seed_invalid` instead of reading as a seed of its own form."""
+    pk = await _seed(pg_engine, "conv-seeded-v2")
+    async with serving_apis(SearchStub()):
+        loaded = await StudioStore(pg_engine, **clock.store_kwargs).load("user-1", "conv-seeded-v2")
+    assert loaded is not None
+    await _open_with_seeds(pg_engine, pk, seeds_slot([posted]))
+
+    (entry,) = (await _running_inputs(pg_engine, pk))["seeds"]
+    read = seed_reader_500.slot_seed(0, entry)
+
+    assert isinstance(read, seed_reader_500.SeedRefusal)
+    assert read.code == "seed_invalid"
 
 
 async def test_a_conversation_born_on_v2_or_written_since_its_conversion_is_left(

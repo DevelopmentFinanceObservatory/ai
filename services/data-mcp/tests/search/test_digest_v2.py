@@ -363,7 +363,8 @@ def _counts(row: Mapping[str, str]) -> dict[str, Any]:
     if row["blocked"] or not row["v2_path"]:
         return {"v1_present": sum(eq.v1_holds(row, v1) for _, v1, _ in pairs)}
     if row["v2_path"] == eq.ROUTE_7:
-        # A recorded answer contains no route 7 page. Only the options replay reads it.
+        # dfo-apis judges a route 7 row on the pages its replay reads; a projected pair calls
+        # no route 7, so every pair is not evidenced.
         return {"equal": 0, "different": 0, "not_evidenced": len(pairs)}
     tally: Counter[str] = Counter()
     different: list[str] = []

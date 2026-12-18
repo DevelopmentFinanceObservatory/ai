@@ -461,6 +461,42 @@ async def test_verify_content_version_on_read_refuses_rendering_inputs_naming_an
         await store.get(ref)
 
 
+@pytest.mark.parametrize(
+    ("rendered", "served"),
+    [(_derive(_frame()), True), ("cv_" + "z" * 32, False), (None, False)],
+    ids=["its-rows", "other-rows", "none-recorded"],
+)
+async def test_verify_content_version_on_read_checks_a_v2_canonical_frame_against_its_rows(
+    rendered: str | None, served: bool
+) -> None:
+    """A `/v2` version's `cv_` hashes the dataset beside the rows, so its canonical
+    frame recomputes to the rows' `cv_` its trace records, never to `ref`."""
+    client = _FakeStorageClient()
+    ref = _ref()
+    store = GcsMaterialisationStore(
+        bucket_name=_BUCKET,
+        client=client,
+        verify_content_version_on_read=True,
+        derive_content_version=_derive,
+    )
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        options={},
+        dataset_content_version=ref.content_version,
+        v2_version=True,
+        rendered_content_version=rendered,
+    )
+    await store.put(ref, frame=_frame(), trace=trace, writer="writer-1")
+
+    if served:
+        assert await store.get(ref) is not None
+    else:
+        with pytest.raises(FrameIntegrityError):
+            await store.get(ref)
+
+
 async def test_verify_content_version_on_read_refuses_a_rendering_whose_trace_records_no_pair() -> (
     None
 ):
