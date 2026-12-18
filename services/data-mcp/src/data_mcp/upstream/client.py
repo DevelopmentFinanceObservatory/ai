@@ -123,8 +123,11 @@ GATED_PREFIXES: Mapping[str, str] = {
     DATASETS_PREFIX: f"{DATASETS_PREFIX}/capabilities",
     GRAPH_PREFIX: f"{GRAPH_PREFIX}/capabilities",
     GRAPH_V2_PREFIX: "/v2",
-    SKILLS_PREFIX: f"{SKILLS_PREFIX}/healthz",
 }
+
+# Only the fallback HTTP client needs this probe while bundled guides are off.
+_LEGACY_SKILLS_PROBE = f"{SKILLS_PREFIX}/healthz"
+
 
 # Codes that reproduce identically on retry, whatever `retryable` the body
 # carries. `upstream_version_changed` is a 503 with `retryable: true`
@@ -260,6 +263,10 @@ class UpstreamClient:
             else settings.dfo_caller_principal.get_secret_value()
         )
         self.v2_graph_enabled = settings.v2_graph_enabled
+        self._surface_probes = {
+            **GATED_PREFIXES,
+            **({} if settings.local_skills_enabled else {SKILLS_PREFIX: _LEGACY_SKILLS_PROBE}),
+        }
         self._client = httpx2.AsyncClient(
             base_url=settings.dfo_apis_url,
             timeout=httpx2.Timeout(
@@ -602,7 +609,7 @@ class UpstreamClient:
         """
         if error.code != "not_found":
             return error
-        prefix = next((p for p in GATED_PREFIXES if path.startswith(p)), None)
+        prefix = next((p for p in self._surface_probes if path.startswith(p)), None)
         if prefix is None:
             return error
         if prefix not in self._surface_missing:
@@ -618,7 +625,7 @@ class UpstreamClient:
             return error
         return UpstreamSurfaceUnavailable(
             prefix=prefix,
-            probe_path=GATED_PREFIXES[prefix],
+            probe_path=self._surface_probes[prefix],
             trace_id=error.trace_id,
             capability_version=error.capability_version,
             attempts=error.attempts,
@@ -648,7 +655,7 @@ class UpstreamClient:
                 return
             try:
                 probe = await self._client.get(
-                    GATED_PREFIXES[prefix],
+                    self._surface_probes[prefix],
                     headers=headers,
                     timeout=self._attempt_timeout(timeout_s),
                 )
