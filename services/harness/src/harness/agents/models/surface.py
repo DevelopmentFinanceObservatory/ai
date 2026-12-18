@@ -120,7 +120,7 @@ def check_studio_models(
     for setting, name in (("MODEL_NAME", model_name), ("PLANNER_MODEL_NAME", planner_model_name)):
         if resolved_model_name(name, setting=setting) != STUDIO_MODEL:
             raise SurfaceRefusedError(
-                f"{setting} {name!r} names a model Studio's texts were not written for. "
+                f"{setting} {name!r} names a model Studio is not evaluated on. "
                 f"Studio runs {STUDIO_MODEL}."
             )
     if fallback_model_name is None:

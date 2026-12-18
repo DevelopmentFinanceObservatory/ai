@@ -118,10 +118,12 @@ _LOADED_INSTRUCTIONS = {
     "orchestrator.agent.HYDROGEN_INSTRUCTION": INSTRUCTION.strip(),
     "orchestrator.agent.INSTRUCTION": INSTRUCTION.strip(),
 }
-# The markers of turns stored under a model other than the one that resumes
-# them, `gemini-3.8-flash`'s. Gemini refuses another model's thought
-# signatures, so a load drops them
-# (`harness.agents.models.gemini_agent.unsigned_response`).
+# The marker of turns stored when Studio ran on `gemini-3.8-flash`. Gemini
+# refuses another model's thought signatures, so a load drops them
+# (`harness.agents.models.gemini_agent.unsigned_response`). Turns stored on
+# `gemini-4-hydrogen` share the current marker and load with their signatures,
+# which are left out of each request to another model
+# (`harness.agents.models.gemini_agent.made_by`).
 _OTHER_MODEL_MARKERS = frozenset({"orchestrator.agent.INSTRUCTION"})
 
 

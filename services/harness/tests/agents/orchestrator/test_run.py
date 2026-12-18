@@ -668,7 +668,7 @@ async def test_a_run_that_switches_model_replays_each_response_with_its_own_sign
             if content["role"] == "model"
         ]
 
-    hydrogen_signed = [
+    helium_signed = [
         {"text": "Search it.", "thought": True, "thought_signature": signed(b"sig-h-thought")},
         {"call": "search", "thought_signature": signed(b"sig-h-call")},
     ]
@@ -690,7 +690,7 @@ async def test_a_run_that_switches_model_replays_each_response_with_its_own_sign
         flash_signed,
     ]
     assert model_turns(scripted.requests[4]) == [
-        hydrogen_signed,
+        helium_signed,
         [{"call": "search", "thought_signature": dummy}],
         [{"call": "plan", "thought_signature": dummy}],
     ]
