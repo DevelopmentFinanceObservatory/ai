@@ -115,9 +115,10 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         x_dfo_account: str | None = Header(default=None),
         x_dfo_caller: str | None = Header(default=None),
         x_dfo_visitor_token: Annotated[list[str] | None, Header()] = None,
+        x_dfo_studio_address: Annotated[list[str] | None, Header()] = None,
     ) -> Response:
         principal = principal_for(authorization, settings=settings)
-        name_visitor(x_dfo_visitor_token, settings=settings)
+        name_visitor(x_dfo_visitor_token, x_dfo_studio_address, settings=settings)
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )

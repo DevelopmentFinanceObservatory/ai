@@ -55,7 +55,7 @@ from collections.abc import Callable, Coroutine
 from typing import Any, ClassVar, override
 
 from common.mcp.refusal import RetryMode
-from common.service.caller import current_visitor_token
+from common.service.caller import current_studio_address, current_visitor_token
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from fastapi.routing import APIRoute
@@ -152,10 +152,12 @@ class _StudioRoute(APIRoute):
     @override
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
         token = current_visitor_token.set(None)
+        address = current_studio_address.set(None)
         try:
             await super().handle(scope, receive, send)
         finally:
             current_visitor_token.reset(token)
+            current_studio_address.reset(address)
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()

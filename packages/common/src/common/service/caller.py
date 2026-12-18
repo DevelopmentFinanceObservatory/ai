@@ -156,6 +156,7 @@ _supplied: ContextVar[str | None] = ContextVar("supplied_caller", default=None)
 _supplied_turn: ContextVar[str | None] = ContextVar("supplied_turn", default=None)
 _supplied_end_caller: ContextVar[str | None] = ContextVar("supplied_end_caller", default=None)
 current_visitor_token: ContextVar[str | None] = ContextVar("visitor_token", default=None)
+current_studio_address: ContextVar[str | None] = ContextVar("studio_address", default=None)
 
 # Set by `shared_work_context`: the context runs work several requests join, so
 # the current MCP request's headers name none of them.
@@ -327,7 +328,11 @@ def visitor_credential(path: str | None) -> str | None:
 
 
 def vouched_caller_headers(
-    principal: str | None, *, caller_required: bool = False, path: str | None = None
+    principal: str | None,
+    *,
+    caller_required: bool = False,
+    path: str | None = None,
+    component_create: bool = False,
 ) -> dict[str, str]:
     """The headers that name the current request's caller to dfo-apis.
 
@@ -377,10 +382,14 @@ def vouched_caller_headers(
     elif CONVERSATION_CALLER.fullmatch(caller):
         if (turn := current_turn()) is not None:
             headers[TURN_HEADER] = turn
-        if (end_caller := current_end_caller()) is not None:
-            headers[END_CALLER_HEADER] = end_caller
-        if (credential := visitor_credential(path)) is not None:
+        end_caller = current_end_caller()
+        credential = visitor_credential(path)
+        if credential is not None:
             headers["Authorization"] = f"Bearer {credential}"
+        elif component_create and path == "/v2/components":
+            end_caller = current_studio_address.get() or end_caller
+        if end_caller is not None:
+            headers[END_CALLER_HEADER] = end_caller
     else:
         return {}
     return headers

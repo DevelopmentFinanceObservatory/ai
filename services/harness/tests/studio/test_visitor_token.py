@@ -15,6 +15,7 @@ import pytest
 from common.service.caller import (
     VISITOR_TOKEN_HEADER,
     conversation_caller,
+    current_studio_address,
     current_visitor_token,
     set_supplied_caller,
     shared_work_context,
@@ -25,6 +26,10 @@ from fastapi.responses import JSONResponse
 from harness.settings import Settings
 from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import StudioRunner
+from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.contract import Caller, WriteReply
+from presentation_mcp.settings import Settings as PresentationSettings
+from pydantic import SecretStr
 
 
 def _token(ttl: int, tier: str = "user") -> str:
@@ -103,3 +108,94 @@ async def test_studio_keeps_a_visitor_token_only_on_v2_with_time_left(
     assert all("Authorization" not in request for request in seen[1:])
     assert current_visitor_token.get() is None
     assert token not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("ttl", "address_headers", "enforced", "uses_address"),
+    [
+        (120, ["trusted"], True, False),
+        (10, ["trusted"], True, True),
+        (-1, ["trusted"], True, True),
+        (10, ["trusted", "trusted"], True, False),
+        (10, ["user:invalid"], True, False),
+        (10, ["trusted"], False, False),
+    ],
+)
+async def test_studio_component_uses_address_only_when_no_fresh_visitor_remains(
+    monkeypatch: pytest.MonkeyPatch,
+    ttl: int,
+    address_headers: list[str],
+    enforced: bool,
+    uses_address: bool,
+) -> None:
+    account = "user:" + "a" * 32
+    address = "ip:" + "b" * 32
+    token = _token(ttl)
+    observed: list[httpx2.Request] = []
+    other_routes: list[dict[str, str]] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        observed.append(request)
+        return httpx2.Response(201, json={"id": "comp_" + "7" * 26, "kind": "note", "revision": 1})
+
+    async def probe(_store: object, principal: str, conversation_id: str) -> JSONResponse:
+        turn_route.name_callers(principal, conversation_id, account if enforced else None)
+        async with PlatformAssembler(
+            settings=PresentationSettings(
+                v2_components_enabled=True, dfo_caller_principal=SecretStr("relay")
+            ),
+            transport=httpx2.MockTransport(reply),
+        ) as assembler:
+            written = await assembler.create_component(
+                intent={"kind": "note", "text": "A note"}, caller=Caller.FIRST_PARTY
+            )
+        assert isinstance(written, WriteReply)
+        other_routes.extend(
+            vouched_caller_headers("relay", path=path)
+            for path in (
+                "/v2/components",
+                "/api/presentation/components",
+            )
+        )
+        return JSONResponse({"ok": True})
+
+    monkeypatch.setattr(turn_route, "acquire_or_conflict", probe)
+    settings = Settings(studio_api_token="internal" if enforced else None)
+    studio = cast("StudioRunner", SimpleNamespace(store=object()))
+    app = FastAPI()
+    app.include_router(create_studio_router(studio, settings=settings))
+    headers = [
+        ("authorization", "Bearer internal"),
+        (VISITOR_TOKEN_HEADER, token),
+        ("x-dfo-caller", account),
+    ]
+    headers += [
+        ("x-dfo-studio-address", address if value == "trusted" else value)
+        for value in address_headers
+    ]
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app), base_url="http://harness"
+    ) as client:
+        response = await client.post(
+            "/api/studio/turn",
+            headers=headers,
+            json={
+                "kind": "turn.request",
+                "schema_version": 1,
+                "conversation_id": "test",
+                "message": "Question",
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    (request,) = observed
+    assert request.method == "POST" and request.url.path == "/v2/components"
+    expected = address if uses_address else account if enforced else None
+    assert request.headers.get("x-dfo-end-caller") == expected
+    assert request.headers.get("authorization") == (
+        f"Bearer {token}" if ttl > 30 and enforced else None
+    )
+    assert all(
+        item.get("x-dfo-end-caller") == (account if enforced else None) for item in other_routes
+    )
+    assert current_studio_address.get() is None

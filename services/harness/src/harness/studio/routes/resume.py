@@ -176,6 +176,7 @@ def build_resume(
         x_dfo_account: str | None = Header(default=None),
         x_dfo_caller: str | None = Header(default=None),
         x_dfo_visitor_token: Annotated[list[str] | None, Header()] = None,
+        x_dfo_studio_address: Annotated[list[str] | None, Header()] = None,
     ) -> Response:
         """Carry on turn `turn_index` from its cursor, on a new stream, when
         it is the conversation's open turn, running, and no segment holds
@@ -204,7 +205,7 @@ def build_resume(
         every ending but another client that leaves, which keeps it for the
         next resume."""
         principal = principal_for(authorization, settings=settings)
-        name_visitor(x_dfo_visitor_token, settings=settings)
+        name_visitor(x_dfo_visitor_token, x_dfo_studio_address, settings=settings)
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )
@@ -339,6 +340,7 @@ def build_resume(
                     x_dfo_account=x_dfo_account,
                     x_dfo_caller=x_dfo_caller,
                     x_dfo_visitor_token=x_dfo_visitor_token,
+                    x_dfo_studio_address=x_dfo_studio_address,
                 ),
                 body.turn_index,
             )

@@ -570,13 +570,18 @@ class PlatformAssembler:
             headers=self._card_write_headers(caller),
         )
 
-    def _native_headers(self, path: str) -> dict[str, str]:
-        return vouched_caller_headers(self._caller_principal, path=path, caller_required=True)
+    def _native_headers(self, path: str, *, component_create: bool = False) -> dict[str, str]:
+        return vouched_caller_headers(
+            self._caller_principal,
+            path=path,
+            caller_required=True,
+            component_create=component_create,
+        )
 
     async def _create_native(
         self, body: Mapping[str, Any], *, with_chart: bool
     ) -> WriteReply | Refusal:
-        headers = self._native_headers(COMPONENT_PATH)
+        headers = self._native_headers(COMPONENT_PATH, component_create=True)
         try:
             response = await self.request(
                 "POST",
