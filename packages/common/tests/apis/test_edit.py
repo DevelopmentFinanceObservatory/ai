@@ -24,7 +24,7 @@ def _members(model: type[Any]) -> set[str]:
 
 
 def test_the_edit_names_the_members_the_contract_names() -> None:
-    # `whole` goes through `post_dataset_whole`, and an edit sets no shape.
+    # Edits can bind slots but cannot change the shape. post_dataset_whole handles whole.
     assert _members(DatasetEdit) == set(_SCHEMAS["Edit"]["properties"]) - {"whole"}
     assert _members(EditSet) == set(_SCHEMAS["DefinitionSet"]["properties"]) - {"shape"}
     facets = _SCHEMAS["DefinitionBase"]["properties"]["facets"]["properties"]
