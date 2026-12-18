@@ -81,7 +81,7 @@ record holding a history stub), at any age, since its before-image is the one pl
 the refused dataset's blocks survive. It reads and writes under a SHARE ROW
 EXCLUSIVE lock on the three tables, so no conversion writes them meanwhile, and
 gives up as `busy` (exit 3, nothing changed) when the lock is not granted within
-`DROP_LOCK_TIMEOUT_S`. With none kept it drops the tables. With any kept it deletes
+`DROP_LOCK_TIMEOUT_S` or the database ends it as a deadlock. With none kept it drops the tables. With any kept it deletes
 the `plan_rewrite_backup` and `plan_rewrite_maps` rows of every other conversation,
 keeps `plan_rewrite_conversations` whole, so a restore names a conversation whose
 before-images it deleted `no_backup`, prints one line per kept conversation with
@@ -1867,7 +1867,8 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
     `plan_rewrite_backup` and `plan_rewrite_maps` rows of every other one and list
     the kept ones in the summary's `remainder`, each with a line naming its reason
     and when it can be dropped. Returns 1 when a conversation is unconverted and 3
-    when the tables' lock is not granted within `DROP_LOCK_TIMEOUT_S`, each having
+    when the tables' lock is not granted within `DROP_LOCK_TIMEOUT_S` or the
+    database ends it as a deadlock, each having
     changed nothing; else `None`, and the summary decides.
 
     One transaction takes the record tables in SHARE ROW EXCLUSIVE mode, which
@@ -1875,7 +1876,9 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
     conversations, reads the kept ones and deletes or drops. A conversion writing
     the tables meanwhile commits first and is read, or waits and then finds them
     as this run left them."""
-    tables = (BACKUP_TABLE, CONVERSATIONS_TABLE, MAP_TABLE)
+    # The order every writer takes them in (`record`, then the before-images), so
+    # the lock and a conversion in flight cannot wait on each other.
+    tables = (CONVERSATIONS_TABLE, MAP_TABLE, BACKUP_TABLE)
     try:
         async with conn.transaction():
             await conn.execute(
@@ -1927,10 +1930,11 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
                     kept,
                     timeout=MIGRATION_CALL_TIMEOUT_S,
                 )
-    except asyncpg.LockNotAvailableError:
+    except (asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError):
         print(
-            "plan_rewrite: --drop-backup busy: another transaction held the record "
-            f"tables past {DROP_LOCK_TIMEOUT_S:g} s; nothing changed, run it again",
+            "plan_rewrite: --drop-backup busy: another transaction holds the record tables "
+            f"(no lock within {DROP_LOCK_TIMEOUT_S:g} s, or a deadlock); nothing changed, "
+            "run it again",
             file=sys.stderr,
         )
         return 3
