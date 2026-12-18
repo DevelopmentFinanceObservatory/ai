@@ -591,29 +591,40 @@ async def test_a_refusal_inside_its_window_is_counted_and_its_release_waits(
     for days, released in ((None, False), (8, True)):
         if days is not None:
             await _converted_days_ago(pg_engine, pk, days)
+            # A later key move's fresh before-image of the conversation, which
+            # `window_ends_at` leaves out and the release's guard must too.
+            async with pg_engine.begin() as conn:
+                for statement in (_LATE_RECORD, _LATE_IMAGE):
+                    await conn.execute(
+                        text(statement.replace("'v2_conversion'", f"'{TARGETS_NAME}'")),
+                        {"pk": pk},
+                    )
         async with pg_engine.begin() as conn:
             for statement in _release_sql(pk):
                 await conn.execute(text(statement))
         assert await _imaged(pg_engine) == (set() if released else {pk})
 
 
-async def test_drop_backup_reads_the_holds_when_a_record_table_is_missing(
-    pg_engine: AsyncEngine, clock: StoreClock
+@pytest.mark.parametrize("table", [plan_rewrite.MAP_TABLE, plan_rewrite.CONVERSATIONS_TABLE])
+async def test_drop_backup_refuses_when_a_record_table_is_missing(
+    pg_engine: AsyncEngine, clock: StoreClock, table: str
 ) -> None:
-    """With `plan_rewrite_backup` present and another record table gone,
-    `--drop-backup` creates that table again and still keeps a fresh conversion."""
-    pk = await _seed(pg_engine, "conv-no-maps")
+    """With before-images held and another record table gone, `--drop-backup` cannot
+    read the holds: it exits 1, creates nothing and keeps every before-image."""
+    pk = await _seed(pg_engine, "conv-missing-table")
     status, _, _ = await _run(
         pg_engine, RewriteMode.APPLY, new_key=_new, convert=_refuses_a_dataset
     )
     assert status == 0
     async with pg_engine.begin() as conn:
-        await conn.execute(text(f"DROP TABLE {plan_rewrite.MAP_TABLE}"))
+        await conn.execute(text(f"DROP TABLE {table}"))
 
-    status, (line, _) = await _drop_backup(pg_engine)
+    status, lines = await _drop_backup(pg_engine)
 
-    assert (status, line["conversation"], line["reason"]) == (1, pk, "conversion_refusals")
+    assert (status, len(lines), lines[-1]["remainder"]) == (1, 1, {})
     assert await _imaged(pg_engine) == {pk}
+    async with pg_engine.connect() as conn:
+        assert await conn.scalar(text("SELECT to_regclass(:t)"), {"t": table}) is None
 
 
 async def _stubs_a_reading(values: StoredValues) -> Conversion:

@@ -78,7 +78,9 @@ every row of a conversation (`_HELD`) whose latest conversion is younger than
 (`plan_rewrite_backup.taken_at`), or whose conversion refused a dataset
 (`conversion_refusals`, recorded under `CONVERSION_WITH_REFUSALS_TARGETS`, or a turn
 record holding a history stub), at any age, since its before-image is the one place
-the refused dataset's blocks survive. It reads and writes under a SHARE ROW
+the refused dataset's blocks survive. It refuses with exit 1, changing nothing,
+when `plan_rewrite_backup` holds rows and either other record table is missing. It
+reads and writes under a SHARE ROW
 EXCLUSIVE lock on the three tables, so no conversion writes them meanwhile, and
 gives up as `busy` (exit 3, nothing changed) when the lock is not granted within
 `DROP_LOCK_TIMEOUT_S` or the database ends it as a deadlock. With none kept it drops the tables. With any kept it deletes
@@ -1887,11 +1889,29 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
                 f"SET LOCAL lock_timeout = {round(DROP_LOCK_TIMEOUT_S * 1000)}",
                 timeout=MIGRATION_CALL_TIMEOUT_S,
             )
-            # With no before-image table there is nothing to keep. With it, a
-            # missing record table is created again, so the holds are read.
+            # With no before-image table there is nothing to keep. Before-images
+            # beside a missing record table cannot be told held or not, since the
+            # holds are read through `plan_rewrite_conversations`: refuse.
             present = await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", BACKUP_TABLE)
+            missing = await conn.fetchval(
+                "SELECT array_agg(name ORDER BY name) FROM unnest($1::text[]) name "
+                "WHERE to_regclass(name) IS NULL",
+                [CONVERSATIONS_TABLE, MAP_TABLE],
+            )
+            if (
+                present
+                and missing
+                and await conn.fetchval(f"SELECT EXISTS (SELECT FROM {BACKUP_TABLE})")
+            ):
+                print(
+                    f"plan_rewrite: --drop-backup refused: {BACKUP_TABLE} holds before-images "
+                    f"and {', '.join(missing)} is missing, so which are held cannot be read; "
+                    "nothing changed",
+                    file=sys.stderr,
+                )
+                return 1
+            present = present and not missing
             if present:
-                await ensure_tables(conn)
                 await conn.execute(
                     f"LOCK TABLE {', '.join(tables)} IN SHARE ROW EXCLUSIVE MODE",
                     timeout=len(tables) * DROP_LOCK_TIMEOUT_S + MIGRATION_CALL_TIMEOUT_S,
