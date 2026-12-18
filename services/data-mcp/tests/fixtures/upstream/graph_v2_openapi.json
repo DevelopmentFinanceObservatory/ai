@@ -1648,6 +1648,9 @@
                     "node": {
                       "$ref": "#/components/schemas/Node"
                     },
+                    "resolution": {
+                      "$ref": "#/components/schemas/NameResolution"
+                    },
                     "status": {
                       "const": "found"
                     }
@@ -1671,6 +1674,9 @@
                     "name": {
                       "type": "string"
                     },
+                    "resolution": {
+                      "$ref": "#/components/schemas/NameResolution"
+                    },
                     "status": {
                       "const": "ambiguous"
                     }
@@ -1687,6 +1693,32 @@
                   "properties": {
                     "name": {
                       "type": "string"
+                    },
+                    "near_matches": {
+                      "description": "Suggestions for a typed name lookup with no match. A known but unheld id has node instead.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "node": {
+                      "$ref": "#/components/schemas/Node"
+                    },
+                    "resolution": {
+                      "$ref": "#/components/schemas/NameResolution"
                     },
                     "status": {
                       "const": "not_held"
@@ -1707,6 +1739,94 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "NameResolution": {
+        "description": "Full typed name match with explicit nulls for unavailable fields. Members are a v2 path or inline references.",
+        "properties": {
+          "candidates": {
+            "items": {
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "entity": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "input": {
+            "type": "string"
+          },
+          "matched": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "member_count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "members": {
+            "items": {
+              "type": "object"
+            },
+            "type": [
+              "string",
+              "array",
+              "null"
+            ]
+          },
+          "near_matches": {
+            "items": {
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "projection": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reading": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "resolved",
+              "ambiguous",
+              "not_found",
+              "not_held"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "input",
+          "status",
+          "entity",
+          "matched",
+          "reading",
+          "projection",
+          "member_count",
+          "members",
+          "candidates",
+          "near_matches"
         ],
         "type": "object"
       },
@@ -1756,6 +1876,16 @@
           "description": {
             "description": "The prose held on the node. Omitted when absent.",
             "type": "string"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/TypedNode"
+          },
+          "entity_kind": {
+            "description": "Exact entity kind for typed name lookups. Null when the resolved id has no held node.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "$ref": "#/components/schemas/NodeId"
@@ -1898,6 +2028,9 @@
           "description": {
             "description": "The prose held on the node. Omitted when absent.",
             "type": "string"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/TypedNode"
           },
           "documentation": {
             "description": "The catalogue entry for a publisher or the documentation for a Dataset or Provenance.",
@@ -2243,6 +2376,128 @@
       "SpecId": {
         "pattern": "^spec_[0-9a-f]{32}$",
         "type": "string"
+      },
+      "TypedNode": {
+        "additionalProperties": false,
+        "description": "Public graph node returned for an id with view=typed. The block named by kind carries the node's facts, except for other.",
+        "properties": {
+          "aggregate": {
+            "type": "object"
+          },
+          "built_from": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "code": {
+            "type": "object"
+          },
+          "code_system": {
+            "type": "object"
+          },
+          "continent": {
+            "type": "object"
+          },
+          "continental_union": {
+            "type": "object"
+          },
+          "country": {
+            "type": "object"
+          },
+          "dataset": {
+            "type": "object"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "group": {
+            "type": "object"
+          },
+          "kind": {
+            "enum": [
+              "stat_var",
+              "code_system",
+              "code",
+              "group",
+              "country",
+              "continent",
+              "subregion",
+              "continental_union",
+              "place_other",
+              "organisation",
+              "aggregate",
+              "unit",
+              "source",
+              "dataset",
+              "provenance",
+              "other"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "organisation": {
+            "type": "object"
+          },
+          "place_other": {
+            "type": "object"
+          },
+          "provenance": {
+            "type": "object"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "source": {
+            "type": "object"
+          },
+          "stat_var": {
+            "type": "object"
+          },
+          "subregion": {
+            "type": "object"
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unit": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "ref",
+          "label",
+          "kind",
+          "types",
+          "description",
+          "links",
+          "gaps",
+          "built_from"
+        ],
+        "type": "object"
       }
     }
   },
@@ -2287,6 +2542,62 @@
               "type": "array"
             },
             "style": "form"
+          },
+          {
+            "description": "For id, include typed public detail. For name, include exact entity kinds and hints for unresolved names.",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "enum": [
+                "typed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "For typed names only. Defaults to places, organisations and groups. Repeat once per kind.",
+            "explode": true,
+            "in": "query",
+            "name": "kinds",
+            "schema": {
+              "items": {
+                "enum": [
+                  "country",
+                  "continent",
+                  "subregion",
+                  "continental_union",
+                  "organisation",
+                  "aggregate",
+                  "place_other",
+                  "group",
+                  "code",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Restrict typed code matches to this graph id. Requires kinds=code.",
+            "in": "query",
+            "name": "code_system",
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inline the members of groups and regions in typed name resolutions.",
+            "in": "query",
+            "name": "expand_members",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           },
           {
             "in": "query",
@@ -2480,11 +2791,23 @@
             }
           },
           {
-            "description": "The model view includes neighbours for any held node, including a value. Use it without place.",
+            "description": "The model view includes neighbours. The typed view returns the public node facts in detail. Use either without place.",
             "in": "query",
             "name": "view",
             "schema": {
-              "const": "model",
+              "enum": [
+                "model",
+                "typed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Membership date for view=typed.",
+            "in": "query",
+            "name": "as_of",
+            "schema": {
+              "format": "date",
               "type": "string"
             }
           },

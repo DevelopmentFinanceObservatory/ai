@@ -9,7 +9,15 @@ from data_mcp.settings import Settings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.graph_v2 import NameLookup, NodeBatch, Page
 from data_mcp.upstream.nodes import describe_nodes
-from data_mcp.upstream.resolution import NearMatch, NotFound, ResolvedRegion, resolve_entities
+from data_mcp.upstream.resolution import (
+    NearMatch,
+    NotFound,
+    ResolvedEntity,
+    ResolvedRegion,
+    resolve_entities,
+)
+
+from ..support.resolve_results import resolved_result
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "upstream"
 
@@ -102,3 +110,32 @@ async def test_v2_names_walk_groups_and_keep_near_matches_as_hints(
     assert isinstance(region, ResolvedRegion)
     assert [member.dcid for member in region.members] == ["country/KEN", "country/TGO"]
     assert found["party"]["Typo"] == NotFound(near_matches=[NearMatch(name="Kenya")])
+
+
+async def test_typed_v2_preserves_the_membership_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v2/graph/node"
+        assert request.url.params["expand_members"] == "true"
+        return httpx2.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "name": "Polynesia",
+                        "status": "found",
+                        "node": {"id": "polynesia", "label": "Polynesia", "kind": "place"},
+                        "resolution": resolved_result("Polynesia", "polynesia", "subregion"),
+                    }
+                ]
+            },
+        )
+
+    async with UpstreamClient(
+        settings=Settings(v2_graph_enabled=True), transport=httpx2.MockTransport(reply)
+    ) as client:
+        monkeypatch.setattr("data_mcp.upstream.resolution.get_client", lambda: client)
+        found = await resolve_entities({"party": ["Polynesia"]})
+
+    assert found["party"]["Polynesia"] == ResolvedEntity(
+        dcid="polynesia", name="Polynesia", entity_type="subregion"
+    )

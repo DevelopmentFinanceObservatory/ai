@@ -51,6 +51,7 @@ repos:
           (?x)^(
             \.idea/.*|
             \.vscode/.*|
+            services/data-mcp/tests/contract-v2/openapi\.json|
             services/harness/tests/fixtures/cards/chart_parity/bodies/.*
           )$
       - id: check-yaml
@@ -98,7 +99,7 @@ repos:
             .*\.lock|
             .*\.parquet|
             .*\.feather|
-            .*/tests/fixtures/.*\.jsonl?|
+            .*/tests/fixtures(?:-v2)?/.*\.jsonl?|
             .*/tests/wire_fixtures/.*\.json|
             services/harness/tests/fixtures/cards/chart_parity/bodies/.*|
             evals/src/evals/planner_entry/cases/[^/]+/[^/]+/(recording|answers/[0-9a-f]{16})\.json

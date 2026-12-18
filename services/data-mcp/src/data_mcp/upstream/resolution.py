@@ -196,6 +196,9 @@ def _invalid_reason(stripped: str) -> str | None:
 async def _v2_outcome(
     client: UpstreamClient, result: FoundName | AmbiguousName | UnheldName
 ) -> ResolutionOutcome:
+    resolution = result.resolution
+    if resolution is not None and not isinstance(resolution.members, str):
+        return _outcome_from_result(resolution)
     match result:
         case AmbiguousName(choices=choices):
             return Ambiguous(
@@ -212,31 +215,38 @@ async def _v2_outcome(
             return NotFound(near_matches=[NearMatch(name=node.label) for node in nearby or []])
         case FoundName(node=node):
             kind = node.entity_kind or node.kind
-            if kind in {"group", "continent", "subregion", "continental_union"}:
-                members: list[RegionMember] = []
-                async for page in pages(
-                    client,
-                    MEMBERS,
-                    params={
-                        "id": node.id,
-                        "relation": "includes",
-                        "projection": "countries",
-                        "page_size": 500,
-                    },
-                ):
-                    members.extend(
-                        RegionMember(dcid=member.id, name=member.label)
-                        for member in map(LabelledNode.model_validate, page)
-                    )
-                return ResolvedRegion(name=node.label, entity_type=kind, members=members)
-            return ResolvedEntity(dcid=node.id, name=node.label, entity_type=kind)
+            if kind not in {"group", "continent", "subregion", "continental_union"}:
+                if resolution is not None:
+                    raise ValueError(f"{node.id!r} has unexpected linked members")
+                return ResolvedEntity(dcid=node.id, name=node.label, entity_type=kind)
+            members: list[RegionMember] = []
+            async for page in pages(
+                client,
+                MEMBERS,
+                params={
+                    "id": node.id,
+                    "relation": "includes",
+                    "projection": "countries",
+                    "page_size": 500,
+                },
+            ):
+                members.extend(
+                    RegionMember(dcid=member.id, name=member.label)
+                    for member in map(LabelledNode.model_validate, page)
+                )
+            if resolution is not None and len(members) != resolution.member_count:
+                raise ValueError(f"{node.id!r} did not carry all its members")
+            return ResolvedRegion(name=node.label, entity_type=kind, members=members)
 
 
 async def _resolve_v2(
     client: UpstreamClient, chunk: tuple[str, ...]
 ) -> dict[str, ResolutionOutcome]:
     response = await client.request(
-        "GET", NODE, route=NODE, params={"name": list(chunk), "view": "typed"}
+        "GET",
+        NODE,
+        route=NODE,
+        params={"name": list(chunk), "view": "typed", "expand_members": True},
     )
     results = NameLookup.model_validate(response.json()).items
     if tuple(result.name for result in results) != chunk:

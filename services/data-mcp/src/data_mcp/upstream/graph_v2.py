@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from data_mcp.upstream.client import GRAPH_V2_PREFIX, UpstreamClient
 from data_mcp.upstream.deadline import CallDeadline
+from data_mcp.upstream.graph_wire import ResolveResult
 
 NODE = f"{GRAPH_V2_PREFIX}/node"
 DETAIL = f"{NODE}/detail"
@@ -42,12 +43,14 @@ class FoundName(BaseModel):
     name: str
     status: Literal["found"]
     node: Node
+    resolution: ResolveResult | None = None
 
 
 class AmbiguousName(BaseModel):
     name: str
     status: Literal["ambiguous"]
     choices: list[Node]
+    resolution: ResolveResult | None = None
 
 
 class UnheldName(BaseModel):
@@ -55,6 +58,7 @@ class UnheldName(BaseModel):
     status: Literal["not_held", "not_found"]
     near_matches: list[LabelledNode] | None = None
     node: Node | None = None
+    resolution: ResolveResult | None = None
 
 
 class NameLookup(BaseModel):
