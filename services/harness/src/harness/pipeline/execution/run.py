@@ -24,7 +24,7 @@ produce. A retrieval that is a requirement's evidence is then checked
 against the source the plan was approved with -- the one the step's
 `EvidenceBinding` names, never one looked up by whatever `spec_id` the tool
 happened to return -- through the same `check_evidence` the compiler ran
-before approval, this time on the manifest the tool returned.
+before approval, this time on the version result the tool returned.
 
 Transient failures are retried, with the delay a refusal names (capped) or a
 doubling backoff, spread by jitter (`harness.pipeline.execution.classify.jittered_retry_delay`)
@@ -57,13 +57,13 @@ workflow's tools) runs under one absolute budget, `step_budget_s`, covering
 every attempt and every retry delay at their own worst case, so it never cuts
 an attempt the retry policy would have made, plus `EVIDENCE_ALLOWANCE_S` on
 an evidence-bearing step. Each call runs inside it, so its timeout is clipped
-to what remains. The evidence check's own statistics fetch runs under a
-deadline built from what is left of the step budget once the check starts,
-capped at `EVIDENCE_ALLOWANCE_S` (`default_fetch_series_stats`). A fetch that
-outruns it, or fails in transit, stops the step `TRANSPORT_FAILED`, the same
-refusal a step that runs past its own budget gets, and a statistics artifact
-the run cannot trust stops it `STEP_RESULT_UNUSABLE`; neither is a fact of
-the data, so neither is reported as an unmet requirement. A tool with no
+to what remains. The evidence check reads the retrieval's per-series
+statistics (`FetchSeriesStats`, `default_fetch_series_stats`) within what is
+left of the step budget once the check starts, capped at
+`EVIDENCE_ALLOWANCE_S`. A read that fails in transit stops the step
+`TRANSPORT_FAILED`, the same refusal a step that runs past its own budget gets,
+and statistics the run cannot read or trust stop it `STEP_RESULT_UNUSABLE`;
+neither is a fact of the data, so neither is reported as an unmet requirement. A tool with no
 pinned timeout runs at the surface's default per call and has no statistics
 fetch, so each of its attempts is already bounded and no step budget applies.
 
@@ -71,7 +71,7 @@ The compiler names role columns in the approved source's vocabulary (a flow
 axis such as `origin`), while a retrieved frame names them by the dataset's
 declared properties (`financingProvider`) and may carry more of them
 (`stat_var_*` columns). `get_data`'s result reports the frame's `role_keys`
-and each coverage dimension's flow axis, and the executor binds the plan's
+and each version dimension's flow axis, and the executor binds the plan's
 columns to the frame's (`harness.pipeline.surface.frame_columns`): before each step downstream
 of a retrieval runs, its column-naming arguments are spelled the way the frame
 spells them, and a role the frame carries no column for refuses
@@ -175,8 +175,7 @@ from common.mcp.refusal import internal_error_message
 from common.reading.breakdown_labels import Cell
 from common.service.call_limit import CallDeadline
 from common.telemetry.tracing import current_trace_id
-from data_mcp.frames.stat_var_list import with_stat_var_list, without_long_stat_var_list
-from fastmcp.exceptions import ResourceError
+from data_mcp.frames.stat_var_list import without_long_stat_var_list
 from pydantic import JsonValue, ValidationError
 
 from harness.pipeline.compilation.rolling import (
@@ -191,7 +190,7 @@ from harness.pipeline.compilation.state import sources_named_by_parts, wholes_on
 from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.entities import left_out_entities
 from harness.pipeline.evidence.series import (
-    evidence_from_manifest,
+    evidence_from_retrieved,
     unlabelled_series_cells,
     with_series_labels,
 )
@@ -204,8 +203,7 @@ from harness.pipeline.execution.artifacts import (
     declared_stat_vars_summed,
     declared_warnings,
     extract_frame_ref,
-    manifest_frame_ref,
-    parse_manifest,
+    read_retrieval,
     retrieved_frame_columns,
 )
 from harness.pipeline.execution.classify import (
@@ -740,7 +738,7 @@ class Run:
             raise self._refused(RefusalKind.MANIFEST_OUTSIDE_AUTHORISATION, str(exc)) from exc
 
     def _retrieves(self, step: WorkflowStep) -> bool:
-        """Whether `step`'s tool retrieves a root input, read off a manifest."""
+        """Whether `step`'s tool retrieves a root input, read off a version result."""
         capability = self.capabilities.get(step.tool)
         return capability is not None and any(
             output.extract is Extract.FRAME_REF_FROM_MANIFEST for output in capability.outputs
@@ -1351,8 +1349,8 @@ class Run:
         budget (`_budget_s`), and running past it is `TRANSPORT_FAILED`.
         `current_step_deadline` carries that same budget as a `CallDeadline`,
         set for this whole method's body -- not only for `_call`, the way
-        `current_step_id` is -- so `default_fetch_series_stats` can read it
-        and give `_check_evidence`'s own evidence fetch a deadline of its own.
+        `current_step_id` is -- so the reads `_check_evidence` makes
+        (`_series_labels`) can take a deadline of their own from it.
 
         The step reports its start, once, just before its call (`_call` runs
         once per attempt), so a step whose arguments do not bind reports
@@ -1867,8 +1865,9 @@ class Run:
     def _frame(
         self, step: WorkflowStep, result: ToolCallResult
     ) -> tuple[FrameRef, FrameRef | None]:
-        """The frame `step` produced, and the manifest's own pair when the frame
-        is a retrieval held under another (`StepRecord.manifest_ref`)."""
+        """The frame `step` produced, and the pair dfo-apis serves its version under
+        when the frame is a retrieval held under another (`StepRecord.manifest_ref`,
+        `Retrieved.version_ref`)."""
         capability = self.capabilities.get(step.tool)
         output = (
             next((o for o in capability.outputs if o.artifact is ArtifactKind.FRAME_REF), None)
@@ -1885,7 +1884,7 @@ class Run:
             frame = extract_frame_ref(output.extract, result.structured_content)
             if output.extract is not Extract.FRAME_REF_FROM_MANIFEST:
                 return frame, None
-            manifest_ref = manifest_frame_ref(result.structured_content or {})
+            manifest_ref = read_retrieval(result.structured_content or {}).version_ref
         except ArtifactError as exc:
             raise self._refused(
                 RefusalKind.STEP_RESULT_UNUSABLE, str(exc), step_id=step.id
@@ -1900,15 +1899,12 @@ class Run:
         # rejects any other pairing before a plan can be approved).
         assert isinstance(requirement, DatasetRequirement)
         try:
-            # Membership compares every StatVar the trace lists, so a list the
-            # result left out is read back first; a read that fails refuses.
-            structured = await with_stat_var_list(result.structured_content or {})
-            manifest = parse_manifest(structured)
-            series_stats = await self.fetch_series_stats(manifest)
-            evidence = evidence_from_manifest(manifest, series_stats=series_stats)
+            retrieved = read_retrieval(result.structured_content or {})
+            series_stats = await self.fetch_series_stats(retrieved)
+            evidence = evidence_from_retrieved(retrieved, series_stats=series_stats)
         except StatisticsUnreachableError as exc:
             raise self._refused(RefusalKind.TRANSPORT_FAILED, str(exc), step_id=step.id) from exc
-        except (ArtifactError, ValueError, ResourceError, StatisticsUnusableError) as exc:
+        except (ArtifactError, ValueError, StatisticsUnusableError) as exc:
             raise self._refused(
                 RefusalKind.STEP_RESULT_UNUSABLE, str(exc), step_id=step.id
             ) from exc
@@ -1938,7 +1934,7 @@ class Run:
             stat_vars=evidence.stat_vars,
             window=evidence.window,
             gaps=tuple(f for f in findings if f.severity is not Severity.INFO),
-            citation=manifest.citation.text,
+            citation=retrieved.citation_text,
         )
 
     def _refused(

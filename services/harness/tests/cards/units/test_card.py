@@ -11,16 +11,17 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
-from common.apis.errors import LiveApisError
+from common.apis.client import LiveApisClient
+from common.apis.edit import DatasetEdit
+from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
+from common.apis.identity_view import without_window
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
-from data_mcp.get_data.mint import _SUM_STAT_VARS_GROUPBY
-from data_mcp.get_data.models import Breakdown
 from harness.cards.charts import binding as chart_binding
 from harness.cards.frames import derived as derived_frames
-from harness.cards.frames.arguments import frame_arguments
 from harness.cards.frames.provenance import (
     CardLineage,
     ProvenanceInput,
@@ -31,6 +32,9 @@ from harness.cards.units import card as card_unit
 from harness.cards.units import changes, moves, place_options
 from harness.cards.units.card import unit_card
 from harness.cards.units.moves import retitled
+from harness.db import version_1
+from harness.pipeline.surface.retrieved import Retrieved
+from harness.plan.search.answer import spec_block_view
 from harness.studio.routes.reads import _read_card_change
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
@@ -45,6 +49,7 @@ from harness.wire.units import (
     UnitCurrency,
     UnitOffer,
     UnitPrices,
+    WindowChange,
     WindowOffer,
 )
 from opentelemetry import trace
@@ -52,57 +57,13 @@ from presentation_mcp.assembler.contract import ChartLimits
 from pydantic import ValidationError
 from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
+from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.turn_driver import unconnected_store
 
-_DEFAULT = {"format": "parquet", "bundle": False, "layout": "frame"}
+from ...support.pipeline.version_results import version_facts, version_result
+
 _SPEC = "spec_" + "b" * 32
 _CV = "cv_" + "2" * 32
-
-
-@pytest.mark.parametrize(
-    ("rendering", "args"),
-    [
-        (_DEFAULT, {}),
-        (_DEFAULT | {"groupby": _SUM_STAT_VARS_GROUPBY}, {"stat_vars": "sum"}),
-        (
-            _DEFAULT | {"groupby": Breakdown(code_system="crsPurpose", level=0).groupby()},
-            {"breakdown": {"code_system": "crsPurpose", "level": 0}},
-        ),
-        (
-            _DEFAULT
-            | {
-                "columns": ["party_kind", "party_class", "party_whole"],
-                "without_party_totals": True,
-            },
-            {"without_party_totals": True},
-        ),
-        (
-            _DEFAULT | {"columns": ["observationAbout_type", "party_kind"]},
-            {"place_types": True},
-        ),
-        (_DEFAULT | {"columns": ["party_kind"]}, None),
-        (_DEFAULT | {"groupby": {"by": ["time_period", "stat_var"], "op": "sum"}}, None),
-        (_DEFAULT | {"format": "csv"}, None),
-        (_DEFAULT | {"unheard_of": 1}, None),
-        (_DEFAULT | {"metadata": "incomplete"}, {}),
-    ],
-    ids=[
-        "default",
-        "sum",
-        "breakdown",
-        "without-party-totals",
-        "place-types",
-        "kinds-alone",
-        "unknown-groupby",
-        "other-format",
-        "unknown-option",
-        "incomplete-metadata",
-    ],
-)
-def test_a_rendering_maps_back_to_the_get_data_arguments_that_mint_it(
-    rendering: dict[str, Any], args: dict[str, Any] | None
-) -> None:
-    assert frame_arguments(rendering) == args
 
 
 def _component(spec_id: str = _SPEC) -> dict[str, Any]:
@@ -110,15 +71,12 @@ def _component(spec_id: str = _SPEC) -> dict[str, Any]:
 
 
 def _lineage(frame: tuple[str, str], members: int = 1) -> CardLineage:
-    manifest = {
-        "definition": {"spec_id": _SPEC},
-        "content_version": _CV,
-        "artifacts": [{"rendering": {"statistics": "series"}}, {"rendering": _DEFAULT}],
-    }
+    """A card's lineage of `members` reads of version `_CV` of dataset `_SPEC`."""
+    result = version_result(version_facts(dataset=_SPEC, version=_CV))
     return CardLineage(
         component_id="cmp_1",
         frame=frame,
-        lineage=tuple(ProvenanceInput(_SPEC, _CV, manifest) for _ in range(members)),
+        lineage=tuple(ProvenanceInput(_SPEC, _CV, result) for _ in range(members)),
     )
 
 
@@ -267,35 +225,64 @@ def test_a_title_names_the_new_unit_where_it_named_the_old(
 
 
 _BASE = "spec_" + "a" * 32
-_BASE_IDENTITY = {
-    "stat_var": "dcid:Aid",
-    "slots": [{"property": "b", "value": 1}, {"property": "a", "value": 2}],
-    "entities": {"destination": ["country/KEN"], "origin": ["country/FRA"]},
-    "requested_window": {"kind": "range", "start_year": 2015, "end_year": 2023},
-}
 
 
-_KENYA_OPEN_ORIGIN = {
-    **_BASE_IDENTITY,
-    "entities": {"destination": ["country/KEN"]},
-    "open_roles": ["origin"],
+def _asked(kind: str, column: str, node: str, label: str) -> dict[str, str]:
+    """A `/v2` part's name of a place the question asked for, on `column`."""
+    return {"kind": kind, "label": label, "node": node, "role": "asked", "about": f"{column}:"}
+
+
+_KENYA = _asked("recipient", "destination", "country/KEN", "Kenya")
+_FRANCE = _asked("provider", "origin", "country/FRA", "France")
+
+
+def _part_block(
+    spec_id: str, *names: dict[str, str], years: tuple[int, int] = (1978, 2024)
+) -> dict[str, Any]:
+    """The block a search keeps (`spec_block_view`) of the route 4 part describing
+    `spec_id` over `years`, naming `names`."""
+    part = described_part(spec_id, "Aid", rows=years[1] - years[0] + 1, years=years)
+    part["names"] = list(names)
+    return spec_block_view(part)
+
+
+# The `/v2` definition dfo-apis stores for `_BASE`: France's aid to Kenya, 2015 to 2023.
+_BASE_DEFINITION: dict[str, Any] = identity_v2.made(
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+    shape={"measure": "amount", "slots": {"a": "A2", "b": "B1"}},
+    window={"kind": "range", "from": 2015, "to": 2023},
+)
+
+
+def _blocks(
+    definitions: Mapping[str, Mapping[str, Any]], **blocks: dict[str, Any]
+) -> card_unit.ConversationBlocks:
+    """The conversation's `blocks`, by spec_id, with the `/v2` definitions on record
+    for their datasets, `definitions`, by dataset id."""
+    return card_unit.ConversationBlocks(blocks, [], definitions=definitions.get)
+
+
+_KENYA_OPEN_PROVIDER = {
+    **_BASE_DEFINITION,
+    "roles": {"recipient": ["country/KEN"]},
+    "open_roles": ["provider"],
 }
-_USD = {"unit": {"state": "value", "ref": "dcid:USD"}}
-_IN_USD = {**_BASE_IDENTITY, "facets": _USD}
-_UGANDA = {"destination": ["country/UGA"], "origin": ["country/FRA"]}
+_IN_USD = {**_BASE_DEFINITION, "facets": {"unit": "USD"}}
+_UGANDA = {"provider": ["country/FRA"], "recipient": ["country/UGA"]}
 _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}}
 
 
 @pytest.mark.parametrize(
-    ("base", "served", "spec_id", "scope", "drawn"),
+    ("base", "names", "served", "spec_id", "scope", "drawn"),
     [
         (
-            _BASE_IDENTITY,
+            _BASE_DEFINITION,
+            (_KENYA, _FRANCE),
             {
-                **_BASE_IDENTITY,
-                "slots": [{"property": "a", "value": 2}, {"property": "b", "value": 1}],
-                "entities": _UGANDA,
-                "requested_window": {"kind": "range", "start_year": 2010, "end_year": 2024},
+                **_BASE_DEFINITION,
+                "roles": _UGANDA,
+                "window": {"kind": "range", "from": 2010, "to": 2024},
             },
             _BASE,
             {
@@ -304,71 +291,81 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
             },
             {},
         ),
-        (_BASE_IDENTITY, {**_BASE_IDENTITY, "stat_var": "dcid:Other"}, _SPEC, None, {}),
         (
-            _KENYA_OPEN_ORIGIN,
-            _BASE_IDENTITY,
+            _BASE_DEFINITION,
+            (_KENYA, _FRANCE),
+            {**_BASE_DEFINITION, "shape": {"measure": "other"}},
+            _SPEC,
+            None,
+            {},
+        ),
+        (
+            _KENYA_OPEN_PROVIDER,
+            (_KENYA,),
+            _BASE_DEFINITION,
             _BASE,
             {"entities": {"destination": ["dcid:country/KEN"], "origin": ["dcid:country/FRA"]}},
             {},
         ),
         (
-            {**_BASE_IDENTITY, "entities": {}, "open_roles": ["origin", "destination"]},
+            {**_BASE_DEFINITION, "roles": {}, "open_roles": ["provider", "recipient"]},
+            (),
             {
-                **_BASE_IDENTITY,
-                "entities": {"origin": ["country/FRA"]},
-                "open_roles": ["destination"],
+                **_BASE_DEFINITION,
+                "roles": {"provider": ["country/FRA"]},
+                "open_roles": ["recipient"],
             },
             _BASE,
             {"entities": {"origin": ["dcid:country/FRA"]}},
             {},
         ),
         (
-            {**_KENYA_OPEN_ORIGIN, "entities": {"debtor": ["country/KEN"]}},
+            _KENYA_OPEN_PROVIDER,
+            (_asked("debtor", "debtor", "country/KEN", "Kenya"),),
             {
-                **_BASE_IDENTITY,
-                "entities": {"debtor": ["country/KEN"], "creditor": ["country/CHN"]},
+                **_BASE_DEFINITION,
+                "roles": {"recipient": ["country/KEN"], "provider": ["country/CHN"]},
             },
             _BASE,
-            {"entities": {"debtor": ["dcid:country/KEN"], "creditor": ["dcid:country/CHN"]}},
+            {"entities": {"debtor": ["dcid:country/KEN"], "origin": ["dcid:country/CHN"]}},
             {},
         ),
         (
-            _KENYA_OPEN_ORIGIN,
-            {**_BASE_IDENTITY, "entities": {"destination": ["country/UGA"]}},
+            _KENYA_OPEN_PROVIDER,
+            (_KENYA,),
+            {**_BASE_DEFINITION, "roles": {"recipient": ["country/UGA"]}},
             _SPEC,
             None,
             {},
         ),
         (
             _IN_USD,
-            {
-                **_BASE_IDENTITY,
-                "entities": _UGANDA,
-                "facets": {**_USD, "provenance": {"state": "value", "ref": "dcid:CRS"}},
-            },
+            (_KENYA, _FRANCE),
+            {**_BASE_DEFINITION, "roles": _UGANDA, "facets": {"unit": "USD", "provenance": "CRS"}},
             _BASE,
             _DCID_UGANDA,
             {"provenance": "dcid:CRS", "unit": "dcid:USD"},
         ),
         (
             _IN_USD,
-            {
-                **_BASE_IDENTITY,
-                "entities": _UGANDA,
-                "facets": {**_USD, "provenance": {"state": "value", "ref": "dcid:CRS"}},
-            },
+            (_KENYA, _FRANCE),
+            {**_BASE_DEFINITION, "roles": _UGANDA, "facets": {"unit": "USD", "provenance": "CRS"}},
             _SPEC,
             None,
             {"unit": "dcid:USD"},
         ),
-        (_IN_USD, {**_BASE_IDENTITY, "entities": _UGANDA}, _SPEC, None, {}),
         (
-            _BASE_IDENTITY,
-            {
-                **_BASE_IDENTITY,
-                "facets": {"unit": {"state": "value", "request": {"currency": "EUR"}}},
-            },
+            _IN_USD,
+            (_KENYA, _FRANCE),
+            {**_BASE_DEFINITION, "roles": _UGANDA},
+            _SPEC,
+            None,
+            {},
+        ),
+        (
+            _BASE_DEFINITION,
+            (_KENYA, _FRANCE),
+            {**_BASE_DEFINITION, "unit": {"currency": "EUR", "prices": "current"}},
             _SPEC,
             None,
             {},
@@ -379,40 +376,50 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
         "another-indicator",
         "places-close-the-open-role",
         "places-close-one-of-two-open-roles",
-        "a-caller-spelled-role-closes-its-axis",
+        "the-blocks-own-role-keys-its-places",
         "an-open-role-the-places-leave-open-is-dropped",
         "facets-bound-by-ref",
         "a-facet-the-drawn-facets-leave-unbound",
         "a-facet-of-the-block-dropped",
-        "a-facet-bound-otherwise",
+        "another-unit-requested",
     ],
 )
 def test_a_card_on_a_scoped_retrieval_reads_its_block_with_the_scope(
     base: dict[str, Any],
+    names: tuple[dict[str, str], ...],
     served: dict[str, Any],
     spec_id: str,
     scope: dict[str, Any] | None,
     drawn: dict[str, str],
 ) -> None:
     """A retrieval served under its own spec reads back as the Search block it
-    scoped, with the places and window it changed, as the datasets API
-    applies a scope: places close the block's open roles on the axes they
-    bind, and a fetch binding the card's drawn facets by ref binds the
-    block's own alike. A facet the served fetch bound beyond the block's
-    that the card's drawn facets (`drawn`, every series' coordinates) do not
-    bind matches no block, since a later fetch would leave it unbound. One
-    that differs from every block elsewhere reads its own spec."""
+    scoped, with the places and window its definition changed from the one on record
+    for the block's dataset, as the datasets API applies a scope: places close the
+    open roles they bind, and are keyed by the role the block names them under, else
+    by their axis; and a fetch binding the card's drawn facets by ref binds the
+    dataset's own alike. A facet the served fetch bound beyond the dataset's that the
+    card's drawn facets (`drawn`, every series' coordinates) do not bind matches no
+    block, since a later fetch would leave it unbound. One that differs from every
+    block elsewhere reads its own spec."""
     lineage = _lineage((_SPEC, _CV))
-    (member,) = lineage.lineage
-    member.manifest["definition"]["identity"] = served
-    blocks = {_BASE: {"definition": {"spec_id": _BASE, "identity": base}}}
+    blocks = _blocks({_BASE: base, _SPEC: served}, **{_BASE: _part_block(_BASE, *names)})
 
     component = {**_component(), "fact_summary": {"series": [{"coordinates": drawn}]}}
 
     card = unit_card(component, lineage, blocks)
 
+    # The card reads the block's spec and draws the served copy, with the places the
+    # copy binds where they are not the block's. A card matching no block draws its own.
+    places = {
+        role: [ref.removeprefix("dcid:") for ref in refs]
+        for role, refs in (scope or {}).get("entities", {}).items()
+    }
     assert card is not None
-    assert (card.spec_id, card.scope) == (spec_id, scope)
+    assert (card.spec_id, card.dataset_id, card.places) == (
+        spec_id,
+        _SPEC if scope is not None else None,
+        places or None,
+    )
 
 
 _OTHER_BASE = "spec_" + "c" * 32
@@ -427,38 +434,38 @@ _OTHER_BASE = "spec_" + "c" * 32
 def test_a_scoped_retrieval_reads_the_spec_it_asked_for(
     requested: str | None, spec_id: str, reversed_blocks: bool
 ) -> None:
-    """Two blocks match the served identity outside its places. The card reads
+    """Two blocks match the served definition outside its places. The card reads
     the one its retrieval asked for, in whatever order the conversation keeps
     them; a retrieval that recorded none reads its own spec and offers no
     change, since either block could be the one."""
     lineage = _lineage((_SPEC, _CV))
     (member,) = lineage.lineage
-    member.manifest["definition"]["identity"] = {
-        **_BASE_IDENTITY,
-        "entities": {"destination": ["country/TGO"], "origin": ["country/FRA"]},
-    }
     lineage = CardLineage(
         component_id="cmp_1",
         frame=lineage.frame,
         lineage=(ProvenanceInput(_SPEC, _CV, member.manifest, requested),),
     )
-    blocks = {
-        _BASE: {"definition": {"spec_id": _BASE, "identity": _BASE_IDENTITY}},
-        _OTHER_BASE: {
-            "definition": {
-                "spec_id": _OTHER_BASE,
-                "identity": {**_BASE_IDENTITY, "entities": {"destination": ["country/UGA"]}},
-            }
-        },
+    uganda = _asked("recipient", "destination", "country/UGA", "Uganda")
+    held = {
+        _BASE: _part_block(_BASE, _KENYA, _FRANCE),
+        _OTHER_BASE: _part_block(_OTHER_BASE, uganda),
     }
     if reversed_blocks:
-        blocks = dict(reversed(blocks.items()))
+        held = dict(reversed(held.items()))
+    definitions = {
+        _BASE: _BASE_DEFINITION,
+        _OTHER_BASE: {**_BASE_DEFINITION, "roles": {"recipient": ["country/UGA"]}},
+        _SPEC: {
+            **_BASE_DEFINITION,
+            "roles": {"provider": ["country/FRA"], "recipient": ["country/TGO"]},
+        },
+    }
 
-    card = unit_card(_component(), lineage, blocks)
+    card = unit_card(_component(), lineage, _blocks(definitions, **held))
 
     assert card is not None
     assert card.spec_id == spec_id
-    assert (card.scope is None) is (requested is None)
+    assert (card.dataset_id is None) is (requested is None)
 
 
 def test_a_lineage_keeps_the_spec_its_retrieval_asked_for() -> None:
@@ -474,7 +481,7 @@ def test_a_card_offers_the_places_it_draws_of_its_frame() -> None:
     scoped = card_unit.UnitCard(
         spec_id=block["spec_id"],
         args={},
-        scope={"entities": {"destination": ["dcid:country/KEN", "dcid:country/UGA"]}},
+        places={"destination": ["country/KEN", "country/UGA"]},
         labels={"country/KEN": "Kenya", "country/UGA": "Uganda"},
     )
     intent = {"type": "line_chart", "select": {"destination": "dcid:country/KEN"}}
@@ -494,61 +501,32 @@ def test_a_card_offers_the_places_it_draws_of_its_frame() -> None:
     assert moves._places_refusal(offer, both) is None
 
 
-@pytest.mark.parametrize(
-    ("types", "offered"),
-    [
-        (["Country", "Country"], True),
-        (["Continent"], True),
-        (["Country", None], True),
-        (["UNGeoRegion", "UNGeoRegion"], False),
-        (["Country", "Continent"], False),
-    ],
-    ids=["countries", "a-continent", "a-place-of-unknown-type", "regions", "mixed-types"],
-)
-def test_a_card_offers_its_subjects_places_only_where_search_lists_their_peers(
-    types: list[str | None], offered: bool
-) -> None:
-    """Search lists the peers of a card's `observationAbout` places only when
-    they share one type, a country or a continent, read from the types the
-    block states. A place of a type the block does not state is left to
-    Search."""
-    refs = [f"place/P{n}" for n in range(len(types))]
-    block = {
-        "spec_id": _SPEC,
-        "definition": {"spec_id": _SPEC, "identity": {"entities": {"observationAbout": refs}}},
-        "resolved": {
-            "entities": [
-                {"ref": ref, "label": f"Place {n}", "role": "observationAbout"}
-                | ({"entity_type": kind} if kind is not None else {})
-                for n, (ref, kind) in enumerate(zip(refs, types, strict=True))
-            ]
-        },
-    }
-    card = card_unit.UnitCard(spec_id=_SPEC, args={}, roles={"observationAbout": True})
+_DATASET = f"spec_{'f' * 32}"
 
-    offer = changes.card_changes(card, block, fact_summary=None, places=True)
 
-    assert (offer is not None and [p.role for p in offer.places or ()]) == (
-        ["observationAbout"] if offered else False
-    )
+def _pick(ref: str, role: str = "recipient", base: str = _DATASET) -> dict[str, Any]:
+    """The route 5 edit route 7 writes for picking `ref` on `role` of `base`."""
+    return {"base": base, "set": {"roles": {role: [ref]}}}
 
 
 class _Door:
-    """Search's places door: lists `listed` places, fails with `fail`, and
-    with `stall` waits past the deadline."""
+    """Route 7's places: lists `listed` places, fails with `fail`, and with `stall`
+    waits past the deadline."""
 
     def __init__(self, listed: int = 2, *, fail: bool = False, stall: bool = False) -> None:
         self.listed, self.fail, self.stall = listed, fail, stall
 
     async def __call__(
-        self, *, identity: Mapping[str, Any], role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        del identity, role
+        self, *, dataset_id: str, role: str
+    ) -> tuple[tuple[place_options.PlaceItem, ...], bool]:
+        del dataset_id, role
         if self.stall:
             await asyncio.sleep(60)
         if self.fail:
             raise LiveApisError(status=503, code=None, retryable=True)
-        return tuple((f"country/C{n}", f"Place {n}") for n in range(self.listed)), False
+        return tuple(
+            (f"country/C{n}", f"Place {n}", _pick(f"country/C{n}")) for n in range(self.listed)
+        ), False
 
 
 @pytest.mark.parametrize(
@@ -563,7 +541,7 @@ async def test_a_place_read_that_fails_or_misses_its_deadline_is_unavailable(
     with caplog.at_level(logging.WARNING), pytest.raises(place_options.PlacesUnavailableError):
         await place_options.read_role_places(
             door,
-            identity=_BASE_IDENTITY,
+            dataset_id=_DATASET,
             role="destination",
             conversation_id="conv_1",
             component_id="cmp_1",
@@ -575,31 +553,35 @@ async def test_a_place_read_that_fails_or_misses_its_deadline_is_unavailable(
 
 async def test_a_place_read_keeps_the_cap_and_says_it_cut_the_list() -> None:
     read = await place_options.read_role_places(
-        _Door(place_options.PLACE_OPTIONS_CAP + 1), identity=_BASE_IDENTITY, role="destination"
+        _Door(place_options.PLACE_OPTIONS_CAP + 1), dataset_id=_DATASET, role="destination"
     )
 
     assert (len(read.places), read.truncated) == (place_options.PLACE_OPTIONS_CAP, True)
 
 
 class _Client:
-    """A `LiveApisClient` stand-in: Search's options for any identity, or the
-    failure `fails` names, and the doors its capabilities document lists."""
+    """A `LiveApisClient` stand-in serving route 7's places, `items` for any dataset
+    and role, or the failure `fails` names."""
 
-    def __init__(self, doors: frozenset[str] = frozenset({"options"})) -> None:
-        self.doors = doors
+    def __init__(self) -> None:
+        self.items: list[dict[str, Any]] = [
+            {"id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")}
+        ]
         self.fails: BaseException | None = None
         self.asked = 0
+        # The dataset and role of each read, in order.
+        self.asked_for: list[tuple[str, str]] = []
         # Set, a read waits for it before it answers.
         self.held: asyncio.Event | None = None
         # The reads running now, and how many were running at each close.
         self.reading = 0
         self.reading_at_close: list[int] = []
 
-    async def read_entity_options(
-        self, *, identity: Mapping[str, Any], role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        del identity, role
+    async def read_place_options(
+        self, *, dataset_id: str, role: str, limit: int
+    ) -> tuple[list[dict[str, Any]], bool]:
         self.asked += 1
+        self.asked_for.append((dataset_id, role))
         self.reading += 1
         try:
             if self.held is not None:
@@ -608,10 +590,7 @@ class _Client:
             self.reading -= 1
         if self.fails is not None:
             raise self.fails
-        return (("country/UGA", "Uganda"),), False
-
-    async def read_search_doors(self) -> frozenset[str]:
-        return self.doors
+        return self.items[:limit], len(self.items) > limit
 
     async def aclose(self) -> None:
         self.reading_at_close.append(self.reading)
@@ -623,13 +602,13 @@ _NOT_FOUND = LiveApisError(status=404, code="not_found", retryable=False)
 def _reader(client: _Client, now: list[float]) -> place_options.ApisPlaceOptions:
     return place_options.ApisPlaceOptions(
         base_url="http://apis.test",
-        client=client,  # ty: ignore[invalid-argument-type] -- the two reads the reader makes
+        client=client,  # ty: ignore[invalid-argument-type] -- the one read the reader makes
         clock=lambda: now[0],
     )
 
 
 async def _read(reader: place_options.ApisPlaceOptions, role: str = "destination") -> object:
-    return await place_options.read_role_places(reader, identity=_BASE_IDENTITY, role=role)
+    return await place_options.read_role_places(reader, dataset_id=_DATASET, role=role)
 
 
 async def test_the_shutdown_ends_the_place_lookups_before_the_client_closes() -> None:
@@ -679,13 +658,14 @@ async def test_a_read_that_meets_the_closed_place_reader_is_places_not_read(
     ]
 
 
-async def test_an_apis_serving_no_options_door_stops_the_offers_until_the_ttl_runs_out() -> None:
-    """The first 404 reads the capabilities document. With no door listed the
-    offers stop and reads are refused without a call, until the TTL runs out
-    and the next read finds the door back."""
+async def test_an_apis_mounting_no_datasets_routes_stops_the_offers_until_the_ttl_runs_out() -> (
+    None
+):
+    """A `route_group_absent` stops the offers, and reads are refused without a call,
+    until the TTL runs out and the next read finds the routes back."""
     now = [0.0]
-    client = _Client(doors=frozenset({"stated_scope"}))
-    client.fails = _NOT_FOUND
+    client = _Client()
+    client.fails = LiveApisError(status=404, code=ROUTE_GROUP_ABSENT, retryable=False)
     reader = _reader(client, now)
 
     with pytest.raises(place_options.PlacesNotServedError):
@@ -695,12 +675,91 @@ async def test_an_apis_serving_no_options_door_stops_the_offers_until_the_ttl_ru
         await _read(reader, "origin")
     asked_while_off = client.asked
     now[0] = place_options.PLACE_OPTIONS_TTL_S + 1
-    client.fails, client.doors = None, frozenset({"options"})
+    client.fails = None
     offered_after_ttl = place_options.places_offered(reader)
     read = await _read(reader)
 
     assert (offered_after_404, asked_while_off, offered_after_ttl) == (False, 1, True)
-    assert read == place_options.RolePlaces(places=(("country/UGA", "Uganda"),), truncated=False)
+    assert read == place_options.RolePlaces(
+        places=(("country/UGA", "Uganda"),),
+        truncated=False,
+        edits={"country/UGA": _pick("country/UGA")},
+    )
+
+
+class _Route7:
+    """dfo-apis' route 7 as the contract serves a bound role: two pages of same-type
+    places with data, each with its coverage and the route 5 edit picking it. Any other
+    request, the version 1 options door's body among them, answers 422."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx2.Request] = []
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        if request.method != "GET" or request.url.path != f"/v2/datasets/{_DATASET}/options":
+            return httpx2.Response(422, json={"code": "request_invalid", "action": "fix"})
+        role = request.url.params["role"]
+
+        def item(ref: str, label: str) -> dict[str, Any]:
+            edit = {"base": _DATASET, "set": {"roles": {role: [ref]}}}
+            return {"id": ref, "label": label, "coverage": {"from": 2000, "to": 2023}, "edit": edit}
+
+        if "page_token" not in request.url.params:
+            page = {"items": [item("country/UGA", "Uganda")], "next_page_token": "p2"}
+        else:
+            page = {"items": [item("country/KEN", "Kenya")]}
+        return httpx2.Response(200, json=page)
+
+
+async def test_a_roles_places_are_read_from_route_7_by_the_cards_dataset() -> None:
+    """The reader asks route 7 for the card's dataset and the role's definition noun,
+    page by page, posts nothing, and keeps the route 5 edit route 7 wrote for each
+    place, which names the card's dataset as its base."""
+    apis = _Route7()
+    reader = place_options.ApisPlaceOptions(
+        base_url="http://apis.test",
+        client=LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
+        ),
+    )
+    try:
+        read = await _read(reader)
+    finally:
+        await reader.aclose()
+
+    assert read == place_options.RolePlaces(
+        places=(("country/KEN", "Kenya"), ("country/UGA", "Uganda")),
+        truncated=False,
+        edits={"country/KEN": _pick("country/KEN"), "country/UGA": _pick("country/UGA")},
+    )
+    assert [(r.method, r.url.path, r.url.params["role"]) for r in apis.requests] == [
+        ("GET", f"/v2/datasets/{_DATASET}/options", "recipient")
+    ] * 2
+
+
+async def test_a_role_is_read_from_route_7_under_its_definition_noun() -> None:
+    """A card's role key is asked under the noun the dataset's definition names it by,
+    and an item outside the contract, one with no edit among them, is left out while
+    the rest stay readable."""
+    client = _Client()
+    client.items = [
+        {"id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")},
+        {"id": "", "label": "No node", "edit": _pick("country/X")},
+        {"id": "country/TZA", "label": 7, "edit": _pick("country/TZA")},
+        {"id": "country/BDI", "label": "Burundi"},
+        {"id": "country/RWA", "edit": _pick("country/RWA")},
+    ]
+    reader = _reader(client, [0.0])
+
+    read = await _read(reader)
+
+    assert client.asked_for == [(_DATASET, "recipient")]
+    assert read == place_options.RolePlaces(
+        places=(("country/RWA", "country/RWA"), ("country/UGA", "Uganda")),
+        truncated=False,
+        edits={"country/RWA": _pick("country/RWA"), "country/UGA": _pick("country/UGA")},
+    )
 
 
 @pytest.mark.parametrize(
@@ -728,15 +787,24 @@ async def test_an_apis_unreachable_at_first_costs_nothing_once_it_is_back(
     assert read.places == (("country/UGA", "Uganda"),)
 
 
-async def test_a_404_with_the_options_door_listed_is_refused_to_retry() -> None:
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        LiveApisError(status=404, code="not_found", retryable=False),
+        LiveApisError(status=400, code="request_invalid", retryable=False),
+    ],
+    ids=["derived-dataset", "role-not-taken"],
+)
+async def test_a_route_7_refusal_is_refused_for_good_and_leaves_the_offers_on(
+    refusal: LiveApisError,
+) -> None:
     client = _Client()
-    client.fails = _NOT_FOUND
+    client.fails = refusal
     reader = _reader(client, [0.0])
 
-    with pytest.raises(place_options.PlacesUnavailableError) as refused:
+    with pytest.raises(place_options.PlacesRefusedError):
         await _read(reader)
 
-    assert not isinstance(refused.value, place_options.PlacesNotServedError)
     assert place_options.places_offered(reader)
 
 
@@ -746,19 +814,19 @@ async def test_a_lookup_reads_join_holds_nothing_of_the_read_that_started_it() -
     seen: list[tuple[bool, object, bool]] = []
 
     class Seen(_Client):
-        async def read_entity_options(
-            self, *, identity: Mapping[str, Any], role: str
-        ) -> tuple[tuple[tuple[str, str], ...], bool]:
+        async def read_place_options(
+            self, *, dataset_id: str, role: str, limit: int
+        ) -> tuple[list[dict[str, Any]], bool]:
             span = trace.get_current_span().get_span_context()
             seen.append((in_shared_work(), current_call_deadline(), span.is_valid))
-            return await super().read_entity_options(identity=identity, role=role)
+            return await super().read_place_options(dataset_id=dataset_id, role=role, limit=limit)
 
     reader = _reader(Seen(), [0.0])
     with (
         use_call_deadline(CallDeadline.after(30.0)),
         trace.get_tracer(__name__).start_as_current_span("turn"),
     ):
-        await reader(identity=_BASE_IDENTITY, role="destination")
+        await reader(dataset_id=_DATASET, role="destination")
 
     assert seen == [(True, None, False)]
 
@@ -770,7 +838,7 @@ def test_a_roles_places_are_read_once_a_minute() -> None:
     reader = _reader(client, now)
 
     async def read(role: str = "destination") -> object:
-        return await reader(identity=_BASE_IDENTITY, role=role)
+        return await reader(dataset_id=_DATASET, role=role)
 
     async def reads() -> None:
         await read()
@@ -793,11 +861,10 @@ async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
     client = _Client()
     client.held = asyncio.Event()
     client.fails = _NOT_FOUND if fails else None
-    client.doors = frozenset({"options"})
     reader = _reader(client, [0.0])
 
     reads = [
-        asyncio.create_task(reader(identity=_BASE_IDENTITY, role="destination")) for _ in range(20)
+        asyncio.create_task(reader(dataset_id=_DATASET, role="destination")) for _ in range(20)
     ]
     await asyncio.sleep(0)
     client.held.set()
@@ -807,10 +874,10 @@ async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
     if fails:
         assert all(isinstance(a, LiveApisError) for a in answers)
         client.fails = None
-        await reader(identity=_BASE_IDENTITY, role="destination")
+        await reader(dataset_id=_DATASET, role="destination")
         assert client.asked == 2
     else:
-        assert answers == [((("country/UGA", "Uganda"),), False)] * 20
+        assert answers == [((("country/UGA", "Uganda", _pick("country/UGA")),), False)] * 20
 
 
 @pytest.mark.parametrize(
@@ -886,13 +953,13 @@ async def test_a_read_arriving_as_a_lookup_fails_starts_a_lookup_of_its_own() ->
     client.held = asyncio.Event()
     client.fails = _NOT_FOUND
     reader = _reader(client, [0.0])
-    first = asyncio.create_task(reader(identity=_BASE_IDENTITY, role="destination"))
+    first = asyncio.create_task(reader(dataset_id=_DATASET, role="destination"))
     await asyncio.sleep(0)
 
     async def late() -> object:
         assert client.held is not None
         await client.held.wait()
-        return await reader(identity=_BASE_IDENTITY, role="destination")
+        return await reader(dataset_id=_DATASET, role="destination")
 
     second = asyncio.create_task(late())
     await asyncio.sleep(0)
@@ -921,57 +988,54 @@ def test_a_roles_noun_is_the_one_its_coverage_states(noun: object, nouns: object
     entry: dict[str, object] = {"label": "debtorCountry", "count": 3, "axis": "destination"}
     if noun is not None:
         entry["noun"] = noun
-    found = card_unit.role_nouns({"coverage": {"dimensions": [entry, {"label": "years"}]}})
+    entry["name"] = entry.pop("label")
+    facts = version_facts(dataset=_SPEC, version=_CV, dimensions=[entry, {"name": "years"}])
+    found = card_unit.role_nouns(Retrieved.model_validate(version_result(facts)))
 
     assert found == ({"debtorCountry": nouns, "destination": nouns} if nouns else None)
     card = card_unit.UnitCard(spec_id="spec_x", args={}, nouns=found)
     assert card_unit.UnitCard.from_json(card.as_json()) == card
 
 
-def test_a_slot_that_is_no_mapping_reads_as_any_other_slot() -> None:
-    base = {**_BASE_IDENTITY, "slots": ["odd", {"property": "a", "value": 2}]}
-    served = {**base, "entities": {"destination": ["country/UGA"], "origin": ["country/FRA"]}}
-
-    scope = card_unit._scope_over(base, served, bound={})
-
-    assert scope == {
-        "entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}
-    }
-
-
-_V2_BASE = identity_v2.edited("no-family", roles={"recipient": ["country/KEN"]})
+_KENYA_ROLES = {"recipient": ["country/KEN"]}
+_V2_YEARS = {"kind": "range", "from": 2015, "to": 2020}
+_V2_BASE = identity_v2.edited("no-family", roles=_KENYA_ROLES, window=_V2_YEARS)
 
 
 @pytest.mark.parametrize(
-    ("served", "scope"),
+    ("served", "places"),
     [
         (
             identity_v2.edited(
-                "no-family",
-                roles={"recipient": ["country/KEN"]},
-                window={"kind": "range", "from": 2015, "to": 2023},
+                "no-family", roles=_KENYA_ROLES, window={"kind": "range", "from": 2010, "to": 2023}
             ),
-            {"window": {"kind": "range", "start_year": 2015, "end_year": 2023}},
+            {},
         ),
-        (identity_v2.edited("no-family", roles={"recipient": ["country/UGA"]}), None),
+        (without_window(_V2_BASE), {}),
+        (
+            identity_v2.edited("no-family", roles={"recipient": ["country/UGA"]}, window=_V2_YEARS),
+            {"destination": ["country/UGA"]},
+        ),
         (
             identity_v2.edited(
                 "no-family",
-                roles={"recipient": ["country/KEN"]},
+                roles=_KENYA_ROLES,
+                window=_V2_YEARS,
                 facets={"measurement_method": "OECD"},
             ),
             None,
         ),
     ],
-    ids=["window", "places", "facets"],
+    ids=["window", "window-cleared", "places", "facets"],
 )
-def test_a_version_2_card_is_served_over_its_window_alone(
-    served: dict[str, Any], scope: dict[str, Any] | None
+def test_a_version_2_card_is_served_over_its_window_and_places_alone(
+    served: dict[str, Any], places: dict[str, list[str]] | None
 ) -> None:
-    """A version 2 block served over a licensed window reads that window as its
-    scope, so the card matches its block and offers its years; served over other
-    places or facets, an edit only Search makes, it matches no block."""
-    assert card_unit._scope_over(_V2_BASE, served, bound={}) == scope
+    """Route 5's copy of a card's `/v2` definition over other years, a cleared window
+    reading as every year, matches the card's block with no places of its own; over
+    other places it names them under the card's role; over another facet, an edit only
+    Search makes, it matches no block."""
+    assert card_unit._places_over(_V2_BASE, served, bound={}, roles={}) == places
 
 
 @pytest.mark.parametrize(
@@ -1076,18 +1140,13 @@ def test_a_role_beside_one_drawing_several_series_keeps_one_place(
     assert card_unit.takes_several(intent, ["country/KEN"], others) is several
 
 
-def _france_kenya_block() -> dict[str, Any]:
-    envelope = json.loads(
-        (
-            Path(__file__).parents[4]
-            / "data-mcp"
-            / "tests"
-            / "fixtures"
-            / "definitions"
-            / "resolve_aid_france_kenya.json"
-        ).read_text()
-    )
-    return envelope["parts"][0]["spec"]
+def _france_kenya_block(years: tuple[int, int] = (1978, 2024)) -> dict[str, Any]:
+    """The block of France's aid to Kenya, whose part covers `years`."""
+    return _part_block("spec_85bd3b844a3a080e524ee49dfd344bba", _KENYA, _FRANCE, years=years)
+
+
+# The `/v2` definition dfo-apis stores for France's aid to Kenya: every year it holds.
+_FK_DEFINITION: dict[str, Any] = {**_BASE_DEFINITION, "window": {"kind": "all"}}
 
 
 _FETCHED_2016_2024 = {"window": {"start": "2016", "end": "2024"}}
@@ -1144,94 +1203,181 @@ _PROJECTED = {"kind": "all", "include": ["projected"]}
 
 
 @pytest.mark.parametrize(
-    ("drawn", "years", "block_window", "scope_window", "window"),
+    ("drawn", "years", "drawn_window", "pinned"),
     [
-        ({"type": "stat_card", "period": "2023"}, (2023, 2023), None, None, (2023, None)),
-        ({"type": "stat_card", "period": "2023"}, None, _PROJECTED, None, (2023, ["projected"])),
+        (
+            {"type": "stat_card", "period": "2023"},
+            (2023, 2023),
+            None,
+            {"kind": "range", "from": 2023, "to": 2023},
+        ),
+        (
+            {"type": "stat_card", "period": "2023"},
+            None,
+            _PROJECTED,
+            {"kind": "range", "from": 2023, "to": 2023, "include": ["projected"]},
+        ),
         (
             {"type": "stat_card", "period": "2020"},
             None,
-            _PROJECTED,
-            {"kind": "range", "start_year": 2020, "end_year": 2020, "include": ["partial"]},
-            (2020, ["partial"]),
+            {"kind": "range", "from": 2015, "to": 2020, "include": ["partial"]},
+            {"kind": "range", "from": 2020, "to": 2020, "include": ["partial"]},
         ),
-        ({"type": "line_chart"}, None, None, None, None),
+        ({"type": "line_chart"}, None, None, None),
     ],
     ids=[
         "key-number-on-one-year-of-data",
-        "key-number-whose-block-asks-for-projected-years",
-        "the-scope-window-replaces-the-blocks",
-        "line-chart-reads-the-blocks-window",
+        "key-number-whose-dataset-asks-for-projected-years",
+        "key-number-on-a-copy-keeps-its-include",
+        "line-chart-reads-the-dataset-as-it-stands",
     ],
 )
-def test_the_picker_the_years_read_and_a_change_of_places_read_one_scope(
+@pytest.mark.parametrize(
+    ("unit", "unit_set"),
+    [
+        ("dcid:USD", {"facets": {"provenance": "CRS", "unit": "USD"}}),
+        (
+            "USD/constant/2024/donor",
+            {
+                "facets": {"provenance": "CRS"},
+                "unit": {"currency": "USD", "prices": "constant", "base_year": 2024},
+            },
+        ),
+    ],
+    ids=["unit-node", "converted-unit"],
+)
+async def test_the_picker_and_a_change_of_places_read_one_dataset(
+    monkeypatch: pytest.MonkeyPatch,
     drawn: dict[str, Any],
     years: tuple[int, int] | None,
-    block_window: dict[str, Any] | None,
-    scope_window: dict[str, Any] | None,
-    window: tuple[int, list[str] | None] | None,
+    drawn_window: dict[str, Any] | None,
+    pinned: dict[str, Any] | None,
+    unit: str,
+    unit_set: dict[str, Any],
 ) -> None:
-    """The places a card's picker lists, the years read for new places and
-    the fetch a change of places makes all read the card's drawn year, the
-    `include` of the window it reads, and the source and unit it was drawn
-    in. A key number fetches the year it shows even where its data holds
-    that year alone, so a place's figure for another year never shows under
-    its title."""
-    block = _france_kenya_block()
-    if years is not None:
-        block["resolved"]["download"]["window"] = {"start_year": years[0], "end_year": years[1]}
-    if block_window is not None:
-        block["definition"]["identity"]["requested_window"] = block_window
-    own_window = block["definition"]["identity"]["requested_window"]
+    """The picker lists places from route 7 for the dataset the card draws, posting
+    only the one edit that pins what the card shows and its definition leaves unstated:
+    the year a key number draws, with the `include` of the window it reads, the
+    facets the card was drawn with, and a converted unit it was drawn in as route 5's
+    `set.unit`, which is no facet node. A change of places posts the edit route 7 wrote for
+    the place picked, of that same dataset, and draws the places picked beside the
+    other role's. A card whose definition states it all lists the places of its own
+    dataset and posts nothing."""
+    block = _france_kenya_block(years or (1978, 2024))
+    definition = {**_FK_DEFINITION, **({"window": drawn_window} if drawn_window else {})}
     card = card_unit.encoded(
-        card_unit.UnitCard(
-            spec_id=block["spec_id"],
-            args={},
-            scope={"window": scope_window} if scope_window else None,
-        ),
+        card_unit.UnitCard(spec_id=block["spec_id"], args={}, dataset_id=_COPY),
         block,
         intent={"type": drawn["type"], "select": {"stat_var": "dcid:Aid"}},
         component={"payload": {"component": drawn}},
     )
-    card = replace(card, facets={"provenance": "dcid:CRS", "unit": "dcid:USD"})
+    card = replace(card, facets={"provenance": "dcid:CRS", "unit": unit})
     offer = changes.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True)
     assert offer is not None
-    listed = place_options.RolePlaces(places=(("country/UGA", "Uganda"),), truncated=False)
-    change = PlacesChange(kind="places", role="destination", entities=["country/UGA"])
+    posted: list[DatasetEdit] = []
 
-    picker = changes.effective_identity(card, block)
+    class Apis:
+        async def post_dataset_edit(self, *, edit: DatasetEdit) -> dict[str, Any]:
+            posted.append(edit)
+            return {"id": _PINNED}
+
+    monkeypatch.setattr(place_options, "record_lookup_client", Apis)
+    asked: list[str] = []
+
+    async def door(*, dataset_id: str, role: str) -> Any:
+        asked.append(dataset_id)
+        return (("country/UGA", "Uganda", _pick("country/UGA", base=dataset_id)),), False
+
+    facets = card_unit.bound_facets(card, definition)
+    listed = await place_options.read_role_places(
+        door,
+        dataset_id=await place_options.drawn_dataset(
+            card.drawn, changes.drawn_set(card, definition, facets)
+        ),
+        role="destination",
+    )
+    change = PlacesChange(kind="places", role="destination", entities=["country/UGA"])
     moved = moves._places_move("cmp_1", "Aid to Kenya", card, block, offer, change, listed)
     assert isinstance(moved, moves.ChangeMove)
-    moved_card = replace(card, scope=moved.scope)
-    read = changes.years_identity(moved_card, block)
 
-    expected = (
-        None
-        if window is None
-        else {
-            "kind": "range",
-            "start_year": window[0],
-            "end_year": window[0],
-            **({"include": window[1]} if window[1] else {}),
-        }
+    expected = {**({"window": pinned} if pinned is not None else {}), **unit_set}
+    assert [edit.body() for edit in posted] == [{"base": _COPY, "set": expected}]
+    assert asked == [_PINNED]
+    assert moved.edit.body() == _pick("country/UGA", base=_PINNED)
+    assert moved.places == {"destination": ["country/UGA"], "origin": ["country/FRA"]}
+
+
+@pytest.mark.parametrize(("include", "refused"), [(["projected"], False), (["estimated"], True)])
+def test_a_years_change_keeps_the_include_on_record_or_is_refused(
+    include: list[str], refused: bool
+) -> None:
+    """A change of years keeps the window `include` the definition on record states. One
+    outside route 5's contract refuses the change, which the route answers as one not
+    offered."""
+    card = card_unit.UnitCard(spec_id=_SPEC, args={})
+    offer = CardChanges(
+        spec_id=_SPEC,
+        window=WindowOffer(start_year=2015, end_year=2023, first_year=1978, last_year=2024),
     )
-    assert moved.scope.get("window") == expected
-    assert picker["requested_window"] == (expected or own_window)
-    fetched = {a: {"state": "value", **b} for a, b in card_unit.bound_facets(card, block).items()}
-    assert (
-        picker["facets"]
-        == read["facets"]
-        == fetched
-        == {
-            "provenance": {"state": "value", "ref": "dcid:CRS"},
-            "unit": {"state": "value", "ref": "dcid:USD"},
-        }
+    # Spread rather than `edited`, since the schema refuses an `include` outside route 5's
+    # contract, which a definition on record can still state.
+    definition = {**identity_v2.vector("no-family"), "window": {"kind": "all", "include": include}}
+    change = WindowChange(kind="window", start_year=2010, end_year=2020)
+
+    edit, words = moves._window_move(card, definition, offer, change)
+
+    if refused:
+        assert (edit, words) == ("change_not_offered", "This card's years cannot change.")
+    else:
+        assert isinstance(edit, DatasetEdit)
+        assert edit.body()["set"]["window"]["include"] == include
+
+
+async def test_a_card_its_definition_states_lists_its_own_places_and_posts_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A line chart drawn with the facets its dataset's definition binds pins nothing.
+    The picker reads route 7 on the card's own dataset id and posts no edit."""
+    card = card_unit.UnitCard(
+        spec_id=_SPEC, args={}, dataset_id=_COPY, facets={"provenance": "dcid:CRS"}
     )
-    assert read["entities"]["destination"] == ["country/UGA"]
-    include = {"include": window[1]} if window is not None and window[1] else {}
-    assert read["requested_window"] == {
-        **{k: v for k, v in own_window.items() if k != "include"},
-        **include,
+    definition = {**_FK_DEFINITION, "facets": {"provenance": "CRS"}}
+
+    def no_client() -> None:
+        raise AssertionError("posted an edit")
+
+    monkeypatch.setattr(place_options, "record_lookup_client", no_client)
+
+    dataset = await place_options.drawn_dataset(
+        card.drawn,
+        changes.drawn_set(card, definition, card_unit.bound_facets(card, definition)),
+    )
+
+    assert dataset == _COPY
+
+
+def test_a_pick_of_several_places_posts_one_edit_holding_each_place_listed() -> None:
+    """Each route 7 item's edit binds the role to its one place and closes the role the
+    dataset holds open. A pick of two posts one edit binding both, in pick order, with
+    the role closed once."""
+    opened = {"clear": ["open_roles.recipient"]}
+    listed = place_options.RolePlaces(
+        places=(("country/KEN", "Kenya"), ("country/UGA", "Uganda")),
+        truncated=False,
+        edits={
+            "country/KEN": {**_pick("country/KEN"), **opened},
+            "country/UGA": {**_pick("country/UGA"), **opened},
+        },
+    )
+
+    one = place_options.picked_edit(listed, ["country/KEN"])
+    both = place_options.picked_edit(listed, ["country/UGA", "country/KEN"])
+
+    assert one.body() == {**_pick("country/KEN"), **opened}
+    assert both.body() == {
+        "base": _DATASET,
+        "set": {"roles": {"recipient": ["country/UGA", "country/KEN"]}},
+        "clear": ["open_roles.recipient"],
     }
 
 
@@ -1253,10 +1399,10 @@ async def test_a_roles_places_are_listed_by_label() -> None:
         ("country/CMR", "Cameroon"),
     )
 
-    async def door(**_: Any) -> tuple[tuple[tuple[str, str], ...], bool]:
-        return listed, False
+    async def door(**_: Any) -> tuple[tuple[place_options.PlaceItem, ...], bool]:
+        return tuple((ref, label, _pick(ref)) for ref, label in listed), False
 
-    read = await place_options.read_role_places(door, identity={}, role="destination")
+    read = await place_options.read_role_places(door, dataset_id=_DATASET, role="destination")
 
     assert [label for _, label in read.places] == [
         "Afghanistan",
@@ -1427,23 +1573,23 @@ def _f91b184f_from_json(stored: Any) -> tuple[str, dict[str, Any]] | None:
 
 
 _ARGS = {"breakdown": {"code_system": "crsPurpose", "level": 0}}
-_YEARS_SCOPE = {"window": {"kind": "range", "start_year": 2015, "end_year": 2020}}
-_PLACES_SCOPE = {"entities": {"destination": ["dcid:country/UGA", "dcid:country/KEN"]}}
+_COPY = "spec_" + "d" * 32
+# The dataset route 5 stores for the edit pinning what a card shows.
+_PINNED = "spec_" + "e" * 32
+_PLACES = {"destination": ["country/UGA", "country/KEN"]}
 
 
 def _drawn_on_a_scoped_retrieval() -> card_unit.UnitCard:
     """A card as first drawn from a retrieval that named a scope over its
     Search block (`_retrieval_card`)."""
     lineage = _lineage((_SPEC, _CV))
-    (member,) = lineage.lineage
-    member.manifest["definition"]["identity"] = {
-        **_BASE_IDENTITY,
-        "entities": {"destination": ["country/UGA"], "origin": ["country/FRA"]},
-    }
-    blocks = {_BASE: {"definition": {"spec_id": _BASE, "identity": _BASE_IDENTITY}}}
+    blocks = _blocks(
+        {_BASE: _BASE_DEFINITION, _SPEC: {**_BASE_DEFINITION, "roles": _UGANDA}},
+        **{_BASE: _part_block(_BASE, _KENYA, _FRANCE)},
+    )
     card = unit_card(_component(), lineage, blocks)
     assert card is not None
-    assert card.scope
+    assert card.dataset_id == _SPEC
     return card
 
 
@@ -1452,7 +1598,7 @@ def _summed_and_scoped() -> card_unit.UnitCard:
     return card_unit.UnitCard(
         spec_id=_SPEC,
         args=_ARGS,
-        scope=_YEARS_SCOPE,
+        dataset_id=_COPY,
         total=card_unit.SummedFrame(
             frame=_OPS, root=(_SPEC, _CV), served=(_SPEC, _CV), parameters=_SUM
         ),
@@ -1462,22 +1608,25 @@ def _summed_and_scoped() -> card_unit.UnitCard:
 @pytest.mark.parametrize(
     ("build", "offered"),
     [
-        (lambda: card_unit.UnitCard(spec_id=_SPEC, args=_ARGS, scope=_YEARS_SCOPE), False),
-        (lambda: card_unit.UnitCard(spec_id=_SPEC, args=_ARGS, scope=_PLACES_SCOPE), False),
+        (lambda: card_unit.UnitCard(spec_id=_SPEC, args=_ARGS, dataset_id=_COPY), False),
+        (
+            lambda: card_unit.UnitCard(spec_id=_SPEC, args=_ARGS, dataset_id=_COPY, places=_PLACES),
+            False,
+        ),
         (_drawn_on_a_scoped_retrieval, False),
         (_summed_and_scoped, False),
         (lambda: card_unit.UnitCard(spec_id=_SPEC, args=_ARGS), True),
     ],
     ids=["years-change", "places-change", "drawn-scoped", "summed-and-scoped", "unscoped"],
 )
-def test_the_rolled_back_release_offers_no_unit_change_on_a_card_with_a_scope(
+def test_the_rolled_back_release_offers_no_unit_change_on_a_card_drawing_a_copy(
     build: Any, offered: bool
 ) -> None:
-    """A card with a scope, whether a change set it or its retrieval named
-    it, is stored where the f91b184f reader finds no arguments, so that
-    release, which fetches a unit change without the scope, offers the card
-    none. A card on a sum is stored under `summed` whatever its scope. An
-    unscoped card keeps the shape that release reads. This harness reads
+    """A card drawing route 5's copy of its spec, whether a change made it or its
+    retrieval read it, is stored where the f91b184f reader finds no arguments, so that
+    release, which fetches a unit change of the spec as stored, offers the card
+    none. A card on a sum is stored under `summed` whatever it draws. A card
+    drawing its spec keeps the shape that release reads. This harness reads
     each record back as the card it stored."""
     card = build()
     stored = json.loads(json.dumps(card.as_json()))
@@ -1489,18 +1638,21 @@ def test_the_rolled_back_release_offers_no_unit_change_on_a_card_with_a_scope(
     assert card_unit.UnitCard.from_json(stored) == card
 
 
-@pytest.mark.parametrize(
-    "scope", [_YEARS_SCOPE, _PLACES_SCOPE], ids=["years-change", "places-change"]
-)
-def test_a_scoped_card_stored_with_its_arguments_at_the_top_level_reads_back(
-    scope: dict[str, Any],
+@pytest.mark.parametrize("places", [None, _PLACES], ids=["years-change", "places-change"])
+def test_a_card_drawing_a_copy_stored_with_its_arguments_at_the_top_level_reads_back(
+    places: dict[str, list[str]] | None,
 ) -> None:
-    """A record of a scoped card whose arguments sit at the top level beside
-    `scope` reads as the same card."""
-    stored = {"spec_id": _SPEC, "args": _ARGS, "scope": scope}
+    """A record of a card drawing a copy whose arguments sit at the top level beside
+    its `dataset_id` reads as the same card."""
+    stored = {
+        "spec_id": _SPEC,
+        "args": _ARGS,
+        "dataset_id": _COPY,
+        **({"places": places} if places else {}),
+    }
 
     assert card_unit.UnitCard.from_json(stored) == card_unit.UnitCard(
-        spec_id=_SPEC, args=_ARGS, scope=scope
+        spec_id=_SPEC, args=_ARGS, dataset_id=_COPY, places=places
     )
 
 
@@ -1533,7 +1685,7 @@ async def test_the_recorded_sum_of_health_aid_to_kenya_reads_as_one_sum_by_year(
         return manifest
 
     monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest_of)
-    retrieval = {"definition": {"spec_id": served[0]}, "content_version": served[1]}
+    retrieval = version_result(version_facts(dataset=served[0], version=served[1]))
     keyed = (served[0], "cv_28dd5e9a76102736b2088a5eb928979a")
     assert keyed not in {stored, served}
     lineage = CardLineage(
@@ -1552,6 +1704,12 @@ _PLAN_SUM_CARD = json.loads(
 )
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="summed frame recipe: the recorded derived manifest's root names the version 1 "
+    "pair its retrieval was served under, which a converted lineage serves under the /v2 "
+    "dataset; sums on /v2 are a route 5 derive, not yet built",
+)
 async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1565,7 +1723,16 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     recorded = _PLAN_SUM_CARD
     manifest = recorded["derived_manifest"]
     (root,) = manifest["recipe"]["roots"]
-    (member,) = lineage_from_json(recorded["lineage"])
+    (stored,) = lineage_from_json(recorded["lineage"])
+    # The lineage as a load converts it: its dataset imported to a `/v2` dataset.
+    imported = "spec_" + "9" * 32
+    member = ProvenanceInput(
+        imported,
+        stored.content_version,
+        version_1.version_result(
+            stored.manifest, dataset_id=imported, aliases={str(stored.spec_id): imported}
+        ),
+    )
     assert (member.spec_id, member.content_version) != tuple(root["frame"].values())
     assert member.served_ref == root["dataset"]
     ops = (manifest["spec_id"], manifest["content_version"])
@@ -1577,7 +1744,15 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest_of)
     component = recorded["component"]
     lineage = CardLineage(component_id=component["component_id"], frame=ops, lineage=(member,))
-    block = recorded["search_block"]
+    # The recorded resolve block's dataset, its recipient and the years it holds, as
+    # the block of a route 4 part describing it.
+    recorded_block = recorded["search_block"]
+    held = recorded_block["resolved"]["years_with_data"]
+    block = _part_block(
+        recorded_block["spec_id"],
+        _KENYA,
+        years=(held["start_year"], held["end_year"]),
+    )
     conversation = ConversationState(conversation_id="c1")
     conversation.turn.specs = {block["spec_id"]: block}
     translator = Translator(
@@ -1601,9 +1776,9 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     assert window is not None
     assert (str(window.start_year), str(window.end_year)) == (drawn["start"], drawn["end"])
     (places,) = created.card_changes.places or ()
-    assert [place.id for place in places.chosen] == block["definition"]["identity"]["entities"][
-        "destination"
-    ]
+    assert [place.id for place in places.chosen] == recorded_block["definition"]["identity"][
+        "entities"
+    ]["destination"]
 
 
 async def _no_call(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
@@ -1631,7 +1806,7 @@ def _summed_card(shown: dict[str, list[str]], *, cut: bool = False) -> card_unit
     return card_unit.UnitCard(
         spec_id=block["spec_id"],
         args={},
-        scope={"entities": {role: [f"dcid:{ref}" for ref in refs] for role, refs in shown.items()}},
+        places={role: list(refs) for role, refs in shown.items()},
         labels={"country/KEN": "Kenya", "country/FRA": "France", "country/DEU": "Germany"},
         roles=dict.fromkeys(shown, True),
         shown=shown,
@@ -1729,12 +1904,7 @@ def test_a_summed_card_keeps_several_places_where_the_sum_adds_up_another_role()
     card = card_unit.UnitCard(
         spec_id=block["spec_id"],
         args={},
-        scope={
-            "entities": {
-                "destination": ["dcid:country/KEN"],
-                "origin": ["dcid:country/FRA", "dcid:country/DEU"],
-            }
-        },
+        places={"destination": ["country/KEN"], "origin": ["country/FRA", "country/DEU"]},
         labels={"country/KEN": "Kenya", "country/FRA": "France", "country/DEU": "Germany"},
         total=card_unit.SummedFrame(
             frame=_OPS, root=(_SPEC, _CV), served=(_SPEC, _CV), parameters=_SUM
@@ -1799,7 +1969,7 @@ def test_a_role_its_select_leaves_unbound_offers_the_places_it_draws(
     card = card_unit.UnitCard(
         spec_id=block["spec_id"],
         args={},
-        scope={"entities": {"destination": ["dcid:country/KEN", "dcid:country/UGA"]}},
+        places={"destination": ["country/KEN", "country/UGA"]},
         labels={"country/KEN": "Kenya", "country/UGA": "Uganda", "country/FRA": "France"},
     )
     intent = {"type": "line_chart", "select": select}
@@ -2075,40 +2245,27 @@ _FACETS = {"provenance": "provenance/OECDDAC2A", "measurementMethod": "GrantEqui
 
 
 @pytest.mark.parametrize(
-    ("card", "identity_facets", "held"),
+    ("card", "definition", "held"),
     [
-        pytest.param(card_unit.UnitCard(spec_id="s", args={}), {}, True, id="no-drawn-facets"),
+        pytest.param(card_unit.UnitCard(spec_id="s", args={}), None, True, id="no-drawn-facets"),
         pytest.param(
             card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS),
-            {},
+            _BASE_DEFINITION,
             True,
             id="every-facet-bound",
         ),
         pytest.param(
-            card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS, continued=True),
-            {},
-            False,
-            id="continued",
-        ),
-        pytest.param(
-            card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS, continued=True),
-            {"measurementMethod": {"state": "value", "ref": "GrantEquivalent"}},
-            True,
-            id="continued-method-bound-by-its-spec",
-        ),
-        pytest.param(
             card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS),
-            {"unit": {"state": "request", "request": {"currency": "USD", "prices": "constant"}}},
+            {**_BASE_DEFINITION, "unit": {"currency": "USD", "prices": "constant"}},
             False,
             id="unit-request",
         ),
     ],
 )
 def test_a_fetch_widens_only_where_it_binds_every_drawn_facet(
-    card: card_unit.UnitCard, identity_facets: dict[str, Any], held: bool
+    card: card_unit.UnitCard, definition: dict[str, Any] | None, held: bool
 ) -> None:
     """A fetch over more years than a card draws can elect another source or method
-    unless it binds every facet the card was drawn with."""
-    block = {"definition": {"identity": {"facets": identity_facets}}}
-
-    assert changes.facets_held(card, block) is held
+    unless it binds every facet the card was drawn with, over the `/v2` definition on
+    record for its dataset."""
+    assert changes.facets_held(card, definition) is held

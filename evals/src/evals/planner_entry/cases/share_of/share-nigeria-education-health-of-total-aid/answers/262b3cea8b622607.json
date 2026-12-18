@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to Nigeria from 48 providers for education, 1981 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+      "spec_id": "spec_a1a25561e7c1a769e575206f4bc2a0ff",
+      "status": "definite"
+    },
+    "text": "spec_a1a25561e7c1a769e575206f4bc2a0ff: Gross ODA disbursements to Nigeria from 48 providers for education, 1981 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS)."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_8eb98eb09f2322061206ee93dc76680a\"}"
+}

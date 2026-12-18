@@ -9,7 +9,8 @@ So no module but the view names `requested_window` at all, and none uses `window
 `entities`, `slots`, `facets`, `open_roles` or `shape` as a member key of an expression
 that reads as an identity, one whose text names `identity`, a dict literal stating
 `identity_version`, or a comprehension over such an expression, unless the expression is
-the view, or in a local edit that writes version 1 members (`_V1_EDITS`).
+the view, or in a local edit that writes version 1 members (`_V1_EDITS`). A frozen
+reader (`_FROZEN`) may name any member.
 
 `requested_window` is the one member name banned outright. The others are also members
 of resolved blocks, scopes and Search requests (`open_roles` is a search part's member).
@@ -39,6 +40,17 @@ _V1_EDITS = {
     "services/harness/src/harness/cards/units/card.py": {"_scope_over", "open_roles_left_open"},
     "services/harness/src/harness/cards/units/changes.py": {"effective_identity"},
     "services/harness/src/harness/cards/units/series.py": {"series_identity"},
+}
+
+# The frozen readers, by file: each computes keys stored decisions hold and must read
+# the members as they were read when those keys were written, so a change to the view
+# cannot move them. They may name any member, `requested_window` included.
+_FROZEN = {
+    "services/harness/src/harness/db/price_key_rewrite.py": {
+        "_old_priceless",
+        "_old_requested_unit",
+        "_old_source_unit",
+    },
 }
 
 
@@ -122,17 +134,23 @@ def _member_key_sites(tree: ast.Module, parents: dict[int, ast.AST]) -> list[ast
     return found
 
 
-def _sites(source: str, *, edits: frozenset[str] = frozenset()) -> list[int]:
+def _sites(
+    source: str, *, edits: frozenset[str] = frozenset(), frozen: frozenset[str] = frozenset()
+) -> list[int]:
     """The lines of `source` naming an identity's member outside the view, but in a
-    function of `edits`."""
+    function of `edits`, or anywhere in a function of `frozen`."""
     tree = ast.parse(source)
     skipped = _docstrings(tree)
     parents = _parents(tree)
-    v1 = [node.lineno for node in ast.walk(tree) if _is(node, _V1) and id(node) not in skipped]
+    v1 = [
+        node.lineno
+        for node in ast.walk(tree)
+        if _is(node, _V1) and id(node) not in skipped and _function_of(node, parents) not in frozen
+    ]
     keyed = [
         getattr(node, "lineno", 0)
         for node in _member_key_sites(tree, parents)
-        if _function_of(node, parents) not in edits
+        if _function_of(node, parents) not in edits | frozen
     ]
     return sorted(set(v1 + keyed))
 
@@ -191,6 +209,13 @@ def test_the_guard_passes_a_version_1_edit_by_name() -> None:
     assert _sites(source) == [2]
 
 
+def test_the_guard_passes_a_frozen_reader_by_name() -> None:
+    source = 'def old(identity):\n    return identity.get("requested_window")\n'
+
+    assert _sites(source, frozen=frozenset({"old"})) == []
+    assert _sites(source, edits=frozenset({"old"})) == [2]
+
+
 def test_no_source_file_names_an_identity_member() -> None:
     files = sorted([*_ROOT.glob("services/*/src/**/*.py"), *_ROOT.glob("packages/*/src/**/*.py")])
     assert len(files) > 100
@@ -202,6 +227,7 @@ def test_no_source_file_names_an_identity_member() -> None:
         for line in _sites(
             path.read_text(encoding="utf-8"),
             edits=frozenset(_V1_EDITS.get(str(path.relative_to(_ROOT)), ())),
+            frozen=frozenset(_FROZEN.get(str(path.relative_to(_ROOT)), ())),
         )
     }
 

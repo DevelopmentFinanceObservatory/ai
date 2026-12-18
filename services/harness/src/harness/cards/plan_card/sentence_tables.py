@@ -13,6 +13,7 @@ from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.referral import ReferralKind
+from harness.pipeline.window_copy import INVALID_ROLE_REF
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS
@@ -230,6 +231,7 @@ _NOT_DRAFTED_CODES = frozenset(
         ProblemCode.PERIOD_REDUCTION_UNSTATED,
         ProblemCode.BASIS_UNKNOWN,
         ProblemCode.SCOPE_UNREAD,
+        ProblemCode.WINDOW_UNMINTED,
         ProblemCode.MEASURE_FIXED_BY_PIN,
     }
 )
@@ -330,6 +332,10 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.SHARE_OF_ITSELF: (
         "A share{at} would divide a figure by itself, so nothing was recorded."
     ),
+    ProblemCode.PARTY_TOTALS_KEPT: (
+        "A rank, total, share or ratio{at} would count the data's group totals as parties, "
+        "so nothing was recorded."
+    ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "The data the plan reads{at} cannot count the providers' spending the question asks "
         "for, so nothing was recorded."
@@ -367,10 +373,6 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.PERIOD_PROJECTED_UNASKED: (
         "The plan reads projected years the user did not ask about, so nothing was recorded. "
         "End its years at the newest actual year unless the user asks about projections."
-    ),
-    ProblemCode.WINDOW_EDIT_NEEDS_SERVER: (
-        "The plan reads other years of a dataset than its search found, which Search must "
-        "issue, so nothing was recorded."
     ),
     **dict.fromkeys(_NOT_DRAFTED_CODES, _NOT_DRAFTED),
 }
@@ -416,6 +418,9 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
         "{lead}the figures the plan combines count different providers' spending"
     ),
     ProblemCode.SHARE_OF_ITSELF: "{lead}a share would divide a figure by itself",
+    ProblemCode.PARTY_TOTALS_KEPT: (
+        "{lead}a rank, total, share or ratio would count the data's group totals as parties"
+    ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "{lead}the data the plan reads cannot count the providers' spending the question asks for"
     ),
@@ -443,9 +448,6 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     ),
     ProblemCode.PERIOD_PROJECTED_UNASKED: (
         "the plan reads projected years the request does not ask about"
-    ),
-    ProblemCode.WINDOW_EDIT_NEEDS_SERVER: (
-        "the plan reads other years of a dataset than its search found, which Search must issue"
     ),
     **dict.fromkeys(
         _NOT_DRAFTED_CODES,
@@ -791,7 +793,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             ProblemCode.ASK_NOT_UNDERSTOOD,
         }
     ),
-    FailureClass.NOT_FOUND: frozenset({"entity_not_found", "entity_missing"}),
+    FailureClass.NOT_FOUND: frozenset({"entity_not_found", "entity_missing", INVALID_ROLE_REF}),
     FailureClass.AMBIGUOUS: frozenset(
         {"entity_ambiguous", "entity_role_ambiguous", "breakdown_label_ambiguous"}
     ),
@@ -866,6 +868,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "join_output_collision",
             "grain_ambiguous",
             "spec_not_exportable",
+            "derived_dataset_unavailable",
             "step_result_unusable",
             "shape_mismatch",
             "column_unbound",
@@ -879,6 +882,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             ProblemCode.STATED_PROVIDER_DROPPED,
             ProblemCode.STATED_SCOPE_UNATTRIBUTED,
             ProblemCode.SHARE_OF_ITSELF,
+            ProblemCode.PARTY_TOTALS_KEPT,
         }
     ),
     FailureClass.SOURCE_GONE: frozenset(
@@ -939,6 +943,8 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "write_refused",
             "allowance_exhausted",
             "share_not_replaceable",
+            "share_not_convertible",
+            "version_required",
             "write_token_invalid",
             "write_token_required",
             "render_target_mismatch",
@@ -994,7 +1000,6 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.UNAVAILABLE: frozenset(
         {
             "capability_unavailable",
-            ProblemCode.WINDOW_EDIT_NEEDS_SERVER,
             "skill_not_found",
             "skill_resource_not_found",
             "refresh_not_permitted",
@@ -1079,6 +1084,9 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "A place or organisation you named could be more than one in the data",
         "so say which one you mean",
     ),
+    # Route 5 refuses an edit naming a place that is no graph node, or a node its role
+    # cannot take: a name written for a node id, or a place of the wrong kind.
+    INVALID_ROLE_REF: FailureText("A place this step named could not be matched in the data"),
     "facet_not_available": FailureText(
         "The data is not broken down the way that was asked",
         "so ask for a breakdown it holds",

@@ -1113,77 +1113,10 @@
           "message": "Which providers give the most?",
           "seed_spec": [
             {
-              "spec": {
-                "spec_id": "spec_8f45830fb86f9deddcec7b59f848dd9c",
-                "definition": {
-                  "schema_version": 1,
-                  "spec_id": "spec_8f45830fb86f9deddcec7b59f848dd9c",
-                  "identity": {
-                    "identity_version": "spec1",
-                    "shape": {
-                      "kind": "statvar_schema",
-                      "population_type": "FinancialFlow",
-                      "measured_property": "amount",
-                      "stat_type": "measuredValue",
-                      "measurement_qualifier": "Nominal"
-                    },
-                    "slots": [
-                      {
-                        "property": "crsCooperationModality",
-                        "binding": {
-                          "state": "unbound"
-                        }
-                      },
-                      {
-                        "property": "crsPurpose",
-                        "binding": {
-                          "state": "value",
-                          "ref": "CRSPurposeCode110"
-                        }
-                      },
-                      {
-                        "property": "crsTypeOfFinance",
-                        "binding": {
-                          "state": "unbound"
-                        }
-                      },
-                      {
-                        "property": "crsTypeOfFlow",
-                        "binding": {
-                          "state": "value",
-                          "ref": "CRSTypeOfFlow10"
-                        }
-                      },
-                      {
-                        "property": "financialFlowType",
-                        "binding": {
-                          "state": "value",
-                          "ref": "Disbursement"
-                        }
-                      },
-                      {
-                        "property": "nettingBasis",
-                        "binding": {
-                          "state": "value",
-                          "ref": "Net"
-                        }
-                      }
-                    ],
-                    "entities": {
-                      "destination": [
-                        "country/KEN"
-                      ]
-                    },
-                    "requested_window": {
-                      "kind": "all"
-                    }
-                  }
-                },
-                "resolved": {
-                  "rendered_sentence": "Net ODA disbursements to Kenya from 55 providers for education, 1990 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS)."
-                }
+              "dataset": {
+                "id": "spec_8f45830fb86f9deddcec7b59f848dd9c"
               },
-              "operations": []
+              "steps": []
             }
           ],
           "plan_decision": "approve",
@@ -1212,77 +1145,10 @@
           "message": "What is the total across all providers?",
           "seed_spec": [
             {
-              "spec": {
-                "spec_id": "spec_8f45830fb86f9deddcec7b59f848dd9c",
-                "definition": {
-                  "schema_version": 1,
-                  "spec_id": "spec_8f45830fb86f9deddcec7b59f848dd9c",
-                  "identity": {
-                    "identity_version": "spec1",
-                    "shape": {
-                      "kind": "statvar_schema",
-                      "population_type": "FinancialFlow",
-                      "measured_property": "amount",
-                      "stat_type": "measuredValue",
-                      "measurement_qualifier": "Nominal"
-                    },
-                    "slots": [
-                      {
-                        "property": "crsCooperationModality",
-                        "binding": {
-                          "state": "unbound"
-                        }
-                      },
-                      {
-                        "property": "crsPurpose",
-                        "binding": {
-                          "state": "value",
-                          "ref": "CRSPurposeCode110"
-                        }
-                      },
-                      {
-                        "property": "crsTypeOfFinance",
-                        "binding": {
-                          "state": "unbound"
-                        }
-                      },
-                      {
-                        "property": "crsTypeOfFlow",
-                        "binding": {
-                          "state": "value",
-                          "ref": "CRSTypeOfFlow10"
-                        }
-                      },
-                      {
-                        "property": "financialFlowType",
-                        "binding": {
-                          "state": "value",
-                          "ref": "Disbursement"
-                        }
-                      },
-                      {
-                        "property": "nettingBasis",
-                        "binding": {
-                          "state": "value",
-                          "ref": "Net"
-                        }
-                      }
-                    ],
-                    "entities": {
-                      "destination": [
-                        "country/KEN"
-                      ]
-                    },
-                    "requested_window": {
-                      "kind": "all"
-                    }
-                  }
-                },
-                "resolved": {
-                  "rendered_sentence": "Net ODA disbursements to Kenya from 55 providers for education, 1990 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS)."
-                }
+              "dataset": {
+                "id": "spec_8f45830fb86f9deddcec7b59f848dd9c"
               },
-              "operations": []
+              "steps": []
             }
           ],
           "plan_decision": "approve",

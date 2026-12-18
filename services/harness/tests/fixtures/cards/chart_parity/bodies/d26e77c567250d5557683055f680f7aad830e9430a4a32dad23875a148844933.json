@@ -1,0 +1,102 @@
+{
+  "coverage": [
+    "2021/2024",
+    "2021/2024"
+  ],
+  "dimensions": [
+    {
+      "name": "stat_var",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+      ]
+    },
+    {
+      "name": "financingProvider",
+      "plural": true,
+      "total_count": 94,
+      "truncated": true,
+      "values": [
+        "AfricanDevelopmentBank",
+        "AfricanDevelopmentBankGroup",
+        "AfricanDevelopmentFund",
+        "BloombergPhilanthropies",
+        "CentralEmergencyResponseFund",
+        "ConradNHiltonFoundation",
+        "DACCountriesTotal",
+        "DACEUMembers",
+        "DACEUMembersAndEUInstitutions",
+        "DACMultilaterals",
+        "DACNonDACCountries",
+        "DACOfficialDonors",
+        "DACOtherMultilateralOrganisations",
+        "DACPrivateDonors",
+        "DACRegionalDevelopmentBanks",
+        "DACUnitedNations",
+        "DACWorldBank",
+        "DavidAndLucilePackardFoundation",
+        "EuropeanUnionInstitutions",
+        "FondationBotnar",
+        "FoodAndAgricultureOrganization",
+        "FordFoundation",
+        "GatesFoundation",
+        "Gavi",
+        "GermanPostcodeLottery",
+        "GlobalEnvironmentFacility",
+        "GlobalFund",
+        "GoodVenturesFoundation",
+        "GroupOfSeven",
+        "IKEAFoundation",
+        "IMFConcessionalTrustFunds",
+        "InternationalAtomicEnergyAgency",
+        "InternationalCentreForGeneticEngineeringAndBiotechnology",
+        "InternationalDevelopmentAssociation",
+        "InternationalFundForAgriculturalDevelopment",
+        "InternationalLabourOrganization",
+        "InternationalMonetaryFund",
+        "InternationalTradeCentre",
+        "JointSDGFund",
+        "LEGOFoundation",
+        "LaCaixaFoundation",
+        "NordicDevelopmentFund",
+        "OPECFundForInternationalDevelopment",
+        "PostcodeLotteryGroup",
+        "PrivateInfrastructureDevelopmentGroup",
+        "UBSOptimusFoundation",
+        "UnitedNationsChildrensFund",
+        "UnitedNationsDevelopmentCoordinationOffice",
+        "UnitedNationsDevelopmentProgramme",
+        "UnitedNationsHighCommissionerForRefugees"
+      ]
+    },
+    {
+      "name": "unit",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "RelativeChange"
+      ]
+    },
+    {
+      "name": "measurementMethod",
+      "plural": false,
+      "total_count": 0,
+      "truncated": false,
+      "values": []
+    },
+    {
+      "name": "provenance",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "provenance/ONEDAC2aBilateral"
+      ]
+    }
+  ],
+  "period_grain": "year",
+  "series_count": 94
+}

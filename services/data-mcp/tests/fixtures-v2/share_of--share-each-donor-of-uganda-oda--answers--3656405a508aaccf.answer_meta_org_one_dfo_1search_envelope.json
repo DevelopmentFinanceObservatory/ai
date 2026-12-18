@@ -1,0 +1,397 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-dac2a"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_8b9ba448e4691659ad95075bba9653ec",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_8b9ba448e4691659ad95075bba9653ec",
+            "set": {
+              "unit": {
+                "currency": "UGX",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Ugandan shillings",
+          "params": {
+            "unit": {
+              "currency": "UGX",
+              "noun": "Ugandan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_8b9ba448e4691659ad95075bba9653ec",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "UGX",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Ugandan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "UGX",
+              "noun": "Ugandan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "measure_basis",
+          "id": "measure_basis:net",
+          "label": "net disbursements, current USD",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_8b9ba448e4691659ad95075bba9653ec",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
+          "label": "gross disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
+          "label": "grant equivalents, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
+          "reason": "basis_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "measure_basis",
+          "id": "measure_basis:commitments",
+          "label": "commitments, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
+          "reason": "basis_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "reason": "role_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2b",
+          "node": "provenance/OECDDAC2B",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "about": "disbursements",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "caveats": [
+            "overlapping_reporters"
+          ],
+          "label": "IATI",
+          "node": "dataset/InternationalAidTransparencyInitiative",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2015,
+        "kind": "exact",
+        "places": 1,
+        "rows": 9,
+        "rows_exact": false,
+        "series": 1,
+        "to": 2023
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_8b9ba448e4691659ad95075bba9653ec",
+        "id": "spec_8b9ba448e4691659ad95075bba9653ec"
+      },
+      "departures": [
+        {
+          "about": "origin:",
+          "asked": "official donors (DAC)",
+          "code": "whole_total_read",
+          "detail": "You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC).",
+          "edit": {
+            "base": "spec_8b9ba448e4691659ad95075bba9653ec",
+            "clear": [
+              "roles.provider"
+            ]
+          }
+        }
+      ],
+      "guides": [
+        "oda-dac2a"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Uganda",
+          "node": "country/UGA",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "official donors (DAC)",
+          "node": "DACOfficialDonors",
+          "role": "asked",
+          "total_of": "DACOfficialDonors"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2023",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        }
+      ],
+      "question": "ODA",
+      "sentence": "Net disbursements (bilateral flows) to Uganda from official donors (DAC) for official development assistance, 2015 to 2023. Current US dollars · OECD DAC2a. You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC).",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Net disbursements (bilateral flows)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/UGA",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Uganda"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "DACOfficialDonors",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official donors (DAC)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "node": "DAC2aAidType206",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2023"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/ONEDAC2aBilateral",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC)."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "sums_components",
+          "severity": "info"
+        }
+      ]
+    }
+  ],
+  "question": "ODA",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Net disbursements (bilateral flows) to Uganda from official donors (DAC) for official development assistance, 2015 to 2023. Current US dollars · OECD DAC2a. You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC).",
+  "status": "definite"
+}

@@ -8,9 +8,7 @@ manifest, a tool result or this resource's response. This module holds no key
 and signs nothing. It resolves the link against the public origin,
 `UpstreamClient.public_url` (the website, which proxies apis' paths, when
 `DFO_SITE_ORIGIN` is set), and returns the absolute URL beside the artifact's
-metadata. This service's own fetches take the root-relative link
-(`artifact_link`, `artifact_link_by_rendering`) and GET it on the apis
-origin through `UpstreamClient.stream_link`.
+metadata.
 `get_data/tool.py` strips the link from the manifest it returns; each
 artifact's `resource_uri` (`manifest.py`) points here, so a caller pulls a link
 only when it needs one.
@@ -41,7 +39,6 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping
 from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
@@ -288,41 +285,6 @@ async def read_artifact(
     return _link_document(
         subject_id=subject_id, content_version=content_version, link=link, entry=entry
     )
-
-
-async def artifact_link(subject_id: str, content_version: str, artifact_digest: str) -> str:
-    """The root-relative stable link `read_artifact` reads, for this service's own
-    fetch through `UpstreamClient.stream_link`.
-
-    Raises:
-        fastmcp.exceptions.ResourceError: On every failure `read_artifact` raises for.
-    """
-    link, _ = await _resolve_artifact(subject_id, content_version, artifact_digest)
-    return link
-
-
-async def artifact_link_by_rendering(
-    subject_id: str, content_version: str, rendering: Mapping[str, object]
-) -> tuple[str, str] | None:
-    """The digest and root-relative stable link of the first artifact the snapshot
-    lists under `rendering`, or `None` when it lists none.
-
-    `data_mcp.frames.register` reads a version's canonical frame this way: dfo-apis
-    links it on the version record, so the snapshot lists it and a mint's own
-    response does not. The digest comes from the snapshot, so the caller checks the
-    bytes against it.
-
-    Raises:
-        fastmcp.exceptions.ResourceError: On every failure `read_artifact` raises
-            for, except a missing artifact, which returns `None`.
-    """
-    _validate_pair(subject_id=subject_id, content_version=content_version)
-    payload, manifest = await _read_snapshot(subject_id, content_version)
-    # `strip_manifest` validated `payload["artifacts"]` entry for entry, in order.
-    for raw_entry, entry in zip(payload["artifacts"], manifest.artifacts, strict=True):
-        if entry.rendering == dict(rendering):
-            return entry.artifact_digest, _root_relative_link(raw_entry.get("url"))
-    return None
 
 
 async def _resolve_artifact(

@@ -5,23 +5,27 @@ once. The second is the one that matters for real use: the studio CLI mints
 a fresh conversation id per run, so ordinary repeated use grows the number
 of buckets, not the size of any one of them. Also `alias`, which writes a
 derived frame's lineage from the retrievals under it, and `merged_manifest`,
-which folds a lineage into one manifest-shaped dict.
+which folds the version results of a lineage into the one dict the wire shapes read.
 """
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-from typing import Any
+from collections.abc import Callable
+from datetime import date
 
 import pytest
 from harness.cards.frames.provenance import (
     _MAX_CONVERSATIONS,
     _MAX_MANIFESTS_PER_CONVERSATION,
+    Lineage,
     ProvenanceInput,
     ProvenanceStore,
+    lineage_retrieval_date,
     merged_manifest,
 )
+from harness.pipeline.surface.retrieved import RetrievedError
+
+from ...support.pipeline.version_results import BUILT_AT, version_facts, version_result
 
 
 def _manifest(tag: str) -> dict[str, object]:
@@ -48,28 +52,13 @@ def test_stat_var_count_is_what_alias_recorded_and_none_for_a_retrieval() -> Non
     )
 
 
-_FRANCE_EDUCATION_GRANTS: dict[str, Any] = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "cards" / "mint_trace_france_education_grants.json"
-    ).read_text()
-)
-
-
-def _traced(refs: dict[str, int | None], *, summed: int | None = None) -> dict[str, object]:
-    """A `get_data` result whose trace lists `refs`, each with its row count
-    (`None` leaves `observation_count` out), summing `summed` StatVars."""
-    entries = [
-        {"ref": ref} if rows is None else {"ref": ref, "observation_count": rows}
-        for ref, rows in refs.items()
-    ]
-    return {"trace": {"resolved_stat_vars": entries}, "summed_stat_var_count": summed}
-
-
 def _carried_count(
     store: ProvenanceStore,
     carried: list[str],
     declared: int | None,
+    *,
     sources: list[str] | None = None,
+    summed_reads: dict[str, int] | None = None,
 ) -> int | None:
     store.alias(
         conversation="c1",
@@ -78,98 +67,44 @@ def _carried_count(
         sources=[(spec_id, "v1") for spec_id in sources or carried],
         stat_var_count=declared,
         carried=[(spec_id, "v1") for spec_id in carried],
+        summed_reads={(spec_id, "v1"): count for spec_id, count in (summed_reads or {}).items()},
     )
     return store.stat_var_count(conversation="c1", spec_id="ops_x", content_version="ocv_x")
 
 
-def test_the_recorded_trace_lists_with_rows_exactly_the_stat_vars_dfo_apis_summed() -> None:
-    """France's education grants, summed on dev apis: the trace lists 183
-    members, the 68 with rows are the 68 the `stat_vars_summed` warning names,
-    and a frame carrying the sum counts them."""
-    entries = _FRANCE_EDUCATION_GRANTS["trace"]["resolved_stat_vars"]
-    (warning,) = _FRANCE_EDUCATION_GRANTS["warnings"]
-    with_rows = [entry for entry in entries if entry["observation_count"] > 0]
-    assert (len(entries), len(with_rows)) == (183, 68)
-    assert "68 StatVars were summed" in warning["message"]
-
+def test_a_retrieval_an_analysis_call_added_up_counts_the_stat_vars_it_added() -> None:
+    """An aggregate added up 74 StatVars of the retrieval into one: the frame's one
+    ref counts as 74. Two such retrievals cannot be shown disjoint, so the larger
+    stands, and a declared count above both keeps its own."""
     store = ProvenanceStore()
-    _put(
-        store, "spec_sum", {"trace": _FRANCE_EDUCATION_GRANTS["trace"], "summed_stat_var_count": 68}
+    _put(store, "spec_sum", _manifest("sum"))
+    _put(store, "spec_two", _manifest("two"))
+
+    assert _carried_count(store, ["spec_sum"], 1, summed_reads={"spec_sum": 74}) == 74
+    assert _carried_count(store, ["spec_sum"], None, summed_reads={"spec_sum": 74}) is None
+    assert (
+        _carried_count(
+            store, ["spec_sum", "spec_two"], 2, summed_reads={"spec_sum": 74, "spec_two": 3}
+        )
+        == 74
     )
-
-    assert _carried_count(store, ["spec_sum"], 1) == 68
-
-
-def test_a_single_summed_family_counts_the_stat_vars_it_sums() -> None:
-    store = ProvenanceStore()
-    _put(store, "spec_abc", _traced({"A": 4, "B": 2, "C": 1, "Z": 0}, summed=3))
-
-    assert _carried_count(store, ["spec_abc"], 1) == 3
-    assert _carried_count(store, ["spec_abc"], None) is None
-
-
-def test_two_summed_families_sharing_members_count_each_stat_var_once() -> None:
-    """A join of the families {A, B, C} and {B, C}: three StatVars, not five."""
-    store = ProvenanceStore()
-    _put(store, "spec_abc", _traced({"A": 4, "B": 2, "C": 1}, summed=3))
-    _put(store, "spec_bc", _traced({"B": 2, "C": 1, "Z": 0}, summed=2))
-
-    assert _carried_count(store, ["spec_abc", "spec_bc"], 2) == 3
-
-
-def test_disjoint_summed_families_add() -> None:
-    store = ProvenanceStore()
-    _put(store, "spec_ab", _traced({"A": 4, "B": 2}, summed=2))
-    _put(store, "spec_cde", _traced({"C": 1, "D": 1, "E": 3}, summed=3))
-
-    assert _carried_count(store, ["spec_ab", "spec_cde"], 2) == 5
-
-
-def test_a_summed_family_beside_a_single_stat_var_counts_the_union() -> None:
-    """Joined with one of its own members the family counts its three; joined
-    with an outside StatVar, four."""
-    store = ProvenanceStore()
-    _put(store, "spec_abc", _traced({"A": 4, "B": 2, "C": 1}, summed=3))
-    _put(store, "spec_b", _traced({"B": 2}))
-    _put(store, "spec_d", _traced({"D": 5}))
-
-    assert _carried_count(store, ["spec_abc", "spec_b"], 2) == 3
-    assert _carried_count(store, ["spec_abc", "spec_d"], 2) == 4
+    assert _carried_count(store, ["spec_two"], 5, summed_reads={"spec_two": 3}) == 5
 
 
 def test_a_summed_retrieval_the_frame_does_not_carry_keeps_the_declared_count() -> None:
     """A retrieval the frame rests on without carrying its StatVars leaves the
     declared count alone."""
     store = ProvenanceStore()
-    _put(store, "spec_abc", _traced({"A": 4, "B": 2, "C": 1}, summed=3))
-    _put(store, "spec_d", _traced({"D": 5}))
+    _put(store, "spec_sum", _manifest("sum"))
+    _put(store, "spec_d", _manifest("d"))
 
-    assert _carried_count(store, ["spec_d"], 1, sources=["spec_d", "spec_abc"]) == 1
+    assert (
+        _carried_count(
+            store, ["spec_d"], 1, sources=["spec_d", "spec_sum"], summed_reads={"spec_sum": 74}
+        )
+        == 1
+    )
     assert _carried_count(store, ["spec_d"], 1) == 1
-
-
-def test_families_whose_contributors_cannot_be_named_add_only_when_disjoint() -> None:
-    """With no row counts in the traces, each family counts as its summed
-    count: disjoint member lists add, shared members give the larger alone."""
-    store = ProvenanceStore()
-    _put(store, "spec_abc", _traced({"A": None, "B": None, "C": None, "Z": None}, summed=3))
-    _put(store, "spec_bc", _traced({"B": None, "C": None}, summed=2))
-    _put(store, "spec_de", _traced({"D": None, "E": None, "Y": None}, summed=2))
-
-    assert _carried_count(store, ["spec_abc"], 1) == 3
-    assert _carried_count(store, ["spec_abc", "spec_bc"], 2) == 3
-    assert _carried_count(store, ["spec_abc", "spec_de"], 2) == 5
-
-
-def test_a_family_with_no_trace_never_adds_to_another_part() -> None:
-    """With no member list, nothing shows two parts are disjoint."""
-    store = ProvenanceStore()
-    _put(store, "spec_sum", {**_manifest("sum"), "summed_stat_var_count": 74})
-    _put(store, "spec_one", _manifest("one"))
-
-    assert _carried_count(store, ["spec_sum"], 1) == 74
-    assert _carried_count(store, ["spec_sum", "spec_one"], 2) == 74
-    assert _carried_count(store, ["spec_one"], 1) == 1
 
 
 def test_get_returns_none_for_a_key_never_written() -> None:
@@ -388,108 +323,109 @@ def test_an_aliased_frame_is_dropped_like_any_other_key_past_the_per_bucket_cap(
     assert store.was_evicted(conversation="c1", spec_id="ops_x", content_version="ocv_x")
 
 
+_SPEC_A, _SPEC_B, _SPEC_C = ("spec_" + digit * 32 for digit in "abc")
+_CV = "cv_" + "1" * 32
+
+
 def _stated(
     spec_id: str,
     *,
-    text: str,
-    ref: str,
+    source: str,
     licence: str | None = None,
-    created_at: str | None = "2020-01-01T00:00:00+00:00",
-    end_year: object = 2024,
+    built_at: str = BUILT_AT,
+    end_year: int | None = 2024,
     warnings: list[dict[str, str]] | None = None,
-    stat_vars: list[str] | None = None,
 ) -> ProvenanceInput:
-    manifest: dict[str, object] = {
+    """A retrieval of a version of `spec_id` cited to `source`."""
+    facts = version_facts(
+        dataset=spec_id,
+        version=_CV,
+        built_at=built_at,
+        coverage={"rows": 10, "from": 2015, "to": end_year},
+        citation=[{"source": source, **({"licence": licence} if licence else {})}],
+        warnings=warnings or [],
+    )
+    return ProvenanceInput(spec_id, _CV, version_result(facts))
+
+
+def test_a_one_input_lineage_merges_to_its_versions_citation_and_end_year() -> None:
+    only = _stated(_SPEC_A, source="Source A", licence="CC BY 4.0", end_year=2023)
+
+    assert merged_manifest((only,)) == {
         "citation": {
-            "text": text,
-            "sources": [
-                {"ref": ref, "label": ref.upper(), **({"license": licence} if licence else {})}
-            ],
+            "text": "Source A",
+            "sources": [{"ref": "Source A", "label": "Source A", "license": "CC BY 4.0"}],
         },
-        "coverage": {"window": {"end_year": end_year}},
-        "artifacts": [{"created_at": created_at}] if created_at else [],
-        "trace": {"resolved_stat_vars": [{"ref": var} for var in stat_vars or []]},
-        "warnings": warnings or [],
+        "coverage": {"window": {"end_year": 2023}},
+        "warnings": [],
     }
-    return ProvenanceInput(spec_id, "v1", manifest)
 
 
-def test_a_one_input_lineage_merges_to_that_inputs_own_manifest() -> None:
-    only = _stated("spec_a", text="A", ref="a")
-
-    assert merged_manifest((only,)) is only.manifest
-
-
-def test_merging_unions_sources_by_ref_and_joins_distinct_citations_in_lineage_order() -> None:
-    first = _stated("spec_a", text="Source A", ref="a", licence="CC BY 4.0")
-    second = _stated("spec_b", text="Source B", ref="b")
-    repeat = _stated("spec_c", text="Source A", ref="a")
+def test_merging_unions_sources_by_name_and_joins_distinct_citations_in_lineage_order() -> None:
+    first = _stated(_SPEC_A, source="Source A", licence="CC BY 4.0")
+    second = _stated(_SPEC_B, source="Source B")
+    repeat = _stated(_SPEC_C, source="Source A")
 
     merged = merged_manifest((first, second, repeat))
 
     assert merged["citation"]["text"] == "Source A; Source B"
-    assert [source["ref"] for source in merged["citation"]["sources"]] == ["a", "b"]
+    assert [source["ref"] for source in merged["citation"]["sources"]] == ["Source A", "Source B"]
     assert [source.get("license") for source in merged["citation"]["sources"]] == [
         "CC BY 4.0",
         None,
     ]
 
 
-def test_merging_takes_the_oldest_creation_date_and_the_earliest_end_year() -> None:
-    recent = _stated(
-        "spec_a", text="A", ref="a", created_at="2024-03-09T10:00:00+00:00", end_year=2024
-    )
-    stale = _stated(
-        "spec_b", text="B", ref="b", created_at="2019-05-01T00:00:00+00:00", end_year="2021"
-    )
+def test_merging_takes_the_earliest_end_year() -> None:
+    recent = _stated(_SPEC_A, source="A", end_year=2024)
+    stale = _stated(_SPEC_B, source="B", end_year=2021)
 
-    merged = merged_manifest((recent, stale))
-
-    assert merged["artifacts"] == [{"created_at": "2019-05-01"}]
-    assert merged["coverage"] == {"window": {"end_year": 2021}}
+    assert merged_manifest((recent, stale))["coverage"] == {"window": {"end_year": 2021}}
 
 
-@pytest.mark.parametrize("unreadable", [None, "", "not a year"])
-def test_merging_leaves_an_end_year_out_when_any_input_lacks_a_readable_one(
-    unreadable: object,
-) -> None:
-    known = _stated("spec_a", text="A", ref="a", end_year=2024)
-    unknown = _stated("spec_b", text="B", ref="b", end_year=unreadable)
+def test_merging_leaves_an_end_year_out_when_any_input_lacks_one() -> None:
+    known = _stated(_SPEC_A, source="A", end_year=2024)
+    unknown = _stated(_SPEC_B, source="B", end_year=None)
 
     assert "coverage" not in merged_manifest((known, unknown))
 
 
-@pytest.mark.parametrize("created_at", [None, "yesterday-ish"])
-def test_merging_leaves_the_creation_date_out_when_any_input_lacks_a_readable_one(
-    created_at: str | None,
+@pytest.mark.parametrize(
+    "read",
+    [
+        merged_manifest,
+        lineage_retrieval_date,
+        lambda lineage: lineage[1].served_ref,
+    ],
+    ids=["merged", "retrieval-date", "served-ref"],
+)
+def test_a_stored_body_that_is_not_a_version_result_is_refused(
+    read: Callable[[Lineage], object],
 ) -> None:
-    known = _stated("spec_a", text="A", ref="a")
-    unknown = _stated("spec_b", text="B", ref="b", created_at=created_at)
+    """Every stored lineage holds version results once its conversation loads, so a
+    reader meeting any other body raises."""
+    known = _stated(_SPEC_A, source="A")
+    stored = ProvenanceInput(_SPEC_B, "v1", {"citation": {"text": "B", "sources": []}})
 
-    assert "artifacts" not in merged_manifest((known, unknown))
+    with pytest.raises(RetrievedError):
+        read((known, stored))
+
+
+def test_the_retrieval_date_is_the_oldest_versions_build_date() -> None:
+    recent = _stated(_SPEC_A, source="A", built_at="2024-03-09T10:00:00Z")
+    stale = _stated(_SPEC_B, source="B", built_at="2019-05-01T00:00:00Z")
+
+    assert lineage_retrieval_date((recent, stale)) == date(2019, 5, 1)
 
 
 def test_merging_tags_each_warning_with_its_retrievals_spec_id() -> None:
     warning = {"code": "provisional", "severity": "warn", "message": "latest year is provisional"}
-    first = _stated("spec_a", text="A", ref="a", warnings=[warning])
-    second = _stated("spec_b", text="B", ref="b", warnings=[warning])
+    first = _stated(_SPEC_A, source="A", warnings=[warning])
+    second = _stated(_SPEC_B, source="B", warnings=[warning])
 
     merged = merged_manifest((first, second))
 
     assert merged["warnings"] == [
-        {**warning, "spec_id": "spec_a"},
-        {**warning, "spec_id": "spec_b"},
-    ]
-
-
-def test_merging_unions_resolved_stat_vars_by_ref() -> None:
-    first = _stated("spec_a", text="A", ref="a", stat_vars=["dcid:Debt", "dcid:Gdp"])
-    second = _stated("spec_b", text="B", ref="b", stat_vars=["dcid:Gdp", "dcid:Population"])
-
-    merged = merged_manifest((first, second))
-
-    assert [var["ref"] for var in merged["trace"]["resolved_stat_vars"]] == [
-        "dcid:Debt",
-        "dcid:Gdp",
-        "dcid:Population",
+        {**warning, "spec_id": _SPEC_A},
+        {**warning, "spec_id": _SPEC_B},
     ]

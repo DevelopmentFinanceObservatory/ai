@@ -35,7 +35,7 @@ from common.service.caller import (
     set_supplied_caller,
     set_supplied_turn,
 )
-from data_mcp.upstream.operations import QueuedOperation
+from data_mcp.get_data.version_path import VersionPending
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from harness.cards.rolling.recipe_replay import Pending, Refused, Replayed
@@ -264,7 +264,7 @@ async def test_a_queued_root_mint_is_pending_and_no_verb_runs(scene: Scene) -> N
     _, recipe = await scene.fixed()
     scene.dataset.move(SECOND_VALUES)
     scene.dataset.answers = [
-        QueuedOperation(operation_id="op_" + "0" * 64, status="pending", retry_after_s=1.5)
+        VersionPending(job_id="job_" + "0" * 26, status="queued", retry_after_s=1.5)
     ]
 
     queued = await scene.replay(recipe)

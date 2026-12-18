@@ -35,8 +35,8 @@ cut: one whose window counts back from the latest, or on a frame that rolls (its
 `describe_frame` view says so, or its recipe does), and whose count passes a limit,
 refuses `show_over_cap` before any write, and draws once `show` names the values. A cut
 of a typed role ranks by the kind or type cells of the frame's rows. A dataset frame
-whose rows carry none has its own retrieval minted again with them, as Studio does
-(`harness.cards.charts.rows.member_kinds`); a read that runs out, or that `get_data` refuses
+whose rows carry none has its own stored version read again with them, as Studio does
+(`harness.cards.charts.rows.member_kinds`); a read that runs out, or that is refused
 for now, refuses `service_unavailable`, to repeat. A derived frame whose rows carry
 none is not cut by that role. A create and a revise each write once, except a headline
 built new, by a create or by a revise to the headline recipe, whose change the
@@ -238,6 +238,7 @@ from harness.cards.charts.revise import (
     stored_compare,
 )
 from harness.cards.charts.rows import (
+    KindAsk,
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
@@ -1192,18 +1193,19 @@ class _McpReader:
             raise reads_out_of_time(unread.retry_after_s or READS_RETRY_S) from None
 
 
-async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
-    """The store pair of the frame a kinds read's `get_data` call `arguments` served
+async def _served_pairs(run: _Run, ask: KindAsk) -> list[dict[str, Any]] | None:
+    """The store pair of the frame a kinds read's call `ask` served
     (`harness.cards.charts.rows.KindRead`), None when the call was refused for good.
 
     Raises:
-        KindsUnread: `get_data` refused for now, such as a mint still running or no
-            mint slot free, with the wait it states (`retry_after`).
+        KindsUnread: The read was refused for now, such as a version still building
+            or no slot free, with the wait it states (`retry_after`).
     """
-    read = await run.executor.call("get_data", arguments)
+    arguments = ask.arguments
+    read = await run.executor.call(ask.tool, arguments)
     if (retry_after_s := retry_after(read)) is not None:
         raise KindsUnread(
-            f"get_data refused the kinds read {arguments} for now", retry_after_s=retry_after_s
+            f"{ask.tool} refused the kinds read {arguments} for now", retry_after_s=retry_after_s
         )
     served = frame_pair((read.structured_content or {}).get("frame_ref")) if read.ok else None
     if served is None:

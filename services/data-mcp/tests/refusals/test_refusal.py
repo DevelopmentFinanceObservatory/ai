@@ -15,7 +15,6 @@ from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import SERVICE_FAILURE, RetryMode, detail_sentence
 from data_mcp import server
 from data_mcp.refusals.codes import (
-    ENTITY_CANDIDATE_CAP,
     RETRY_MODE_BY_CODE,
     TOOL_ARGUMENTS,
     CeilingKind,
@@ -26,7 +25,6 @@ from data_mcp.refusals.upstream_map import (
     _UPSTREAM_CEILING_KINDS,
     FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE,
     UPSTREAM_CODE_MAP,
-    EntityCandidate,
     FacetAlternative,
     FacetIssue,
 )
@@ -81,23 +79,16 @@ async def test_tool_result_round_trip_via_call_tool() -> None:
 
     @scratch.tool
     async def refuse() -> ToolResult:
-        return to_tool_result(
-            ToolRefusal.entity_not_found(role="country", query="Freedonia", near_matches=["France"])
-        )
+        return to_tool_result(ToolRefusal.capability_unavailable(detail="not live"))
 
     async with Client(scratch) as client:
         result = await client.call_tool("refuse", {}, raise_on_error=False)
 
     assert result.is_error is True
     assert result.structured_content is not None
-    assert result.structured_content["code"] == "entity_not_found"
-    assert result.structured_content["retry_mode"] == "correct_and_retry"
-    assert result.structured_content["fix"] == {
-        "role": "country",
-        "near_matches": ["France"],
-        "had_near_matches": True,
-        "not_held": False,
-    }
+    assert result.structured_content["code"] == "capability_unavailable"
+    assert result.structured_content["retry_mode"] == "do_not_retry"
+    assert result.structured_content["fix"] == {"detail": "not live"}
 
 
 # 4. Contrast: a raised `ToolError` carries no structured content.
@@ -839,7 +830,7 @@ async def test_request_invalid_maps_and_surfaces_the_pointer() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["parts.0.variable_text: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
+        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "/parts/0/variable_text" in refusal.message
 
@@ -850,7 +841,7 @@ async def test_request_invalid_maps_and_surfaces_the_pointer() -> None:
         ("export_data", "/frame/content_version", "frame_ref.content_version: because"),
         ("export_data", "/format", "format: because"),
         ("get_data", "/options/groupby/levels/crsPurpose", "breakdown: because"),
-        ("get_data", "/options/columns", "without_party_totals: because"),
+        ("get_data", "/options/columns", "because"),
         ("get_data", "/options/layout", "because"),
         ("get_data", "/input/definition/identity/entities", "spec_id: because"),
     ],
@@ -886,7 +877,7 @@ async def test_request_invalid_without_a_pointer_still_names_the_detail() -> Non
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
+        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "because" in refusal.message.casefold()
 
@@ -914,7 +905,7 @@ async def test_invalid_role_ref_maps_to_request_invalid_with_the_role() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.recipient: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
+        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "recipient" in refusal.message
     assert "recipient" in refusal.message
@@ -935,7 +926,7 @@ async def test_role_incompatible_maps_to_request_invalid_with_the_role() -> None
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.donor: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
+        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "donor" in refusal.message
 
@@ -1041,7 +1032,7 @@ def test_request_invalid_with_role_names_it_in_the_fix_and_message() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.country: not an accepted role"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
+        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "country" in refusal.message
 
@@ -1475,92 +1466,9 @@ def test_surface_unavailable_routes_to_capability_unavailable() -> None:
     assert refusal.fix == {"detail": exc.detail}
 
 
-# 9. `entity_not_found`/`entity_ambiguous` local factories.
-def test_entity_not_found_distinguishes_near_miss_from_total_whiff() -> None:
-    near_miss = ToolRefusal.entity_not_found(
-        role="country", query="Fredonia", near_matches=["France"]
-    )
-    total_whiff = ToolRefusal.entity_not_found(role="country", query="Qwerty", near_matches=[])
-
-    assert near_miss.fix["had_near_matches"] is True
-    assert "Nearest" in near_miss.message
-    assert total_whiff.fix["had_near_matches"] is False
-    assert "nothing close" in total_whiff.message
-
-
-def test_entity_not_found_distinguishes_not_held_from_no_match_by_field() -> None:
-    """`not_held` must be readable as a field, not inferred from message prose."""
-    no_match = ToolRefusal.entity_not_found(role="country", query="Qwerty", near_matches=[])
-    not_held = ToolRefusal.entity_not_found(
-        role="country", query="Andorra", near_matches=[], not_held=True
-    )
-    memberless = ToolRefusal.entity_not_found(
-        role="country", query="Micronesia", near_matches=[], memberless_kind="subregion"
-    )
-
-    assert no_match.fix["not_held"] is False
-    assert "entity_type" not in no_match.fix
-    assert not_held.fix["not_held"] is True
-    assert "entity_type" not in not_held.fix
-    assert memberless.fix["not_held"] is True
-    assert memberless.fix["entity_type"] == "subregion"
-
-
-def test_entity_ambiguous_truncates_to_the_candidate_cap() -> None:
-    candidates = [
-        EntityCandidate(dcid=f"dcid/{i}", label=f"Country {i}", type="Country")
-        for i in range(ENTITY_CANDIDATE_CAP + 3)
-    ]
-
-    refusal = ToolRefusal.entity_ambiguous(role="country", query="Georgia", candidates=candidates)
-
-    assert len(refusal.fix["candidates"]) == ENTITY_CANDIDATE_CAP
-    # The real, pre-cap count and a machine-readable partial-list flag both
-    # survive the cap -- a caller can tell "5 shown" from "5 of 9 total".
-    assert refusal.fix["candidate_count"] == ENTITY_CANDIDATE_CAP + 3
-    assert refusal.fix["truncated"] is True
-
-
-def test_entity_ambiguous_names_the_real_pre_cap_count_in_the_message() -> None:
-    candidates = [
-        EntityCandidate(dcid=f"dcid/{i}", label=f"Country {i}", type="Country") for i in range(9)
-    ]
-
-    refusal = ToolRefusal.entity_ambiguous(role="recipient", query="X", candidates=candidates)
-
-    assert "5 of 9" in refusal.message
-    assert refusal.fix["candidate_count"] == 9
-
-
-def test_entity_ambiguous_names_each_candidate_as_the_marked_dcid_get_data_takes() -> None:
-    """A client that shows the model only `content` (see `to_tool_result`) still needs
-    the exact value to pass back, so the message carries each `fix` candidate's `entity`."""
-    candidates = [
-        EntityCandidate(dcid="country/GEO", label="Georgia (country)", type="Country"),
-        EntityCandidate(dcid="GroupOfSeven", label="Group of Seven", type="group"),
-    ]
-
-    refusal = ToolRefusal.entity_ambiguous(role="country", query="G", candidates=candidates)
-
-    entities = [c["entity"] for c in refusal.fix["candidates"]]
-    assert entities == ["dcid:country/GEO", "dcid:GroupOfSeven"]
-    assert [c["dcid"] for c in refusal.fix["candidates"]] == ["country/GEO", "GroupOfSeven"]
-    assert all(f"({entity})" in refusal.message for entity in entities)
-
-
-def test_entity_ambiguous_stays_untruncated_under_the_cap() -> None:
-    candidates = [EntityCandidate(dcid="dcid/1", label="Georgia", type="Country")]
-
-    refusal = ToolRefusal.entity_ambiguous(role="recipient", query="Georgia", candidates=candidates)
-
-    assert refusal.fix["truncated"] is False
-    assert refusal.fix["candidate_count"] == 1
-    assert "5 of" not in refusal.message
-
-
-# 9b. `to_tool_result`'s `preamble` keyword.
+# 9. `to_tool_result`'s `preamble` keyword.
 def test_preamble_is_prepended_to_content_and_leaves_structured_content_identical() -> None:
-    refusal = ToolRefusal.entity_not_found(role="country", query="Freedonia", near_matches=[])
+    refusal = ToolRefusal.capability_unavailable(detail="not live")
 
     plain = to_tool_result(refusal)
     with_preamble = to_tool_result(refusal, preamble="Described 3 of 4 dcids.")
@@ -1572,7 +1480,7 @@ def test_preamble_is_prepended_to_content_and_leaves_structured_content_identica
 
 
 def test_no_preamble_leaves_content_unchanged() -> None:
-    refusal = ToolRefusal.entity_not_found(role="country", query="Freedonia", near_matches=[])
+    refusal = ToolRefusal.capability_unavailable(detail="not live")
 
     plain = to_tool_result(refusal)
     explicit_none = to_tool_result(refusal, preamble=None)
@@ -1645,28 +1553,6 @@ def test_each_factory_produces_its_exact_fix_key_set() -> None:
         (
             ToolRefusal.upstream_version_changed(capability_version="v2"),
             {"capability_version"},
-        ),
-        (
-            ToolRefusal.entity_not_found(role="country", query="x", near_matches=[]),
-            {"role", "near_matches", "had_near_matches", "not_held"},
-        ),
-        (
-            ToolRefusal.entity_not_found(role="country", query="x", near_matches=[], not_held=True),
-            {"role", "near_matches", "had_near_matches", "not_held"},
-        ),
-        (
-            ToolRefusal.entity_not_found(
-                role="country", query="x", near_matches=[], memberless_kind="subregion"
-            ),
-            {"role", "near_matches", "had_near_matches", "not_held", "entity_type"},
-        ),
-        (
-            ToolRefusal.entity_ambiguous(
-                role="country",
-                query="x",
-                candidates=[EntityCandidate(dcid="dcid/1", label="A", type="Country")],
-            ),
-            {"role", "candidates", "candidate_count", "truncated"},
         ),
         # An upstream failure states whose it is in `kind`, either the service's
         # own or a definition the platform refused. A refusal of the request
@@ -1742,122 +1628,6 @@ def test_each_factory_produces_its_exact_fix_key_set() -> None:
         assert set(refusal.fix) == expected_keys
 
 
-def test_mint_unanswered_is_a_retryable_service_unavailable_refusal() -> None:
-    """A mint POST with no answer may have run inline, with no operation for a repeat
-    call to rejoin, or never have reached apis, so the refusal promises neither."""
-    refusal = ToolRefusal.mint_unanswered(
-        spec_id="spec_" + "a" * 32, elapsed_s=104.26, retry_after_s=5.0, waits_out_sync_mint=True
-    )
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 5.0
-    assert refusal.fix == {"service": "dfo-apis", "spec_id": "spec_" + "a" * 32, "elapsed_s": 104.3}
-    assert "same spec_id and scope is safe" in refusal.message
-    assert "otherwise the request runs again" in refusal.message
-
-
-def test_mint_unanswered_under_a_short_mint_cap_promises_nothing_of_a_retry() -> None:
-    """A mint cap under apis' own synchronous mint timeout can cut the same inline
-    mint on every repeat, so the message says the same request is refused until the
-    mint ends, that a later call runs it again, and names a narrower scope."""
-    refusal = ToolRefusal.mint_unanswered(
-        spec_id="spec_" + "a" * 32, elapsed_s=34.9, retry_after_s=85.1, waits_out_sync_mint=False
-    )
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 85.1
-    assert refusal.fix == {"service": "dfo-apis", "spec_id": "spec_" + "a" * 32, "elapsed_s": 34.9}
-    assert "may still be running it upstream for up to 85s more" in refusal.message
-    assert "refuses the same spec_id and scope until then" in refusal.message
-    assert "or one that reaches another instance, runs the request again" in refusal.message
-    assert "runs the request again from the start" in refusal.message
-    assert "narrower scope" in refusal.message
-    assert "is safe" not in refusal.message
-    assert refusal.message.endswith("Retry after 85.1s.")
-
-
-def test_mint_rejoinable_is_retryable_and_names_the_wait() -> None:
-    """Another call keeps the mint open and this instance does not refuse a repeat, so
-    the refusal carries this call's own wait, not a ledger hold."""
-    refusal = ToolRefusal.mint_rejoinable(
-        spec_id="spec_" + "a" * 32, waited_s=31.96, retry_after_s=5.0
-    )
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 5.0
-    assert refusal.fix == {"service": "dfo-apis", "spec_id": "spec_" + "a" * 32, "waited_s": 32.0}
-
-
-def test_mint_still_running_names_the_mint_and_the_wait() -> None:
-    refusal = ToolRefusal.mint_still_running(
-        spec_id="spec_" + "a" * 32, started_s_ago=40.04, retry_after_s=80.0
-    )
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 80.0
-    assert refusal.fix == {
-        "service": "dfo-apis",
-        "spec_id": "spec_" + "a" * 32,
-        "started_s_ago": 40.0,
-    }
-    assert "started a mint 40s ago" in refusal.message
-    assert "or one that reaches another instance, runs the request again" in refusal.message
-    assert "narrower scope" in refusal.message
-    assert refusal.message.endswith("Retry after 80.0s.")
-
-
-def test_mint_not_sent_is_a_short_retry_for_a_mint_that_never_started() -> None:
-    refusal = ToolRefusal.mint_not_sent(spec_id="spec_" + "a" * 32, retry_after_s=5.0)
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 5.0
-    assert refusal.fix == {"service": "dfo-apis", "spec_id": "spec_" + "a" * 32}
-
-
-def test_mint_slots_full_names_the_calls_waiting_ahead() -> None:
-    refusal = ToolRefusal.mint_slots_full(limit=2, retry_after_s=1.0, waiting_ahead=3)
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_after_s == 1.0
-    assert refusal.fix == {
-        "service": "dfo-apis",
-        "limit": 2,
-        "post_open": False,
-        "waiting_ahead": 3,
-    }
-
-
-def test_mint_slots_full_names_the_limit_and_the_wait() -> None:
-    refusal = ToolRefusal.mint_slots_full(limit=1, retry_after_s=0.5)
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 0.5
-    assert refusal.fix == {"service": "dfo-apis", "limit": 1, "post_open": False}
-    assert "as it allows at once (1)" in refusal.message
-    assert refusal.message.endswith("Retry after 0.5s.")
-
-
-def test_mint_slots_full_with_a_post_open_says_a_mint_is_in_flight() -> None:
-    refusal = ToolRefusal.mint_slots_full(
-        limit=1, retry_after_s=0.5, waiting_ahead=2, post_open=True
-    )
-
-    assert refusal.fix == {
-        "service": "dfo-apis",
-        "limit": 1,
-        "post_open": True,
-        "waiting_ahead": 2,
-    }
-    assert "in flight" in refusal.message
-    assert "got no answer" not in refusal.message
-
-
 def test_operation_still_processing_words_each_last_reported_status() -> None:
     def refusal(*, last_status: str, last_poll_error: str | None) -> ToolRefusal:
         return ToolRefusal.operation_still_processing(
@@ -1914,46 +1684,6 @@ def test_to_tool_result_text_is_the_message_and_the_envelope_rides_in_meta(
     }
 
 
-# 13. A pin on the longest refusal text this server can produce, derived from the one
-# multiplicity cap `refusals/refusal.py` declares (`ENTITY_CANDIDATE_CAP`). `EntityCandidate`'s
-# own fields (dcid/label/type) carry no length cap in this module, so the ceiling
-# below assumes a worst-case field length rather than deriving one from an enforced bound,
-# documented here rather than left implicit, so a future growth in either the candidate cap
-# or this assumption updates the ceiling deliberately instead of the test silently going stale.
-_WORST_CASE_FIELD_CHARS = 100
-
-
-def test_entity_ambiguous_text_stays_under_a_byte_ceiling_derived_from_its_candidate_cap() -> None:
-    candidates = [
-        EntityCandidate(
-            dcid="d" * _WORST_CASE_FIELD_CHARS,
-            label="l" * _WORST_CASE_FIELD_CHARS,
-            type="t" * _WORST_CASE_FIELD_CHARS,
-        )
-        for _ in range(ENTITY_CANDIDATE_CAP)
-    ]
-    refusal = ToolRefusal.entity_ambiguous(
-        role="r" * _WORST_CASE_FIELD_CHARS,
-        query="q" * _WORST_CASE_FIELD_CHARS,
-        candidates=candidates,
-    )
-
-    text = to_tool_result(refusal).content[0].text  # type: ignore[union-attr]
-
-    # Each shown candidate contributes its label and dcid to the message (2 fields) and
-    # its full dataclass (3 fields) plus its marked `entity` (a dcid again) to
-    # `fix["candidates"]`'s JSON, 6 field-lengths per candidate, plus a 100-byte allowance per candidate for scaffolding (JSON keys,
-    # quotes, braces, the message's " (...)," punctuation). `role`/`query` (2 more
-    # field-lengths) and a fixed allowance for the rest of the message and envelope
-    # (codes, keys, the surrounding sentences) round it out.
-    ceiling = (
-        ENTITY_CANDIDATE_CAP * (_WORST_CASE_FIELD_CHARS * 6 + 100)
-        + _WORST_CASE_FIELD_CHARS * 2
-        + 500
-    )
-    assert len(text.encode("utf-8")) <= ceiling
-
-
 # One sample per factory and per refusal built from an upstream body alone: the
 # tool that refuses it, and the arguments that build it.
 _SPEC = "spec_" + "1" * 32
@@ -1997,18 +1727,6 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         {"detail": "the upstream detail", "option": "breakdown"},
     ),
     "upstream_version_changed": ("get_data", {"capability_version": "v2"}),
-    "entity_not_found": (
-        "get_data",
-        {"role": "recipient", "query": "Freedonia", "near_matches": ["Fredonia"]},
-    ),
-    "entity_ambiguous": (
-        "get_data",
-        {
-            "role": "recipient",
-            "query": "Freedonia",
-            "candidates": [EntityCandidate(dcid="country/KEN", label="Kenya", type="Country")],
-        },
-    ),
     "upstream_error": (
         "get_data",
         {
@@ -2055,20 +1773,6 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
             "retry_after_s": 1.0,
         },
     ),
-    "mint_unanswered": (
-        "get_data",
-        {"spec_id": _SPEC, "elapsed_s": 1.0, "retry_after_s": 1.0, "waits_out_sync_mint": True},
-    ),
-    "mint_not_sent": ("get_data", {"spec_id": _SPEC, "retry_after_s": 5.0}),
-    "mint_rejoinable": (
-        "get_data",
-        {"spec_id": _SPEC, "waited_s": 1.0, "retry_after_s": 1.0},
-    ),
-    "mint_still_running": (
-        "get_data",
-        {"spec_id": _SPEC, "started_s_ago": 1.0, "retry_after_s": 1.0},
-    ),
-    "mint_slots_full": ("get_data", {"limit": 4, "retry_after_s": 1.0}),
     "row_budget_full": ("get_data", {"requested": 10, "free": 1, "max_rows": 5}),
     "frame_ref_incomplete": ("export_data", {"argument": "frame_ref", "spec_id": "ops_1"}),
     "export_over_ceiling": ("export_data", {"export_format": "csv", "count": 9, "cap": 5}),
@@ -2078,6 +1782,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "provenance_unavailable": ("export_data", {"spec_id": _SPEC}),
     "licence_not_redistributable": ("export_data", {"detail": "the upstream detail"}),
+    "derived_dataset_unavailable": ("get_data", {"asks": ["scope", "stat_vars"]}),
     "rendering_not_recorded": (
         "export_data",
         {"spec_id": _SPEC, "content_version": "cv_1", "options": ["currency"]},
@@ -2151,7 +1856,9 @@ def test_every_factory_and_every_code_has_a_fix_sample() -> None:
     }
     assert set(_FIX_SAMPLES) == factories
     codes = {refusal.code for _, refusal in _sampled_refusals().values()}
-    assert codes == set(ToolErrorCode)
+    # These two codes have no factory; their members stay for stored refusals to load.
+    unbuilt = {ToolErrorCode.ENTITY_NOT_FOUND, ToolErrorCode.ENTITY_AMBIGUOUS}
+    assert codes == set(ToolErrorCode) - unbuilt
 
 
 @pytest.mark.parametrize("sample", [*_FIX_SAMPLES, *_UPSTREAM_FIX_SAMPLES])

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ from data_mcp.frames.series_statistics import (
 )
 from data_mcp.get_data.manifest import Manifest
 from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.entities import (
     RetrievalEvidence,
@@ -29,15 +30,16 @@ from harness.pipeline.evidence.entities import (
 )
 from harness.pipeline.evidence.series import (
     SeriesEvidence,
-    evidence_from_manifest,
+    evidence_from_retrieved,
     evidence_from_source,
     unlabelled_series_cells,
     with_series_labels,
 )
 from harness.pipeline.evidence.units import UNREADABLE_UNIT_CHARS
+from harness.pipeline.surface.retrieved import Retrieved
 from harness.plan.model.requirements import Coverage, DatasetRequirement, Entity, Unit, open_window
 from harness.plan.model.text import truncate
-from harness.plan.search.envelope import bound_refs, outcome_from_envelope, source_from_spec_block
+from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest, stat_var_reading
 from harness.plan.terms.records import (
     EvidenceIssue,
@@ -55,14 +57,17 @@ from harness.plan.terms.workflow import (
     ResolvedGroup,
     SelectedSource,
 )
+from testkit import identity_v2
 
+from ...support.pipeline.converted_blocks import converted_source
 from ...support.pipeline.evidence_manifest import (
-    _family_trace,
     _manifest,
     _series_stats,
     _stat,
-    _trace,
+    evidence_from_manifest,
 )
+from ...support.pipeline.version_results import RECORDED_VERSION, version_facts, version_result
+from ...support.search_requests import RECORDED_SEARCH_PARTS
 
 RequirementFactory = Callable[..., DatasetRequirement]
 SourceFactory = Callable[..., SelectedSource]
@@ -808,6 +813,25 @@ def test_an_identity_requesting_only_the_latest_observation_can_never_cover_the_
 
 
 @pytest.mark.parametrize(
+    ("end", "expected"),
+    [(2024, []), (2022, [("scope_window_short", "error")])],
+    ids=["elected-year-is-the-period", "elected-year-before-the-period"],
+)
+def test_a_version_2_latest_window_is_the_year_its_coverage_ends(
+    requirement: RequirementFactory, source: SourceFactory, end: int, expected: list[Any]
+) -> None:
+    identity = identity_v2.made(window={"kind": "latest"})
+
+    assert (
+        _scope_codes(
+            requirement(period=Period(start=2024, end=2024)),
+            source(identity=identity, coverage_window=Period(start=2010, end=end)),
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
     "window",
     [
         {"kind": "all"},
@@ -846,6 +870,82 @@ def test_an_identity_range_disjoint_from_the_period_is_an_error_whatever_the_cov
     (issue,) = errors(issues)
     assert issue.code is EvidenceIssueCode.SCOPE_WINDOW_SHORT
     assert issue.required == {"start": 2015, "end": 2024}
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        _identity(requested_window={"kind": "range", "start_year": 1990, "end_year": 2000}),
+        identity_v2.edited("no-family", window={"kind": "range", "from": 1990, "to": 2000}),
+    ],
+    ids=["version-1", "version-2"],
+)
+def test_either_identity_version_s_window_is_compared(
+    requirement: RequirementFactory, source: SourceFactory, identity: dict[str, Any]
+) -> None:
+    assert _scope_codes(requirement(), source(identity=identity)) == [
+        ("scope_window_short", "error")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("place", "expected"),
+    [
+        ("africa", []),
+        (
+            "country/NGA",
+            [("scope_entities_unbound", "error"), ("scope_entities_wider", "warning")],
+        ),
+    ],
+    ids=["the-set-s-own-node", "another-place"],
+)
+def test_a_version_2_role_binding_a_set_s_node_is_compared_as_the_rows_search_bound(
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    place: str,
+    expected: list[tuple[str, str]],
+) -> None:
+    # The definition binds Africa by its own node, and the source's rows bind the
+    # total its dataset publishes for it; another place leaves the total out.
+    africa = ResolvedEntity(role="destination", ref="DACAfrica", label="Africa, Total")
+    group = ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica")
+    identity = identity_v2.edited("no-family", roles={"recipient": [place]})
+
+    assert (
+        _scope_codes(
+            requirement(entities=[Entity(name="Africa", role="recipient")]),
+            source(entities=(africa,), groups=(group,), identity=identity),
+        )
+        == expected
+    )
+
+
+def test_a_set_read_as_its_total_binds_that_total_alone_beside_another_set(
+    requirement: RequirementFactory, source: SourceFactory
+) -> None:
+    # Africa and Asia share the destination column, each read as its published total;
+    # a definition binding Africa alone leaves Asia's total unbound.
+    rows = (
+        ResolvedEntity(role="destination", ref="DACAfrica", label="Africa, Total"),
+        ResolvedEntity(role="destination", ref="DACAsia", label="Asia, Total"),
+    )
+    groups = (
+        ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica"),
+        ResolvedGroup(role="destination", label="Asia", ref="asia", total="DACAsia"),
+    )
+    identity = identity_v2.edited("no-family", roles={"recipient": ["africa"]})
+
+    codes = _scope_codes(
+        requirement(
+            entities=[
+                Entity(name="Africa", role="recipient"),
+                Entity(name="Asia", role="recipient"),
+            ]
+        ),
+        source(entities=rows, groups=groups, identity=identity),
+    )
+
+    assert [code for code, _ in codes] == ["scope_entities_unbound"]
 
 
 @pytest.mark.parametrize(
@@ -1250,7 +1350,6 @@ def test_a_manifest_is_read_into_evidence_by_series(
     assert evidence.origin == "manifest"
     assert evidence.spec_id == SPEC
     assert evidence.stat_vars == ("DebtServicePaid",)
-    assert evidence.resolved_stat_vars == ("DebtServicePaid",)
     assert [(e.role, e.ref) for e in evidence.entities] == [("recipient", "country/KEN")]
     assert evidence.unit_ref == "USD"
     assert evidence.window is not None and (evidence.window.start, evidence.window.end) == (
@@ -1527,18 +1626,6 @@ def test_a_left_out_entity_with_a_role_and_no_dcid_dumps_its_finding_unchanged(
             "required": "Ghana",
         }
     ]
-
-
-def test_an_identity_other_than_the_approved_one_is_drift(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    issues = check_evidence(
-        requirement(),
-        evidence_from_manifest(_manifest(), series_stats=_default_series_stats()),
-        approved=source(identity={"stat_var": "SomethingElse"}),
-    )
-
-    assert [i.code for i in errors(issues)] == [EvidenceIssueCode.SOURCE_DRIFT]
 
 
 def _open_manifest() -> Manifest:
@@ -2910,11 +2997,12 @@ def test_a_requirement_naming_an_entity_and_a_population_checks_both(
 
 
 def _recorded_role_open_source() -> SelectedSource:
-    """dev `search`'s own source for education aid to Kenya, 2015 to 2023, every donor left open."""
+    """dev `search`'s own source for education aid to Kenya, 2015 to 2023, every donor left
+    open, as a conversation holding it reads it once converted (`converted_source`)."""
     fixture = (
         Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "search_spec_role_open.json"
     )
-    return source_from_spec_block(json.loads(fixture.read_text())["spec"])
+    return converted_source(json.loads(fixture.read_text())["spec"])
 
 
 def test_a_recorded_open_donor_side_answers_a_requirement_across_donors(
@@ -3115,11 +3203,8 @@ def test_a_retrieval_naming_nothing_under_the_open_column_is_an_error(
 
 
 def _summed_donor_family() -> tuple[SelectedSource, Manifest]:
-    """The recorded education-aid source approved to be read summed, and a manifest for it.
-
-    The manifest's trace serves two StatVars and states the family digest the
-    recorded block states, so membership is confirmed.
-    """
+    """The recorded education-aid source approved to be read summed, and a manifest for it,
+    whose trace serves two StatVars."""
     approved = stat_var_reading(_recorded_role_open_source(), StatVarReading.SUM)
     refs = [
         "Amount_FinancialFlow_Gross_Disbursement_CRSPurposeCode11110_Nominal",
@@ -3136,8 +3221,6 @@ def _summed_donor_family() -> tuple[SelectedSource, Manifest]:
                 {"ref": f"dcid:{ref}", "roles": ["financingProvider", "financingRecipient"]}
                 for ref in refs
             ],
-            "family_member_digest": approved.shape_member_digest,
-            "family_member_count": approved.shape_member_count,
         },
         citation={"text": "OECD CRS", "sources": []},
     )
@@ -3203,171 +3286,7 @@ def test_a_summed_retrieval_that_dropped_its_donors_is_an_error(
     assert [issue.code for issue in errors(issues)] == [EvidenceIssueCode.OPEN_AXIS_UNRESOLVED]
 
 
-# --- Resolved binding membership: approved versus executed -----------------------
-
-
-_SCHEMA_IDENTITY = {"shape": {"kind": "statvar_schema", "measured_property": "amount"}}
-_POPULATION_FAMILY = ["Count_Person", "Count_Person_Female", "Count_Person_Male"]
-
-
-def _membership(
-    requirement: RequirementFactory,
-    approved: SelectedSource,
-    *served: str,
-    family: Sequence[str] | None = None,
-) -> list[EvidenceIssue]:
-    """The `STAT_VAR_MEMBERSHIP_DRIFT` and `STAT_VAR_FAMILY_MOVED` findings for a retrieval
-    serving `served`, whose trace states the digest of `family`, or no family digest when
-    `family` is `None`."""
-    trace: dict[str, object] = _trace(*served)
-    if family is not None:
-        trace |= _family_trace(family)
-    manifest = _manifest(
-        definition={"schema_version": 1, "spec_id": SPEC, "identity": approved.identity},
-        trace=trace,
-    )
-    issues = check_evidence(
-        requirement(),
-        evidence_from_manifest(manifest, series_stats=_series_stats(*map(_stat, served))),
-        approved=approved,
-    )
-    return [i for i in issues if i.code in _MEMBERSHIP_CODES]
-
-
-_MEMBERSHIP_CODES = (
-    EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT,
-    EvidenceIssueCode.STAT_VAR_FAMILY_MOVED,
-)
-
-
-def _family_source(source: SourceFactory, **overrides: object) -> SelectedSource:
-    """A described source `search` approved as the population family, stating its digest."""
-    fields: dict[str, object] = {
-        "identity": _SCHEMA_IDENTITY,
-        "served_count": None,
-        "shape_member_count": len(_POPULATION_FAMILY),
-        "shape_member_digest": member_digest(_POPULATION_FAMILY),
-    }
-    return source(**(fields | overrides))
-
-
-def test_a_family_whose_trace_states_the_approved_digest_has_no_membership_finding(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    """The mint serves the family reduced to its root; the trace's family digest is
-    the approved one, so the reduction is no drift."""
-    approved = _family_source(source)
-
-    assert _membership(requirement, approved, "Count_Person", family=_POPULATION_FAMILY) == []
-
-
-@pytest.mark.parametrize(
-    "family",
-    [
-        ["Count_Person", "Count_Person_Female"],
-        ["Count_Person", "Count_Person_Female", "Count_Person_Urban"],
-        [*_POPULATION_FAMILY, "Count_Person_Urban"],
-    ],
-    ids=["lost-a-member", "swapped-a-member", "gained-a-member"],
-)
-def test_a_family_whose_trace_states_another_digest_is_drift(
-    requirement: RequirementFactory, source: SourceFactory, family: list[str]
-) -> None:
-    approved = _family_source(source)
-
-    (drift,) = _membership(requirement, approved, "Count_Person", family=family)
-
-    assert (drift.code, drift.severity) == (EvidenceIssueCode.STAT_VAR_FAMILY_MOVED, Severity.ERROR)
-    assert drift.found == {"member_count": len(family), "member_digest": member_digest(family)}
-    assert drift.required == {
-        "member_count": 3,
-        "member_digest": member_digest(_POPULATION_FAMILY),
-    }
-
-
-@pytest.mark.parametrize(
-    ("approved_digest", "family"),
-    [(False, _POPULATION_FAMILY), (True, None)],
-    ids=["no-approved-digest", "no-trace-digest"],
-)
-def test_a_side_stating_no_digest_leaves_membership_unverified(
-    requirement: RequirementFactory,
-    source: SourceFactory,
-    approved_digest: bool,
-    family: list[str] | None,
-) -> None:
-    """`search` states no digest for a walk it could not finish, and the mint none for
-    a family it could not state whole: membership is unverified, never confirmed."""
-    approved = _family_source(source, **({} if approved_digest else {"shape_member_digest": None}))
-
-    (drift,) = _membership(requirement, approved, "Count_Person", family=family)
-
-    assert drift.severity is Severity.WARNING
-
-
-@pytest.mark.parametrize(
-    ("served", "found"),
-    [
-        (("DebtServicePaid",), []),
-        (("DebtServiceReceived",), [EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT]),
-    ],
-    ids=["its-own-dcid", "another-dcid"],
-)
-def test_a_pinned_identity_is_held_to_the_dcid_it_names(
-    requirement: RequirementFactory,
-    source: SourceFactory,
-    served: tuple[str, ...],
-    found: list[EvidenceIssueCode],
-) -> None:
-    """A pinned identity names its one dcid, so no digest is needed to check it."""
-    approved = source(
-        identity={"shape": {"kind": "stat_var", "id": "dcid:DebtServicePaid"}},
-        shape_member_digest=None,
-    )
-
-    issues = _membership(requirement, approved, *served)
-
-    assert [issue.code for issue in issues if issue.severity is Severity.ERROR] == found
-
-
-@pytest.mark.parametrize(
-    ("served", "drift"),
-    [(("Count_Person",), False), (tuple(_POPULATION_FAMILY), True)],
-    ids=["one-served", "three-served"],
-)
-def test_a_source_approved_as_one_series_is_held_to_one_served_stat_var(
-    requirement: RequirementFactory, source: SourceFactory, served: tuple[str, ...], drift: bool
-) -> None:
-    """`served_count` of one made the plan read the source as one series, so a
-    retrieval serving more is drift whatever the family's digest says."""
-    approved = _family_source(source, served_count=1)
-
-    issues = _membership(requirement, approved, *served, family=_POPULATION_FAMILY)
-
-    assert [issue.found for issue in issues] == ([len(served)] if drift else [])
-
-
-def test_an_unapproved_identity_still_gets_the_membership_check(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    """An unknown identity is the case with the least protection, so it must not
-    also get the least checking: a family that moved is still drift."""
-    approved = _family_source(source, identity=None)
-    manifest = _manifest(
-        definition={"schema_version": 1, "spec_id": SPEC, "identity": {"stat_var": "X"}},
-        trace=_trace("Count_Person") | _family_trace(["Count_Person_Urban"]),
-    )
-
-    issues = check_evidence(
-        requirement(),
-        evidence_from_manifest(manifest, series_stats=_series_stats(_stat("Count_Person"))),
-        approved=approved,
-    )
-
-    codes = [i.code for i in issues]
-    assert EvidenceIssueCode.IDENTITY_UNVERIFIED in codes
-    (drift,) = [i for i in errors(issues) if i.code is EvidenceIssueCode.STAT_VAR_FAMILY_MOVED]
-    assert drift.severity is Severity.ERROR
+# --- Member digests and drift ------------------------------------------------------
 
 
 _FIXTURES = Path(__file__).parent.parent.parent / "fixtures"
@@ -3382,34 +3301,12 @@ def test_member_digest_matches_the_digest_dfo_apis_computed() -> None:
     trace = json.loads(
         (_FIXTURES / "cards" / "mint_trace_france_education_grants.json").read_text()
     )
-    approved = source_from_spec_block(block)
+    stated = block["resolved"]["shape"]["member_digest"]
     entries = trace["trace"]["resolved_stat_vars"]
 
     assert trace["spec_id"] == block["spec_id"]
-    assert approved.shape_member_digest == (
-        "7f6018987b665147990da0af3bd8a7b41b77d5acbd0c67d06cc81fcddf26ff83"
-    )
-    assert member_digest(e["ref"].removeprefix("dcid:") for e in entries) == (
-        approved.shape_member_digest
-    )
-
-
-def test_a_trace_family_digest_is_read_off_the_manifest() -> None:
-    manifest = _manifest(trace=_trace("Count_Person") | _family_trace(_POPULATION_FAMILY))
-    stated = evidence_from_manifest(manifest, series_stats=_default_series_stats())
-    silent = evidence_from_manifest(
-        _manifest(
-            trace=_trace("Count_Person")
-            | {"family_member_digest": None, "family_member_count": None},
-        ),
-        series_stats=_default_series_stats(),
-    )
-
-    assert (stated.family_member_digest, stated.family_member_count) == (
-        member_digest(_POPULATION_FAMILY),
-        3,
-    )
-    assert (silent.family_member_digest, silent.family_member_count) == (None, None)
+    assert stated == "7f6018987b665147990da0af3bd8a7b41b77d5acbd0c67d06cc81fcddf26ff83"
+    assert member_digest(e["ref"].removeprefix("dcid:") for e in entries) == stated
 
 
 def test_the_code_of_a_substituted_retrieval_still_loads() -> None:
@@ -3424,46 +3321,68 @@ def test_the_code_of_a_substituted_retrieval_still_loads() -> None:
     assert EvidenceIssue.model_validate(saved).code is EvidenceIssueCode.SOURCE_SUBSTITUTED
 
 
-def test_an_identity_that_drifted_stacks_no_membership_finding(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    issues = check_evidence(
-        requirement(),
-        evidence_from_manifest(_manifest(), series_stats=_default_series_stats()),
-        approved=source(identity={"stat_var": "SomethingElse"}),
+def test_a_version_result_gives_its_dataset_sources_and_column_axes_as_evidence() -> None:
+    retrieved = Retrieved.model_validate(
+        version_result(RECORDED_VERSION, role_keys=("financingProvider", "financingRecipient"))
     )
 
-    assert [i.code for i in errors(issues)] == [EvidenceIssueCode.SOURCE_DRIFT]
-    assert EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT not in [i.code for i in issues]
+    evidence = evidence_from_retrieved(retrieved, series_stats=_default_series_stats())
+
+    assert evidence.spec_id == RECORDED_VERSION["dataset"]
+    assert evidence.rows == 3
+    assert evidence.has_data
+    assert evidence.provenance_ref == "provenance/OECDDAC2A"
+    assert evidence.provenance_label == "OECD DAC2A"
+    assert evidence.axis_by_column == {
+        "financingProvider": "origin",
+        "financingRecipient": "destination",
+        "years": None,
+    }
+    assert evidence.stat_vars == ("DebtServicePaid",)
+    # A `/v2` dataset id names its definition, so the version states no identity.
+    assert evidence.identity is None
 
 
-def test_a_manifest_whose_trace_states_no_resolved_stat_vars_warns(
-    requirement: RequirementFactory, source: SourceFactory
+@pytest.mark.parametrize(
+    ("dataset", "found"),
+    [(SPEC, []), ("spec_" + "e" * 32, [EvidenceIssueCode.SOURCE_DRIFT])],
+    ids=["the-approved-dataset", "another-dataset"],
+)
+def test_the_versions_dataset_decides_drift_and_membership(
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    dataset: str,
+    found: list[EvidenceIssueCode],
 ) -> None:
-    # A manifest minted before the field existed, or any other trace that
-    # simply carries no `resolved_stat_vars` key: membership must not fall
-    # back to comparing against `statistics`, the coverage-derived set, so
-    # it reports the binding as unverifiable instead.
-    manifest = _manifest(trace={})
+    """A `/v2` dataset id is minted from its definition, which states the StatVars it
+    binds: the version's dataset equal to the approved one proves its membership, and any
+    other dataset is drift. No membership finding is reported either way."""
+    facts = version_facts(dataset=dataset, version="cv_" + "1" * 32)
+    retrieved = Retrieved.model_validate(version_result(facts))
 
     issues = check_evidence(
         requirement(),
-        evidence_from_manifest(manifest, series_stats=_default_series_stats()),
+        evidence_from_retrieved(retrieved, series_stats=_default_series_stats()),
         approved=source(),
     )
 
-    (issue,) = [i for i in issues if i.code is EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT]
-    assert issue.severity is Severity.WARNING
+    assert [i.code for i in issues if i.code in _DRIFT_CODES] == found
+
+
+_DRIFT_CODES = (
+    EvidenceIssueCode.SOURCE_DRIFT,
+    EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT,
+    EvidenceIssueCode.STAT_VAR_FAMILY_MOVED,
+)
 
 
 def test_a_manifest_missing_statistics_but_with_an_intact_binding_reports_no_membership_finding(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
     # Missing statistics is a coverage gap (`STATISTICS_UNAVAILABLE`,
-    # `series_issues`'s own concern) and says nothing about the binding,
-    # which `trace.resolved_stat_vars` -- `_manifest`'s default -- still
-    # states intact here. `series_stats` defaults to `None`, matching a
-    # manifest whose `series_count` is itself `None` or whose fetch failed.
+    # `series_issues`'s own concern) and says nothing about the binding.
+    # `series_stats` defaults to `None`, matching a retrieval whose
+    # statistics could not be read.
     manifest = _manifest()
 
     issues = check_evidence(
@@ -3734,6 +3653,35 @@ def test_a_retrieval_of_a_set_bound_as_its_total_holds_the_total_party(
     assert _entity_codes(issues) == codes
 
 
+@pytest.mark.parametrize(
+    "entities",
+    [
+        (ResolvedEntity(role="origin", ref="groups/G7", label="G7"),),
+        (ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),),
+    ],
+    ids=["set-node-on-the-column", "nothing-on-the-column"],
+)
+def test_a_retrieval_holding_the_sets_total_meets_it_where_the_approved_source_lists_no_total(
+    requirement: RequirementFactory, source: SourceFactory, entities: tuple[ResolvedEntity, ...]
+) -> None:
+    # A `/v2` definition binds the total (`DACCountriesTotal`), while the source
+    # resolves the set's node on the column ("DAC countries") or nothing there
+    # ("official donors (DAC)").
+    approved = source(
+        entities=entities,
+        groups=(ResolvedGroup(role="origin", label="G7", ref="groups/G7", total="GroupOfSeven"),),
+        identity=None,
+    )
+
+    issues = check_evidence(
+        requirement(entities=[Entity(name="G7", role="donor")]),
+        _g7_retrieval("GroupOfSeven"),
+        approved=approved,
+    )
+
+    assert _entity_codes(issues) == []
+
+
 @pytest.mark.parametrize(("members", "codes"), [(False, []), (True, ["group_read_as_total"])])
 def test_a_union_of_whole_totals_meets_a_bare_name_and_refuses_members(
     requirement: RequirementFactory, source: SourceFactory, members: bool, codes: list[str]
@@ -3888,14 +3836,27 @@ _COD = ResolvedEntity(role="origin", ref="country/COD", label="Congo, Dem. Rep."
 _COG = ResolvedEntity(role="destination", ref="country/COG", label="Congo")
 
 
+def _bound(
+    rows: Sequence[Mapping[str, Any]], refs: Sequence[Sequence[str]]
+) -> tuple[BoundEntity, ...]:
+    """The rows a search bound: each of `rows`, as it was sent, bound to its `refs`, known
+    by its `dcid`, else its `name`, else its words."""
+    return tuple(
+        BoundEntity(
+            identity=row.get("dcid") or row.get("name") or row["text"],
+            text=row["text"],
+            role=row.get("role_text"),
+            refs=tuple(row_refs),
+        )
+        for row, row_refs in zip(rows, refs, strict=True)
+    )
+
+
 def _congo_source(
     source: SourceFactory, rows: list[dict[str, str]], entities: tuple[ResolvedEntity, ...]
 ) -> SelectedSource:
-    part = {
-        "restatement": {"entities": rows},
-        "entity_refs": [{"text": "Congo", "refs": [entity.ref]} for entity in entities],
-    }
-    return source(entities=entities, bound_refs=bound_refs(part), identity=None)
+    bound = _bound(rows, [[entity.ref] for entity in entities])
+    return source(entities=entities, bound_refs=bound, identity=None)
 
 
 _PINNED_FROM_AND_TO = [
@@ -4014,13 +3975,9 @@ def test_each_entity_left_out_is_the_one_pinned_to_the_node_the_retrieval_lacks(
     # A donor the retrieval holds keeps each Congo it lacks a gap, not an error.
     usa = ResolvedEntity(role="origin", ref="country/USA", label="United States")
     cog = _COG.model_copy(update={"role": "origin"})
-    part = {
-        "restatement": {
-            "entities": [*_PINNED_BOTH_FROM, {"text": "United States", "role_text": "from"}]
-        },
-        "entity_refs": [{"text": one.label, "refs": [one.ref]} for one in (_COD, cog, usa)],
-    }
-    approved = source(entities=(_COD, cog, usa), bound_refs=bound_refs(part), identity=None)
+    rows = [*_PINNED_BOTH_FROM, {"text": "United States", "role_text": "from"}]
+    bound = _bound(rows, [[one.ref] for one in (_COD, cog, usa)])
+    approved = source(entities=(_COD, cog, usa), bound_refs=bound, identity=None)
     asked = requirement(
         entities=[
             Entity(name="Congo", role="donor", dcid="country/COD"),
@@ -4055,23 +4012,14 @@ def test_a_group_restated_by_its_registered_name_names_the_members_search_bound_
     bound: bool,
     named: tuple[ResolvedEntity, ...],
 ) -> None:
-    part = {
-        "restatement": {
-            "entities": [{"text": "Central Africa (UN)", "role_text": "to", "members": True}]
-        },
-        "entity_refs": [
-            {
-                "text": "Central Africa (UN)",
-                "refs": ["region/UN_CentralAfrica", "country/CMR", "country/TCD"],
-            }
-        ],
-    }
+    row = {"text": "Central Africa (UN)", "role_text": "to", "members": True}
+    refs = ["region/UN_CentralAfrica", "country/CMR", "country/TCD"]
     found = source(
         entities=_UN_MIDDLE_AFRICA,
         groups=(
             ResolvedGroup(role="destination", label="Middle Africa", ref="region/UN_CentralAfrica"),
         ),
-        bound_refs=bound_refs(part) if bound else (),
+        bound_refs=_bound([row], [refs]) if bound else (),
         identity=None,
     )
     restated = Entity(name="Central Africa (UN)", role="recipient", members=True)
@@ -4083,17 +4031,24 @@ def test_a_group_restated_by_its_registered_name_names_the_members_search_bound_
     assert _entity_codes(issues) == ([] if bound else ["entity_missing"])
 
 
-# Dev Search's parts for named sets, keyed by task (`searches`).
-_NAMED_SETS = json.loads(
-    (
-        Path(__file__).parent.parent.parent / "fixtures" / "agents" / "search_named_sets.json"
-    ).read_text()
-)["searches"]
+# Dev Search's `/v2` answers, recorded for the eval tasks.
+_RECORDINGS_V2 = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
+# The kind of eval task each recorded task is.
+_TASK_KINDS = {"rank": "rank", "series": "dataset", "share": "share_of"}
 
 
 def _searched(task: str) -> SelectedSource:
-    """The source of dev Search's recorded part for `task`."""
-    return outcome_from_envelope({"parts": [_NAMED_SETS[task]]}).sources[0]
+    """The source of the dataset dev Search's `/v2` answer to the first search of `task`
+    names, with the rows the question's words bound, as a pin reads it from the block
+    the digest keeps (`answer_digest`)."""
+    kind = _TASK_KINDS[task.partition("-")[0]]
+    answer = json.loads(
+        (_RECORDINGS_V2 / f"{kind}--{task}--recording.searches_0_envelope.json").read_text()
+    )
+    first = answer_digest(
+        answer, skill_descriptions={}, request_parts=[RECORDED_SEARCH_PARTS[task]]
+    )["part_digests"][0]
+    return source_from_spec_block(first["spec_block"])
 
 
 def _whole_population(source: SelectedSource) -> SelectedSource:
@@ -4125,7 +4080,7 @@ def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
             "rank-dac-humanitarian-2019-and-2023",
             None,
             Entity(name="Development Assistance Committee", role="donor", members=True),
-            (None, None, "groups/OECD.DAC"),
+            ("groups/OECD.DAC", None, None),
             id="dac-read-as-members-under-a-total-the-set-does-not-state",
         ),
         pytest.param(
@@ -4160,8 +4115,8 @@ def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
             "share-g7-africa-of-g7-total-aid",
             _whole_population,
             Entity(name="G7", role="donor"),
-            (None, None, None),
-            id="a-whole-population-by-its-parties",
+            None,
+            id="a-published-total-is-no-party-that-names-its-set",
         ),
         pytest.param(
             "series-france-oda-africa",
@@ -4189,7 +4144,10 @@ def test_a_named_set_is_the_one_the_rows_search_bound_are(
     # Development Assistance Committee", "Africa (DAC)"), so the refs its row
     # bound name the set: its ref, total or registry id, or the parties of its
     # role, whole or after the row's head. The DAC row leads with
-    # `DACCountriesTotal`, which the set read as its members does not state.
+    # `DACCountriesTotal`, which the set read as its members does not state. A set
+    # read as the total its dataset publishes ("G7" as `GroupOfSeven`) has no parties
+    # on its role: the total stands for its members and is no party the part counts
+    # (the contract's `total_of`), so with no ref, total or registry id it is unnamed.
     found = _searched(task)
     if view is not None:
         found = view(found)

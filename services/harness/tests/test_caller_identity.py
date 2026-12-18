@@ -31,7 +31,6 @@ from common.service.caller import (
     conversation_caller,
     current_caller,
 )
-from data_mcp.definitions import registration as definition_registration
 from data_mcp.definitions.holder import get_store, set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
@@ -41,7 +40,7 @@ from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
-from harness.agents.host.surface import build_studio_surface, studio_deadlines
+from harness.agents.host.surface import build_studio_surface, child_executor, studio_deadlines
 from harness.pipeline.surface.context import (
     current_caller_turn,
     current_conversation_id,
@@ -50,7 +49,6 @@ from harness.pipeline.surface.context import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import current_spec_uses
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from harness.studio.clients import resolver
@@ -59,9 +57,11 @@ from presentation_mcp import server
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
 
+from .support.pipeline.version_results import version_facts, version_result
 from .support.resolved_revision import resolved_revision
 
 _SPEC_ID = "spec_" + "1" * 32
+_VERSION = "cv_" + "1" * 32
 _AGGREGATE = "aggregate"
 
 # (tool, caller), one row per call the probes served.
@@ -77,7 +77,7 @@ def _probes(seen: Seen) -> tuple[FastMCP, FastMCP]:
         seen.append(("get_data", current_caller()))
         return ToolResult(
             content="fetched",
-            structured_content={"definition": {"spec_id": spec_id}, "content_version": "cv_1"},
+            structured_content=version_result(version_facts(dataset=spec_id, version=_VERSION)),
         )
 
     @analysis.tool(name="aggregate")
@@ -101,7 +101,7 @@ def _served_by(
     deadlines = studio_deadlines(settings=Settings())
     surface = ParentSurface(
         servers=(data, analysis),
-        executor=vouched_executor,
+        executor=child_executor,
         call_timeouts=deadlines.call_timeouts,
         caller=current_caller_turn,
     )
@@ -155,12 +155,9 @@ async def test_each_call_on_both_paths_leaves_one_tool_result_and_a_fetch_names_
     async def get_data(spec_id: str) -> ToolResult:
         return ToolResult(
             content="fetched",
-            structured_content={
-                "definition": {"spec_id": spec_id},
-                "content_version": "cv_1",
-                "coverage": {"rows": 16},
-                "stat_var_count": 2,
-            },
+            structured_content=version_result(
+                version_facts(dataset=spec_id, version=_VERSION, rows=16), stat_var_count=2
+            ),
         )
 
     @analysis.tool(name="aggregate")
@@ -199,7 +196,7 @@ async def test_each_call_on_both_paths_leaves_one_tool_result_and_a_fetch_names_
                 "tool": "get_data",
                 "outcome": "ok",
                 "spec_id": _SPEC_ID,
-                "content_version": "cv_1",
+                "content_version": _VERSION,
                 "stat_var_count": 2,
                 "rows": 16,
             },
@@ -282,6 +279,10 @@ class _Apis:
                 if request.headers.get(WRITE_TOKEN_HEADER) != _WRITE_TOKEN:
                     return httpx2.Response(403, json={"code": "forbidden", "retryable": False})
                 return self._written(200, revision=2)
+            if path.startswith("/v2/datasets/") and upstream == "analysis":
+                # No `/v2` dataset under the bare id, so the verb sends it as a Spec
+                # (`analysis_mcp.runner.tree.bare_spec_refusal`).
+                return httpx2.Response(404, json={"code": "not_found", "action": "stop"})
             return httpx2.Response(200, json={})
 
         return httpx2.MockTransport(handle)
@@ -330,7 +331,6 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
     )
     previous_store = get_store()
     set_store(store)
-    definition_registration._registered.clear()
     client_holder.set_client(
         UpstreamClient(
             settings=DataMcpSettings(dfo_caller_principal=_CALLER_PRINCIPAL),
@@ -379,15 +379,6 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
 
             async def shared_calls() -> None:
                 await executor(tool="get_data", args={"spec_id": _SEARCHED_SPEC})
-                # A breakdown reads apis' capabilities first, which the stub
-                # answers with none, so the call ends at that read.
-                await executor(
-                    tool="get_data",
-                    args={
-                        "spec_id": _SEARCHED_SPEC,
-                        "breakdown": {"code_system": "crsPurpose", "level": 1},
-                    },
-                )
                 await surface.call_tool(
                     op=_AGGREGATE, arguments={"frame_ref": _FRAME, "aggregation": "sum"}
                 )
@@ -422,8 +413,8 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
     # Every call names the principal and Studio: the mint and analysis doors
     # only log the caller, so they take a vouched request that names none.
     assert shared == {
-        ("data", "GET", _CALLER_PRINCIPAL, "studio", None, None),
         ("data", "POST", _CALLER_PRINCIPAL, "studio", None, None),
+        ("analysis", "GET", _CALLER_PRINCIPAL, "studio", None, None),
         ("analysis", "POST", _CALLER_PRINCIPAL, "studio", None, None),
     }
     # One canvas: turn 1 creates the card and turn 2 revises it with turn 1's

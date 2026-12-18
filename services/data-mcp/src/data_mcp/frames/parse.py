@@ -229,7 +229,7 @@ def frame_from_parquet_bytes(data: bytes, *, composed_units: bool = False) -> Fr
     table carries it at all, so it is dropped here. Raises `FrameError` for a genuinely
     malformed artifact, `pyarrow.ArrowException` for bytes that aren't a valid or
     complete Parquet file, and `KeyError` for a Parquet file missing `time_period` or
-    `value`; the caller (`materialise_and_register`) maps all three to a refusal rather
+    `value`; the caller (`data_mcp.frames.register.verify_parse_and_register`) maps all three to a refusal rather
     than letting any escape. A malformed artifact is refused whatever its row count: a
     zero-row file missing `stat_var` or `time_period`, or typing a role, `time_period` or
     `unit` column as an integer, is refused like a populated one.

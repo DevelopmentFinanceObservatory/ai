@@ -1,7 +1,7 @@
 """A plan reads a year a source holds back only where the user's words license it.
 
-Search states on a pin's coverage every run of years its sources hold back,
-whatever the pin's window (`resolved.coverage.held_back`). They are a source's
+A pin's `/v2` part states on its coverage every run of years its sources hold back,
+whatever the pin's window (`coverage.held_back_runs`). They are a source's
 partly reported years, such as CRS 2025, and the projected years continuing a
 reported series, such as IDS 2026 to 2030. `propose_plan` refuses a step reading a partly reported year the user's
 words do not name with `period_partial_unnamed`, and one reading a projected
@@ -12,6 +12,7 @@ year they neither name nor ask about the future for with
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
+from copy import deepcopy
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -39,6 +40,8 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     GrowthRequirement,
 )
+from harness.plan.search.answer import spec_block_view
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
@@ -48,6 +51,7 @@ from harness.plan.state.plan_slots import (
     AlignedPin,
     PinSource,
     current_recorded_identity,
+    dataset_window,
     retrieves_period,
 )
 from harness.plan.terms.records import Period
@@ -58,7 +62,9 @@ from harness.wire.requests import TurnRequest
 from testkit import identity_v2
 
 from ...support.agents.decision_drafts import drafts
+from ...support.agents.planner_agent import held_part, held_window
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
+from ...support.agents.route5_wholes import window_copy_id
 
 ASK = "how much aid Kenya received"
 WORDS = "How much aid did Kenya receive?"
@@ -96,37 +102,50 @@ _SEARCHED = {
     },
 }
 _SEARCHED_SPEC = spec_id_for(canonicalize(_SEARCHED))
-# The same search answered with a version 2 identity, whose window only Search edits.
-# Its spec_id is apis's to issue, so the test names one.
-_SEARCHED_V2 = identity_v2.edited(
-    "no-family", window={"kind": "range", "from": 2023, "to": 2025, "include": ["partial"]}
-)
-_SEARCHED_V2_SPEC = "spec_" + "cd" * 16
-# A version 2 dataset over 2023 to 2024 as Search answered it.
+# A version 2 pin over 2023 to 2024 alone.
 _FIXED_V2 = identity_v2.edited("no-family", window={"kind": "range", "from": 2023, "to": 2024})
 _FIXED_V2_SPEC = "spec_" + "ef" * 16
 _IDENTITIES = (
     (_FIXED_SPEC, _FIXED),
     (_OPEN_SPEC, _OPEN),
     (_SEARCHED_SPEC, _SEARCHED),
-    (_SEARCHED_V2_SPEC, _SEARCHED_V2),
     (_FIXED_V2_SPEC, _FIXED_V2),
 )
 
 
-def _pins(*held_back: dict[str, Any]) -> dict[str, PinSource]:
-    """Search's answer for both datasets, its coverage holding `held_back`."""
+def _holding_back(pin: PinSource, held_back: Sequence[dict[str, Any]]) -> PinSource:
+    """`pin`, a `/v2` part held as a pin, its coverage stating the runs `held_back`
+    names (`coverage.held_back_runs`, partly reported where `partial`)."""
+    assert pin.answer is not None
+    part = deepcopy(dict(pin.answer))
+    runs = [
+        {key: value for key, value in run.items() if key != "kind"}
+        | {"partial": run["kind"] == "partial"}
+        for run in held_back
+    ]
+    part["coverage"] = {**(part.get("coverage") or {}), "held_back_runs": runs}
+    block = spec_block_view(part)
+    for key in (PLANNER_AXES_BLOCK_KEY, "_bound_refs"):
+        if key in (pin.block or {}):
+            block[key] = (pin.block or {})[key]
+    return pin.model_copy(update={"block": block, "answer": part})
+
+
+def _block(spec: str, identity: dict[str, Any]) -> dict[str, Any]:
+    """Search's version 1 answer for the dataset `identity` over 1990 to 2030."""
     return {
-        spec: PinSource(
-            block={
-                "spec_id": spec,
-                "definition": {"identity": identity},
-                "resolved": {
-                    "download": {"rows": 35, "window": {"start_year": 1990, "end_year": 2030}},
-                    "coverage": {"held_back": list(held_back)},
-                },
-            }
-        )
+        "spec_id": spec,
+        "definition": {"identity": identity},
+        "resolved": {
+            "download": {"rows": 35, "window": {"start_year": 1990, "end_year": 2030}},
+        },
+    }
+
+
+def _pins(*held_back: dict[str, Any]) -> dict[str, PinSource]:
+    """The `/v2` part describing each dataset, its coverage holding `held_back`."""
+    return {
+        spec: _holding_back(held_part(_block(spec, identity)), held_back)
         for spec, identity in _IDENTITIES
     }
 
@@ -235,6 +254,24 @@ def _growth(start: int, end: int) -> GrowthRequirement:
     )
 
 
+def test_a_version_2_pin_already_over_the_period_is_read_as_it_stands(
+    decision: Callable[..., Decision],
+) -> None:
+    """A version 2 pin whose window is the requirement's period needs no copy, so
+    the plan reads the pin itself and nothing is refused."""
+    state: dict[str, Any] = {}
+
+    result = _propose(
+        [_aid(Period(start=2023, end=2024), spec=_FIXED_V2_SPEC)],
+        [decision()],
+        held_back=[],
+        state=state,
+    )
+
+    assert result["outcome"] == Outcome.OK.value, result
+    assert WINDOWED_PINS_SLOT.read(state) == {}
+
+
 @pytest.mark.parametrize(
     ("held_back", "projection"),
     [
@@ -266,61 +303,35 @@ def test_a_partly_reported_year_the_user_did_not_name_is_refused(
     )
 
 
-@pytest.mark.parametrize("spec", [_SEARCHED_SPEC, _SEARCHED_V2_SPEC], ids=["v1", "v2"])
 def test_a_partial_year_a_model_written_search_served_is_refused_and_re_pinned_without_it(
-    decision: Callable[..., Decision], spec: str
+    decision: Callable[..., Decision],
 ) -> None:
     """With the orchestrator's search time "2023 to 2025", Search served 2025
     and says so (`served`). The user named no year, so the plan reading 2025 is
-    refused, and its change reads 2023 to 2024 from a copy with no `include`. A
-    version 2 pin has no local copy, so the change is refused
-    `window_edit_needs_server` and no retrieval reads the window holding 2025."""
+    refused, and its change reads 2023 to 2024 from a copy with no `include`."""
     state: dict[str, Any] = {}
     kwargs: dict[str, Any] = {"held_back": [{**_CRS_PARTIAL, "served": True}], "state": state}
 
-    refused = _propose([_aid(Period(start=2023, end=2025), spec=spec)], [decision()], **kwargs)
-    if spec == _SEARCHED_V2_SPEC:
-        # The pin's window opts into 2025, so its own period has no local copy either.
-        assert refused["code"] == ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value, refused
-    else:
-        _refused(
-            refused,
-            ProblemCode.PERIOD_PARTIAL_UNNAMED,
-            _gap(
-                "partial",
-                period=(2023, 2025),
-                newest=2024,
-                change={"period": {"start": 2023, "end": 2024}},
-            ),
-        )
-    changed = _propose([_aid(Period(start=2023, end=2024), spec=spec)], [decision()], **kwargs)
-    if spec == _SEARCHED_V2_SPEC:
-        assert changed["outcome"] == Outcome.INVALID_INPUT.value, changed
-        assert changed["code"] == ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value
-        assert WINDOWED_PINS_SLOT.read(state) == {}
-        assert load_plan(state) is None
-        return
-    assert changed["outcome"] == Outcome.OK.value, changed
-    copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
-    assert copy.identity["requested_window"] == _range(2023, 2024)
-
-
-def test_a_version_2_pin_already_over_the_period_is_read_as_it_stands(
-    decision: Callable[..., Decision],
-) -> None:
-    """A version 2 pin whose window is the requirement's period needs no copy, so
-    the plan reads the pin itself and nothing is refused."""
-    state: dict[str, Any] = {}
-
-    result = _propose(
-        [_aid(Period(start=2023, end=2024), spec=_FIXED_V2_SPEC)],
-        [decision()],
-        held_back=[],
-        state=state,
+    refused = _propose(
+        [_aid(Period(start=2023, end=2025), spec=_SEARCHED_SPEC)], [decision()], **kwargs
     )
 
-    assert result["outcome"] == Outcome.OK.value, result
-    assert WINDOWED_PINS_SLOT.read(state) == {}
+    _refused(
+        refused,
+        ProblemCode.PERIOD_PARTIAL_UNNAMED,
+        _gap(
+            "partial",
+            period=(2023, 2025),
+            newest=2024,
+            change={"period": {"start": 2023, "end": 2024}},
+        ),
+    )
+    changed = _propose(
+        [_aid(Period(start=2023, end=2024), spec=_SEARCHED_SPEC)], [decision()], **kwargs
+    )
+    assert changed["outcome"] == Outcome.OK.value, changed
+    copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
+    assert held_window(copy.identity) == _range(2023, 2024)
 
 
 @pytest.mark.parametrize(
@@ -563,8 +574,7 @@ def _retrieved_window(
     )
     assert result["outcome"] == Outcome.OK.value, result
     copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
-    window = copy.identity["requested_window"]
-    assert spec_id_for(canonicalize(copy.identity)) == copy.spec_id
+    window = held_window(copy.identity)
     return window, copy.spec_id
 
 
@@ -638,8 +648,9 @@ def test_a_retrieval_over_a_licensed_held_back_year_opts_in(
     )
 
     assert window == _range(period.start, period.end, *include)
-    base = {**_FIXED, "requested_window": _range(period.start, period.end)}
-    unmarked = spec_id_for(canonicalize(base))
+    unmarked = window_copy_id(
+        _block(_FIXED_SPEC, _FIXED), dataset_window(_range(period.start, period.end))
+    )
     assert (spec_id == unmarked) is (not include)
 
 
@@ -695,8 +706,7 @@ def test_a_windowed_copy_restated_in_an_amendment_keeps_its_include(
 
     assert again["outcome"] == Outcome.OK.value, again
     assert {
-        pin.spec_id: pin.identity["requested_window"]
-        for pin in WINDOWED_PINS_SLOT.read(state).values()
+        pin.spec_id: held_window(pin.identity) for pin in WINDOWED_PINS_SLOT.read(state).values()
     } == {copy.spec_id: _range(2025, 2025, "partial")}
 
 
@@ -783,19 +793,15 @@ _COMPILED = {"stat_var": "NetODA_bilateral", "requested_window": {"kind": "all"}
 _COMPILED_SPEC = spec_id_for(canonicalize(_COMPILED))
 
 
-class _ResolveCalledError(Exception):
-    """Raised by `_Surface` once discovery asks Search for the pin's identity."""
-
-
 class _Surface:
-    """A tool surface that stops at the first call, which discovery makes only
-    once it has accepted the identity on record as the requirement's window."""
+    """A tool surface that fails any call: discovery reads route 5's copy from the
+    route 4 block it holds, with no call."""
 
     async def list_tools(self) -> list[Any]:
         return []
 
     async def call_tool(self, **_: Any) -> Any:
-        raise _ResolveCalledError
+        raise AssertionError("discovery called a tool to read a copy it holds")
 
 
 async def test_admission_and_discovery_read_a_compiled_pins_include_alike(
@@ -803,23 +809,17 @@ async def test_admission_and_discovery_read_a_compiled_pins_include_alike(
 ) -> None:
     """A pin whose block is on record only as a compile (`AlignedPin`), CRS 2025
     partly reported and named: admission opts the copy into the partial year,
-    and discovery reads the same `include` against the same block, so it
-    accepts the copy and asks Search for it."""
-    block = {
-        "spec_id": _COMPILED_SPEC,
-        "definition": {"identity": _COMPILED},
-        "resolved": {
-            "download": {"rows": 35, "window": {"start_year": 1990, "end_year": 2030}},
-            "coverage": {"held_back": [_CRS_PARTIAL]},
-        },
-    }
+    and discovery accepts route 5's copy over that window as the requirement's
+    source, read from the block route 5 described it with."""
+    compiled = _holding_back(held_part(_block(_COMPILED_SPEC, _COMPILED)), [_CRS_PARTIAL])
     state: dict[str, Any] = {
         ALIGNED_PINS_STATE_KEY: [
             AlignedPin(
                 origin=_FIXED_SPEC,
                 option_ids=("bilateral",),
                 spec_id=_COMPILED_SPEC,
-                digest={"spec_block": block},
+                digest={"spec_block": compiled.block},
+                definition=compiled.definition,
             ).model_dump(mode="json")
         ]
     }
@@ -831,16 +831,18 @@ async def test_admission_and_discovery_read_a_compiled_pins_include_alike(
 
     assert result["outcome"] == Outcome.OK.value, result
     copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
-    assert copy.identity["requested_window"] == _range(2023, 2025, "partial")
+    assert held_window(copy.identity) == _range(2023, 2025, "partial")
     plan = load_plan(state)
     assert plan is not None
     pinned = next(r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement))
-    with pytest.raises(_ResolveCalledError):
-        await _recorded_source(
-            _PinRecords(state),
-            plan=plan,
-            requirement=pinned,
-            first_year=None,
-            surface=cast(ToolSurface, _Surface()),
-            revision=plan_revision(plan),
-        )
+    assert pinned.source_spec_id == copy.spec_id
+    source = await _recorded_source(
+        _PinRecords(state),
+        plan=plan,
+        requirement=pinned,
+        first_year=None,
+        surface=cast(ToolSurface, _Surface()),
+        revision=plan_revision(plan),
+    )
+    assert source is not None
+    assert source.spec_id == copy.spec_id

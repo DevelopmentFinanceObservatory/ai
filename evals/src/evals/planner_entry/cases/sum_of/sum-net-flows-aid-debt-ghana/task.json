@@ -83,7 +83,7 @@
           "start": 1960,
           "end": 2024
         },
-        "source_spec_id": "spec_0366a9f38cb7c8cd49f23404a4c86b36",
+        "source_spec_id": "spec_161f2ecc5ec716d91ad2c298527e14cc",
         "unit": {
           "currency": "USD",
           "prices": "current"
@@ -113,7 +113,7 @@
           "start": 1970,
           "end": 2024
         },
-        "source_spec_id": "spec_91b912f26fd6726b58af3535952acf3c",
+        "source_spec_id": "spec_42e38c81911de78eafe35a240fd17dd2",
         "unit": {
           "currency": "USD",
           "prices": "current"

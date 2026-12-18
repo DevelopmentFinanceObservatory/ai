@@ -49,6 +49,7 @@ from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.workflow import Workflow
 from harness.studio.translate.questions import plan_from_payload
+from harness.turn.conversation.store.serialize import KEY_CONVERTED
 from harness.turn.conversation.store.standing import ConversationStale
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.node import NodeCtx, StopScope, TurnKey
@@ -806,6 +807,27 @@ async def test_drop_backup_removes_the_tables_and_refuses_one_conversation(
 
     for name in (BACKUP_TABLE, MAP_TABLE, CONVERSATIONS_TABLE):
         assert (await _one(pg_engine, "SELECT to_regclass(:n)", n=name))[0] is None
+
+
+async def test_drop_backup_refuses_while_a_conversation_is_not_converted(
+    pg_engine: AsyncEngine,
+) -> None:
+    """A load converting a conversation records it in the tables `--drop-backup`
+    drops, so they stay while any conversation lacks the conversion's stamp."""
+    assert plan_rewrite.CONVERSION_STAMP == KEY_CONVERTED
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO conversations (principal, conversation_id, turn_state) "
+                "VALUES ('p', 'conv-v1', CAST(:state AS jsonb))"
+            ),
+            {"state": json.dumps({"turn_index": 1, "turn_recorded": True})},
+        )
+
+    assert (await run_rewrite(pg_engine, Mode.DROP_BACKUP))[0] == 1
+
+    for name in (BACKUP_TABLE, MAP_TABLE, CONVERSATIONS_TABLE):
+        assert (await _one(pg_engine, "SELECT to_regclass(:n)", n=name))[0] is not None
 
 
 def test_a_moving_prefix_shared_with_another_stored_revision_is_a_collision() -> None:

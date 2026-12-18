@@ -1,0 +1,181 @@
+"""`Retrieved`, what a successful `get_data` call returns, read as one typed value.
+
+`get_data` reads a dataset's latest version through dfo-apis' `/v2` version routes
+(`data_mcp.get_data.version_path.read_stored_version`), and its structured result holds
+the version's facts as `version`, the pair the frame is held under as `frame_ref`, the
+frame's `role_keys` and `stat_var_count`, and `entity_labels`. Every harness reader of a
+retrieval reads it through `parse_retrieved`:
+
+- the columns the frame names, each with its flow axis, come from `version.dimensions`;
+- the dataset the version belongs to is `version.dataset`, which the evidence check
+  compares with the approved dataset id;
+- the date the data was retrieved is `version.built_at`;
+- the citation is `version.citation`, and the sources behind it are `version.trace.sources`.
+
+A body of any other shape is not a `Retrieved`, and `parse_retrieved` refuses it. A card's
+stored lineage holds version results once its conversation loads: the load converts each
+version 1 mint manifest it stored (`harness.turn.conversation.store.convert`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any
+
+from common.apis.held_back import held_back_runs_of
+from common.materialisation.frame_ref import FrameRef
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+
+class RetrievedError(ValueError):
+    """A `get_data` result that is not a version result."""
+
+
+class _Read(BaseModel):
+    """A part of the version facts: frozen, and blind to members it does not name, since
+    the facts carry more than the harness reads."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore", populate_by_name=True)
+
+
+class RetrievedDimension(_Read):
+    """One dimension a version names (`dimensions[]`): the frame column `name`, the flow
+    `axis` it sits on (`origin` or `destination`, `None` off a flow), and the `noun` a
+    role's places are called by, `{singular, plural}`. `noun` is kept as served:
+    `harness.cards.units.card.role_nouns` reads the forms it states and passes over
+    anything else."""
+
+    name: str
+    axis: str | None = None
+    noun: object = None
+
+
+class RetrievedCitation(_Read):
+    """One cited source of a version (`citation[]`): its name, processing level, licence
+    and publisher's page, each where stated."""
+
+    source: str | None = None
+    level: str | None = None
+    licence: str | None = None
+    url: str | None = None
+
+
+class RetrievedSource(_Read):
+    """One source a version was built from (`trace.sources[]`): its node id, its
+    revision and how that revision was known."""
+
+    source: str
+    revision: str | None = None
+    known_by: str | None = None
+
+
+class RetrievedTrace(_Read):
+    """The part of a version's `trace` the harness reads: the sources it was built from."""
+
+    sources: tuple[RetrievedSource, ...] = ()
+
+
+class RetrievedCoverage(_Read):
+    """A version's `coverage`: its rows, series, first and last calendar years, and the
+    runs of partial or projected years its sources hold back or served
+    (`held_back_runs`, read with `common.apis.held_back.held_back_runs_of`)."""
+
+    rows: int = 0
+    series: int | None = None
+    start: int | None = Field(default=None, alias="from")
+    end: int | None = Field(default=None, alias="to")
+    held_back_runs: tuple[dict[str, Any], ...] = ()
+
+
+class RetrievedVersion(_Read):
+    """The facts of the version `get_data` read (`VersionFacts` in dfo-apis' `/v2`
+    contract), as far as the harness reads them."""
+
+    id: str
+    dataset: str
+    built_at: datetime
+    sentence: str | None = None
+    coverage: RetrievedCoverage = RetrievedCoverage()
+    series_total: int | None = None
+    citation: tuple[RetrievedCitation, ...] = ()
+    dimensions: tuple[RetrievedDimension, ...] = ()
+    trace: RetrievedTrace = RetrievedTrace()
+    warnings: tuple[Mapping[str, Any], ...] = ()
+
+
+class Retrieved(_Read):
+    """A successful `get_data` result: the version it read, the pair its frame is held
+    under, the frame's role keys and distinct StatVar count, and the label of each place
+    the retrieval named (`entity_labels`, by ref)."""
+
+    version: RetrievedVersion
+    frame_ref: FrameRef
+    role_keys: tuple[str, ...]
+    stat_var_count: int
+    entity_labels: Mapping[str, str] = Field(default_factory=dict)
+
+    @property
+    def version_ref(self) -> FrameRef:
+        """The pair dfo-apis serves the version under: its dataset and version ids. The
+        frame is held under another pair when it carries the places' types
+        (`frame_ref`, `common.materialisation.frame_name.frame_ref_for`)."""
+        return FrameRef(spec_id=self.version.dataset, content_version=self.version.id)
+
+    @property
+    def place_types(self) -> bool:
+        """Whether the frame carries the places' types, which holds it under a pair of its
+        own (`version_ref`)."""
+        return self.frame_ref != self.version_ref
+
+    @property
+    def axis_by_column(self) -> dict[str, str | None]:
+        """Each dimension's column name with its flow axis."""
+        return {dimension.name: dimension.axis for dimension in self.version.dimensions}
+
+    @property
+    def citation_text(self) -> str:
+        """The version's cited sources by name, in order, joined with "; "."""
+        return "; ".join(cited.source for cited in self.version.citation if cited.source)
+
+
+def parse_retrieved(structured_content: Mapping[str, object]) -> Retrieved:
+    """Read `get_data`'s structured result as the `Retrieved` it is.
+
+    Raises:
+        RetrievedError: If the content is not a version result.
+    """
+    try:
+        return Retrieved.model_validate(dict(structured_content))
+    except ValidationError as exc:
+        raise RetrievedError(f"the result is not a version result: {exc}") from exc
+
+
+def held_coverage(structured_content: Mapping[str, object]) -> dict[str, Any]:
+    """The coverage block `common.reading.held_note` reads, for the version the `get_data`
+    result `structured_content` read: its first and last years as `window` and the runs
+    its `coverage.held_back_runs` states as `held_back`. Empty for a body that is not a
+    version result."""
+    try:
+        coverage = parse_retrieved(structured_content).version.coverage
+    except RetrievedError:
+        return {}
+    window = {
+        key: year
+        for key, year in (("start_year", coverage.start), ("end_year", coverage.end))
+        if year is not None
+    }
+    runs = held_back_runs_of({"held_back_runs": list(coverage.held_back_runs)})
+    return {
+        **({"window": window} if window else {}),
+        **({"held_back": [run.model_dump(mode="json") for run in runs]} if runs else {}),
+    }
+
+
+def is_version_result(structured_content: Mapping[str, object]) -> bool:
+    """Whether `structured_content` is a version result (`parse_retrieved` reads it)."""
+    try:
+        parse_retrieved(structured_content)
+    except RetrievedError:
+        return False
+    return True

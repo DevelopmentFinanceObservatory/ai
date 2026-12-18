@@ -71,6 +71,14 @@ from testkit.postgres import create_database, database_url, drop_database, serve
 SPEC_KENYA = "spec_" + "a" * 32
 
 
+@pytest.fixture(autouse=True)
+def _publish_principal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set `DATASETS_FIRST_PARTY_PRINCIPAL`, without which `harness.server.create_app`
+    refuses to start: the planner's stated-scope reader sends it
+    (`harness.wiring.build_stated_scope_reader`). A test of the unset case deletes it."""
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "test-publish-principal")
+
+
 @pytest.fixture
 def in_a_segment(monkeypatch: pytest.MonkeyPatch) -> Iterator[object]:
     """Run the test's recorder calls inside a running segment, as a Studio work's

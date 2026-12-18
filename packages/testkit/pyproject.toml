@@ -21,4 +21,4 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 common = { workspace = true }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "d5e4678d695f47e3d59117e957c25ca27cabc1a3", subdirectory = "packages/frame-grammar" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "4045a8036872d580d0eb5a95bf1862823e274036", subdirectory = "packages/frame-grammar" }

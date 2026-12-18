@@ -69,7 +69,14 @@ from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.client import Pair, replay_derived, run_tree
 from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
-from analysis_mcp.runner.tree import Tree, newest_ref, record_spec_reads, spec_root, verb_tree
+from analysis_mcp.runner.tree import (
+    Tree,
+    bare_spec_refusal,
+    newest_ref,
+    record_spec_reads,
+    spec_root,
+    verb_tree,
+)
 from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
 
@@ -328,6 +335,9 @@ async def _run_on_runner(
     the tree cannot name, and every runner refusal, comes back as its refusal
     (`analysis_mcp.runner.client`).
     """
+    for spec_id in newest:
+        if (refusal := await bare_spec_refusal(spec_id)) is not None:
+            return to_tool_result(refusal)
     replaced: dict[Pair, dict[str, Any]] = {
         (spec_id, newest_ref(spec_id).content_version): {"spec_id": spec_id} for spec_id in newest
     }

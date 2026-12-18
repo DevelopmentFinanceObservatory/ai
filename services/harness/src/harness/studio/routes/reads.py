@@ -10,18 +10,19 @@ from types import FunctionType
 from typing import Any
 
 from common.mcp.refusal import RetryMode
-from data_mcp.definitions.writes import EditNeedsServer
 from fastapi import Header, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from harness.cards.units.changes import places_identity, stored_card_changes, stored_unit_change
-from harness.cards.units.moves import PLACES_NEED_SERVER, PLACES_UNREAD_NOTE, changeable
+from harness.cards.units.card import bound_facets
+from harness.cards.units.changes import drawn_set, stored_card_changes, stored_unit_change
+from harness.cards.units.moves import PLACES_UNREAD_NOTE, changeable
 from harness.cards.units.place_options import (
     PlaceOptionsReader,
     PlacesNotServedError,
     PlacesRefusedError,
     PlacesUnavailableError,
+    drawn_dataset,
     places_offered,
     read_role_places,
 )
@@ -32,6 +33,7 @@ from harness.studio.answers import (
     places_unavailable_response,
 )
 from harness.studio.auth import principal_for
+from harness.studio.routes.claim import studio_caller
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.digest import PLAN_LINK_KEY, REPLACED_CARD_KEY
 from harness.turn.conversation.state import ConversationState, recorded_reply, tool_error_response
@@ -96,7 +98,9 @@ def _stored_card(
     unit_change = card_changes = None
     if _on_canvas(state, component_id):
         try:
-            unit_change = stored_unit_change(entry, state.turn.specs, state.turns)
+            unit_change = stored_unit_change(
+                entry, state.turn.specs, state.turns, currencies=state.held_currencies()
+            )
             card_changes = stored_card_changes(entry, state.turn.specs, state.turns, places=places)
         except Exception:
             logger.warning(
@@ -246,8 +250,8 @@ def _conversation_read(
 ) -> ConversationRead:
     """`GET /api/studio/state`'s answer for `stored`: the turn, the closed
     turns after `since` (none when it is `None`), the open pause, and the
-    canvas, its cards offering their places where `places` says Search's
-    places door is on. A conversation's records are kept one per turn in turn order
+    canvas, its cards offering their places where `places` says places are
+    offered. A conversation's records are kept one per turn in turn order
     (`ConversationState.close_turn`), so record `n - 1` is turn `n`'s."""
     state = stored.state
     standing = _stored_standing(stored) if state.turn_index else None
@@ -315,6 +319,7 @@ def build_state(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         conversation_id: str,
         since: int | None = Query(default=None, ge=0),
         authorization: str | None = Header(default=None),
+        x_dfo_caller: str | None = Header(default=None),
     ) -> Response:
         """The conversation as stored (`harness.wire.ConversationRead`), read
         with no lock and no lease (`StudioStore.peek`), so it answers while a
@@ -322,9 +327,15 @@ def build_state(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         last turn the client holds; the closed turns after it come back,
         oldest first, at most `MAX_CLOSED_SINCE`. An unknown conversation
         answers 404 `not_found`. Members with no value are left out, as a
-        stream's frames leave them out."""
+        stream's frames leave them out. A conversion the read makes names the
+        conversation's caller and the `x-dfo-caller` the request carries
+        (`harness.studio.routes.claim.studio_caller`)."""
         principal = principal_for(authorization, settings=settings)
-        stored = await studio.store.peek(principal, conversation_id)
+        stored = await studio.store.peek(
+            principal,
+            conversation_id,
+            end_caller=studio_caller(caller=x_dfo_caller, settings=settings),
+        )
         if stored is None:
             return unknown_conversation_response(conversation_id)
         read = _conversation_read(stored, since=since, places=places_offered(studio.place_options))
@@ -341,26 +352,31 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         component_id: str,
         role: str,
         authorization: str | None = Header(default=None),
+        x_dfo_caller: str | None = Header(default=None),
     ) -> Response:
         """The places role `role` of card `component_id` can change to
-        (`harness.wire.PlacesOptions`), read from Search's places door
-        (`harness.place_options.read_role_places`) for the identity the card
-        reads now, its Search block's with the places and years its scope names
-        (`harness.cards.units.changes.places_identity`), read with no lock and no
-        lease, as `/state` reads.
+        (`harness.wire.PlacesOptions`), read from route 7 for the dataset the card draws
+        (`harness.cards.units.place_options.read_role_places`), with no lock and no
+        lease, as `/state` reads. Nothing is posted, but for a card showing one year of
+        its dataset or facets its definition leaves unstated, which lists the places of
+        route 5's copy pinning them (`harness.cards.units.place_options.drawn_dataset`).
 
         An unknown conversation answers 404 `not_found`; a card off the
         canvas or offering no change 422 `scope_choice_stale`, pointer
         `/component_id`; a role the card does not offer 422
         `change_not_offered`, pointer `/role`, and so does a role whose
-        places Search refuses to list (a 400 or 422), and a card whose spec is a
-        version 2 identity, whose places only Search changes, before any read; a door that fails or
+        places route 7 refuses to list (a 400, 404 or 422); a read that fails or
         misses its deadline 503 `transient_unavailable`
-        (`place_options_unavailable`), to retry; and an apis learnt to serve
-        no options door (`harness.place_options.places_offered`), 503
-        `capability_unavailable`."""
+        (`place_options_unavailable`), to retry; and an apis learnt to mount no
+        `/v2` datasets routes (`harness.cards.units.place_options.places_offered`),
+        503 `capability_unavailable`. A conversion the read makes names its callers
+        as `/state`'s does."""
         principal = principal_for(authorization, settings=settings)
-        stored = await studio.store.peek(principal, conversation_id)
+        stored = await studio.store.peek(
+            principal,
+            conversation_id,
+            end_caller=studio_caller(caller=x_dfo_caller, settings=settings),
+        )
         if stored is None:
             return unknown_conversation_response(conversation_id)
         reader = offering(studio)
@@ -379,23 +395,27 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         if len(held) == 2:
             constraint, detail = held
             return places_refusal(constraint, detail, pointer="/component_id")
-        card, block, offer, _ = held
+        card, _, offer, _ = held
         if not any(p.role == role for p in offer.places or ()):
             return places_refusal(
                 "change_not_offered",
                 "The places of this card cannot change there.",
                 pointer="/role",
             )
+        definition = state.held_definition(card.drawn)
         try:
             listed = await read_role_places(
                 reader,
-                identity=places_identity(card, block),
+                dataset_id=await drawn_dataset(
+                    card.drawn,
+                    drawn_set(card, definition, bound_facets(card, definition)),
+                    conversation_id=conversation_id,
+                    component_id=component_id,
+                ),
                 role=role,
                 conversation_id=conversation_id,
                 component_id=component_id,
             )
-        except EditNeedsServer:
-            return places_refusal(*PLACES_NEED_SERVER, pointer="/role")
         except PlacesNotServedError:
             return places_not_served_response()
         except PlacesRefusedError:

@@ -1,0 +1,762 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-dac1",
+    "oda-dataset-selection",
+    "oda-measures"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_39ff59ba9b750a2c641856a8c3dd3037",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
+          "label": "grant equivalents, current USD",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_39ff59ba9b750a2c641856a8c3dd3037",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
+          "label": "gross disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_39ff59ba9b750a2c641856a8c3dd3037",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
+          "label": "net disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_39ff59ba9b750a2c641856a8c3dd3037",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
+          "label": "commitments, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "provider",
+          "id": "provider:contributions",
+          "label": "bilateral plus core contributions to multilaterals",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "provider",
+          "edit": {
+            "base": "spec_39ff59ba9b750a2c641856a8c3dd3037",
+            "options": [
+              "provider:bilateral"
+            ]
+          },
+          "id": "provider:bilateral",
+          "label": "bilateral flows only",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "provider",
+          "id": "provider:inclusive",
+          "label": "bilateral plus imputed multilateral",
+          "params": {
+            "dataset": "provenance/OECDDAC1"
+          },
+          "reason": "contributions_counted",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "provider",
+          "edit": {
+            "base": "spec_39ff59ba9b750a2c641856a8c3dd3037",
+            "options": [
+              "provider:multilateral"
+            ]
+          },
+          "id": "provider:multilateral",
+          "label": "core contributions to multilaterals",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "relation": "scope"
+        },
+        {
+          "about": "gross disbursements (bilateral flows)",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2b",
+          "node": "provenance/OECDDAC2B",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "about": "disbursements",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "caveats": [
+            "overlapping_reporters"
+          ],
+          "label": "IATI",
+          "node": "dataset/InternationalAidTransparencyInitiative",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2020,
+        "gaps_known": true,
+        "kind": "exact",
+        "places": 32,
+        "rows": 160,
+        "rows_exact": true,
+        "series": 32,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_39ff59ba9b750a2c641856a8c3dd3037",
+        "id": "spec_39ff59ba9b750a2c641856a8c3dd3037"
+      },
+      "departures": [
+        {
+          "about": "origin:",
+          "asked": "DAC",
+          "code": "group_read_as_members",
+          "detail": "You asked for DAC. This shows its members, each on its own, and the source publishes its own figure for the group, which can differ from one built from its members.",
+          "edit": {
+            "base": "spec_39ff59ba9b750a2c641856a8c3dd3037",
+            "clear": [
+              "roles.provider"
+            ]
+          }
+        },
+        {
+          "about": "where:",
+          "asked": "DAC",
+          "code": "direction_inferred",
+          "detail": "You named DAC without a direction. Only the data with DAC as the provider holds values, so this reads it as the provider."
+        }
+      ],
+      "guides": [
+        "oda-dataset-selection",
+        "oda-measures",
+        "oda-dac1"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "e862a61e69e453ee2beff5a66927f5bbf05b12fe9e905d1097b05486f30db35b",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Grant equivalents",
+          "node": "grantEquivalent",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "the 32 OECD Development Assistance Committee members",
+          "node": "groups/OECD.DAC",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC1AidType1010",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2020 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "provider",
+          "label": "Australia",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/AUS",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Austria",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/AUT",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Belgium",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/BEL",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Canada",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/CAN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Switzerland",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/CHE",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Czech Republic",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/CZE",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Germany",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Denmark",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/DNK",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Spain",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/ESP",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Estonia",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/EST",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Finland",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/FIN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "France",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/FRA",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "United Kingdom",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/GBR",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Greece",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/GRC",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Hungary",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/HUN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Ireland",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/IRL",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Iceland",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/ISL",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Italy",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/ITA",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Japan",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/JPN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "South Korea",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/KOR",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Lithuania",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/LTU",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Luxembourg",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/LUX",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Latvia",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/LVA",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Netherlands",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/NLD",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Norway",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/NOR",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "New Zealand",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/NZL",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Poland",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/POL",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Portugal",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/PRT",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Slovakia",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/SVK",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Slovenia",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/SVN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Sweden",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/SWE",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "United States",
+          "member_of": "groups/OECD.DAC",
+          "node": "country/USA",
+          "role": "asked"
+        }
+      ],
+      "question": "ODA",
+      "sentence": "Grant equivalents from the 32 OECD Development Assistance Committee members for official development assistance, 2020 to 2024. Current US dollars · OECD DAC1. You asked for DAC. This shows its members, each on its own, and the source publishes its own figure for the group, which can differ from one built from its members. You named DAC without a direction. Only the data with DAC as the provider holds values, so this reads it as the provider.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "grantEquivalent",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Grant equivalents"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "groups/OECD.DAC",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "the 32 OECD Development Assistance Committee members"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "node": "DAC1AidType1010",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2020 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC1",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC1"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for DAC. This shows its members, each on its own, and the source publishes its own figure for the group, which can differ from one built from its members. You named DAC without a direction. Only the data with DAC as the provider holds values, so this reads it as the provider."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "group_total_differs",
+          "params": {
+            "members": [
+              {
+                "id": "country/AUS",
+                "label": "Australia"
+              },
+              {
+                "id": "country/AUT",
+                "label": "Austria"
+              },
+              {
+                "id": "country/BEL",
+                "label": "Belgium"
+              },
+              {
+                "id": "country/CAN",
+                "label": "Canada"
+              },
+              {
+                "id": "country/CHE",
+                "label": "Switzerland"
+              },
+              {
+                "id": "country/CZE",
+                "label": "Czech Republic"
+              },
+              {
+                "id": "country/DEU",
+                "label": "Germany"
+              },
+              {
+                "id": "country/DNK",
+                "label": "Denmark"
+              },
+              {
+                "id": "country/ESP",
+                "label": "Spain"
+              },
+              {
+                "id": "country/EST",
+                "label": "Estonia"
+              },
+              {
+                "id": "country/FIN",
+                "label": "Finland"
+              },
+              {
+                "id": "country/FRA",
+                "label": "France"
+              },
+              {
+                "id": "country/GBR",
+                "label": "United Kingdom"
+              },
+              {
+                "id": "country/GRC",
+                "label": "Greece"
+              },
+              {
+                "id": "country/HUN",
+                "label": "Hungary"
+              },
+              {
+                "id": "country/IRL",
+                "label": "Ireland"
+              },
+              {
+                "id": "country/ISL",
+                "label": "Iceland"
+              },
+              {
+                "id": "country/ITA",
+                "label": "Italy"
+              },
+              {
+                "id": "country/JPN",
+                "label": "Japan"
+              },
+              {
+                "id": "country/KOR",
+                "label": "South Korea"
+              },
+              {
+                "id": "country/LTU",
+                "label": "Lithuania"
+              },
+              {
+                "id": "country/LUX",
+                "label": "Luxembourg"
+              },
+              {
+                "id": "country/LVA",
+                "label": "Latvia"
+              },
+              {
+                "id": "country/NLD",
+                "label": "Netherlands"
+              },
+              {
+                "id": "country/NOR",
+                "label": "Norway"
+              },
+              {
+                "id": "country/NZL",
+                "label": "New Zealand"
+              },
+              {
+                "id": "country/POL",
+                "label": "Poland"
+              },
+              {
+                "id": "country/PRT",
+                "label": "Portugal"
+              },
+              {
+                "id": "country/SVK",
+                "label": "Slovakia"
+              },
+              {
+                "id": "country/SVN",
+                "label": "Slovenia"
+              },
+              {
+                "id": "country/SWE",
+                "label": "Sweden"
+              },
+              {
+                "id": "country/USA",
+                "label": "United States"
+              }
+            ]
+          },
+          "severity": "warn"
+        },
+        {
+          "code": "loose_match",
+          "params": {
+            "label": "grant equivalents"
+          },
+          "severity": "info"
+        }
+      ]
+    }
+  ],
+  "question": "ODA",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Grant equivalents from the 32 OECD Development Assistance Committee members for official development assistance, 2020 to 2024. Current US dollars · OECD DAC1. You asked for DAC. This shows its members, each on its own, and the source publishes its own figure for the group, which can differ from one built from its members. You named DAC without a direction. Only the data with DAC as the provider holds values, so this reads it as the provider.",
+  "status": "definite",
+  "warnings": [
+    {
+      "code": "artifact_pair_stale",
+      "detail": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+      "severity": "warn"
+    }
+  ]
+}

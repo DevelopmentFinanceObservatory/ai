@@ -1,5 +1,11 @@
 """The `export_data` tool: a frame as a file the user keeps, behind a public link.
 
+A frame a dfo-apis `/v2` dataset version holds, which is every frame `get_data` reads,
+exports as the link to the version's stored file (`data_mcp.export.version_file`): a
+bare `spec_id`, and a `spec_` pair no mint record names. The rest of this docstring
+covers the frames the version 1 exports door serves: a pair a mint record names, an
+`ops_` frame, and an id or pair dfo-apis holds no `/v2` version under.
+
 The tool asks dfo-apis to prepare the export (`POST /api/datasets/exports`). dfo-apis
 renders the exact frame version as CSV, xlsx or Parquet, alone or in a zip bundle,
 copies the file to its pinned tier and answers the file's facts with the link's path,
@@ -65,6 +71,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import ResourceLink, TextContent
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, with_config
 
+from data_mcp.export.version_file import version_export
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.upstream.client import DATASETS_PREFIX
 from data_mcp.upstream.errors import UpstreamError
@@ -147,16 +154,20 @@ def _licence_terms(licence: ExportLicence) -> str:
     return f"{terms}{f' ({licence.url})' if licence.url else ''}"
 
 
-async def _exported_pair(spec_id: str, content_version: str) -> tuple[str, str] | ToolRefusal:
-    """The pair dfo-apis exports for the frame `{spec_id, content_version}`, or the refusal
-    for a frame no stored version is known to hold the rows of.
+async def _exported_pair(
+    spec_id: str, content_version: str
+) -> tuple[str, str] | ToolRefusal | None:
+    """The pair dfo-apis exports for the frame `{spec_id, content_version}`, the refusal
+    for a frame no stored version is known to hold the rows of, or `None` for a `spec_`
+    pair neither the store nor dfo-apis names (`Verdict.SEND_AS_GIVEN`).
 
     An `ops_` pair is its own stored version. A `spec_` pair maps to its mint record's
-    dataset pair (`MintRecord.dataset`), summed or not, and a pair neither the store nor
-    dfo-apis names (`Verdict.SEND_AS_GIVEN`) is exported as given, as every other reader
-    sends it. Every other verdict of the record read
-    (`common.materialisation.records.record_verdict.frame_verdict`) refuses as `_record_refusal` says. A pair
-    that is no frame's goes to dfo-apis, which refuses it.
+    dataset pair (`MintRecord.dataset`), summed or not. A pair no record names is a
+    `/v2` version's frame or pair (`version_file.version_export`), and otherwise is
+    exported as given, as every other reader sends it. Every other verdict of the
+    record read (`common.materialisation.records.record_verdict.frame_verdict`) refuses
+    as `_record_refusal` says. A pair that is no frame's goes to dfo-apis, which refuses
+    it.
     """
     if not spec_id.startswith(_FETCHED_PREFIX):
         return spec_id, content_version
@@ -165,7 +176,9 @@ async def _exported_pair(spec_id: str, content_version: str) -> tuple[str, str] 
     except ValidationError:
         return spec_id, content_version
     read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
-    if read.verdict in (Verdict.READ, Verdict.SEND_AS_GIVEN):
+    if read.verdict is Verdict.SEND_AS_GIVEN:
+        return None
+    if read.verdict is Verdict.READ:
         return read.held or (spec_id, content_version)
     return _record_refusal(spec_id, content_version, read)
 
@@ -301,11 +314,24 @@ async def export_data(
         return to_tool_result(
             ToolRefusal.frame_ref_incomplete(argument="frame_ref", spec_id=spec_id)
         )
-    if content_version:
-        exported = await _exported_pair(spec_id, content_version)
-        if isinstance(exported, ToolRefusal):
-            return to_tool_result(exported)
+    deadline = current_call_deadline() or CallDeadline.after(_PREPARE_DEADLINE_S)
+    exported = await _exported_pair(spec_id, content_version) if content_version else None
+    if isinstance(exported, ToolRefusal):
+        return to_tool_result(exported)
+    if exported is None:
+        on_version = await version_export(
+            spec_id=spec_id,
+            content_version=content_version or None,
+            export_format=format,
+            bundle=bundle,
+            deadline=deadline,
+        )
+        if on_version is not None:
+            return on_version
+    if exported is not None:
         frame = {"spec_id": exported[0], "content_version": exported[1]}
+    elif content_version:
+        frame = {"spec_id": spec_id, "content_version": content_version}
     else:
         frame = {"spec_id": spec_id}
     client = get_client()
@@ -316,7 +342,7 @@ async def export_data(
             _PREPARE_ROUTE,
             route=_PREPARE_ROUTE,
             json=body,
-            deadline=current_call_deadline() or CallDeadline.after(_PREPARE_DEADLINE_S),
+            deadline=deadline,
             caller_required=True,
         )
     except UpstreamError as exc:

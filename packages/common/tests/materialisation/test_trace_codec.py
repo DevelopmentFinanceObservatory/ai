@@ -9,7 +9,11 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from common.materialisation.trace import MaterialisationTrace
+from common.materialisation.trace import (
+    LEGACY_TRACE_FORMAT,
+    TRACE_FORMAT_VERSION,
+    MaterialisationTrace,
+)
 from common.materialisation.trace_codec import (
     TraceCodecUnknown,
     decode_trace,
@@ -22,24 +26,38 @@ from pydantic import BaseModel, ConfigDict
 @pytest.mark.parametrize(
     ("options", "stamp", "digest", "members"),
     [
-        (None, None, None, ["content_version", "spec_id", "upstream_trace"]),
+        (None, None, None, ["content_version", "format_version", "spec_id", "upstream_trace"]),
         (
             {"format": "parquet", "groupby": {"by": ["time_period"], "op": "sum"}},
             None,
             None,
-            ["content_version", "options", "spec_id", "upstream_trace"],
+            ["content_version", "format_version", "options", "spec_id", "upstream_trace"],
         ),
         (
             {"format": "parquet", "columns": ["party_kind"]},
             "stamp-1",
             None,
-            ["content_version", "enrichment_stamp", "options", "spec_id", "upstream_trace"],
+            [
+                "content_version",
+                "enrichment_stamp",
+                "format_version",
+                "options",
+                "spec_id",
+                "upstream_trace",
+            ],
         ),
         (
             {"format": "parquet", "columns": ["observationAbout_type"]},
             None,
             "sha256:" + "d" * 64,
-            ["artifact_digest", "content_version", "options", "spec_id", "upstream_trace"],
+            [
+                "artifact_digest",
+                "content_version",
+                "format_version",
+                "options",
+                "spec_id",
+                "upstream_trace",
+            ],
         ),
     ],
     ids=["without-options", "with-options", "with-a-stamp", "with-a-digest"],
@@ -63,6 +81,17 @@ def test_materialisation_trace_round_trips_through_the_registry(
     assert record["kind_version"] == 1
     assert sorted(record["trace"]) == members
     assert decode_trace(record) == trace
+
+
+def test_a_trace_stored_without_a_format_version_decodes_as_legacy() -> None:
+    """A trace stored before `format_version` was written cannot say whether its frame
+    was read from a `/v2` version; one written now says it in `v2_version`."""
+    stored = {"upstream_trace": {}, "spec_id": "spec_" + "a" * 32, "content_version": "cv_1"}
+    record = {"kind": "materialisation", "kind_version": 1, "trace": stored}
+
+    assert decode_trace(record).format_version == LEGACY_TRACE_FORMAT
+    written = MaterialisationTrace(upstream_trace={}, spec_id="spec_x", content_version="cv_1")
+    assert decode_trace(encode_trace(written)).format_version == TRACE_FORMAT_VERSION
 
 
 def test_decode_trace_raises_for_an_unregistered_kind() -> None:

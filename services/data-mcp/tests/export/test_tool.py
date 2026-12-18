@@ -83,11 +83,25 @@ def _facts(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# What dfo-apis answers a `/v2` read of an id or pair it holds no version under.
+_NO_VERSION = {"code": "not_found", "action": "stop", "status": 404}
+
+
+def _no_version(request: httpx2.Request) -> httpx2.Response | None:
+    """The `/v2` answer of a dfo-apis that holds no `/v2` version under the frame, so
+    the export goes to the version 1 door; `None` for any other path."""
+    if request.url.path.startswith("/v2/"):
+        return httpx2.Response(404, json=_NO_VERSION)
+    return None
+
+
 def _door(requests: list[httpx2.Request]) -> SyncHandler:
     """The exports door: the prepare answers its facts, and the link answers 302 to a
-    signed URL, which the tool must never request."""
+    signed URL, which the tool must never request. It holds no `/v2` version."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
+        if (answer := _no_version(request)) is not None:
+            return answer
         requests.append(request)
         if request.method == "GET" and request.url.path.startswith("/api/datasets/exports/"):
             return httpx2.Response(302, headers={"Location": SIGNED})
@@ -102,6 +116,8 @@ def _refusing(status: int, code: str, **extra: object) -> SyncHandler:
     assert isinstance(headers, dict)
 
     def handler(request: httpx2.Request) -> httpx2.Response:
+        if (answer := _no_version(request)) is not None:
+            return answer
         # The probe a `not_found` sends to tell an unmounted surface from a missing id.
         if request.url.path == "/api/datasets/capabilities":
             return httpx2.Response(200, json={})

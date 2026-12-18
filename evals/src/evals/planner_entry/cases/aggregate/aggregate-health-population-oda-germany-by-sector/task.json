@@ -122,7 +122,7 @@
         "across": [
           "recipient"
         ],
-        "source_spec_id": "spec_b1c621f1c99339fe9301f668844bc7ad",
+        "source_spec_id": "spec_ade8f5be5bc8c529297628578d57490f",
         "stat_vars": "sum"
       },
       {
@@ -142,7 +142,7 @@
         "across": [
           "recipient"
         ],
-        "source_spec_id": "spec_b1c621f1c99339fe9301f668844bc7ad",
+        "source_spec_id": "spec_ade8f5be5bc8c529297628578d57490f",
         "stat_vars": "separate",
         "breakdown": {
           "dimension": "sector",

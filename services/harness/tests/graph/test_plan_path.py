@@ -24,9 +24,7 @@ from analysis_mcp.digest.shared import DigestLists, listing
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.summary.checks import result_facts
 from analysis_mcp.summary.models import EntityRank, RankFacts
-from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, DIGEST_LISTS_META_KEY
-from data_mcp.get_data.manifest import SeriesStatisticsModel, strip_manifest
-from data_mcp.get_data.statistics_digest import compose_get_data_digest
+from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
 from harness.agents.host import surface as surface_module
 from harness.agents.host.events import StepProgress
 from harness.agents.host.surface import digest_lists_meta
@@ -46,7 +44,6 @@ from harness.graph.nodes.plan_done import (
     _stopped_asks,
 )
 from harness.pipeline.execution import classify as classify_module
-from harness.pipeline.execution.artifacts import declared_list_lines
 from harness.pipeline.execution.ledger import (
     Attempt,
     InMemoryRunLedger,
@@ -968,7 +965,7 @@ def test_a_first_line_past_the_bound_is_cut_at_a_word_and_counts_the_rest() -> N
     assert last == "2 more lines are left out."
 
 
-# A get_data digest of 1,565 characters as `data_mcp.get_data.statistics_digest`
+# A get_data digest of 1,565 characters as `data_mcp.get_data.version_path`
 # renders one: lead, coverage, a run of series lines, then source, caveat and
 # warnings. Its series lines are lines 4 to 13 (`_SERIES`).
 _GET_DATA_LINES = [
@@ -1018,93 +1015,6 @@ def test_a_get_data_digest_past_its_bound_drops_whole_series_runs_and_keeps_ever
 
     assert len(handed) <= _CAP
     assert handed.splitlines() == [*shown, *_GET_DATA_LINES[_SERIES[1] :]]
-
-
-def test_a_composed_get_data_digest_hands_back_its_source_and_warnings_and_counts_its_series() -> (
-    None
-):
-    """The list lines `compose_get_data_digest` declares, sent as get_data's `_meta`
-    and read back by the harness, are one run per series line: a digest just past the
-    bound keeps its leading series, counts the rest, and keeps the lead, Source and
-    every warning."""
-    payload = {
-        "schema_version": 1,
-        "content_version": "cv_1",
-        "coverage": {
-            "rows": 30,
-            "dimensions": [{"count": 3, "label": "recipient"}],
-            "window": {"start_year": 2015, "end_year": 2024},
-        },
-        "citation": {
-            "text": "OECD DAC2a",
-            "sources": [{"ref": "OECD_DAC2A", "label": "OECD DAC2a"}],
-        },
-        "trace": {},
-        "warnings": [
-            {
-                "code": "date_coverage_partial",
-                "severity": "warn",
-                "message": f"Warning {i}: {'w' * 60}",
-            }
-            for i in range(4)
-        ],
-        "artifacts": [],
-        "series_count": 3,
-        "definition": {
-            "schema_version": 1,
-            "spec_id": "spec_" + "2" * 32,
-            "identity": {
-                "identity_version": "spec1",
-                "shape": {"id": "MalariaGrantDisbursements", "kind": "stat_var"},
-                "entities": {"recipient": ["country/KEN"]},
-                "facets": {},
-                "requested_window": {"kind": "all"},
-                "slots": [],
-            },
-        },
-    }
-    stats = [
-        SeriesStatisticsModel.model_validate(
-            {
-                "stat_var": f"dcid:Var{i}",
-                "entities": [{"role": "recipient", "ref": f"country/C{i}"}],
-                "facet": {"unit": "dcid:USDollar"},
-                "observations": 10,
-                "first": {"value": 12.4e6, "period": "2015"},
-                "latest": {"value": 9.8e6, "period": "2024"},
-                "minimum": {"value": 7.1e6, "period": "2020"},
-                "maximum": {"value": 14.2e6, "period": "2017"},
-            }
-        )
-        for i in range(3)
-    ]
-    digest = compose_get_data_digest(
-        manifest=strip_manifest(payload), entity_labels={}, dropped_roles=[], series_stats=stats
-    )
-    meta = json.loads(
-        json.dumps({DIGEST_LIST_LINES_META_KEY: [list(span) for span in digest.list_lines]})
-    )
-    lines = digest.text.splitlines()
-    assert len(digest.text) > _CAP
-
-    handed = _handed_back(
-        digest.text,
-        "get_data",
-        list_lines=declared_list_lines(meta, digest.text, step_id="aid", tool="get_data"),
-    ).splitlines()
-
-    runs = digest.list_lines
-    assert len(runs) == 3
-    assert [line for line in handed if line.startswith("Var")] == [
-        lines[start] for start, _ in runs[:2]
-    ]
-    assert "1 more line is left out." in handed
-    dropped = {line for start, end in runs[2:] for line in lines[start:end]}
-    assert not dropped & set(handed)
-    assert handed[0] == lines[0]
-    kept = [line for line in lines if line.startswith(("Source:", "Warning "))]
-    assert len(kept) == 5
-    assert [line for line in handed if line.startswith(("Source:", "Warning "))] == kept
 
 
 def test_a_get_data_digest_declaring_no_list_lines_keeps_its_leading_lines() -> None:

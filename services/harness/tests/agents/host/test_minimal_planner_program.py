@@ -120,8 +120,8 @@ from ...support.turn.turn_store import (
 GUATEMALA = "sum-bilateral-plus-imputed-france-guatemala"
 GUATEMALA_SUM = {
     "steps": [
-        {"id": "bilateral", "op": "read", "spec": "spec_572616752d5ad2e05de592c40c87a1a6"},
-        {"id": "imputed", "op": "read", "spec": "spec_9d39a36838a622855a4264d061cd575d"},
+        {"id": "bilateral", "op": "read", "spec": "spec_f5bfd8f00fd08165690232ac7a9fa59a"},
+        {"id": "imputed", "op": "read", "spec": "spec_9f2f28bceb352bc87d839e516f057a35"},
         {
             "id": "both",
             "op": "compare",
@@ -1250,7 +1250,10 @@ async def test_every_switch_the_card_offers_on_a_stored_program_is_applied(fixtu
 _LEGACY_ROWS: dict[str, list[int]] = {"before": [], "offered": []}
 
 
-@pytest.mark.parametrize("legacy", LEGACY_PLANS, ids=[plan["id"] for plan in LEGACY_PLANS])
+@pytest.mark.parametrize(
+    "legacy",
+    [pytest.param(plan, id=plan["id"]) for plan in LEGACY_PLANS],
+)
 async def test_every_switch_the_card_offers_on_a_legacy_plan_passes_admission(
     legacy: dict[str, Any],
 ) -> None:

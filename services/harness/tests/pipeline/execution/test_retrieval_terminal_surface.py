@@ -127,12 +127,7 @@ async def test_a_retrieval_terminal_plan_assembles_a_card_from_its_own_source(
     real_schemas: list[ToolSchema],
 ) -> None:
     store = ProvenanceStore()
-    cited = manifest(
-        citation={
-            "text": "World Bank, International Debt Statistics",
-            "sources": [{"ref": "worldbank", "label": "World Bank"}],
-        }
-    )
+    cited = manifest()
     surface = RecordingSurface(
         ScriptedSurface(schemas=real_schemas, responses={"get_data": [ok(cited)]}),
         provenance=store,
@@ -156,7 +151,11 @@ async def test_a_retrieval_terminal_plan_assembles_a_card_from_its_own_source(
     assert component is not None
     assert component["provenance"]["citation"] == "World Bank, International Debt Statistics"
     assert component["provenance"]["sources"] == [
-        {"id": "worldbank", "name": "World Bank", "licence": "not stated by the platform"}
+        {
+            "id": "World Bank, International Debt Statistics",
+            "name": "World Bank, International Debt Statistics",
+            "licence": "not stated by the platform",
+        }
     ]
 
 

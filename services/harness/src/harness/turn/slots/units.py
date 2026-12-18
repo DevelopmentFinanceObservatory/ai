@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Literal
 
+from common.apis.identity_view import is_version_2
 from pydantic import BaseModel, ValidationError
 
 from harness.cards.records.text import SearchReading
@@ -22,16 +23,29 @@ from harness.cards.units.price_decisions import (
     read_decision,
     user_priced_parts,
 )
-from harness.cards.units.prices import PricesForm, open_prices, prices_form
+from harness.cards.units.prices import open_prices
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
-from harness.plan.state.plan_slots import earlier_block, earlier_blocks
+from harness.plan.search.dataset_definition import (
+    HeldCurrencies,
+    PartRecords,
+    held_currency_map,
+)
+from harness.plan.search.part_reads import count_block
+from harness.plan.state.plan_slots import (
+    aligned_pins,
+    earlier_block,
+    earlier_blocks,
+    recorded_identity,
+)
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.events import APPROVE_UNIT_OFFERS_SLOT
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_CURRENCIES_SLOT,
+    ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
@@ -195,13 +209,14 @@ def read_price_decision(
     spec_id key resolved as `resolve_part` resolves it."""
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     on_record: dict[str, Mapping[str, Any]] | None = None
+    definitions = definitions_on_record(state)
 
     def key_of(spec_id: str) -> str:
         # The blocks on record are read once a call, on the first raw key.
         nonlocal on_record
         if on_record is None:
             on_record = _blocks_on_record(state)
-        return part_key(spec_id, block=_block_in(on_record, spec_id))
+        return part_key(spec_id, block=_block_in(on_record, spec_id), definition_of=definitions)
 
     return read_decision(
         ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state), earlier, keys=keys, key_of=key_of
@@ -229,9 +244,11 @@ def resolve_part(
 ) -> Part:
     """The part `spec_id` is read as, for its decision on prices: keyed
     (`harness.cards.units.price_decisions.part_key`) by `block` when given, else the
-    block on record for it (`pin_block`), else `source`."""
+    block on record for it (`pin_block`), else `source`, a block keeping a `/v2` part
+    read with its dataset's definition on record (`definitions_on_record`)."""
     held = block or pin_block(state, spec_id)
-    return Part(part_key(spec_id, block=held, source=source), spec_id, held)
+    key = part_key(spec_id, block=held, source=source, definition_of=definitions_on_record(state))
+    return Part(key, spec_id, held)
 
 
 def prices_before_decisions(state: SessionState) -> bool:
@@ -274,7 +291,12 @@ def price_keys(state: SessionState, spec_ids: Iterable[str]) -> list[str]:
     """The part identities `spec_ids` stand for, each resolved as every
     reader of a decision resolves it (`resolve_part`), and the parts the
     series among them were linked to (`harness.cards.units.price_decisions.decision_keys`)."""
-    return decision_keys(spec_ids, lambda spec_id: pin_block(state, spec_id), unit_defaults(state))
+    return decision_keys(
+        spec_ids,
+        lambda spec_id: pin_block(state, spec_id),
+        unit_defaults(state),
+        definition_of=definitions_on_record(state),
+    )
 
 
 def user_prices(
@@ -405,16 +427,6 @@ def record_unit_default(state: SessionState, *, series: str, link: Mapping[str, 
     )
 
 
-def count_block(block: Mapping[str, Any], count: str) -> dict[str, Any] | None:
-    """`block` with the definition of `count`, another count it offers
-    (`resolved.alternative_measures`), in place of its own; `None` when it offers none."""
-    for alternative in (block.get("resolved") or {}).get("alternative_measures") or ():
-        definition = alternative.get("definition") if isinstance(alternative, Mapping) else None
-        if isinstance(definition, Mapping) and definition.get("spec_id") == count:
-            return {**block, "definition": dict(definition)}
-    return None
-
-
 def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
     """Every spec block on record, by spec_id: this turn's searches'
     (`ORCHESTRATOR_SPECS_KEY`), then the planner's held sources'
@@ -427,9 +439,88 @@ def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
     return blocks
 
 
+def held_currency_offers(state: SessionState) -> HeldCurrencies:
+    """The conversation's one copy of route 7's currencies of each dataset it read
+    them for (`harness.plan.search.dataset_definition.read_currency_offer`), by dataset
+    id: the earlier turns' (the prior ledger's `currencies`), then this turn's
+    (`ORCHESTRATOR_CURRENCIES_KEY`). The unit offers read it beside the blocks
+    (`harness.cards.units.offer.unit_offer`); no block holds it."""
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("currencies") or {}
+    return held_currency_map({**earlier, **ORCHESTRATOR_CURRENCIES_SLOT.read(state)})
+
+
+def held_part_records(state: SessionState) -> PartRecords:
+    """The currencies the conversation holds (`held_currency_offers`) as the `PartRecords`
+    a search's digest reads beside (`harness.pipeline.answer_digest.recorded_answer_digest`),
+    so a held dataset's route 7 is not read again."""
+    return PartRecords(
+        currencies={
+            dataset_id: tuple(options.values())
+            for dataset_id, options in held_currency_offers(state).items()
+        }
+    )
+
+
+def hold_currencies(state: SessionState, read: Mapping[str, Any] | None) -> None:
+    """Hold `read`, route 7's currency items as JSON by dataset id, in this turn's
+    `ORCHESTRATOR_CURRENCIES_KEY`, each dataset the conversation holds none for
+    (`held_currency_offers`), so the conversation keeps one copy of each."""
+    if not read:
+        return
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("currencies") or {}
+    turn = ORCHESTRATOR_CURRENCIES_SLOT.read(state)
+    if new := {key: items for key, items in read.items() if key not in earlier and key not in turn}:
+        ORCHESTRATOR_CURRENCIES_SLOT.write(state, {**turn, **new})
+
+
+def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, Any] | None]:
+    """A lookup of the identity version 2 definition on record for a dataset, which a
+    part's decisions on prices are keyed by (`part_key`): the one dfo-apis stores for
+    a `/v2` dataset that a fetch or search this turn read (`ORCHESTRATOR_DEFINITIONS_KEY`)
+    or a source the planner holds read (`PinSource.definition`, `held_sources`), else a
+    version 2 definition a search or plan in the conversation recorded for it
+    (`recorded_identity`), the one a stored version 1 dataset was converted to among
+    them (`harness.turn.conversation.store.convert`). The held sources are read once,
+    at the first lookup; the lookup answers `None` when nothing on record states the
+    dataset's version 2 definition."""
+    held: dict[str, Mapping[str, Any]] | None = None
+
+    def lookup(spec_id: str) -> Mapping[str, Any] | None:
+        nonlocal held
+        if held is None:
+            held = {
+                **{
+                    one: source.definition
+                    for one, source in held_sources(state).items()
+                    if source.definition is not None
+                },
+                **ORCHESTRATOR_DEFINITIONS_SLOT.read(state),
+            }
+        if (definition := held.get(spec_id)) is not None:
+            return definition
+        recorded = recorded_identity(spec_id)
+        if recorded is not None and is_version_2(recorded.identity):
+            return recorded.identity
+        return None
+
+    return lookup
+
+
+def compiled_counts(state: SessionState) -> Callable[[str], tuple[str, ...]]:
+    """A lookup of the datasets the planner compiled from a `/v2` part on other scope
+    options (`aligned_pins`), by the part's dataset id: each dataset the ready edit
+    `{base, options}` the part's alternative carries stored when the planner posted it.
+    A declared whole moves no option and is none of them."""
+    by_origin: dict[str, list[str]] = {}
+    for pin in aligned_pins(state):
+        if pin.option_ids and pin.whole_axis is None:
+            by_origin.setdefault(pin.origin, []).append(pin.spec_id)
+    return lambda spec_id: tuple(by_origin.get(spec_id, ()))
+
+
 def counted_from(state: SessionState, pin: str) -> str | None:
     """The series whose block on record offers `pin` as another count of it
-    (`resolved.alternative_measures`), as a count switch of the plan card
+    (`count_block`), as a count switch of the plan card
     pins; `None` when no block on record does."""
     return next(
         (
@@ -510,7 +601,10 @@ def unit_row_offers(state: SessionState, plan: PlannerPlan) -> dict[str, UnitOff
         unit = plan_unit(plan, slot)
         if not blocks or unit is None:
             continue
-        offer = unit_offer([block for block in blocks if block is not None])
+        offer = unit_offer(
+            [block for block in blocks if block is not None],
+            currencies=held_currency_offers(state),
+        )
         if offer is None or None in blocks:
             continue
         start = UnitChoice.model_validate(unit.model_dump(mode="json"))
@@ -555,47 +649,27 @@ def card_unit_offers(state: Mapping[str, Any], revision: object) -> dict[str, Un
     }
 
 
-def _reading_prices(reading: SearchReading) -> dict[str, Any]:
-    """The arguments `harness.cards.units.prices.open_prices` and `prices_form` read off
-    `reading`."""
-    return {
-        "window": reading.window.model_dump() if reading.window is not None else None,
-        "other_prices": [offer.model_dump() for offer in reading.other_prices],
-    }
+def _reading_window(reading: SearchReading) -> dict[str, Any] | None:
+    """The window `harness.cards.units.prices.open_prices` reads off `reading`."""
+    return reading.window.model_dump() if reading.window is not None else None
 
 
 def open_parts(state: SessionState) -> dict[str, list[dict[str, Any]]]:
     """The `open_prices` entries of each reading of the turn whose prices are open,
-    by its spec_id, each with its `prices`: the first the prices search read,
-    current, and each after it constant (`harness.cards.units.prices.open_prices`).
+    by its spec_id (`harness.cards.units.prices.open_prices`): each such part is asked
+    its unit.
 
     Read over the readings of `ORCHESTRATOR_SEARCHES_KEY` and the blocks of
-    `ORCHESTRATOR_SPECS_KEY`. Only code reads `prices`: the readings the model
-    reads carry the entries without it (`store_search`).
+    `ORCHESTRATOR_SPECS_KEY`, leaving out the parts whose unit the user settled.
     """
     parts: dict[str, list[dict[str, Any]]] = {}
     settled = unit_settled(state)
+    currencies = held_currency_offers(state)
     for reading, block in _turn_readings(state):
         assert reading.spec_id is not None
         if reading.spec_id in settled:
             continue
-        if entries := open_prices(block, **_reading_prices(reading)):
-            parts[reading.spec_id] = [
-                {**entry, "prices": "current" if index == 0 else "constant"}
-                for index, entry in enumerate(entries)
-            ]
+        window = _reading_window(reading)
+        if entries := open_prices(block, window=window, currencies=currencies):
+            parts[reading.spec_id] = entries
     return parts
-
-
-def prices_forms(state: SessionState) -> dict[str, PricesForm]:
-    """How the prices question of each reading of the turn whose prices are open is
-    asked, by its spec_id (`harness.cards.units.prices.prices_form`): "unit" or "options"."""
-    forms: dict[str, PricesForm] = {}
-    settled = unit_settled(state)
-    for reading, block in _turn_readings(state):
-        assert reading.spec_id is not None
-        if reading.spec_id in settled:
-            continue
-        if (form := prices_form(block, **_reading_prices(reading))) != "closed":
-            forms[reading.spec_id] = form
-    return forms

@@ -1,0 +1,595 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "debt-ids",
+    "debt-profile",
+    "debt-sustainability"
+  ],
+  "parts": [
+    {
+      "assumptions": [
+        {
+          "about": "origin:",
+          "code": "open_role",
+          "detail": "every creditor"
+        }
+      ],
+      "coverage": {
+        "from": 2020,
+        "kind": "exact",
+        "places": 50,
+        "rows": 250,
+        "rows_exact": true,
+        "series": 50,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_c028a8f36889c5d8d693a0a43c37c9be",
+        "id": "spec_c028a8f36889c5d8d693a0a43c37c9be"
+      },
+      "departures": [
+        {
+          "about": "where:",
+          "asked": "Africa",
+          "code": "entity_unavailable",
+          "detail": "The data holds no values for 4 of the 54 countries in Africa.",
+          "edit": {
+            "base": "spec_c028a8f36889c5d8d693a0a43c37c9be",
+            "clear": [
+              "roles.recipient"
+            ]
+          }
+        },
+        {
+          "about": "where:",
+          "asked": "Africa",
+          "code": "group_read_as_members",
+          "detail": "You asked for Africa. This shows the countries in it, each on its own.",
+          "edit": {
+            "base": "spec_c028a8f36889c5d8d693a0a43c37c9be",
+            "clear": [
+              "roles.recipient"
+            ]
+          }
+        }
+      ],
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+      },
+      "members": {
+        "count": 1,
+        "digest": "fb9237eac1f5cea5823f3e2361e4bad0ad648877dad3b04a002fc9d55a17d30f",
+        "exact": false,
+        "served": 1
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Outstanding external debt",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "the 54 countries in Africa",
+          "node": "africa",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "all creditors",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2020 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "kind": "recipient",
+          "label": "Angola",
+          "member_of": "africa",
+          "node": "country/AGO",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Burundi",
+          "member_of": "africa",
+          "node": "country/BDI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Benin",
+          "member_of": "africa",
+          "node": "country/BEN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Burkina Faso",
+          "member_of": "africa",
+          "node": "country/BFA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Botswana",
+          "member_of": "africa",
+          "node": "country/BWA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Central African Republic",
+          "member_of": "africa",
+          "node": "country/CAF",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Ivory Coast",
+          "member_of": "africa",
+          "node": "country/CIV",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Cameroon",
+          "member_of": "africa",
+          "node": "country/CMR",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Democratic Republic of the Congo",
+          "member_of": "africa",
+          "node": "country/COD",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Republic of the Congo",
+          "member_of": "africa",
+          "node": "country/COG",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Comoros",
+          "member_of": "africa",
+          "node": "country/COM",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Cape Verde",
+          "member_of": "africa",
+          "node": "country/CPV",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Djibouti",
+          "member_of": "africa",
+          "node": "country/DJI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Algeria",
+          "member_of": "africa",
+          "node": "country/DZA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Egypt",
+          "member_of": "africa",
+          "node": "country/EGY",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Eritrea",
+          "member_of": "africa",
+          "node": "country/ERI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Ethiopia",
+          "member_of": "africa",
+          "node": "country/ETH",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Gabon",
+          "member_of": "africa",
+          "node": "country/GAB",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Ghana",
+          "member_of": "africa",
+          "node": "country/GHA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Guinea",
+          "member_of": "africa",
+          "node": "country/GIN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "The Gambia",
+          "member_of": "africa",
+          "node": "country/GMB",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Guinea-Bissau",
+          "member_of": "africa",
+          "node": "country/GNB",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Equatorial Guinea",
+          "member_of": "africa",
+          "node": "country/GNQ",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Kenya",
+          "member_of": "africa",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Liberia",
+          "member_of": "africa",
+          "node": "country/LBR",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Libya",
+          "member_of": "africa",
+          "node": "country/LBY",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Lesotho",
+          "member_of": "africa",
+          "node": "country/LSO",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Morocco",
+          "member_of": "africa",
+          "node": "country/MAR",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Madagascar",
+          "member_of": "africa",
+          "node": "country/MDG",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Mali",
+          "member_of": "africa",
+          "node": "country/MLI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Mozambique",
+          "member_of": "africa",
+          "node": "country/MOZ",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Mauritania",
+          "member_of": "africa",
+          "node": "country/MRT",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Mauritius",
+          "member_of": "africa",
+          "node": "country/MUS",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Malawi",
+          "member_of": "africa",
+          "node": "country/MWI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Namibia",
+          "member_of": "africa",
+          "node": "country/NAM",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Niger",
+          "member_of": "africa",
+          "node": "country/NER",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Nigeria",
+          "member_of": "africa",
+          "node": "country/NGA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Rwanda",
+          "member_of": "africa",
+          "node": "country/RWA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Sudan",
+          "member_of": "africa",
+          "node": "country/SDN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Senegal",
+          "member_of": "africa",
+          "node": "country/SEN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Sierra Leone",
+          "member_of": "africa",
+          "node": "country/SLE",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Somalia",
+          "member_of": "africa",
+          "node": "country/SOM",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "South Sudan",
+          "member_of": "africa",
+          "node": "country/SSD",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "São Tomé and Príncipe",
+          "member_of": "africa",
+          "node": "country/STP",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Swaziland",
+          "member_of": "africa",
+          "node": "country/SWZ",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Seychelles",
+          "member_of": "africa",
+          "node": "country/SYC",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Chad",
+          "member_of": "africa",
+          "node": "country/TCD",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Togo",
+          "member_of": "africa",
+          "node": "country/TGO",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Tunisia",
+          "member_of": "africa",
+          "node": "country/TUN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Tanzania",
+          "member_of": "africa",
+          "node": "country/TZA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Uganda",
+          "member_of": "africa",
+          "node": "country/UGA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "South Africa",
+          "member_of": "africa",
+          "node": "country/ZAF",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Zambia",
+          "member_of": "africa",
+          "node": "country/ZMB",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Zimbabwe",
+          "member_of": "africa",
+          "node": "country/ZWE",
+          "role": "asked"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.DOD.DECT.CD"
+        }
+      ],
+      "question": "external debt",
+      "sentence": "Outstanding external debt of the 54 countries in Africa owed to all creditors, 2020 to 2024. Current US dollars · World Bank International Debt Statistics (IDS). The data holds no values for 4 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own. Assumed: every creditor.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Outstanding external debt"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " of "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "africa",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "the 54 countries in Africa"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " owed to "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "all creditors"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2020 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Bank International Debt Statistics (IDS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " The data holds no values for 4 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every creditor."
+        }
+      ]
+    }
+  ],
+  "question": "Compare external debt across every African country, all at once, 2020 to 2024",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Outstanding external debt of the 54 countries in Africa owed to all creditors, 2020 to 2024. Current US dollars · World Bank International Debt Statistics (IDS). The data holds no values for 4 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own. Assumed: every creditor.",
+  "status": "definite"
+}

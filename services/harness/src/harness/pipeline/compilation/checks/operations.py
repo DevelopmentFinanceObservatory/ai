@@ -229,8 +229,8 @@ class OperationChecks(BuildBase):
         Nothing when the entities they bind keep their rows apart
         (`harness.plan.search.families.entity_scopes_disjoint`), whatever StatVars they share.
 
-        `SUM_SIDES_OVERLAP` with what both read when they share a definition
-        or a member digest, or one family holds the other, decided from the
+        `SUM_SIDES_OVERLAP` with what both read when they share a definition,
+        or one family holds the other, decided from the
         two identities (`harness.plan.search.families.family_overlap`):
         `SUM_OVERLAP_UNDECIDED`, with the two definitions, when they cannot
         show the families apart.
@@ -241,13 +241,6 @@ class OperationChecks(BuildBase):
             return None
         if left.spec_id == right.spec_id:
             return CompileIssueCode.SUM_SIDES_OVERLAP, f"definition {left.spec_id}"
-        if left.shape_member_digest is not None and (
-            left.shape_member_digest == right.shape_member_digest
-        ):
-            return (
-                CompileIssueCode.SUM_SIDES_OVERLAP,
-                f"StatVar family with member digest {left.shape_member_digest}",
-            )
         return _family_overlap_issue(left, right)
 
     def _check_rank(self: Build, operation: RankOperation) -> None:

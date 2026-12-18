@@ -16,7 +16,6 @@ records of the user's words, since a pick is none.
 
 from __future__ import annotations
 
-import copy
 import functools
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -26,14 +25,17 @@ import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.decision_pick import decision_pick
+from harness.agents.host.surface import child_executor
 from harness.cards.plan_card.display import decision_option_id, switchable_decision
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
-from harness.pipeline.surface.vouched import vouched_executor
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.discover_source import _PinRecords, _recorded_source
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
+from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
@@ -43,41 +45,44 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     Unit,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan, save_decision_pick
 from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     DECISION_PICK_STATE_KEY,
     WINDOWED_PINS_SLOT,
-    current_recorded_identity,
+    windowed_origins,
 )
 from harness.plan.terms.records import GroupBy, Period, RankAmong, RankDirection, Reduction
-from harness.turn.conversation.digest import turn_identities
+from harness.plan.terms.workflow import SelectedSource
 from harness.turn.store import AgentRecord
 
 from ...support.agents.basis_alignment import HEALTH, TOTAL, provider_block
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_agent import (
-    _CONSTANT_GROSS,
     _EUR,
     _EUR_READ,
     _FRANCE_KENYA,
     _GROSS,
-    _GROSS_2020,
     _US_MULTILATERAL,
     _US_TOTAL,
+    CONSTANT_2023,
     _constant_block,
     _dac_countries,
     _FakeToolContext,
     _offering_constant,
     _prices_ask_events,
     _read_in,
+    _SearchRefused,
     _share,
-    _show_block,
-    _show_blocks,
     _unit_answered,
+    compiles_among,
+    show_constant_part,
+    show_edit,
+    show_part,
+    show_parts,
 )
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
+from ...support.agents.route5_wholes import Route5Edits
 from ...support.agents.session_events import response_event, user_answer
 
 DAC_TOTAL = "spec_" + "d" * 32
@@ -889,7 +894,7 @@ def test_a_contradicted_decision_is_named_not_the_kept_requirement_it_sits_on(
     assert result["detail"]["kept"] == "prices"
 
 
-def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_derives_for_it() -> (
+async def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_derives_for_it() -> (
     None
 ):
     """The card shares US multilateral ODA over the US total, and admission
@@ -908,9 +913,12 @@ def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_deri
         fixes=DecisionFixes(measure=first.measure),
     )
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    card = propose(
+    show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
+    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
+    propose = functools.partial(
+        call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
+    )
+    card = await propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([SHARE_MEASURE, part]),
@@ -935,7 +943,7 @@ def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_deri
     assert pick is not None
     save_decision_pick(ctx.state, pick)
 
-    result = propose(
+    result = await propose(
         amends_version=card["version"],
         decisions=drafts(
             [
@@ -975,7 +983,7 @@ def test_the_picked_share_proposed_with_no_pick_held_is_refused() -> None:
         update={"slot": "measure", "options": ["a", "b"], "chosen": "a", "fixes": None}
     )
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _US_TOTAL)
+    show_parts(ctx, _US_TOTAL)
 
     result = call_planner_tool(
         planner_tools()["propose_plan"],
@@ -996,7 +1004,7 @@ def test_the_picked_share_proposed_with_no_pick_held_is_refused() -> None:
     assert load_plan(ctx.state) is None
 
 
-def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
+async def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     """The card shares US multilateral ODA over the US total in 2019, both inputs
     citing the year. The user picks 2018, and the replan rewrites both inputs, pinning
     each on the US total. The pick moved only the year; the planner put the two sides
@@ -1012,9 +1020,12 @@ def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     )
     cited = {"decision_ids": ("measure", "year")}
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    card = propose(
+    show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
+    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
+    propose = functools.partial(
+        call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
+    )
+    card = await propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([SHARE_MEASURE, year]),
@@ -1039,7 +1050,7 @@ def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     save_decision_pick(ctx.state, pick)
     in_2018 = {**cited, "period": Period(start=2018, end=2018)}
 
-    result = propose(
+    result = await propose(
         amends_version=card["version"],
         decisions=drafts(
             [
@@ -1061,7 +1072,7 @@ def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     assert result["code"] == ProblemCode.SHARE_OF_ITSELF.value, result
 
 
-def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None:
+async def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None:
     """The user's pick put the first share's numerator on the US total, a share of
     itself admitted as theirs. A second pick, of the year a second share's inputs
     cite, keeps the first share as the card holds it, which the planner may not
@@ -1089,9 +1100,12 @@ def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None
     third = _dac_countries("third", _US_MULTILATERAL).model_copy(update=cites_year)
     fourth = _dac_countries("fourth", _US_TOTAL).model_copy(update=cites_year)
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    card = propose(
+    show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
+    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
+    propose = functools.partial(
+        call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
+    )
+    card = await propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([SHARE_MEASURE, part, year]),
@@ -1148,7 +1162,7 @@ def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None
         )
         assert pick is not None
         save_decision_pick(ctx.state, pick)
-        result = propose(
+        result = await propose(
             amends_version=version,
             decisions=drafts([picked]),
             evidence_requirements=requirements,
@@ -1168,7 +1182,7 @@ def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None
         pytest.param("first", False, id="kept-on-its-input"),
     ],
 )
-def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused(
+async def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused(
     reads: str, refused: bool
 ) -> None:
     """The card divides US multilateral ODA summed over its years by the US total's
@@ -1193,9 +1207,12 @@ def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused
         group_by=(),
     )
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    card = propose(
+    show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
+    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
+    propose = functools.partial(
+        call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
+    )
+    card = await propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([SHARE_MEASURE, how]),
@@ -1228,7 +1245,7 @@ def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused
     assert pick is not None
     save_decision_pick(ctx.state, pick)
 
-    result = propose(
+    result = await propose(
         amends_version=card["version"],
         decisions=drafts(
             [
@@ -1357,50 +1374,46 @@ async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compile
         group_by=(GroupBy.PERIOD,),
     )
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    token = current_recorded_identity.set(turn_identities({_GROSS: _FRANCE_KENYA}, ()).get)
-    try:
-        card = propose(
-            question="how much aid does France give Kenya",
-            answer_mode=AnswerMode.COMPUTED,
-            decisions=drafts([decision(), shape, year]),
-            evidence_requirements=[aid, total],
-            tool_context=ctx,
-        )
-        assert card["outcome"] == Outcome.OK.value, card
-        (copy,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
-        shown = load_plan(ctx.state)
-        assert shown is not None
-        settled_year = next(d for d in shown.decisions if d.slot == "year")
-        pick = decision_pick(
-            shown,
-            choice_id="decision/shape",
-            option_id=decision_option_id("mean"),
-            to_origin={copy.spec_id: copy.windowed_from},
-            alignments={},
-        )
-        assert pick is not None
-        assert pick.cited_by_every == ("shape", "year")
-        save_decision_pick(ctx.state, pick)
+    card = propose(
+        question="how much aid does France give Kenya",
+        answer_mode=AnswerMode.COMPUTED,
+        decisions=drafts([decision(), shape, year]),
+        evidence_requirements=[aid, total],
+        tool_context=ctx,
+    )
+    assert card["outcome"] == Outcome.OK.value, card
+    (copy,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
+    shown = load_plan(ctx.state)
+    assert shown is not None
+    settled_year = next(d for d in shown.decisions if d.slot == "year")
+    pick = decision_pick(
+        shown,
+        choice_id="decision/shape",
+        option_id=decision_option_id("mean"),
+        to_origin={copy.spec_id: copy.windowed_from},
+        alignments={},
+    )
+    assert pick is not None
+    assert pick.cited_by_every == ("shape", "year")
+    save_decision_pick(ctx.state, pick)
 
-        result = propose(
-            amends_version=card["version"],
-            decisions=drafts(
-                [
-                    shape.model_copy(
-                        update={
-                            "chosen": "mean",
-                            "fixes": DecisionFixes(reduction=Reduction.MEAN),
-                        }
-                    )
-                ]
-            ),
-            evidence_requirements=[total.model_copy(update={"reduction": Reduction.MEAN})],
-            tool_context=ctx,
-        )
-    finally:
-        current_recorded_identity.reset(token)
+    result = propose(
+        amends_version=card["version"],
+        decisions=drafts(
+            [
+                shape.model_copy(
+                    update={
+                        "chosen": "mean",
+                        "fixes": DecisionFixes(reduction=Reduction.MEAN),
+                    }
+                )
+            ]
+        ),
+        evidence_requirements=[total.model_copy(update={"reduction": Reduction.MEAN})],
+        tool_context=ctx,
+    )
 
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
@@ -1411,9 +1424,19 @@ async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compile
     requirements = {r.id: r for r in plan.evidence_requirements}
     assert requirements["total"].decision_ids == ("shape", "year")
     assert requirements["aid"].source_spec_id == copy.spec_id  # type: ignore[union-attr]
-    source = source_from_spec_block(cast(Any, {**_FRANCE_KENYA, "spec_id": copy.spec_id}))
+    aid_read = requirements["aid"]
+    assert isinstance(aid_read, DatasetRequirement)
+    source = await _recorded_source(
+        _PinRecords(ctx.state),
+        plan=plan,
+        requirement=aid_read,
+        first_year=None,
+        surface=cast(ToolSurface, _SearchRefused()),
+        revision=plan_revision(plan),
+    )
+    assert isinstance(source, SelectedSource)
     tools = await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,
@@ -1454,7 +1477,7 @@ def test_a_pick_asks_no_citation_of_a_scope_choice_admission_writes(pin: str) ->
         )
 
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"),
         provider_block(TOTAL, narrow=False, active="provider:inclusive"),
@@ -1844,19 +1867,19 @@ def test_a_landed_shape_pick_can_be_picked_back(
 
 
 @pytest.mark.parametrize(
-    ("pin", "unit", "restates", "refused"),
+    ("constant_pin", "unit", "restates", "refused"),
     [
-        (_CONSTANT_GROSS, Unit(currency="USD", prices="constant", base_year=2023), False, None),
-        (_CONSTANT_GROSS, Unit(currency="USD", prices="constant", base_year=2023), True, None),
-        (_GROSS, None, False, ProblemCode.USER_DECISION_DROPPED),
+        (True, Unit(currency="USD", prices="constant", base_year=2023), False, None),
+        (True, Unit(currency="USD", prices="constant", base_year=2023), True, None),
+        (False, None, False, ProblemCode.USER_DECISION_DROPPED),
     ],
     ids=["held", "restated", "dropped"],
 )
 def test_a_pick_replan_keeps_the_users_prices_choice(
-    pin: str, unit: Unit | None, restates: bool, refused: ProblemCode | None
+    constant_pin: bool, unit: Unit | None, restates: bool, refused: ProblemCode | None
 ) -> None:
-    """The user chose constant prices for French aid to Kenya, then picked
-    other years on the card. The prices decision is admission's to write and
+    """The user chose constant prices for French aid to Kenya, route 5's copy of
+    the part in constant 2023 US dollars, then picked other years on the card. The prices decision is admission's to write and
     cite, so the replan need not cite it, and the pick does not release the
     choice: a replan in constant prices lands citing it, whatever decision it
     drafts under the user's prices slot, and one stating no unit is refused
@@ -1872,6 +1895,10 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
         fixes=DecisionFixes(period=Period(start=2015, end=2022)),
     )
 
+    ctx = _FakeToolContext()
+    gross, constant_copy = show_constant_part(ctx, Route5Edits())
+    pin = constant_copy if constant_pin else gross
+
     def aid(requirement_id: str, start: int, **update: Any) -> DatasetRequirement:
         return DatasetRequirement(
             id=requirement_id,
@@ -1879,14 +1906,12 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
             measure="French aid to Kenya",
             entities=(Entity(name="France", role="donor"), Entity(name="Kenya", role="recipient")),
             period=Period(start=start, end=2022),
-            source_spec_id=_CONSTANT_GROSS,
+            source_spec_id=constant_copy,
             unit=Unit(currency="USD", prices="constant", base_year=2023),
         ).model_copy(update=update)
 
     earlier = aid("earlier", 2010, decision_ids=("measure",), period=Period(start=2010, end=2014))
-    ctx = _FakeToolContext()
-    _show_blocks(ctx, _offering_constant(), _constant_block())
-    ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS)
+    ctx.records = _prices_ask_events(gross)
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
@@ -1898,7 +1923,7 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
     assert card["outcome"] == Outcome.OK.value, card
     shown = load_plan(ctx.state)
     assert shown is not None
-    priced = f"user_prices_{_GROSS}"
+    priced = f"user_prices_{gross}"
     assert priced in shown.requirement("all").decision_ids
     kept = shown.requirement("earlier")
     assert priced in kept.decision_ids
@@ -1906,7 +1931,7 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
         shown,
         choice_id="decision/years",
         option_id=decision_option_id("2019-2022"),
-        to_origin={},
+        to_origin=windowed_origins(ctx.state),
         alignments={},
     )
     assert pick is not None
@@ -1951,22 +1976,19 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
     assert [d for d in plan.decisions if d.slot == priced] == [decided]
 
 
-_CONSTANT_2020 = "spec_" + "4" * 32
-
-
 def _switch_event(choice_id: str, option_id: str) -> AgentRecord:
     """The approval card's answer switching row `choice_id` to option `option_id`."""
     return user_answer("int_approve", {"switch": {"choice_id": choice_id, "option_id": option_id}})
 
 
 @pytest.mark.parametrize(
-    ("answered", "picked", "shown", "pin", "unit", "code"),
+    ("answered", "picked", "shown", "constant_pin", "unit", "code"),
     [
         (
             "constant",
             "current prices",
             True,
-            _GROSS,
+            False,
             Unit(currency="USD", prices="current"),
             None,
         ),
@@ -1974,7 +1996,7 @@ def _switch_event(choice_id: str, option_id: str) -> AgentRecord:
             "current",
             "constant prices",
             True,
-            _CONSTANT_GROSS,
+            True,
             Unit(currency="USD", prices="constant", base_year=2023),
             None,
         ),
@@ -1982,7 +2004,7 @@ def _switch_event(choice_id: str, option_id: str) -> AgentRecord:
             "current",
             "constant prices",
             False,
-            _GROSS,
+            False,
             None,
             ProblemCode.PRICES_UNSERVED,
         ),
@@ -1990,12 +2012,23 @@ def _switch_event(choice_id: str, option_id: str) -> AgentRecord:
     ids=["to-current", "to-constant", "to-constant-unserved"],
 )
 def test_a_switch_of_the_prices_row_is_the_users_new_prices(
-    answered: str, picked: str, shown: bool, pin: str, unit: Unit | None, code: ProblemCode | None
+    answered: str,
+    picked: str,
+    shown: bool,
+    constant_pin: bool,
+    unit: Unit | None,
+    code: ProblemCode | None,
 ) -> None:
-    """The user answered the prices question, then switched the card's prices
-    row. The switch is a new answer for the part: the replan in the picked
-    prices lands citing it, and constant prices with no constant series shown
-    hand the turn back for a search."""
+    """The user answered the prices question about French aid to Kenya, then
+    switched the card's prices row. The switch is a new answer for the part:
+    the replan in the picked prices lands citing it, its constant series route
+    5's copy of the part in constant 2023 US dollars, and constant prices with
+    no constant series shown hand the turn back for a search."""
+    ctx = _FakeToolContext()
+    edits = Route5Edits()
+    gross = show_part(ctx, edits)
+    constant_copy = show_edit(ctx, edits, gross, {"unit": CONSTANT_2023}) if shown else None
+    pin = constant_copy if constant_pin else gross
 
     def aid(requirement_id: str, **update: Any) -> DatasetRequirement:
         return DatasetRequirement(
@@ -2004,23 +2037,16 @@ def test_a_switch_of_the_prices_row_is_the_users_new_prices(
             measure="French aid to Kenya",
             entities=(Entity(name="France", role="donor"), Entity(name="Kenya", role="recipient")),
             period=Period(start=2015, end=2022),
-            source_spec_id=_GROSS,
+            source_spec_id=gross,
             unit=Unit(currency="USD", prices="current"),
         ).model_copy(update=update)
 
-    ctx = _FakeToolContext()
-    if shown:
-        _show_blocks(ctx, _offering_constant(), _constant_block())
-    else:
-        _show_blocks(ctx, _FRANCE_KENYA)
     constant = answered == "constant"
-    ctx.records = _prices_ask_events(
-        constant_spec_id=_CONSTANT_GROSS if constant else None, pick=None if constant else "o1"
-    )
+    ctx.records = _prices_ask_events(gross, prices="constant" if constant else "current")
     first = (
         aid(
             "first",
-            source_spec_id=_CONSTANT_GROSS,
+            source_spec_id=constant_copy,
             unit=Unit(currency="USD", prices="constant", base_year=2023),
         )
         if constant
@@ -2037,10 +2063,14 @@ def test_a_switch_of_the_prices_row_is_the_users_new_prices(
     assert card["outcome"] == Outcome.OK.value, card
     plan = load_plan(ctx.state)
     assert plan is not None
-    slot = f"user_prices_{_GROSS}"
+    slot = f"user_prices_{gross}"
     option = decision_option_id(picked)
     pick = decision_pick(
-        plan, choice_id=f"decision/{slot}", option_id=option, to_origin={}, alignments={}
+        plan,
+        choice_id=f"decision/{slot}",
+        option_id=option,
+        to_origin=windowed_origins(ctx.state),
+        alignments={},
     )
     assert pick is not None
     save_decision_pick(ctx.state, pick)
@@ -2069,31 +2099,22 @@ def test_a_switch_of_the_prices_row_is_the_users_new_prices(
 
 def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -> None:
     """The user answered current prices for the gross part, and the card reads
-    it over every year and over 2020-2024, two windows of one measure, both
-    citing the one prices row. The user switched that row to constant prices.
-    The switch holds both windows: a replan leaving the later window in
-    current prices is refused, and one stating both in constant prices lands
-    with both citing the row."""
+    it over every year and over 2020-2024: the gross dataset, and route 5's copy
+    of that dataset over 2020-2024, two windows of one measure, both citing the
+    one prices row. The user switched that row to constant prices. The switch
+    holds both windows: a replan leaving the later window in current prices is
+    refused, and one stating both in constant prices, each through route 5's
+    copy in constant 2023 US dollars, lands with both citing the row."""
     recent_period = Period(start=2020, end=2024)
-
-    def window(block: dict[str, Any], spec_id: str) -> dict[str, Any]:
-        block["spec_id"] = block["definition"]["spec_id"] = spec_id
-        block["definition"]["identity"]["requested_window"] = {
-            "kind": "range",
-            "start_year": 2020,
-            "end_year": 2024,
-        }
-        return block
-
-    constant_recent = window(_constant_block(), _CONSTANT_2020)
-    recent = window(copy.deepcopy(_FRANCE_KENYA), _GROSS_2020)
-    recent["resolved"]["alternative_measures"].append(
-        {
-            "definition": constant_recent["definition"],
-            "label": "constant prices",
-            "axis": "unit",
-            "measure_axis_values": [],
-        }
+    ctx = _FakeToolContext()
+    edits = Route5Edits()
+    gross, constant_gross = show_constant_part(ctx, edits)
+    recent = show_edit(ctx, edits, gross, {"window": {"kind": "range", "from": 2020, "to": 2024}})
+    constant_recent = show_edit(
+        ctx,
+        edits,
+        recent,
+        {"unit": {"currency": "USD", "prices": "constant", "base_year": 2023}},
     )
     current = Unit(currency="USD", prices="current")
     constant = Unit(currency="USD", prices="constant", base_year=2023)
@@ -2109,31 +2130,33 @@ def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -
             unit=unit,
         ).model_copy(update=update)
 
-    ctx = _FakeToolContext()
-    _show_blocks(ctx, _offering_constant(), _constant_block(), recent, constant_recent)
-    ctx.records = _prices_ask_events(pick="o1")
+    ctx.records = _prices_ask_events(gross, prices="current")
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
         decisions=drafts([MEASURE]),
         evidence_requirements=[
-            aid("all", _GROSS, current),
-            aid("recent", _GROSS_2020, current, period=recent_period),
+            aid("all", gross, current),
+            aid("recent", recent, current, period=recent_period),
         ],
         tool_context=ctx,
     )
     assert card["outcome"] == Outcome.OK.value, card
     plan = load_plan(ctx.state)
     assert plan is not None
-    slot = f"user_prices_{_GROSS}"
+    slot = f"user_prices_{gross}"
     assert [slot in plan.requirement(rid).decision_ids for rid in ("all", "recent")] == [
         True,
         True,
     ]
     option = decision_option_id("constant prices")
     pick = decision_pick(
-        plan, choice_id=f"decision/{slot}", option_id=option, to_origin={}, alignments={}
+        plan,
+        choice_id=f"decision/{slot}",
+        option_id=option,
+        to_origin=windowed_origins(ctx.state),
+        alignments={},
     )
     assert pick is not None
     save_decision_pick(ctx.state, pick)
@@ -2147,19 +2170,19 @@ def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -
         return propose(
             amends_version=card["version"],
             evidence_requirements=[
-                aid("all2", _CONSTANT_GROSS, constant),
+                aid("all2", constant_gross, constant),
                 aid("recent2", recent_pin, recent_unit, period=recent_period),
             ],
             removed_evidence_requirements=["all", "recent"],
             tool_context=ctx,
         )
 
-    refused = replan(_GROSS_2020, current)
+    refused = replan(recent, current)
 
     assert refused["code"] == ProblemCode.USER_DECISION_CONTRADICTED.value, refused
     assert refused["detail"]["requirement_id"] == "recent2"
 
-    landed = replan(_CONSTANT_2020, constant)
+    landed = replan(constant_recent, constant)
 
     assert landed["outcome"] == Outcome.OK.value, landed
     switched = load_plan(ctx.state)
@@ -2175,7 +2198,7 @@ def test_no_pick_is_built_for_a_scope_choice_admission_writes() -> None:
     """A decision `propose_plan` writes other than the user's prices, a scope
     choice here, builds no pick from the card."""
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"),
     )
@@ -2253,8 +2276,8 @@ def test_a_refused_prices_switch_leaves_the_card_s_prices_for_the_next_pick() ->
         ).model_copy(update=update)
 
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA)
-    ctx.records = _prices_ask_events(pick="o1")
+    show_parts(ctx, _FRANCE_KENYA)
+    ctx.records = _prices_ask_events(prices="current")
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
@@ -2323,7 +2346,7 @@ def test_a_whole_unit_prices_row_is_one_row_the_card_cannot_switch() -> None:
     decision on the part. The card offers that row no other prices: a switch
     naming it makes no pick."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _offering_constant(), _constant_block(), _read_in(_EUR_READ, _EUR))
+    show_parts(ctx, _offering_constant(), _constant_block(), _read_in(_EUR_READ, _EUR))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
     card = call_planner_tool(
         planner_tools()["propose_plan"],

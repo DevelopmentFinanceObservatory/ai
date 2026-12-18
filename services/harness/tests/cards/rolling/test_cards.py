@@ -53,8 +53,7 @@ from common.service.lifecycle import LIFECYCLE
 from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event, turn_segment
 from data_mcp.definitions.holder import set_store as set_definition_store
-from data_mcp.get_data.mint import RootMint
-from data_mcp.upstream.operations import QueuedOperation
+from data_mcp.get_data.version_path import RootRead, VersionPending
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.run.anchor import latest_period
@@ -307,7 +306,7 @@ class _ReplayedOnce:
 
     def __init__(self) -> None:
         self.populations: list[Sequence[Mapping[str, Any]]] = []
-        self.minted: list[Sequence[RootMint | None]] = []
+        self.minted: list[Sequence[RootRead | None]] = []
 
     async def __call__(
         self,
@@ -316,7 +315,7 @@ class _ReplayedOnce:
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootMint | None],
+        minted: Sequence[RootRead | None],
     ) -> Replayed | Pending | Refused:
         del recipe, deadline, surface
         self.populations.append(populations)
@@ -542,7 +541,7 @@ async def test_a_root_evicted_between_its_mint_and_its_read_is_pending(
 
     async def evicting(record: MintRecord, *, deadline: CallDeadline) -> Any:
         minted = await scene.dataset(record, deadline=deadline)
-        assert isinstance(minted, RootMint)
+        assert isinstance(minted, RootRead)
         return dataclasses.replace(minted, frame=evicted)
 
     cards = RollingCards(replay=_ReplayedOnce(), mint_root=evicting)
@@ -576,11 +575,11 @@ async def test_a_cold_read_sends_the_mint_of_every_root_before_it_is_pending(
     monkeypatch.setattr(rolling_cards, "_recipe_of", two_roots)
     sent: list[MintRecord] = []
 
-    async def queued(record: MintRecord, *, deadline: CallDeadline) -> QueuedOperation:
+    async def queued(record: MintRecord, *, deadline: CallDeadline) -> VersionPending:
         del deadline
         sent.append(record)
-        return QueuedOperation(
-            operation_id="op_" + str(len(sent)) * 64, status="pending", retry_after_s=1.5
+        return VersionPending(
+            job_id="job_" + str(len(sent)) * 26, status="queued", retry_after_s=1.5
         )
 
     cards = RollingCards(replay=_ReplayedOnce(), mint_root=queued)
@@ -776,7 +775,7 @@ async def test_a_root_minted_under_another_identity_keeps_no_columns(
     async def moving(record: MintRecord, *, deadline: CallDeadline) -> Any:
         sent.append(record)
         minted = await scene.dataset(record, deadline=deadline)
-        assert isinstance(minted, RootMint)
+        assert isinstance(minted, RootRead)
         dataset = minted.dataset.model_copy(update={moved: other[moved]})
         return dataclasses.replace(minted, dataset=dataset)
 
@@ -815,7 +814,7 @@ class _ReplayedPerRoot:
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootMint | None],
+        minted: Sequence[RootRead | None],
     ) -> Replayed | Pending | Refused:
         del recipe, deadline, surface, populations
         (root,) = minted
@@ -867,14 +866,14 @@ class _MintingReplay:
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootMint | None],
+        minted: Sequence[RootRead | None],
     ) -> Replayed | Pending | Refused:
         del surface
         (given,) = minted or [None]
         root = given or await self._scene.dataset(
             read_mint_record(recipe["roots"][0]), deadline=deadline
         )
-        assert isinstance(root, RootMint)
+        assert isinstance(root, RootRead)
         self.versions.append(root.dataset.content_version)
         series = hashlib.md5(json.dumps(populations, sort_keys=True).encode()).hexdigest()
         frame = FrameRef(
@@ -1323,7 +1322,7 @@ async def test_a_relative_period_is_refused_on_data_defined_to_end_at_a_stated_y
 
 async def _withheld_by_a_queued_mint(scene: Scene) -> Replays | None:
     scene.dataset.answers = [
-        QueuedOperation(operation_id="op_" + "0" * 64, status="pending", retry_after_s=1.5)
+        VersionPending(job_id="job_" + "0" * 26, status="queued", retry_after_s=1.5)
     ]
     return Replays(scene)
 
@@ -2527,9 +2526,12 @@ async def test_a_window_read_has_its_own_limit_whoever_waits_on_it(
 
 def _names_no_frame(asked: list[str]) -> LiveApisClient:
     """A dfo-apis client whose rendering-name route names no frame
-    (`snapshot_not_found`), recording each path asked."""
+    (`snapshot_not_found`), recording each path asked, and whose `/v2` version route,
+    asked first of a pair the store lacks, serves no version under it."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/v2/datasets/"):
+            return httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404})
         asked.append(request.url.path)
         problem = {"code": "snapshot_not_found", "retryable": False, "detail": "none"}
         return httpx2.Response(404, json=problem)

@@ -31,9 +31,8 @@ from harness.cards.charts.reply_figures import drawn_series
 from harness.cards.records.plan import PlanRecord, PlanSource, RecordedIdentity
 from harness.cards.records.text import TURN_CARD_PROJECTED, TURN_CARD_RUNS, TURN_CARD_SPECS
 from harness.cards.units.card import CARD_UNIT_KEY
+from harness.pipeline.surface.retrieved import held_coverage, is_version_result
 from harness.plan.model.text import cut_user_text
-from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.search.groups import alternative_definitions
 from harness.turn.conversation.usage import NEW_QUESTION, SET_ASIDE
 
 if TYPE_CHECKING:
@@ -271,48 +270,22 @@ def history_turn(
 
 
 def turn_identities(
-    specs: dict[str, Any],
     plans: Iterable[PlanRecord],
     *,
     held: Mapping[str, RecordedIdentity] | None = None,
 ) -> dict[str, RecordedIdentity]:
-    """The identity of each spec block in `specs`, of each source of `plans`,
-    and each of `held`, identities the turn holds with no block, by spec_id.
+    """The identity of each source of `plans`, and each of `held`, identities the turn
+    holds with no block, by spec_id.
 
-    A block is read as a source (`source_from_spec_block`) for its
-    `definition.identity`, and for the identity of each measure it offers
-    beside its own (`alternative_definitions`), with the block's named sets,
-    so a pin of one is read from Search's answer for it. A block of that
-    measure's own wins. A plan source states its identity (`PlanSource`). An
-    identity data-mcp's `resolve_definition` would refuse
+    A plan source states its identity (`PlanSource`) and the identity of each measure
+    it offers beside its own (`ElectedMeasure.alternatives`), with the source's named
+    sets, so a pin of one is read from Search's answer for it. A source of that
+    measure's own wins. An identity data-mcp's `resolve_definition` would refuse
     (`caller_definition`: one that does not hash to its spec_id, or one past
-    `MAX_IDENTITY_BYTES` as compact JSON) is left out, so each entry is one
-    a later pin can resolve, and none takes more than that cap. The rest of
-    a block is dropped."""
+    `MAX_IDENTITY_BYTES` as compact JSON) is left out, so each entry is one a later
+    pin can resolve, and none takes more than that cap."""
     offered: dict[str, RecordedIdentity] = {}
     found: dict[str, RecordedIdentity] = {}
-    for spec_id, block in specs.items():
-        if not isinstance(block, dict):
-            continue
-        try:
-            source = source_from_spec_block(block)
-        except ValueError:
-            continue
-        if source.identity is not None:
-            found[spec_id] = RecordedIdentity(
-                identity=source.identity,
-                groups=source.groups,
-                resolved_sources=source.resolved_sources,
-            )
-        for alternative, identity in alternative_definitions(block).items():
-            offered.setdefault(
-                alternative,
-                RecordedIdentity(
-                    identity=identity,
-                    groups=source.groups,
-                    resolved_sources=source.resolved_sources,
-                ),
-            )
     for plan in plans:
         for source in plan.sources:
             if source.identity is not None:
@@ -489,27 +462,33 @@ def turn_component_entry(
 def card_runs(component: Mapping[str, Any], lineage: CardLineage | None) -> dict[str, Any]:
     """The keys a turn card entry records for the partial and projected runs
     of `component`, a card drawn from the frame of `lineage`: every run its
-    manifests state (`TURN_CARD_RUNS`, `common.reading.held_note.held_runs`), with
-    its `source` and marked `reached` where the card's window, or its
-    manifests' where it states none, reaches it (`common.reading.held_note.reaches`,
-    `drawn_window`). A run keeps its first year, which names the latest
-    reported year before it. A drawn (`served`) run ends at the card's drawn
-    end where that falls inside it (`_drawn_end`), as the card's label does
-    (`harness.studio.clients.summaries._held_periods`), and a run left out keeps its whole
-    span. The keys also record whether a manifest states a projected run at
+    versions state (`TURN_CARD_RUNS`: each version's `coverage.held_back_runs`, read by
+    `harness.pipeline.surface.retrieved.held_coverage` and merged by
+    `common.reading.held_note.held_runs`), with its `source` and marked `reached`
+    where the card's window, or its versions' years where it states none, reaches it
+    (`common.reading.held_note.reaches`, `drawn_window`). A run keeps its first year,
+    which names the latest reported year before it. A drawn (`served`) run ends at the
+    card's drawn end where that falls inside it (`_drawn_end`), as the card's label
+    does (`harness.studio.clients.summaries._held_periods`), and a run left out keeps
+    its whole span. The keys also record whether a version states a projected run at
     all (`TURN_CARD_PROJECTED`, `common.reading.held_note.holds_projections`) and the
     spec_ids the card reads (`TURN_CARD_SPECS`). The reply's closing line and
     projection chip read them (`harness.cards.records.text.held_back_line`,
     `projection_chip`).
 
-    A card with no lineage, or a lineage holding no manifest, records no
+    A card with no lineage, or a lineage holding no version result, records no
     runs, since its freshness lists runs already cut to the window it draws,
     which would word a cut run's first year as the run's. Whether its data
     holds projections is then unknown, so a card reading any spec_id records
     `TURN_CARD_PROJECTED` as `None`, and the reply does not say the data
     holds none. Any other card stating no run records none of these keys.
     """
-    manifests = [member.manifest for member in lineage.lineage] if lineage is not None else []
+    members = lineage.lineage if lineage is not None else ()
+    manifests = [
+        {"coverage": held_coverage(member.manifest)}
+        for member in members
+        if is_version_result(member.manifest)
+    ]
     runs: list[dict[str, Any]] = []
     projected: bool | None = None if _card_specs(component) else False
     if manifests:

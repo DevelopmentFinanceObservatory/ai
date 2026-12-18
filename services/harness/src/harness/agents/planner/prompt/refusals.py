@@ -195,10 +195,6 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "A read reaches a projected year the question does not ask about. State to "
         "as the last year that is not projected."
     ),
-    ProblemCode.WINDOW_EDIT_NEEDS_SERVER: (
-        "A read covers other years than the search that found its source. Search again "
-        "for those years."
-    ),
     ProblemCode.USER_DECISION_CONTRADICTED: (
         "The program goes against a choice the user made. Keep the user's choice."
     ),
@@ -224,6 +220,14 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
     ProblemCode.SCOPE_UNREAD: (
         "A step combines a read whose reading's scope is not on record. Read a "
         "listed reading on both sides."
+    ),
+    ProblemCode.WINDOW_UNMINTED: (
+        "A read covers other years than its dataset. Read a listed reading over the "
+        "years it covers."
+    ),
+    ProblemCode.PARTY_TOTALS_KEPT: (
+        "A rank, total, share or ratio reads a reading that holds group totals among its "
+        "parties. Read another reading, or drop that step."
     ),
     ProblemCode.SHARE_WHOLE_UNDERIVABLE: (
         "The whole of a share_of_total cannot be counted from the read's source. Read "

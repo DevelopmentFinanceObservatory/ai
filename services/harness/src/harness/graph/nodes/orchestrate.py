@@ -13,7 +13,6 @@ from __future__ import annotations
 import logging
 from collections.abc import (
     Callable,
-    Collection,
     Mapping,
     Sequence,
 )
@@ -37,10 +36,12 @@ from harness.agents.orchestrator.run import (
     run_orchestrator,
 )
 from harness.cards.records.text import SearchReading
-from harness.cards.units.offer import priced_unit, served_unit, unit_phrase
+from harness.cards.units.offer import served_unit, unit_phrase
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit
-from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.plan.search.dataset_edit import described_count
+from harness.plan.search.part_reads import count_block
 from harness.plan.search.scope_choices import mark_planner_axes
 from harness.plan.state.slot import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause, TurnKey
@@ -53,7 +54,6 @@ from harness.turn.slots.asks import (
     UnitAsk,
     ask_candidates,
     ask_questions,
-    priced_options,
     resume_answers,
     unit_asks,
 )
@@ -68,9 +68,10 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
 )
-from harness.turn.slots.searches import PRICE_AXIS, block_picks, offers, paired, store_search
+from harness.turn.slots.searches import offers, store_search
 from harness.turn.slots.units import (
-    count_block,
+    held_currency_offers,
+    held_part_records,
     record_unit_read,
     record_unit_served,
     settle_unit,
@@ -331,21 +332,14 @@ _SETTLED = "Each answered choice is settled. Do not ask it again."
 
 async def _ask(ctx: NodeCtx[GraphEvent], node_input: dict[str, Any]) -> Pause:
     """Put the agent's questions to the user in one pause, each under its id
-    with its options as candidates (`ask_questions`). Each prices option
-    carries the part and prices code reads for it (`priced_options`), and a
-    unit question the parts it covers and its offer (`unit_asks`), which the
-    turn's search results do not change while the pause is open."""
+    with its options as candidates (`ask_questions`). A unit question carries
+    the parts it covers and its offer (`unit_asks`), which the turn's search
+    results do not change while the pause is open."""
     questions = PendingAsk.model_validate(node_input).questions
     return Pause(
         kind="ask",
         message=questions[0].question,
-        payload={
-            "questions": ask_questions(
-                questions,
-                priced_options(questions, ctx.state),
-                unit_asks(questions, ctx.state),
-            )
-        },
+        payload={"questions": ask_questions(questions, unit_asks(questions, ctx.state))},
     )
 
 
@@ -376,16 +370,14 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
         if answers is None and len(questions) == 1 and units[0] is not None:
             answers = {"q1": {"kind": "skipped"}}
         if answers is None:
-            # A skip of the whole pause leaves each unit or prices question it
-            # holds to the harness, as a skip of that question alone does: its
-            # parts go on in the unit it started on.
+            # A skip of the whole pause leaves each unit question it holds to the
+            # harness, as a skip of that question alone does: its parts go on in
+            # the unit it started on.
             for ask in units:
                 if ask is not None:
                     await _unit_reply(
                         state, definition_surface, ask, {"kind": "skipped"}, picked=[]
                     )
-            for parts, unit in _prices_left(state, questions, {}):
-                user_prices(state, parts, unit, source="default")
             replies = [""] * len(questions)
             them = (
                 "the question. Do not answer it or search for it"
@@ -398,15 +390,6 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
             )
         else:
             picked = _picked_spec_ids(questions, answers)
-            # An option the user picked on a prices question decides the
-            # prices of the part the question asked about, and of the reading
-            # picked, in the unit that reading is served in.
-            for parts, unit in _prices_picked(state, questions, answers):
-                user_prices(state, parts, unit)
-            # A prices question skipped goes on with its first option
-            # (`answer_replies`), the harness's decision.
-            for parts, unit in _prices_left(state, questions, answers):
-                user_prices(state, parts, unit, source="default")
             settled = {
                 index: await _unit_reply(
                     state,
@@ -431,15 +414,6 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
                 f"{number}. {question.question} {reply}".rstrip()
                 for number, (question, reply) in enumerate(zip(questions, replies, strict=True), 1)
             ]
-        if answers is not None and (
-            paired := measure_pair_reply(
-                questions,
-                answers,
-                ORCHESTRATOR_SPECS_SLOT.read(state),
-                settled={part for ask in units if ask is not None for part in ask.parts},
-            )
-        ):
-            lines.append(paired)
         hand_back = AgentHandBack(
             answers="ask_user",
             status="Reading your answer",
@@ -554,7 +528,8 @@ async def read_part_in_unit(
     the part the user picked in the same pause, the count's definition is
     re-read in place of the part's, with the part's reading for its roles
     and named sets; the part's scope base is left out, since it compiles the
-    part's own count.
+    part's own count. The count's block is the route 4 part describing its
+    dataset (`described_count`), which states the unit it is served in.
 
     The part, and the count, are settled on every path, so the question is
     not asked of them again, and the series fetched for the part is recorded
@@ -566,7 +541,7 @@ async def read_part_in_unit(
     label = (reading.text if reading is not None else None) or part
     target, target_block, posted = part, block, reading
     if count is not None and (counted := count_block(block, count)) is not None:
-        target, target_block = count, counted
+        target, target_block = count, await described_count(count, counted)
         if posted is not None:
             posted = posted.model_copy(update={"scope": None})
     settle_unit(state, part, target)
@@ -598,18 +573,24 @@ async def reread_in_unit(
     for (`harness.cards.units.switch.resubmit_unit`), named `label`. A series Search
     reads is settled in the unit (`settle_unit`) and stored as the turn's
     newest reading of it, under `label`, with `reading`'s roles and planner
-    axes (`store_search`). A refusal stores nothing."""
+    axes (`store_search`), with the definition and currencies dfo-apis stores for its
+    dataset (`recorded_answer_digest`). A refusal stores nothing."""
     result = await resubmit_unit(
         surface,
         reading=reading,
         block=block,
         unit=unit.model_dump(mode="json", exclude_none=True),
         label=label,
+        currencies=held_currency_offers(state),
     )
     if isinstance(result, UnitRefused):
         return result
     settle_unit(state, result.spec_id)
-    digest = resolver_digest({"parts": [dict(result.part)]})
+    digest = await recorded_answer_digest(
+        {"parts": [dict(result.part)]},
+        skill_descriptions={},
+        held=held_part_records(state),
+    )
     for read in digest.get("part_digests") or ():
         read["variable"] = label
     if reading is not None:
@@ -723,73 +704,6 @@ def _picked(question: AskQuestion, answer: Mapping[str, Any]) -> AskOption | Non
     return question.options[place] if place is not None else None
 
 
-# Each price basis in words.
-_PRICES = {"Nominal": "current prices", "RealValue": "constant prices"}
-
-
-def _prices_picked(
-    state: SessionState,
-    questions: list[AskQuestion],
-    answers: Mapping[str, Mapping[str, Any]],
-) -> list[tuple[list[str], UnitChoice]]:
-    """For each prices option the user picked (`priced_options`), in
-    question order: the part it prices then the reading picked, when that
-    is another (`AskOption.spec_id`), and the unit the option names
-    (`harness.cards.units.offer.priced_unit`). A pick whose unit cannot be read is
-    left out, so it decides nothing."""
-    specs = ORCHESTRATOR_SPECS_SLOT.read(state)
-    picked: list[tuple[list[str], UnitChoice]] = []
-    for index, (question, priced) in enumerate(
-        zip(questions, priced_options(questions, state), strict=True)
-    ):
-        place = _picked_place(question, answers.get(f"q{index + 1}") or {})
-        offer = priced.get(place) if place is not None else None
-        block = specs.get(offer.part) if offer is not None else None
-        if place is None or offer is None or not block:
-            continue
-        reading = question.options[place].spec_id
-        unit = priced_unit(block, offer.prices, spec_id=reading, block_of=specs.get)
-        if unit is not None:
-            picked.append(
-                ([offer.part, *([reading] if reading not in (None, offer.part) else [])], unit)
-            )
-    return picked
-
-
-def _prices_left(
-    state: SessionState,
-    questions: list[AskQuestion],
-    answers: Mapping[str, Mapping[str, Any]],
-) -> list[tuple[list[str], UnitChoice]]:
-    """For each prices question (`priced_options`) that `answers` skips, in
-    question order: the part it prices, with the reading its first option
-    names when that is another, and the unit that option offers
-    (`harness.cards.units.offer.priced_unit`), the one the agent goes on with
-    (`answer_replies`). A question answered in words decides nothing, since
-    the agent acts on the user's words; nor does one whose first option is
-    not a prices option or whose unit cannot be read."""
-    specs = ORCHESTRATOR_SPECS_SLOT.read(state)
-    left: list[tuple[list[str], UnitChoice]] = []
-    for index, (question, priced) in enumerate(
-        zip(questions, priced_options(questions, state), strict=True)
-    ):
-        answer = answers.get(f"q{index + 1}") or {"kind": "skipped"}
-        if answer.get("kind") != "skipped" or 0 not in priced:
-            continue
-        place = 0
-        offer = priced[place]
-        block = specs.get(offer.part)
-        reading = question.options[place].spec_id
-        unit = (
-            priced_unit(block, offer.prices, spec_id=reading, block_of=specs.get) if block else None
-        )
-        if unit is not None:
-            left.append(
-                ([offer.part, *([reading] if reading not in (None, offer.part) else [])], unit)
-            )
-    return left
-
-
 def _picked_spec_ids(questions: list[AskQuestion], answers: dict[str, dict[str, Any]]) -> list[str]:
     """The spec_ids the user picked answering `questions`, in question order."""
     return [
@@ -798,49 +712,3 @@ def _picked_spec_ids(questions: list[AskQuestion], answers: dict[str, dict[str, 
         if (option := _picked(question, answers.get(f"q{index + 1}") or {}))
         and option.spec_id is not None
     ]
-
-
-def measure_pair_reply(
-    questions: list[AskQuestion],
-    answers: dict[str, dict[str, Any]],
-    specs: Mapping[str, Any],
-    *,
-    settled: Collection[str] = (),
-) -> str | None:
-    """The one reading the count and prices answers name together, read
-    against `specs`, the turn's search blocks by spec_id
-    (`ORCHESTRATOR_SPECS_KEY`).
-
-    A count (the block's own reading or another count it offers, axis
-    "what") and other prices (axis "unit") picked from one block name the
-    reading with the count's `measure_axis_values` and the prices' basis:
-    the line names the block's offer measuring exactly that to fetch, or,
-    when the block lists none, asks for one search. A count picked alone
-    that the block lists only at another price basis than its own reading
-    gets a line saying so. None for any other answers: each answer's own
-    line then stands. Blocks in `settled`, the parts a unit question of the
-    pause covers, get no line: code has re-read them in the chosen unit.
-    """
-    offered = offers(specs)
-    for block, picks in block_picks(_picked_spec_ids(questions, answers), offered).items():
-        if "what" not in picks or block in settled:
-            continue
-        if "unit" in picks:
-            reading, listed = paired(picks, offered)
-            if listed is not None:
-                return (
-                    f"Together the answers ask for {reading}. Fetch {listed}, which this "
-                    "search listed with both."
-                )
-            return (
-                f"Together the answers ask for {reading}, which this search did not list. "
-                "Search once for that reading."
-            )
-        count = offered[picks["what"]]
-        basis = count.values.get(PRICE_AXIS)
-        if basis and basis != offered[block].values.get(PRICE_AXIS):
-            return (
-                f"This search listed {count.label or picks['what']} only in "
-                f"{_PRICES.get(basis, basis)}. For other prices, search once for that reading."
-            )
-    return None

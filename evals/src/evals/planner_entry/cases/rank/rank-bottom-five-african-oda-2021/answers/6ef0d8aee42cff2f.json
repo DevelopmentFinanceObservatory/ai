@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Net disbursements (bilateral flows) to 54 recipients from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars \u00b7 OECD DAC2a. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "spec_id": "spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+      "status": "definite"
+    },
+    "text": "spec_ecf0c2ba2d23059a4cbbfaa04e276002: Net disbursements (bilateral flows) to 54 recipients from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars \u00b7 OECD DAC2a. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_2cfe7c8ed067244a84837c9b4829a3cd\"}"
+}

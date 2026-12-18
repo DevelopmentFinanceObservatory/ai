@@ -11,7 +11,6 @@ from typing import Any
 import pyarrow as pa
 from common.reading.breakdown_labels import Cell
 from common.service.call_limit import CallDeadline
-from data_mcp.get_data.manifest import Manifest
 from dfo_frame_grammar import shift_period
 
 from harness.pipeline.compilation.rolling import AnchorGroup, anchor_groups, rolling_bounds
@@ -32,15 +31,16 @@ from harness.pipeline.execution.outcomes import (
 )
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.frame_columns import FrameColumns
+from harness.pipeline.surface.retrieved import Retrieved
 from harness.pipeline.surface.tool_surface import ProgressReport, ToolCallResult, ToolSurface
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.terms.records import EvidenceIssue, StrictModel
 from harness.plan.terms.workflow import Workflow, WorkflowStep
 
 # The part of a step budget reserved for the evidence check after the last
-# attempt: `fetch_series_statistics_table` signs the artifact's URL and GETs it
-# under a deadline of its own -- what remains of the step budget when the
-# check starts, capped at this many seconds (`default_fetch_series_stats`).
+# attempt, which reads the retrieval's per-series statistics under a deadline of
+# its own: what remains of the step budget when the check starts, capped at this
+# many seconds (`default_fetch_series_stats`).
 EVIDENCE_ALLOWANCE_S = 30.0
 
 
@@ -75,9 +75,8 @@ current_step_id: ContextVar[str | None] = ContextVar("executor_current_step_id",
 
 # What remains of the running step's own budget, set for the whole of
 # `_run_step`'s body -- calls and evidence check alike, unlike `current_step_id`
-# above, which only covers `_call`. `default_fetch_series_stats` reads this
-# to bound `fetch_series_statistics_table`'s own deadline without `FetchSeriesStats`
-# naming a budget every injected implementation (
+# above, which only covers `_call`. A `FetchSeriesStats` reads this
+# to bound its own deadline without naming a budget every injected implementation (
 # `testkit.harness.scripted_plan.scripted_fetch_series_stats` among them) would otherwise have to
 # accept and ignore. `None` when the step's tool pins no call timeout, the same
 # case `_budget_s` answers `None` for.
@@ -87,12 +86,13 @@ current_step_deadline: ContextVar[CallDeadline | None] = ContextVar(
 
 Sleep = Callable[[float], Awaitable[None]]
 
-# `evidence_from_manifest`'s `series_stats` argument, resolved for one manifest. Injectable
-# so a caller whose tool surface is itself fully virtualised -- `testkit.harness.scripted`'s
-# deterministic mode states "no upstream" as its whole point -- can answer this from its own
-# canned data instead of `fetch_series_statistics_table`'s real signed-URL fetch, the same way it
-# already supplies its own `surface`/`executor`/`resolver` in place of the real ones.
-FetchSeriesStats = Callable[[Manifest], Awaitable[pa.Table | None]]
+# `evidence_from_retrieved`'s `series_stats` argument, resolved for one retrieval: the
+# per-series statistics of the frame it read, in `data_mcp.frames.series_statistics`'
+# `SERIES_STATISTICS_ARROW_SCHEMA`. Injectable so a caller whose tool surface is itself
+# fully virtualised -- `testkit.harness.scripted`'s deterministic mode states "no upstream"
+# as its whole point -- can answer this from its own canned data, the same way it already
+# supplies its own `surface`/`executor`/`resolver` in place of the real ones.
+FetchSeriesStats = Callable[[Retrieved], Awaitable[pa.Table | None]]
 
 # The names the graph gives some series entities, each a `(role, dcid)` cell, the dcid
 # without its `dcid:` marker (`harness.pipeline.evidence.series.unlabelled_series_cells`); a cell it

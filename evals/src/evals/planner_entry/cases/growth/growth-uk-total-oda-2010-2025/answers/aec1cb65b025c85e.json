@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "United Kingdom's OECD headline ODA for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1.",
+      "spec_id": "spec_884ee84c7018dbdc86b74e98ebb232ff",
+      "status": "definite"
+    },
+    "text": "spec_884ee84c7018dbdc86b74e98ebb232ff: United Kingdom's OECD headline ODA for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_b6b9a63f1075bdbd1eec18119e1e865b\"}"
+}

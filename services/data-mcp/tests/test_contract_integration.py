@@ -16,10 +16,8 @@ import os
 from pathlib import Path
 
 import httpx2
-import jsonschema
 import pytest
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.search.tool import SearchContext, SearchPart, SearchSource, to_wire_request
 from data_mcp.upstream.graph_wire import (
     CountryNode,
     DatasetNode,
@@ -53,63 +51,6 @@ async def test_schema_endpoint_reports_expected_contract_version() -> None:
     assert body.get("schema_version") == 1
     assert isinstance(body.get("request"), dict)
     assert isinstance(body.get("response"), dict)
-
-
-async def test_wire_request_validates_against_the_published_request_schema() -> None:
-    """Pins `to_wire_request()`'s output against the deployment's own published schema.
-
-    Validates the wire shape itself, a tagged union on `kind`, via a full
-    `jsonschema` validation rather than a version check, so it catches a
-    contract drift a field-name walk would miss. The request carries the
-    conversation context, `user_message` and a carried entry, so it fails
-    against a deployment that does not declare them, where
-    `Settings.search_sends_conversation_context` must stay off.
-    """
-    base_url = os.environ["DFO_APIS_URL"]
-    async with httpx2.AsyncClient(base_url=base_url, timeout=10.0) as client:
-        response = await client.get("/api/search/json-schema")
-    response.raise_for_status()
-    request_schema = response.json()["request"]
-
-    part = SearchPart(
-        variable="debt service",
-        sources=[
-            SearchSource(
-                text="IDS", ref="provenance/WorldBankInternationalDebtStatistics", exclude=True
-            )
-        ],
-    )
-    context = SearchContext(
-        user_message="debt service to Ghana, not from IDS",
-        carried_entries=[
-            {
-                "axis": "sector",
-                "option_id": "sector:120",
-                "provenance": "carried",
-                "concept": "health",
-                "origin": {"kind": "choice", "choice_id": "spec_0123:sector"},
-            }
-        ],
-    )
-    wire = to_wire_request([part], context=context)
-
-    assert {"user_message", "carried_entries"} <= set(wire["input"])
-    jsonschema.validate(instance=wire, schema=request_schema)
-
-
-async def test_resolve_round_trip_reports_the_integer_envelope_schema_version() -> None:
-    """The envelope carries the integer contract schema_version."""
-    base_url = os.environ["DFO_APIS_URL"]
-    wire = to_wire_request([SearchPart(variable="malaria grants")])
-
-    async with httpx2.AsyncClient(base_url=base_url, timeout=30.0) as client:
-        response = await client.post("/api/search/resolve", json=wire)
-
-    response.raise_for_status()
-    envelope = response.json()
-
-    assert envelope.get("schema_version") == 1
-    assert envelope.get("status") in {"definite", "candidates", "no_data", "unsupported"}
 
 
 async def test_healthz_endpoint_is_reachable() -> None:

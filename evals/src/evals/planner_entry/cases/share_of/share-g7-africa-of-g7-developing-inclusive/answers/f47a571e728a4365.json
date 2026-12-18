@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Group of Seven's net disbursements (bilateral flows) to Africa (DAC) and developing countries (DAC) for official development assistance, 1960 to 2024. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_8086403f911e00dddf8b0190a4c6b829",
+      "status": "definite"
+    },
+    "text": "spec_8086403f911e00dddf8b0190a4c6b829: Group of Seven's net disbursements (bilateral flows) to Africa (DAC) and developing countries (DAC) for official development assistance, 1960 to 2024. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_a30b09538fe991dcfe09f5f2e74b91fe\"}"
+}

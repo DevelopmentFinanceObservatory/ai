@@ -3,7 +3,6 @@ keeps on a child's result."""
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from collections.abc import Iterator
@@ -18,15 +17,20 @@ from common.mcp.meta_keys import (
     EXPORT_META_KEY,
     HOST_KEYS,
     MOVES_META_KEY,
+    SEARCH_ANSWER_META_KEY,
     Audience,
 )
 from data_mcp.export.tool import export_data
+from data_mcp.search.answer_route import answer_result
+from data_mcp.search.digest import SOURCES_POINTER, render
+from data_mcp.search.digest_v2 import collect_v2
+from data_mcp.search.tool import SearchPart
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from fastmcp.tools.base import ToolResult
-from harness.public_mcp.server.middleware import shape_result
+from harness.public_mcp.server.middleware import PUBLIC_SOURCES_POINTER, shape_result
 from mcp.types import TextContent
 
 _REQUEST_KEYS = sorted(key for key, audience in DECLARED.items() if audience is Audience.REQUEST)
@@ -72,31 +76,85 @@ def test_the_moves_pass_to_the_next_line() -> None:
     assert shaped.meta == {MOVES_META_KEY: {"moves": []}}
 
 
+# A `/v2` answer whose one part found no data and offers nothing nearby, so its block
+# ends with the sources pointer, and which names a guide.
+_NO_DATA_ANSWER = {
+    "status": "no_data",
+    "parts": [
+        {"status": "no_data", "question": "number of lighthouses", "guides": ["oda-concepts"]}
+    ],
+    "guides": ["oda-concepts"],
+}
+
+
+async def test_a_v2_search_digest_points_at_describe_on_mcp() -> None:
+    """`search` read through the `/v2` answer route renders its digest again from the
+    answer and its guides' descriptions, with the pointer at `describe` in place of
+    data-mcp's pointer at `sources`."""
+    descriptions = {"oda-concepts": "Core ODA concepts.", "unnamed": "Not in the answer."}
+    child = answer_result(_NO_DATA_ANSWER, descriptions=descriptions)
+
+    shaped = shape_result(child, tool=await data_mcp.get_tool("search"))
+
+    (block,) = shaped.content
+    assert isinstance(block, TextContent)
+    assert SOURCES_POINTER in child.content[0].text  # type: ignore[union-attr]
+    expected = collect_v2(_NO_DATA_ANSWER, skill_descriptions=descriptions)
+    assert block.text == render(expected, sources_pointer=PUBLIC_SOURCES_POINTER)
+    assert PUBLIC_SOURCES_POINTER in block.text
+    assert "- oda-concepts: Core ODA concepts." in block.text
+    assert shaped.meta is None or SEARCH_ANSWER_META_KEY not in shaped.meta
+
+
+async def test_a_v2_search_digest_names_the_served_years_of_a_part_that_sent_no_time() -> None:
+    answer = {
+        "status": "definite",
+        "parts": [
+            {
+                "status": "definite",
+                "question": "aid",
+                "dataset": {"id": "spec_" + "1" * 32},
+                "sentence": "Aid.",
+                "coverage": {"kind": "exact", "from": 2000, "to": 2023},
+            }
+        ],
+    }
+    child = answer_result(answer, descriptions={}, parts=[SearchPart(variable="aid")])
+
+    shaped = shape_result(child, tool=await data_mcp.get_tool("search"))
+
+    (block,) = shaped.content
+    assert isinstance(block, TextContent)
+    assert "data for 2000 to 2023" in block.text
+
+
 _SITE = "https://developmentfinance.org"
-_EXPORT_PATH = "/api/datasets/exports/exp_" + "a" * 32
 _RESOLVED = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "5" * 32}
+_VERSION_PATH = f"/v2/datasets/{_RESOLVED['spec_id']}/versions/{_RESOLVED['content_version']}"
+_EXPORT_PATH = f"{_VERSION_PATH}/data?format=csv"
 
 
 @pytest.fixture
 def _exports_door() -> Iterator[None]:
-    """dfo-apis's exports door, which resolves a bare `spec_id` to `_RESOLVED`."""
+    """dfo-apis's version request (route 8), which answers a bare `spec_id` with the
+    facts of its latest version, `_RESOLVED`."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        assert json.loads(request.content)["frame"] == {"spec_id": _RESOLVED["spec_id"]}
+        assert (request.method, request.url.path) == (
+            "POST",
+            f"/v2/datasets/{_RESOLVED['spec_id']}/versions",
+        )
         facts = {
-            "url_path": _EXPORT_PATH,
-            "file_name": "oda.csv",
-            "media_type": "text/csv",
-            "format": "csv",
-            "bundle": False,
-            "bytes": 100,
-            "rows": 2,
-            "columns": 3,
-            "sha256": "f" * 64,
-            "frame": _RESOLVED,
-            "citation": "OECD (2026).",
-            "licences": [],
-            "pinned": True,
+            "id": _RESOLVED["content_version"],
+            "dataset": _RESOLVED["spec_id"],
+            "coverage": {"rows": 2},
+            "citation": [{"source": "OECD", "licence": "OECD Terms and Conditions"}],
+            "files": {
+                "csv": {"href": _EXPORT_PATH, "bytes": 100, "sha256": "f" * 64, "state": "stored"}
+            },
+            "kept": False,
+            "permanent": False,
+            "expires_at": "2027-01-15T11:00:41Z",
         }
         return httpx2.Response(200, json=facts)
 
@@ -131,7 +189,7 @@ async def test_a_bare_spec_export_names_its_version_and_keeps_its_link_on_mcp() 
             "link": {
                 "type": "resource_link",
                 "uri": url,
-                "name": "oda.csv",
+                "name": f"{_RESOLVED['content_version']}.csv",
                 "mimeType": "text/csv",
                 "size": 100,
             },

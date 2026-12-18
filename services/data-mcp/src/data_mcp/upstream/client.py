@@ -14,8 +14,8 @@ import asyncio
 import logging
 import random
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager, suppress
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import suppress
 from typing import Any, Self
 
 import httpx2
@@ -108,7 +108,6 @@ def _log_body_unanswered(
     )
 
 
-SEARCH_PREFIX = "/api/search"
 DATASETS_PREFIX = "/api/datasets"
 # apis mounts Graph once that surface lands.
 GRAPH_PREFIX = "/api/graph"
@@ -136,8 +135,10 @@ NON_RETRYABLE_CODES = frozenset({"upstream_version_changed", "operation_failed"}
 
 # Used only when no problem body parsed. 501 stays out deliberately. A parsed
 # `capability_unavailable` carries its own `retryable: false`, and an
-# unparsable 501 is better left non-retryable than guessed at.
-_RETRYABLE_STATUS_FALLBACK = frozenset({502, 503, 504})
+# unparsable 501 is better left non-retryable than guessed at. 408, 425 and 429 are
+# the statuses a proxy or load balancer answers, with no problem document, for a call
+# that can pass later (`common.apis.parsers.TRANSIENT_STATUSES`).
+_RETRYABLE_STATUS_FALLBACK = frozenset({408, 425, 429, 502, 503, 504})
 
 # Bounds what is kept on the error, not what is parsed.
 _ERROR_BODY_CAP_BYTES = 64 * 1024
@@ -169,10 +170,6 @@ _PROBE_TIMEOUT_S = 5.0
 # per-request header over a client default, so a future caller that genuinely
 # needs SSE can still override it.
 DEFAULT_ACCEPT_HEADER = "application/json"
-
-# The redirects `stream_link` follows. dfo-apis answers a stable artifact link
-# with 302 to a short-lived signed URL.
-_LINK_REDIRECT_STATUSES = frozenset({302, 303, 307})
 
 SleepFn = Callable[[float], Awaitable[None]]
 
@@ -284,6 +281,11 @@ class UpstreamClient:
         """Release the underlying connection pool."""
         await self._client.aclose()
 
+    @property
+    def read_timeout_s(self) -> float:
+        """The read timeout of an attempt that passes no `timeout` (`request`)."""
+        return self._read_timeout_s
+
     def public_url(self, link: str) -> str:
         """`link`, a root-relative apis path, as a caller outside this service reaches it.
 
@@ -295,84 +297,23 @@ class UpstreamClient:
 
     def caller_headers(self, *, caller_required: bool = False) -> dict[str, str]:
         """The headers that name the current request's caller to dfo-apis, sent on
-        every `request` and on `stream_link`'s first hop.
+        every `request`.
 
         `common.service.caller.vouched_caller_headers` of `Settings.dfo_caller_principal`.
         For an `ip:` or `user:` caller the website named, they are `x-dfo-caller-principal`,
         `x-dfo-caller`, `x-dfo-surface: mcp`, `x-dfo-user-agent`, the whole
         User-Agent clipped to 256 characters, and `x-dfo-mcp-client`, the name
         in the client's `clientInfo` when the call carries one. For a harness `conversation:`
-        caller they are the principal, the caller, and the Studio turn's id as
-        `x-dfo-turn` when the harness names one. In shared work, such as a
+        caller they are the principal, the caller, the Studio turn's id as
+        `x-dfo-turn` when the harness names one, and as `x-dfo-end-caller` the
+        `user:` account or `ip:` visitor the turn serves, whose allowance dfo-apis's
+        `/v2` routes count the call under, when the harness names one. In shared work, such as a
         series-statistics fetch, they are the principal and `x-dfo-surface` as
         the surface the work serves, except on a `caller_required` call, to a
         door that names the caller an allowance counts against, which gets
         none. Empty otherwise, and dfo-apis counts the call against this service.
         """
         return vouched_caller_headers(self._caller_principal, caller_required=caller_required)
-
-    @asynccontextmanager
-    async def stream_link(
-        self,
-        link: str,
-        *,
-        timeout_s: float,
-        headers: Mapping[str, str] | None = None,
-        transport: httpx2.AsyncBaseTransport | None = None,
-    ) -> AsyncGenerator[httpx2.Response]:
-        """GET `link`, a root-relative apis path, and yield the streamed response.
-
-        The first hop goes to the apis origin this client calls, with
-        `caller_headers` and the auth provider's headers, which win over a header
-        of the same name in `headers`. A 302, 303 or 307 from it is followed once,
-        with `headers` alone. httpx keeps custom headers across a redirect it
-        follows itself, so automatic following would hand the ID token and the
-        caller principal to the signed-URL host. Any other answer, a second
-        redirect included, is yielded as it is.
-
-        Args:
-            link: The root-relative path, e.g. an artifact's stable link.
-            timeout_s: Each hop's timeout.
-            headers: Headers for both hops.
-            transport: `httpx2` transport override, `httpx2.MockTransport` in
-                tests. Separate from this client's own, which carries the
-                snapshot and mint calls.
-
-        Raises:
-            ValueError: `link` resolves off the apis origin, as an absolute or
-                scheme-relative URL for another host does. Nothing was sent and no
-                token was minted.
-            httpx2.TransportError: a hop failed, or the auth provider could not
-                mint a token, in which case nothing was sent.
-        """
-        base = self._client.base_url
-        url = base.join(link)
-        if (url.scheme, url.host, url.port) != (base.scheme, base.host, base.port):
-            raise ValueError(f"link {link!r} is not on the dfo-apis origin")
-        try:
-            auth = dict(await self._auth()) if self._auth else {}
-        except ApisAuthError as exc:
-            raise httpx2.TransportError(f"no dfo-apis ID token: {exc}") from exc
-        hop_headers = dict(headers or {})
-        async with httpx2.AsyncClient(
-            transport=transport, timeout=httpx2.Timeout(timeout_s)
-        ) as client:
-            response = await client.send(
-                client.build_request(
-                    "GET", url, headers={**hop_headers, **self.caller_headers(), **auth}
-                ),
-                stream=True,
-            )
-            if response.status_code in _LINK_REDIRECT_STATUSES and "Location" in response.headers:
-                await response.aclose()
-                target = response.url.join(response.headers["Location"])
-                response = await client.send(
-                    client.build_request("GET", target, headers=hop_headers), stream=True
-                )
-            try:
-                yield response
-            finally:
-                await response.aclose()
 
     async def request(
         self,

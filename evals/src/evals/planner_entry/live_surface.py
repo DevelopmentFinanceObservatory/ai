@@ -59,11 +59,10 @@ from data_mcp.upstream import resolution
 from data_mcp.upstream.nodes import NodeOutcome
 from dfo_frame_grammar import Frame
 from fastmcp import Client
-from harness.agents.host.surface import studio_deadlines
+from harness.agents.host.surface import child_executor, studio_deadlines
 from harness.cards.frames.derived import derived_file
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
 from harness.settings import Settings
 
@@ -426,7 +425,7 @@ async def open_live_surface(
     deadlines = studio_deadlines(settings=Settings())
     tools = ParentSurface(
         servers=(data_mcp, analysis_mcp),
-        executor=vouched_executor,
+        executor=child_executor,
         call_timeouts=deadlines.call_timeouts,
         default_call_timeout_s=deadlines.default_call_timeout_s,
         list_timeout_s=deadlines.list_timeout_s,

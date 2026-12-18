@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import dataclasses
+import csv
 import hashlib
 import importlib.metadata
+import io
 import json
 import logging
 import re
@@ -44,8 +45,14 @@ from analysis_mcp.errors import refusal as errors_refusal
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
+from common.apis.client import LiveApisClient
+from common.materialisation.frame_codec import (
+    frame_from_verified_parquet_bytes,
+    frame_to_parquet_bytes,
+)
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import record_lookup_swapped, set_record_lookup
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp import refusal as refusal_module
 from common.mcp.meta_keys import (
@@ -58,11 +65,9 @@ from common.mcp.meta_keys import (
     VIEW_STATE_META_KEY,
 )
 from common.mcp.refusal import RetryMode, internal_error_message, refusal_meta
-from common.moves import jev as jev_
 from common.moves import rules as next_moves
-from common.moves.jev import JevSettings, jev_settings
+from common.moves.jev import jev_settings
 from common.moves.rules import FrameMoves
-from common.reading.breakdown_labels import CellLabels
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.service.caller import supplied_caller
@@ -70,18 +75,13 @@ from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
 from common.telemetry.uri_redaction import UriRedactingExporter
 from data_mcp import server as data_server
-from data_mcp.definitions import registration as definition_registration
-from data_mcp.definitions.holder import get_store, set_store
+from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.export import artifact_resource
-from data_mcp.frames.parse import frame_from_parquet_bytes
-from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
-from data_mcp.get_data import mint
 from data_mcp.get_data import tool as get_data_tool
-from data_mcp.get_data.ledger import MintLedger
-from data_mcp.get_data.statistics_digest import GetDataDigest
+from data_mcp.get_data import version_path
 from data_mcp.refusals import codes as refusals_codes
 from data_mcp.refusals import refusal as refusals_refusal
 from data_mcp.settings import Settings as DataMcpSettings
@@ -96,6 +96,7 @@ from data_mcp.upstream.deadline import (
     EXTERNAL_CALL_BUDGET,
     CallBudget,
 )
+from dfo_frame_grammar import Frame, frame_sha256
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE
@@ -148,6 +149,12 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from testkit.clock import until
 from testkit.env import clean_env
 from testkit.harness.chart_limits import admit
+from testkit.harness.data_mcp_definitions import (
+    SearchStub,
+    StubDataset,
+    problem,
+    recorded_import,
+)
 
 from ..support.public_mcp.public_mcp_server import (
     COMBINED,
@@ -577,23 +584,79 @@ PROFILES = pytest.mark.parametrize(
     ids=["2025-11-25", "2026-07-28", "2026-07-28-apps-host"],
 )
 
-# Search's reading of a measure it could not resolve, which names no spec to register.
-_NO_MATCH = {
-    "schema_version": 1,
-    "kind": "resolution",
-    "query_echo": {"entry_path": "parsed", "extract_skipped": False},
-    "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
-    "parts": [
-        {
-            "variable_text": "number of lighthouses",
-            "status": "no_data",
-            "warnings": [],
-            "no_data": {"category": "unresolved", "reason": "variable_not_resolved"},
-        }
-    ],
-}
+# Route 4's answer for a measure it could not resolve, one of the generated `/v2`
+# answers data-mcp's tests hold.
+_NO_MATCH = json.loads(
+    (
+        Path(__file__).parents[3]
+        / "data-mcp/tests/fixtures-v2"
+        / "aggregate--aggregate-cumulative-debt-flows-china-kenya--recording.searches_1_envelope.json"
+    ).read_text()
+)
 # A frame the platform describes and draws, and a component it holds.
 _DRAWN_FRAME = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "2" * 32}
+
+# A dataset whose latest version dfo-apis holds, which `get_data` reads through the
+# `/v2` version routes: the version request answers its facts, and its rows route
+# redirects to each of its files at a signed storage URL, the canonical Parquet and the
+# CSV apis writes beside it, the same rows then each place's label, code and type.
+_STORED_DATASET = "spec_" + "7" * 32
+_STORED_CV = "cv_" + "7" * 32
+_STORED_VERSIONS = f"/v2/datasets/{_STORED_DATASET}/versions"
+_STORED_ROWS = f"{_STORED_VERSIONS}/{_STORED_CV}/data"
+_STORED_PLACES = (("country/KEN", "Kenya", "KEN", 1.5), ("country/UGA", "Uganda", "UGA", 2.5))
+_STORED_FRAME = Frame.build(
+    role_keys=["observationAbout"],
+    rows=[
+        {"stat_var": "dcid:Test", "observationAbout": place, "time_period": "2023", "value": value}
+        for place, _, _, value in _STORED_PLACES
+    ],
+)
+
+
+def _stored_csv() -> bytes:
+    """The CSV apis writes beside `_STORED_FRAME`'s Parquet file."""
+    text = io.StringIO()
+    writer = csv.writer(text)
+    columns = list(_STORED_FRAME.columns)
+    places = ("label", "code", "type")
+    writer.writerow([*columns, *(f"observationAbout_{field}" for field in places)])
+    for row, (_, label, code, _) in zip(
+        _STORED_FRAME.table.to_pylist(), _STORED_PLACES, strict=True
+    ):
+        cells = ["" if row[column] is None else row[column] for column in columns]
+        writer.writerow([*cells, label, code, "Country"])
+    return text.getvalue().encode()
+
+
+_STORED_FILES = {
+    "parquet": frame_to_parquet_bytes(_STORED_FRAME),
+    "csv": _stored_csv(),
+}
+_STORED_SIGNED_URLS = {
+    file_format: f"https://storage.test/working/stored.{file_format}?ttl=300"
+    for file_format in _STORED_FILES
+}
+_STORED_FORMATS = {url: file_format for file_format, url in _STORED_SIGNED_URLS.items()}
+_STORED_FACTS = {
+    "id": _STORED_CV,
+    "dataset": _STORED_DATASET,
+    "built_at": "2026-12-14T10:00:00Z",
+    "sentence": "Aid to Kenya and Uganda in 2023.",
+    "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_STORED_FILES["parquet"])),
+    "coverage": {"places": 2, "from": 2023, "to": 2023, "series": 1, "rows": 2},
+    "series": [],
+    "series_total": 1,
+    "citation": [{"source": "OECD DAC2a"}],
+    "files": {
+        file_format: {
+            "href": f"{_STORED_ROWS}?format={file_format}",
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "state": "stored",
+        }
+        for file_format, data in _STORED_FILES.items()
+    },
+}
 _HELD_COMPONENT = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
 _EXPORT_ID = "exp_" + "a" * 32
 
@@ -634,51 +697,60 @@ async def _serving_every_tool(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> AsyncIterator[tuple[Any, dict[str, tuple[str, dict[str, Any]]]]]:
     """The harness app, under a running lifespan, on which each call it yields succeeds:
-    dfo-apis answers search, one mint, its snapshot and an export, the analysis fixture
-    frames are held, and the platform draws charts and holds components."""
-    manifest, frame = minted_with_a_scalar_rank_by()
+    dfo-apis answers search, one stored version, a snapshot and an export,
+    the analysis fixture frames are held, and the platform draws charts and holds
+    components."""
+    manifest, _ = minted_with_a_scalar_rank_by()
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
     pair = {"spec_id": spec_id, "content_version": manifest["content_version"]}
     snapshot = f"/api/datasets/{spec_id}/{manifest['content_version']}"
     digest = "sha256:" + "d" * 64
 
-    async def materialise(**_: Any) -> MaterialisationOutcome:
-        outcome = _read_outcome(frame_from_parquet_bytes(frame), ref=ref, attempts=1)
-        return dataclasses.replace(outcome, frame_ref=ref)
+    export = {
+        "export_id": _EXPORT_ID,
+        "url_path": f"/api/datasets/exports/{_EXPORT_ID}",
+        "file_name": "oda.csv",
+        "media_type": "text/csv",
+        "format": "csv",
+        "bundle": False,
+        "bytes": 100,
+        "rows": 2,
+        "columns": 3,
+        "sha256": "f" * 64,
+        "frame": pair,
+        "citation": "OECD (2026).",
+        "licences": [],
+        "pinned": True,
+    }
+    snapshot_entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
+    # Each path's status and response arguments, built into a fresh response per request.
+    answers: dict[str, tuple[int, dict[str, Any]]] = {
+        "/v2/search/resolve": (200, {"json": _NO_MATCH}),
+        _STORED_VERSIONS: (200, {"json": _STORED_FACTS}),
+        snapshot: (200, {"json": {"artifacts": [snapshot_entry]}}),
+        "/api/datasets/exports": (200, {"json": export}),
+    }
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
         if path.startswith("/api/skills"):
             return skills_api(request)
-        if path == "/api/search/resolve":
-            return httpx2.Response(200, json=_NO_MATCH)
-        if path == "/api/datasets":
-            return httpx2.Response(200, json=manifest)
-        if path == snapshot:
-            entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
-            return httpx2.Response(200, json={"artifacts": [entry]})
-        if path == "/api/datasets/exports":
-            facts = {
-                "export_id": _EXPORT_ID,
-                "url_path": f"/api/datasets/exports/{_EXPORT_ID}",
-                "file_name": "oda.csv",
-                "media_type": "text/csv",
-                "format": "csv",
-                "bundle": False,
-                "bytes": 100,
-                "rows": 2,
-                "columns": 3,
-                "sha256": "f" * 64,
-                "frame": pair,
-                "citation": "OECD (2026).",
-                "licences": [],
-                "pinned": True,
-            }
-            return httpx2.Response(200, json=facts)
-        return httpx2.Response(404, json={})
+        if path == _STORED_ROWS:
+            location = _STORED_SIGNED_URLS[request.url.params["format"]]
+            return httpx2.Response(302, headers={"Location": location})
+        status, response = answers.get(path, (404, {"json": {}}))
+        return httpx2.Response(status, **response)
 
-    monkeypatch.setattr(mint, "materialise_and_register", materialise)
+    monkeypatch.setattr(
+        version_path,
+        "storage_transport",
+        httpx2.MockTransport(
+            lambda request: httpx2.Response(
+                200, content=_STORED_FILES[_STORED_FORMATS[str(request.url)]]
+            )
+        ),
+    )
     monkeypatch.setattr(server, "PlatformAssembler", _drawing_platform())
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
@@ -708,7 +780,7 @@ async def _serving_every_tool(
         chart = {"frame_ref": _DRAWN_FRAME, "recipe": "trend"}
         calls = {
             "search": ("search", {"parts": [{"variable": "number of lighthouses"}]}),
-            "get_data": ("get_data", {"spec_id": spec_id}),
+            "get_data": ("get_data", {"spec_id": _STORED_DATASET}),
             "get_skill": ("get_skill", {"skill_id": "oda-concepts"}),
             "export_data": ("export_data", {"frame_ref": pair}),
             "run_steps": ("run_steps", _one_step("aggregate", aggregate)),
@@ -1166,26 +1238,41 @@ async def test_an_outside_client_cannot_call_a_harness_only_tool(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """data-mcp itself serves `resolve_definition`, refusing an identity that
-    does not hash to its spec_id before it asks Search; the combined server refuses
-    the same call as a tool it does not serve."""
+    """data-mcp itself serves `resolve_definition`, posting the edit to dfo-apis' route
+    5 and refusing in its envelope what route 5 refuses; the combined server refuses
+    the same call as a tool it does not serve, with nothing sent to dfo-apis."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    arguments = {
-        "spec_id": "spec_" + "0" * 32,
-        "identity": {"identity_version": "spec1", "seed": "outside"},
-    }
+    arguments = {"spec_id": "spec_" + "0" * 32, "clear": ["roles.recipient"]}
+    posted: list[str] = []
+
+    def route5(request: httpx2.Request) -> httpx2.Response:
+        posted.append(request.url.path)
+        problem = {"code": "request_invalid", "action": "fix", "status": 400, "pointer": "/base"}
+        return httpx2.Response(
+            400, json=problem, headers={"Content-Type": "application/problem+json"}
+        )
 
     async with running_lifespan(app):
+        client_holder.set_client(
+            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(route5))
+        )
         results = []
-        for path in (DIRECT[0], COMBINED):
-            async with Client(_reach(app, mounted_mcp_transport, path), mode=mode) as client:
-                assert client.protocol_version == revision
-                results.append(
-                    await client.call_tool("resolve_definition", arguments, raise_on_error=False)
-                )
+        try:
+            for path in (DIRECT[0], COMBINED):
+                async with Client(_reach(app, mounted_mcp_transport, path), mode=mode) as client:
+                    assert client.protocol_version == revision
+                    results.append(
+                        await client.call_tool(
+                            "resolve_definition", arguments, raise_on_error=False
+                        )
+                    )
+        finally:
+            client_holder.set_client(None)
     direct, combined = results
 
+    assert posted == ["/v2/datasets"]
     assert envelope_of(direct)["code"] == "request_invalid"
+    assert envelope_of(direct)["fix"]["tool"] == "resolve_definition"
     assert envelope_of(combined)["code"] == "tool_not_found"
     assert "resolve_definition" not in envelope_of(combined)["fix"]["tools"]
 
@@ -1266,7 +1353,7 @@ async def test_a_search_part_carrying_operations_is_refused_before_search_runs(
     assert (envelope["code"], envelope["retry_mode"]) == ("request_invalid", "correct_and_retry")
     assert envelope["fix"]["tool"] == "search"
     assert "parts.0.operations: Extra inputs are not permitted" in envelope["fix"]["problems"]
-    assert "/api/search/resolve" not in paths
+    assert "/v2/search/resolve" not in paths
     (span,) = [
         span
         for span in exported_spans.get_finished_spans()
@@ -1621,19 +1708,31 @@ def _lost_frame_arguments(name: str, lost: dict[str, str]) -> dict[str, Any]:
     return {"intent": {**LINE_CHART_INTENT, "frame_ref": lost}}
 
 
-_SEARCHED_IDENTITY: dict[str, Any] = {"dataset": "DAC1", "fixed": {"measure": "ODA"}}
+# The version 1 definitions `search` stores: one dfo-apis' recorded answer imports
+# (`testkit.harness.data_mcp_definitions.recorded_import`), and one its importer
+# refuses (422 `no_family`).
+_FIXTURES = Path(__file__).parents[1] / "fixtures"
+_SEARCHED_IDENTITY: dict[str, Any] = json.loads(
+    (_FIXTURES / "agents/dac2a_inclusive_spec_block.json").read_text()
+)["definition"]["identity"]
 _SEARCHED_SPEC = spec_id_for(canonicalize(_SEARCHED_IDENTITY))
+_REFUSED_BLOCK: dict[str, Any] = json.loads(
+    (_FIXTURES / "turn/family_spec_blocks.json").read_text()
+)["unemployment_rate_by_sex_spain"]["parts"][0]["candidates"]["specs"][1]
+_REFUSED_IDENTITY: dict[str, Any] = _REFUSED_BLOCK["definition"]["identity"]
+_REFUSED_SPEC = spec_id_for(canonicalize(_REFUSED_IDENTITY))
 _BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
+    # The imported id names a `/v2` dataset, which the verb reads before it refuses.
     "aggregate": (
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "aggregation": "sum"},
-        "/api/datasets/analysis",
+        "/v2/datasets/",
     ),
     "describe_frame": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/api/presentation/frames"),
     "write_component": (
         {"intent": {**LINE_CHART_INTENT, "frame_ref": {"spec_id": _SEARCHED_SPEC}}},
         "/api/presentation/components",
     ),
-    "export_data": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/api/datasets/exports"),
+    "export_data": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/v2/datasets/"),
 }
 
 
@@ -1653,16 +1752,19 @@ async def _call_public(client: Client, name: str, arguments: dict[str, Any]) -> 
 async def _bare_call_client(
     handler: Callable[[httpx2.Request], httpx2.Response],
     monkeypatch: pytest.MonkeyPatch,
+    search: SearchStub | None = None,
 ) -> AsyncIterator[Client]:
     """A client of the combined server whose three upstream clients answer through
-    `handler`, with the release answered, and `_SEARCHED_SPEC` as `search` stores it."""
+    `handler`, with the release answered, `_SEARCHED_SPEC` and `_REFUSED_SPEC` as `search`
+    stores them, and `search` as the process's dfo-apis `/v2` client, a `SearchStub`
+    answering dfo-apis' recorded imports by default."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/presentation/release":
             return httpx2.Response(200, json=STUB_RELEASE)
         return handler(request)
 
-    definition_registration._registered.clear()
+    middleware._imported.clear()
     transport = httpx2.MockTransport(answer)
     monkeypatch.setattr(
         server,
@@ -1676,9 +1778,11 @@ async def _bare_call_client(
         await store.put_many(
             [
                 StoredDefinition(
-                    spec_id=_SEARCHED_SPEC,
-                    schema_version=1,
-                    canonical_bytes=canonicalize(_SEARCHED_IDENTITY),
+                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
+                )
+                for spec_id, identity in (
+                    (_SEARCHED_SPEC, _SEARCHED_IDENTITY),
+                    (_REFUSED_SPEC, _REFUSED_IDENTITY),
                 )
             ]
         )
@@ -1694,55 +1798,64 @@ async def _bare_call_client(
                 transport=transport,
             )
         )
-        yield client
+        apis = LiveApisClient(
+            base_url="http://apis.test",
+            transport=httpx2.MockTransport(search or SearchStub()),
+            max_attempts=1,
+        )
+        async with record_lookup_swapped(apis):
+            yield client
+
+
+def _names(request: httpx2.Request) -> str:
+    """Everything `request` sends that can name a dataset: its URL and its body."""
+    return f"{request.url} {request.content.decode()}"
 
 
 @pytest.mark.parametrize("name", _BARE_CALLS)
-async def test_a_bare_spec_fresh_from_search_is_registered_before_its_call_runs(
+async def test_a_bare_version_1_spec_runs_on_the_v2_dataset_dfo_apis_imports_it_to(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """dfo-apis refuses an id it has not registered, and `search` registers none."""
+    """A `spec_` id fresh from `search` is a version 1 id; route 5 imports its stored
+    definition, and the call reads the `/v2` dataset."""
     arguments, path = _BARE_CALLS[name]
     requests: list[httpx2.Request] = []
+    search = SearchStub()
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         return httpx2.Response(200, json={})
 
-    async with _bare_call_client(handler, monkeypatch) as client:
+    async with _bare_call_client(handler, monkeypatch, search) as client:
         await _call_public(client, name, arguments)
 
-    register, called, *_ = requests
-    assert json.loads(register.content) == {
-        "schema_version": 1,
-        "definition": {
-            "schema_version": 1,
-            "spec_id": _SEARCHED_SPEC,
-            "identity": _SEARCHED_IDENTITY,
-        },
-    }
-    assert (register.method, register.url.path) == ("POST", "/api/datasets/register")
+    imported = recorded_import(_SEARCHED_IDENTITY)
+    assert isinstance(imported, StubDataset)
+    assert search.imported == [_SEARCHED_SPEC]
+    assert search.edited() == [{"import": _SEARCHED_IDENTITY}]
+    called, *_ = requests
     assert called.url.path.startswith(path)
+    assert imported.id in _names(called)
+    assert all(_SEARCHED_SPEC not in _names(request) for request in requests)
 
 
-async def test_a_spec_dfo_apis_will_not_register_refuses_in_the_calling_tools_name(
+async def test_a_spec_dfo_apis_importer_refuses_refuses_in_the_calling_tools_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requests: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx2.Response(
-            422, json={"code": "spec_id_mismatch", "detail": "differs", "retryable": False}
-        )
+        return httpx2.Response(200, json={})
 
-    arguments, _ = _BARE_CALLS["aggregate"]
+    arguments = {"frame_ref": {"spec_id": _REFUSED_SPEC}, "aggregation": "sum"}
     async with _bare_call_client(handler, monkeypatch) as client:
         result = await _call_public(client, "aggregate", arguments)
 
     envelope = envelope_of(result)
     assert (envelope["code"], envelope["fix"]["tool"]) == ("upstream_error", "aggregate")
-    assert [request.url.path for request in requests] == ["/api/datasets/register"]
+    assert envelope["retry_mode"] == RetryMode.DO_NOT_RETRY.value
+    assert requests == []
 
 
 # A call to each of `/mcp`'s own tools that passes `_SEARCHED_SPEC` alone where the
@@ -1776,96 +1889,86 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
 
 
 @pytest.mark.parametrize("name", _OWN_TOOL_BARE_CALLS)
-async def test_mcps_own_tools_check_a_bare_spec_before_any_registration(
+async def test_mcps_own_tools_check_a_bare_spec_before_any_import(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`chart`, `describe` and `run_steps` refuse a call their checks refuse in their
     own name, and a name `/mcp` no longer lists refuses `tool_not_found` naming the call
-    that does its work, each registering nothing; dfo-apis would refuse this
-    registration."""
+    that does its work, each importing nothing."""
     arguments, code, tool = _OWN_TOOL_BARE_CALLS[name]
     requests: list[httpx2.Request] = []
+    search = SearchStub()
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx2.Response(
-            422, json={"code": "spec_id_mismatch", "detail": "differs", "retryable": False}
-        )
+        return httpx2.Response(200, json={})
 
-    async with _bare_call_client(handler, monkeypatch) as client:
+    async with _bare_call_client(handler, monkeypatch, search) as client:
         result = await client.call_tool(name, arguments, raise_on_error=False)
 
     envelope = envelope_of(result)
     assert (envelope["code"], envelope["fix"].get("tool")) == (code, tool)
+    assert (requests, search.imported) == ([], [])
+
+
+@pytest.mark.parametrize("installed", [True, False], ids=["5xx", "no-client"])
+async def test_an_import_dfo_apis_did_not_answer_refuses_the_call_to_retry(
+    installed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The version 1 id runs nowhere: the call is refused `service_unavailable`, to retry."""
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(200, json={})
+
+    search = SearchStub(
+        imports={_SEARCHED_SPEC: problem(503, "service_unavailable", "retry", "busy")}
+    )
+    arguments, _ = _BARE_CALLS["aggregate"]
+    async with _bare_call_client(handler, monkeypatch, search) as client:
+        if not installed:
+            set_record_lookup(None)
+        result = await _call_public(client, "aggregate", arguments)
+
+    envelope = envelope_of(result)
+    assert envelope["code"] == "service_unavailable"
+    assert envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY.value
     assert requests == []
 
 
-@pytest.mark.parametrize(
-    "failure",
-    [
-        httpx2.Response(
-            500, json={"code": "identity_quarantined", "detail": "held", "retryable": False}
-        ),
-        httpx2.TimeoutException("slow"),
-    ],
-    ids=["5xx", "timeout"],
-)
-async def test_a_failed_registration_a_retry_may_mend_lets_the_call_run(
-    failure: httpx2.Response | Exception, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """dfo-apis may already hold the id, so its answer stands."""
-    requests: list[httpx2.Request] = []
+async def test_each_bare_id_imports_once_in_a_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    search = SearchStub()
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        if request.url.path != "/api/datasets/register":
-            return httpx2.Response(200, json={})
-        if isinstance(failure, Exception):
-            raise failure
-        return failure
-
-    arguments, path = _BARE_CALLS["aggregate"]
-    async with _bare_call_client(handler, monkeypatch) as client:
-        await _call_public(client, "aggregate", arguments)
-
-    assert requests[-1].url.path == path
-
-
-async def test_each_bare_id_of_a_call_registers_once_in_a_process(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    other_identity = {**_SEARCHED_IDENTITY, "dataset": "DAC2A"}
-    other = spec_id_for(canonicalize(other_identity))
-    registered: list[str] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets/register":
-            registered.append(json.loads(request.content)["definition"]["spec_id"])
         return httpx2.Response(200, json={})
 
-    arguments = {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "right_frame_ref": {"spec_id": other}}
-    async with _bare_call_client(handler, monkeypatch) as client:
-        await get_store().put_many(
-            [
-                StoredDefinition(
-                    spec_id=other, schema_version=1, canonical_bytes=canonicalize(other_identity)
-                )
-            ]
-        )
+    arguments = {
+        "frame_ref": {"spec_id": _SEARCHED_SPEC},
+        "right_frame_ref": {"spec_id": _SEARCHED_SPEC},
+    }
+    async with _bare_call_client(handler, monkeypatch, search) as client:
         await _call_public(client, "compare", arguments)
         await _call_public(client, "compare", arguments)
 
-    assert sorted(registered) == sorted([_SEARCHED_SPEC, other])
+    assert search.imported == [_SEARCHED_SPEC]
 
 
-@pytest.mark.parametrize("store_reads", [True, False], ids=["unheld", "store-down"])
+@pytest.mark.parametrize("store_reads", [True, False], ids=["v2-or-unheld", "store-down"])
 async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
     store_reads: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """An id the definition store does not hold, a `/v2` dataset's among them, runs as
+    sent."""
     requests: list[httpx2.Request] = []
+    search = SearchStub()
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
+        if request.url.path.startswith("/v2/datasets/"):
+            return httpx2.Response(
+                404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
+            )
         return httpx2.Response(
             404, json={"code": "spec_not_found", "detail": "unknown", "retryable": False}
         )
@@ -1875,12 +1978,18 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
 
     if not store_reads:
         monkeypatch.setattr(InMemoryDefinitionStore, "get", store_down)
-    async with _bare_call_client(handler, monkeypatch) as client:
+    async with _bare_call_client(handler, monkeypatch, search) as client:
         result = await _call_public(
             client, "aggregate", {"frame_ref": {"spec_id": _BARE_UNSTORED}, "aggregation": "sum"}
         )
 
-    assert [request.url.path for request in requests] == ["/api/datasets/analysis"]
+    # dfo-apis serves no `/v2` dataset under the id, so it goes to the runner as a Spec.
+    assert [request.url.path for request in requests] == [
+        f"/v2/datasets/{_BARE_UNSTORED}",
+        "/api/datasets/analysis",
+    ]
+    assert _BARE_UNSTORED in _names(requests[-1])
+    assert search.imported == []
     assert envelope_of(result)["code"] == "frame_not_held"
 
 
@@ -2259,13 +2368,19 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
 # A call limit short enough for a test to reach, in place of `EXTERNAL_CALL_LIMIT_S`.
 LIMIT_S = 0.5
 
+# The limit of a test that sees the upstream request cancelled. The path from the
+# limit's start to the upstream request takes about 10 ms on an idle machine and has
+# taken over 0.5 s on a loaded CI runner, where the limit then stopped a call that had
+# sent nothing; this limit outlasts that path.
+STALL_LIMIT_S = 2.0
+
 # How long a test's client waits on a call the limit should stop, so a server that
 # fails to stop it fails the test instead of hanging it.
 _CLIENT_TIMEOUT_S = 10
 
 _ARTIFACT_URI = f"dfo://artifact/spec_{'5' * 32}/cv_1/sha256:{'1' * 64}"
-# A spec the definition store does not hold, which a public `get_data` mints on the
-# registry-fallback path.
+# A spec the definition store does not hold, whose stored version a public `get_data`
+# requests by its id.
 _UNSTORED_IDENTITY = {
     "identity_version": "spec1",
     "shape": {"id": "LimitTestShape", "kind": "stat_var"},
@@ -2285,9 +2400,11 @@ class _StalledUpstream:
 
     def __init__(self) -> None:
         self.release = asyncio.Event()
+        self.received: list[str] = []
         self.cancelled: list[str] = []
 
     async def handler(self, request: httpx2.Request) -> httpx2.Response:
+        self.received.append(request.url.path)
         trace = request.extensions.get("trace")
         if trace is not None:
             await trace("http11.send_request_body.complete", {"request": request})
@@ -2311,14 +2428,6 @@ def stalled_upstream() -> Iterator[_StalledUpstream]:
     finally:
         upstream.release.set()
         client_holder.set_client(None)
-
-
-@pytest.fixture
-def empty_mint_ledger(monkeypatch: pytest.MonkeyPatch) -> MintLedger:
-    """A fresh mint ledger, so a mint one test holds is not held in the next."""
-    ledger = MintLedger()
-    monkeypatch.setattr(mint, "_mint_ledger", ledger)
-    return ledger
 
 
 def _limited_app(*, call_limit_s: float = LIMIT_S, **settings: Any) -> Any:
@@ -2371,7 +2480,7 @@ async def test_a_stalled_search_is_stopped_at_the_limit_on_the_combined_server_a
     """`search` runs under the upstream client's own retry budget, which is longer
     than the limit. Through the combined server the call is cancelled at the limit,
     its upstream request with it; through data-mcp directly it runs on."""
-    app = _limited_app()
+    app = _limited_app(call_limit_s=STALL_LIMIT_S)
     arguments = {"parts": [{"variable": "aid to Kenya"}]}
 
     async with running_lifespan(app):
@@ -2382,25 +2491,27 @@ async def test_a_stalled_search_is_stopped_at_the_limit_on_the_combined_server_a
             started = time.monotonic()
             stopped = await client.call_tool("search", arguments, raise_on_error=False)
             stopped_after = time.monotonic() - started
+        received = list(stalled_upstream.received)
         cancelled = list(stalled_upstream.cancelled)
 
         async with Client(data_server.mcp) as client:
             direct = asyncio.create_task(
                 client.call_tool("search", arguments, raise_on_error=False)
             )
-            await asyncio.sleep(3 * LIMIT_S)
+            await asyncio.sleep(STALL_LIMIT_S + LIMIT_S)
             still_running = not direct.done()
             stalled_upstream.release.set()
             answered = await direct
 
     assert stopped.is_error is True
     assert stopped.content[0].text.startswith(
-        f"search did not finish within the {LIMIT_S:g} seconds this server allows a call, so the "
+        f"search did not finish within the {STALL_LIMIT_S:g} seconds this server allows a call, so the "
         "call was stopped. Repeat it unchanged after 5 seconds."
     )
-    assert envelope_of(stopped) == _stopped_envelope("search")
-    assert LIMIT_S <= stopped_after < LIMIT_S + 1.0
-    assert cancelled == ["/api/search/resolve"]
+    assert envelope_of(stopped) == _stopped_envelope("search", STALL_LIMIT_S)
+    assert STALL_LIMIT_S <= stopped_after < STALL_LIMIT_S + 1.0
+    assert received == ["/v2/search/resolve"]
+    assert cancelled == ["/v2/search/resolve"]
     assert still_running is True
     assert answered.structured_content is not None
     assert answered.structured_content["code"] == "upstream_error"
@@ -2411,7 +2522,7 @@ async def test_a_stalled_resource_read_is_stopped_at_the_limit(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    app = _limited_app()
+    app = _limited_app(call_limit_s=STALL_LIMIT_S)
 
     async with (
         running_lifespan(app),
@@ -2421,119 +2532,11 @@ async def test_a_stalled_resource_read_is_stopped_at_the_limit(
             await client.read_resource(_ARTIFACT_URI)
 
     assert str(raised.value) == (
-        f"service_unavailable: reading this resource did not finish within the {LIMIT_S:g} seconds "
+        f"service_unavailable: reading this resource did not finish within the {STALL_LIMIT_S:g} seconds "
         "this server allows a request, so it was stopped. Read it again after 5 seconds."
     )
+    assert stalled_upstream.received == [f"/api/datasets/spec_{'5' * 32}/cv_1"]
     assert stalled_upstream.cancelled == [f"/api/datasets/spec_{'5' * 32}/cv_1"]
-
-
-async def test_a_get_data_mint_stopped_at_the_limit_keeps_its_mint_ledger_slot(
-    monkeypatch: pytest.MonkeyPatch,
-    stalled_upstream: _StalledUpstream,
-    empty_mint_ledger: MintLedger,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-) -> None:
-    """apis keeps running a mint whose client went away, so the slot the
-    cancelled POST took stays held, and a repeat of the call refuses rather than
-    starting the same mint twice. The call overruns its own deadline
-    (`_overrun_the_limit`), so the limit stops it."""
-    _overrun_the_limit(monkeypatch)
-    app = _limited_app()
-
-    async with (
-        running_lifespan(app),
-        Client(mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S) as client,
-    ):
-        stopped = await client.call_tool(
-            "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
-        )
-        repeated = await client.call_tool(
-            "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
-        )
-
-    assert envelope_of(stopped) == _stopped_envelope("get_data")
-    assert stalled_upstream.cancelled == ["/api/datasets"]
-    assert len(empty_mint_ledger._held) == 1
-    assert repeated.structured_content is None
-    assert envelope_of(repeated)["code"] == "service_unavailable"
-    assert envelope_of(repeated)["fix"]["spec_id"] == _UNSTORED_SPEC
-
-
-def _unstored_spec(index: int) -> str:
-    """A spec the definition store does not hold, distinct for each `index`."""
-    identity = {**_UNSTORED_IDENTITY, "shape": {"id": f"WaitTestShape{index}", "kind": "stat_var"}}
-    return spec_id_for(canonicalize(identity))
-
-
-@pytest.mark.parametrize("same_request", [False, True], ids=["distinct", "identical"])
-async def test_mint_waiters_leave_in_flight_slots_for_a_search_at_the_default_settings(
-    empty_mint_ledger: MintLedger,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    same_request: bool,
-) -> None:
-    """At the defaults, 16 calls in flight and one outside mint per process, apis holds
-    one mint POST open while 15 more outside `get_data` calls ask for a mint, each its
-    own or each the held one. Four wait (`EXTERNAL_MINT_WAITERS`), queued for the slot
-    or joining the open POST, and the other 11 refuse at once, so a `search` sent then
-    is admitted and reaches apis."""
-    release = asyncio.Event()
-    paths: list[str] = []
-
-    async def handler(request: httpx2.Request) -> httpx2.Response:
-        paths.append(request.url.path)
-        if request.url.path == "/api/datasets":
-            trace = request.extensions.get("trace")
-            if trace is not None:
-                await trace("http11.send_request_body.started", {"request": request})
-            await release.wait()
-        return httpx2.Response(400)
-
-    client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
-    )
-    app = _limited_app(call_limit_s=EXTERNAL_CALL_LIMIT_S)
-    try:
-        async with (
-            running_lifespan(app),
-            Client(
-                mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S
-            ) as client,
-        ):
-
-            def get_data(index: int) -> asyncio.Task[Any]:
-                return asyncio.create_task(
-                    client.call_tool(
-                        "get_data", {"spec_id": _unstored_spec(index)}, raise_on_error=False
-                    )
-                )
-
-            holding = get_data(0)
-            await until(lambda: paths == ["/api/datasets"])
-            asking = [get_data(0 if same_request else index) for index in range(1, 16)]
-
-            def waiting_calls() -> int:
-                return len(empty_mint_ledger._queue) + empty_mint_ledger._joining
-
-            await until(lambda: waiting_calls() + sum(task.done() for task in asking) == 15)
-            waiting = waiting_calls()
-            refused = [task.result() for task in asking if task.done()]
-            searched = await client.call_tool(
-                "search", {"parts": [{"variable": "aid to Kenya"}]}, raise_on_error=False
-            )
-            release.set()
-            await asyncio.gather(holding, *asking)
-    finally:
-        client_holder.set_client(None)
-
-    assert envelope_of(searched)["code"] == "upstream_error"
-    assert "/api/search/resolve" in paths
-    assert waiting == 4
-    assert len(refused) == 11
-    assert {envelope_of(result)["code"] for result in refused} == {"service_unavailable"}
-    if not same_request:
-        assert {envelope_of(result)["fix"].get("waiting_ahead") for result in refused} == {4}
 
 
 class _JumpingClock:
@@ -2555,37 +2558,28 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
     poll_time_left_s: float,
     outcome: str,
     monkeypatch: pytest.MonkeyPatch,
-    empty_mint_ledger: MintLedger,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """apis accepts the mint as a background operation that never finishes.
-    When the POST is answered, the call's deadline clock jumps so its poll has
-    `poll_time_left_s` of real time left. With that inside the limit, `get_data`
-    answers its own refusal; past it, the limit stops the call. The call's deadline is the
-    standard one (`_overrun_the_limit`), past this short limit."""
+    """apis answers the version request with a job that never ends. When the POST is
+    answered, the call's deadline clock jumps so its job reads have `poll_time_left_s`,
+    and less than a second more, of real time left. With that inside the limit, `get_data` answers its own refusal;
+    past it, the limit stops the call. The call's deadline is the standard one
+    (`_overrun_the_limit`), past this short limit."""
     _overrun_the_limit(monkeypatch)
     limit_s = 1.5
     clock = _JumpingClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
-    operation = {
-        "operation_id": "op_" + "0" * 64,
-        "status": "running",
-        "poll": "/api/datasets/operations/op_" + "0" * 64,
-        "retry_after_ms": 50,
-    }
+    job = {"id": "job_" + "0" * 26, "status": "running"}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            assert EXTERNAL_CALL_BUDGET.deadline_s is not None
-            clock.offset += (
-                EXTERNAL_CALL_BUDGET.deadline_s
-                - EXTERNAL_CALL_BUDGET.post_mint_reserve_s
-                - poll_time_left_s
-            )
-            return httpx2.Response(202, json={"operation": operation})
-        assert request.url.path == operation["poll"]
-        return httpx2.Response(200, json={"operation": operation})
+        if request.url.path == f"/v2/datasets/{_UNSTORED_SPEC}/versions":
+            # `Prefer: wait` is the call's time left, less one second, in whole seconds.
+            waited = int(request.headers["Prefer"].removeprefix("wait="))
+            clock.offset += waited + 1 - poll_time_left_s
+            return httpx2.Response(202, json=job)
+        assert request.url.path == f"/v2/jobs/{job['id']}"
+        return httpx2.Response(200, json=job)
 
     client_holder.set_client(
         UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
@@ -2616,12 +2610,11 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
 
 async def test_get_data_at_a_short_limit_refuses_on_its_own_deadline(
     stalled_upstream: _StalledUpstream,
-    empty_mint_ledger: MintLedger,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """At a short limit the call's deadline is scaled inside it, so a mint apis does not
-    answer ends with `get_data`'s own refusal, not the limit's stop."""
+    """At a short limit the call's deadline is scaled inside it, so a version request
+    apis does not answer ends with `get_data`'s own refusal, not the limit's stop."""
     app = _limited_app()
 
     async with (
@@ -2635,7 +2628,7 @@ async def test_get_data_at_a_short_limit_refuses_on_its_own_deadline(
     envelope = envelope_of(refused)
     assert envelope != _stopped_envelope("get_data")
     assert envelope["code"] == "service_unavailable"
-    assert envelope["fix"]["spec_id"] == _UNSTORED_SPEC
+    assert envelope["fix"]["service"] == "dfo-apis"
 
 
 @REVISIONS
@@ -4659,127 +4652,6 @@ def test_every_refusal_code_a_server_writes_is_in_the_pinned_registry(codes: set
         or not REGISTRY[code].permits(endpoint="mcp.tools", channel="mcp_refusal")
     }
     assert unmapped == set()
-
-
-async def _get_data_served(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-    *,
-    goal: str | None = None,
-) -> Any:
-    """`get_data` of `minted_with_a_scalar_rank_by`'s mint, called on `/mcp/`."""
-    manifest, frame = minted_with_a_scalar_rank_by()
-    identity = manifest["definition"]["identity"]
-    spec_id = manifest["definition"]["spec_id"]
-    ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
-
-    async def materialise(**_: Any) -> MaterialisationOutcome:
-        outcome = _read_outcome(frame_from_parquet_bytes(frame), ref=ref, attempts=1)
-        return dataclasses.replace(outcome, frame_ref=ref)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(200, json=manifest)
-        return httpx2.Response(404, json={})
-
-    monkeypatch.setattr(mint, "materialise_and_register", materialise)
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    arguments: dict[str, Any] = {"spec_id": spec_id}
-    if goal is not None:
-        arguments["goal"] = goal
-
-    async with running_lifespan(app):
-        store = InMemoryDefinitionStore()
-        await store.put_many(
-            [
-                StoredDefinition(
-                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
-                )
-            ]
-        )
-        set_store(store)
-        client_holder.set_client(
-            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
-        )
-        try:
-            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
-                return await client.call_tool("get_data", arguments)
-        finally:
-            client_holder.set_client(None)
-
-
-# What the labelled render adds to `get_data`'s digest in
-# `test_jev_reads_the_label_free_get_data_digest_during_the_label_read`.
-_LABELLED = "Labelled cells."
-
-
-async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    """Jev reads the digest `get_data` renders before its breakdown labels, the body
-    data-mcp sent Jev when it rendered the line itself, and the exchange starts while
-    the label read is still waiting: the read does not return until Jev is asked."""
-    reading = asyncio.Event()
-    asked = asyncio.Event()
-    asked_while_reading: list[bool] = []
-    sent: list[dict[str, Any]] = []
-
-    async def labels(*_: Any, **__: Any) -> CellLabels:
-        reading.set()
-        await asyncio.wait_for(asked.wait(), 5)
-        reading.clear()
-        return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
-
-    real_compose = mint.compose_get_data_digest
-
-    def compose(**kwargs: Any) -> GetDataDigest:
-        digest = real_compose(**kwargs)
-        cell_labels = kwargs.get("cell_labels")
-        if not (cell_labels and cell_labels.labels):
-            return digest
-        return dataclasses.replace(digest, text=f"{digest.text}\n\n{_LABELLED}")
-
-    def jev(request: httpx2.Request) -> httpx2.Response:
-        asked_while_reading.append(reading.is_set())
-        asked.set()
-        body = json.loads(request.content)
-        sent.append(body)
-        return httpx2.Response(
-            200, json={"answers": {verb: {"noul": 0.5} for verb in body["questions"]}}
-        )
-
-    jev_client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
-
-    async def shared() -> httpx2.AsyncClient:
-        return jev_client
-
-    monkeypatch.setattr(jev_, "_shared_client", shared)
-    jev_.jev_settings.set(JevSettings(dfo_jev_api_key="k"))
-    monkeypatch.setattr(mint, "_fetch_cell_labels", labels)
-    monkeypatch.setattr(mint, "compose_get_data_digest", compose)
-    result = await _get_data_served(
-        monkeypatch,
-        running_lifespan,
-        mounted_mcp_transport,
-        pg_database_url,
-        goal="top donors",
-    )
-
-    digest, _, line = result.content[0].text.rpartition("\n\n")
-    assert line.startswith("Next: ")
-    # The public parent writes the frame line after the digest data-mcp rendered.
-    digest, _, frame = digest.rpartition("\n\n")
-    assert frame.startswith("Frame: spec_id=")
-    label_free = digest.removesuffix(f"\n\n{_LABELLED}")
-    assert label_free != digest
-    [body] = sent
-    assert body["state"] == {"user_question": "top donors", "frame_digest": label_free}
-    assert asked_while_reading == [True]
 
 
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

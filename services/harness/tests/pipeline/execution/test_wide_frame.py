@@ -21,14 +21,13 @@ from typing import Any
 
 import pytest
 from analysis_mcp import server
-from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from data_mcp.frames.parse import observed_shape
 from dfo_frame_grammar import Frame
 from fastmcp import Client
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.translate.repairs import restated_to_the_data
 from harness.graph.answer import answer_notes
 from harness.pipeline.compilation.compile import compile_plan
@@ -45,7 +44,6 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.execution.records import AnchorRead
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
@@ -98,7 +96,9 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
 from pydantic import JsonValue
+from testkit import identity_v2
 
+from ...support.pipeline.version_results import version_facts, version_result
 from ...support.runner_frames import hold_root, result_table
 from .conftest import ScriptedSurface, ok, refusal
 
@@ -136,8 +136,6 @@ DIMENSIONS_WITHOUT_AXES = [{"label": d["label"], "count": d["count"]} for d in D
 FAMILY = ("OdaGrants", "OdaLoans", "OdaEquity")
 _LAST_YEAR = {"OdaEquity": 2004}
 
-_STATISTICS_DIGEST = "sha256:" + "8" * 64
-
 PlanFactory = Callable[..., Plan]
 Retrieved = Callable[..., Awaitable[dict[str, Any]]]
 
@@ -165,8 +163,8 @@ def _source(
 
 
 def _pinning(stat_var: str, spec_id: str) -> dict[str, Any]:
-    """An identity pinning `stat_var`, told apart per spec_id."""
-    return {"shape": {"kind": "stat_var", "id": stat_var}, "spec": spec_id}
+    """A `/v2` definition pinning `stat_var`, told apart per spec_id."""
+    return identity_v2.made(shape={"variable": stat_var}, facets={"provenance": spec_id})
 
 
 def _pinned(source: SelectedSource) -> str:
@@ -296,7 +294,7 @@ async def surface_for(
     """Return a factory for a `FrameSurface` answering `get_data` (and any other
     tool named) from `responses`."""
     del frame_store
-    engines = ParentSurface(servers=(server.mcp,), executor=vouched_executor)
+    engines = ParentSurface(servers=(server.mcp,), executor=child_executor)
 
     def _surface(**responses: Sequence[ToolCallResult | Exception]) -> FrameSurface:
         return FrameSurface(schemas=real_schemas, responses=responses, engines=engines)
@@ -317,10 +315,9 @@ def retrieved(
     default the donors `source` names, unless `frame` gives another.
     `role_keys` and `stat_var_count` are read off the frame the way `get_data`
     reads them (`data_mcp.frames.parse.observed_shape`), and
-    `dimensions` are what apis reports. `role_keys` overrides the
-    reported keys. `frame_read=False` leaves both out, as `get_data` does
-    when it could not read the frame. `statistics` replaces the per-series
-    statistics, one per provider and recipient by default.
+    `dimensions` are what apis reports, each named by its `label`. `role_keys`
+    overrides the reported keys. `statistics` replaces the per-series statistics, one
+    per provider and recipient by default.
     """
 
     async def _retrieved(
@@ -331,7 +328,6 @@ def retrieved(
         recipients: Sequence[ResolvedEntity] = (KENYA,),
         role_keys: Sequence[str] | None = None,
         dimensions: list[dict[str, Any]] | None = None,
-        frame_read: bool = True,
         statistics: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if providers is None:
@@ -373,39 +369,25 @@ def retrieved(
             for recipient in recipients
         ]
         _stats_by_manifest[(source.spec_id, CONTENT_VERSION)] = statistics
-        result: dict[str, Any] = {
-            "schema_version": 1,
-            "definition": {
-                "schema_version": 1,
-                "spec_id": source.spec_id,
-                "identity": dict(source.identity or {}),
-            },
-            "content_version": CONTENT_VERSION,
-            "coverage": {
-                "rows": held.num_rows,
-                "dimensions": DIMENSIONS if dimensions is None else dimensions,
-            },
-            "citation": {"text": "OECD, Creditor Reporting System", "sources": []},
-            "trace": trace,
-            "warnings": [],
-            "artifacts": [
-                {
-                    "artifact_digest": _STATISTICS_DIGEST,
-                    "rendering": {"statistics": "series"},
-                    "bytes": 512,
-                    "media_type": "application/vnd.apache.parquet",
-                    "created_at": "2026-10-01T00:00:00+00:00",
-                    "tier": "working",
-                }
+        facts = version_facts(
+            dataset=source.spec_id,
+            version=CONTENT_VERSION,
+            rows=held.num_rows,
+            citation=[{"source": "OECD, Creditor Reporting System"}],
+            dimensions=[
+                {"name": dimension["label"]}
+                | {key: dimension[key] for key in ("axis", "count") if key in dimension}
+                for dimension in (DIMENSIONS if dimensions is None else dimensions)
             ],
-            "series_count": len(statistics),
-            "frame_ref": ref.model_dump(),
-        }
-        if frame_read:
-            frame_role_keys, stat_var_count = observed_shape(held)
-            result["role_keys"] = list(frame_role_keys if role_keys is None else role_keys)
-            result["stat_var_count"] = stat_var_count
-        return result
+            series_total=len(statistics),
+        )
+        frame_role_keys, stat_var_count = observed_shape(held)
+        return version_result(
+            facts,
+            frame_ref=ref.model_dump(),
+            role_keys=frame_role_keys if role_keys is None else role_keys,
+            stat_var_count=stat_var_count,
+        )
 
     return _retrieved
 
@@ -1901,26 +1883,6 @@ async def test_a_verb_declaring_a_reserved_role_key_is_refused_not_raised(
     assert "not valid role columns" in outcome.detail
 
 
-async def test_a_retrieval_reporting_no_role_keys_keeps_the_plans_own_spelling(
-    plan_for: PlanFactory,
-    decision: Callable[..., Decision],
-    retrieved: Retrieved,
-    surface_for: Callable[..., FrameSurface],
-) -> None:
-    # The frame carries no `origin` column, so the real `aggregate` would
-    # refuse the plan's own spelling; its answer is scripted to read the call.
-    surface = surface_for(
-        get_data=[ok(await retrieved(_source(), frame_read=False))],
-        aggregate=[ok(_scripted_result("destination", "origin"))],
-    )
-
-    outcome = await _run(_aggregate_plan(plan_for, decision), surface)
-
-    assert isinstance(outcome, Accepted), outcome
-    ((_, aggregate_call),) = [call for call in surface.calls if call[0] == "aggregate"]
-    assert aggregate_call["group_by"] == ["origin", "destination", "time_period"]
-
-
 # --- StatVars: a family frame holds several, and each verb's count follows its input ---
 
 
@@ -1961,25 +1923,6 @@ async def test_a_filter_declaring_more_stat_vars_than_its_input_holds_is_a_shape
     assert outcome.refusal is RefusalKind.SHAPE_MISMATCH
     assert outcome.step_id == "since_op"
     assert "declared 4 distinct stat_vars over an input declaring 3" in outcome.detail
-
-
-async def test_a_filter_over_a_frame_of_unknown_stat_var_count_declares_its_own(
-    plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
-) -> None:
-    # `get_data` did not read the frame, so the filter's count has no bound
-    # above and its role keys are the plan's own. The real filter declares
-    # the frame's columns, so its answer is scripted.
-    source = _source(entities=_GERMANY_ONLY)
-    frame = _family_frame(stat_vars=FAMILY, providers=_GERMANY_ONLY)
-    surface = surface_for(
-        get_data=[ok(await retrieved(source, frame=frame, frame_read=False))],
-        filter=[ok(_scripted_result("origin", stat_var_count=2))],
-    )
-
-    outcome = await _run(_since_2005_plan(plan_for, source), surface)
-
-    assert isinstance(outcome, Accepted), outcome
-    assert [step.stat_var_count for step in outcome.steps] == [None, 2]
 
 
 _SINGLE_STAT_VAR_PLANS: dict[str, tuple[Callable[..., Plan], str]] = {
@@ -2078,167 +2021,6 @@ async def test_a_join_of_one_stat_var_under_two_units_declares_one(
     assert isinstance(outcome, Accepted), outcome
     assert outcome.steps[-1].stat_var_count == 1
     assert outcome.steps[-1].row_count == 2 * 48
-
-
-# --- Party totals: a flow retrieval is served without the parties totalling others -----
-
-# DAC2A's donors to Kenya with the kind apis serves for each: countries, an
-# organisation and a residual add up; the DAC total and the G7 hold the countries' figures
-# again, and `get_data(without_party_totals=True)` leaves them out.
-_DONORS_TO_KENYA: dict[str, tuple[str, float]] = {
-    "country/DEU": ("party", 10.0),
-    "country/USA": ("party", 20.0),
-    "EuropeanUnionInstitutions": ("party", 5.0),
-    "DACOtherMultilaterals": ("residual", 3.0),
-    "DACCountriesTotal": ("total", 30.0),
-    "GroupOfSeven": ("total", 30.0),
-}
-_WITHOUT_TOTALS_CONTENT_VERSION = "cv_" + "7" * 32
-
-
-def _donors_frame(*, without_totals: bool) -> Frame:
-    """Every donor's yearly aid to Kenya since 2000, each with its kind, less the donors
-    that total others when `without_totals`."""
-    fields = [f"{role}_{field}" for role in (PROVIDER, RECIPIENT) for field in KIND_COLUMNS]
-    return Frame.build(
-        role_keys=[PROVIDER, RECIPIENT, *fields],
-        rows=[
-            {
-                "stat_var": "dcid:Oda",
-                PROVIDER: donor,
-                RECIPIENT: KENYA.ref,
-                f"{PROVIDER}_party_kind": kind,
-                f"{PROVIDER}_party_class": "residual" if kind == "residual" else "official",
-                f"{PROVIDER}_party_whole": "false",
-                f"{RECIPIENT}_party_kind": "party",
-                f"{RECIPIENT}_party_class": "official",
-                f"{RECIPIENT}_party_whole": "false",
-                "time_period": str(year),
-                "value": value,
-                "unit": "usd",
-            }
-            for donor, (kind, value) in _DONORS_TO_KENYA.items()
-            if not (without_totals and kind == "total")
-            for year in range(2000, 2024)
-        ],
-    )
-
-
-class _WithoutTotalsOnRequest(FrameSurface):
-    """Answers `get_data` with the frame without donor totals when the call asks for it."""
-
-    def __init__(self, *, answers: Mapping[bool, dict[str, Any]], **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self._answers = answers
-
-    async def call_tool(
-        self,
-        *,
-        op: str,
-        arguments: Mapping[str, object],
-        on_progress: ProgressCallback | None = None,
-    ) -> ToolCallResult:
-        if op != "get_data":
-            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
-        self.calls.append((op, dict(arguments)))
-        return ok(self._answers[bool(arguments.get("without_party_totals"))])
-
-
-async def test_a_yearly_total_over_every_donor_sums_the_frame_served_without_donor_totals(
-    plan_for: PlanFactory,
-    retrieved: Retrieved,
-    frame_store: InMemoryMaterialisationStore,
-    _stats_by_manifest: dict[tuple[str, str], list[dict[str, Any]]],
-    real_schemas: list[ToolSchema],
-    runner: Any,
-) -> None:
-    # "Total aid to Kenya each year": the source binds Kenya and leaves the donors open.
-    # The compiled retrieval asks for the frame without donor totals, and each year's
-    # total sums the countries, the organisation and the residual, 38, where every donor
-    # sums to 98.
-    source = _source(
-        entities=(KENYA,), open_entity_axes=(OpenEntityAxis(column="origin", member_count=6),)
-    )
-    plan = plan_for(
-        [
-            DatasetRequirement(
-                id="oda",
-                decision_ids=["measure"],
-                measure="bilateral ODA",
-                entities=[Entity(name="Kenya", role="recipient")],
-                across=("donor",),
-                period=Period(start=2000, end=2023),
-            ),
-            AggregateRequirement(
-                id="totals",
-                decision_ids=["measure"],
-                input_id="oda",
-                reduction=Reduction.SUM,
-                group_by=(GroupBy.PERIOD,),
-            ),
-        ],
-        [
-            _RETRIEVE,
-            AggregateOperation(
-                id="totals_op",
-                requirement_id="totals",
-                input="crs",
-                reduction=Reduction.SUM,
-                group_by=(GroupBy.PERIOD,),
-            ),
-        ],
-        terminal="totals_op",
-        discovered={"oda": source},
-    )
-    donors = tuple(ResolvedEntity(role="origin", ref=ref, label=ref) for ref in _DONORS_TO_KENYA)
-    plain = await retrieved(source, frame=_donors_frame(without_totals=False), providers=donors)
-    without_totals_frame = _donors_frame(without_totals=True)
-    without_totals_ref = FrameRef(
-        spec_id=source.spec_id, content_version=_WITHOUT_TOTALS_CONTENT_VERSION
-    )
-    plain_ref = FrameRef(spec_id=source.spec_id, content_version=CONTENT_VERSION)
-    _held, trace = await frame_store.get(plain_ref)
-    # Minted as `get_data(without_party_totals=True)` mints a flow frame: the kinds
-    # alone, and the totals left out.
-    await hold_root(
-        frame_store,
-        without_totals_ref,
-        frame=without_totals_frame,
-        trace=trace,
-        options={
-            **DEFAULT_MINT_OPTIONS,
-            "columns": list(KIND_COLUMNS),
-            WITHOUT_PARTY_TOTALS: True,
-        },
-    )
-    _stats_by_manifest[(source.spec_id, _WITHOUT_TOTALS_CONTENT_VERSION)] = _stats_by_manifest[
-        (source.spec_id, CONTENT_VERSION)
-    ]
-    without_totals = plain | {
-        "content_version": _WITHOUT_TOTALS_CONTENT_VERSION,
-        "frame_ref": without_totals_ref.model_dump(),
-        "role_keys": list(observed_shape(without_totals_frame)[0]),
-    }
-    engines = ParentSurface(servers=(server.mcp,), executor=vouched_executor)
-    surface = _WithoutTotalsOnRequest(
-        answers={False: plain, True: without_totals},
-        schemas=real_schemas,
-        responses={},
-        engines=engines,
-    )
-
-    async with Client(server.mcp):
-        outcome = await _run(plan, surface)
-
-    assert isinstance(outcome, Accepted), outcome
-    total = await result_table(outcome.results["totals_op"])
-    assert set(total.column("value").to_pylist()) == {38.0}
-    ((_, aggregated),) = [call for call in surface.calls if call[0] == "aggregate"]
-    assert aggregated["frame_ref"]["content_version"] == _WITHOUT_TOTALS_CONTENT_VERSION
-    # The runner reads the root with the rendering the frame was minted with.
-    ((root,),) = [body["tree"]["inputs"].values() for body in runner.requests]
-    assert root["rendering"]["without_party_totals"] is True
-    assert set(root["rendering"]["columns"]) == set(KIND_COLUMNS)
 
 
 # --- A keyed pairing under a rolling period: the matched keys' newest year ----

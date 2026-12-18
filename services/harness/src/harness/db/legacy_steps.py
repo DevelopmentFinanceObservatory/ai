@@ -88,6 +88,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             ask_breakdowns="[AskBreakdown]",
             period_licences="[PeriodLicence]",
             rolling_copies="[RollingCopy]",
+            party_copies="[PartyTotalsCopy]",
             first_years="[FirstYear]",
             whole_sums="[WholeSum]",
             scope_words="ScopeWords",
@@ -191,6 +192,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "AskBreakdown": _fields("ask by over"),
         "PeriodLicence": _fields("step_id step_kind reduction"),
         "RollingCopy": _fields("copy_id origin_id"),
+        "PartyTotalsCopy": _fields("copy_id origin_id"),
         "FirstYear": _fields("requirement_id year"),
         "WholeSum": _fields("whole_id sum_id"),
         "ScopeWords": _fields("mentions summing total"),
@@ -302,6 +304,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             resolved_sources="[ResolvedSourceMention]",
             coverage_window="Period",
             open_axes="[OpenAxis]",
+            unit_in_force="UnitInForce",
         ),
         "EvidenceBinding": _fields("requirement_id step_id spec_id"),
         "SourcePolicy": _fields("sources version_policy"),
@@ -323,6 +326,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "ResolvedSourceMention": _fields("text ref polarity"),
         "OpenAxis": _fields("property summable"),
         "MeasureAlternative": _fields("spec_id label axis identity"),
+        "UnitInForce": _fields("currency prices base_year"),
     }
 )
 
@@ -382,6 +386,7 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("Plan", "asks_across_years"): [],
         ("Plan", "period_licences"): [],
         ("Plan", "rolling_copies"): [],
+        ("Plan", "party_copies"): [],
         ("Plan", "first_years"): [],
         ("Plan", "whole_sums"): [],
         ("Plan", "scope_words"): None,
@@ -440,6 +445,7 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("SelectedSource", "unit_per_series"): None,
         ("SelectedSource", "provenance_account"): None,
         ("SelectedSource", "resolved_sources"): [],
+        ("SelectedSource", "unit_in_force"): None,
         ("SelectedSource", "exact_codes"): [],
         ("SelectedSource", "slot_codes"): None,
         ("ResolvedGroup", "group_id"): None,

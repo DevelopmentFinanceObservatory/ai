@@ -340,7 +340,7 @@ class Translator:
         self._recorder = recorder
         self._surface_recorder = surface_recorder
         # Whether a card offers a change of the places its roles bind, which
-        # Search's places door serves (`harness.cards.units.place_options`).
+        # the places read (route 7) serves (`harness.cards.units.place_options`).
         self._places = places
         # The cards `make_charts` cut to their largest members, by id, as
         # the latest answered tools' state names them (`cut_cards`).
@@ -823,7 +823,11 @@ class Translator:
         at the execute node's output: the run recorded no ending for the step,
         as when the ledger could not record the run mid-step. The detail is
         the sentence for the code the output's `run` states, read as
-        `do_not_retry`, and the generic one when it states none."""
+        `do_not_retry`, and the generic one when it states none. With no line
+        running it words nothing, since a code-less sentence logs as a gap in
+        the sentence tables."""
+        if not self._running_plan_steps:
+            return []
         run = output.get("run")
         code = run.get("code") if isinstance(run, Mapping) else None
         return self._close_running_steps(
@@ -1096,7 +1100,7 @@ class Translator:
         (`harness.cards.units.changes.kept_card`). The encoding is the one `intent`, the card's
         written intent, fixes (`harness.cards.units.card.encoded`)."""
         c = self._conversation
-        blocks = ConversationBlocks(c.turn.specs, c.turns)
+        blocks = ConversationBlocks(c.turn.specs, c.turns, definitions=c.held_definition)
         card = unit_card(component, lineage, blocks, total=total)
         if card is None:
             return None
@@ -1108,12 +1112,14 @@ class Translator:
             cut=str(component.get("component_id")) in self._cut,
             component=component,
         )
-        created.unit_change = card_unit_change(card, block)
+        currencies = c.held_currencies()
+        created.unit_change = card_unit_change(card, block, currencies=currencies)
         fact_summary = component.get("fact_summary")
         created.card_changes = card_changes(
             card, block, fact_summary=fact_summary, places=self._places
         )
-        return card if kept_card(card, block, fact_summary=fact_summary) else None
+        kept = kept_card(card, block, fact_summary=fact_summary, currencies=currencies)
+        return card if kept else None
 
     async def _component_frames(
         self,

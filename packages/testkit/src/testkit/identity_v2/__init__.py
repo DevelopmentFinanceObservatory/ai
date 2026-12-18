@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import jsonschema
+from common.apis.identity_view import without_window
 
 # The dfo-apis revision the files are copied from, and `engine.json` written at.
 SOURCE_REV = "ae45ed77fe4ef453d89836e45c35c0f4c1e0134b"
@@ -76,6 +77,13 @@ def edited(name: str, **members: Any) -> dict[str, Any]:
     identity = {**vector(name), **members}
     validate(identity)
     return identity
+
+
+def made(**members: Any) -> dict[str, Any]:
+    """The contract vector `no-family` with `members` in place of its own, checked
+    against the schema. Its `window` stays only where `members` states one."""
+    identity = edited("no-family", **members)
+    return identity if "window" in members else without_window(identity)
 
 
 @cache

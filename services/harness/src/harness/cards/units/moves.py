@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
+from common.apis.edit import DatasetEdit
 from common.reading.lists import joined
-from data_mcp.definitions.writes import EditNeedsServer
+from pydantic import ValidationError
 
 from harness.cards.records.text import SearchReading
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
     UnitCard,
+    bound_facets,
     chosen_places,
     drawn_places,
     stored_block,
@@ -22,8 +25,7 @@ from harness.cards.units.card import (
 from harness.cards.units.changes import (
     card_changes,
     card_unit_change,
-    drawn_window,
-    places_identity,
+    drawn_set,
     window_include,
 )
 from harness.cards.units.offer import offered_unit_refusal, unit_words
@@ -33,8 +35,11 @@ from harness.cards.units.place_options import (
     PlacesRefusedError,
     PlacesUnavailableError,
     RolePlaces,
+    drawn_dataset,
+    picked_edit,
     read_role_places,
 )
+from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
 from harness.wire.cards import CompositionManifest
 from harness.wire.units import (
     ApplyChange,
@@ -46,6 +51,8 @@ from harness.wire.units import (
     UnitPrices,
     WindowChange,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -117,6 +124,8 @@ def unit_move(
     turns: list[dict[str, Any]],
     turn_readings: list[dict[str, Any]],
     pick: ApplyUnit,
+    *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> UnitMove | tuple[str, str]:
     """The change `pick` asks of the conversation whose canvas
     (`composition`), digest entries (`components`), `turn_specs`, `turns` and
@@ -124,8 +133,9 @@ def unit_move(
     and detail: `scope_choice_stale` when the card is off the canvas or its
     `provenance.inputs[0]` names a spec other than `pick.spec_id`;
     `unit_not_offered` for a card that offers no unit change, a unit the
-    card's offer does not hold or the one it already shows. `pick.turn` plays
-    no part."""
+    card's offer does not hold or the one it already shows. The offer reads
+    `currencies`, the conversation's held route 7 currencies by dataset. `pick.turn`
+    plays no part."""
     held = _admitted(
         composition,
         components,
@@ -139,7 +149,7 @@ def unit_move(
     if len(held) == 2:
         return held
     card, block, _, title = held
-    change = card_unit_change(card, block)
+    change = card_unit_change(card, block, currencies=currencies)
     if change is None:
         return UNIT_UNOFFERED
     offer, served = change.offer, change.offer.start
@@ -163,11 +173,13 @@ def unit_move(
 class ChangeMove:
     """A change of a card's years or places the route admitted: the card
     (`component_id`, titled `title`), what it reads (`card`), the change, the
-    `scope` its new retrieval names (the card's own with the change's member
-    replaced), its words (`words`: "2010 to 2024", "Uganda"), the offer it
+    route 5 `edit` its new retrieval reads (of the dataset the card draws, or, for a
+    change of places, of the one route 7 listed them for, as route 7 wrote it), the
+    places each role of the new retrieval binds, by the card's role keys (`places`,
+    `None` for the block's), its words (`words`: "2010 to 2024", "Uganda"), the offer it
     was checked against (`offer`) and the Search block of its spec. A change
     of places carries the labels of the places it leaves and shows (`old` and
-    `new`) and the places Search listed for its role (`listed`). `drawn` are
+    `new`) and the places route 7 listed for its role (`listed`). `drawn` are
     the first and last year the card draws, as its fact summary states them,
     `None` when it states none."""
 
@@ -175,7 +187,8 @@ class ChangeMove:
     title: str
     card: UnitCard
     change: WindowChange | PlacesChange
-    scope: dict[str, Any]
+    edit: DatasetEdit
+    places: dict[str, list[str]] | None
     words: str
     offer: CardChanges
     block: dict[str, Any]
@@ -193,19 +206,13 @@ CHANGE_UNOFFERED = ("change_not_offered", "This card's years and places cannot c
 PLACES_UNOFFERED = ("scope_choice_stale", CHANGE_STALE_NOTE)
 
 
-# The refusal of a change of places on a deployment whose apis serves no
-# places door (`harness.cards.units.place_options.PlacesNotServedError`), which the route
+# The refusal of a change of places on a deployment whose apis mounts no /v2
+# datasets routes (`harness.cards.units.place_options.PlacesNotServedError`), which the route
 # answers as `/places` does, 503 `capability_unavailable`.
 PLACES_NOT_SERVED = "places_not_served"
 
 
-# The refusal of a change of places of a card whose spec is a version 2 identity:
-# its identity over other places is an edit only Search makes
-# (`data_mcp.definitions.writes.EditNeedsServer`).
-PLACES_NEED_SERVER = ("change_not_offered", "Search cannot restate this card over other places.")
-
-
-# The `detail` of a change refused because Search's places door could not be read.
+# The `detail` of a change refused because route 7's places could not be read.
 PLACES_UNREAD_NOTE = "The places this card can show cannot be read now."
 
 
@@ -228,7 +235,7 @@ def changeable(
     canvas or reads a spec other than `spec_id` (any, with `None`), and
     `unoffered` when it offers no change (`/places` answers that
     `scope_choice_stale` too, as its contract states, and `change_move` answers
-    `CHANGE_UNOFFERED`). `places` says whether Search's places door is on."""
+    `CHANGE_UNOFFERED`). `places` says whether places are offered."""
     held = _admitted(
         composition,
         components,
@@ -258,6 +265,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     *,
     reader: PlaceOptionsReader | None,
     listed: RolePlaces | None = None,
+    definitions: Callable[[str], Mapping[str, Any] | None] = lambda _: None,
 ) -> ChangeMove | tuple[str, str]:
     """The change `pick` asks of the conversation `conversation_id` whose
     canvas (`composition`), digest entries (`components`), `turn_specs` and
@@ -266,11 +274,15 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     `change_not_offered` for a card that offers no change, years or places
     outside the card's offer, or the ones it shows; `change_no_data` for years
     its data holds none of. A change
-    of places reads the places its role can change to from Search through
-    `reader` (the places door, `None` when off), or takes them from `listed`
+    of places reads the places its role can change to from route 7 through
+    `reader` (`None` when off), or takes them from `listed`
     when the route read them already, and is refused
     `place_options_unavailable` when they cannot be read, and
-    `change_not_offered` when Search refuses to list them (a 400 or 422)."""
+    `change_not_offered` when route 7 refuses to list them (a 400, 404 or 422).
+    `definitions` looks up the `/v2` definition on record for the dataset the card
+    draws (`harness.turn.conversation.state.ConversationState.held_definition`), which
+    states the window `include` a change of years keeps and what the places are listed
+    under (`drawn_set`)."""
     held = changeable(
         composition,
         components,
@@ -284,6 +296,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     if len(held) == 2:
         return held
     card, block, offer, title = held
+    definition = definitions(card.drawn)
     window = ((components.get(pick.component_id) or {}).get("fact_summary") or {}).get(
         "window"
     ) or {}
@@ -291,11 +304,20 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     drawn = (first, last) if first is not None and last is not None else None
     change = pick.change
     if isinstance(change, WindowChange):
-        scope, words = _window_move(card, block, offer, change)
-        if isinstance(scope, str):
-            return scope, words
+        edit, words = _window_move(card, definition, offer, change)
+        if isinstance(edit, str):
+            return edit, words
         return ChangeMove(
-            pick.component_id, title, card, change, scope, words, offer, block, drawn=drawn
+            pick.component_id,
+            title,
+            card,
+            change,
+            edit,
+            card.places,
+            words,
+            offer,
+            block,
+            drawn=drawn,
         )
     refused = _places_refusal(offer, change)
     if refused is not None:
@@ -305,13 +327,16 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
         try:
             listed = await read_role_places(
                 reader,
-                identity=places_identity(card, block),
+                dataset_id=await drawn_dataset(
+                    card.drawn,
+                    drawn_set(card, definition, bound_facets(card, definition)),
+                    conversation_id=conversation_id,
+                    component_id=pick.component_id,
+                ),
                 role=change.role,
                 conversation_id=conversation_id,
                 component_id=pick.component_id,
             )
-        except EditNeedsServer:
-            return PLACES_NEED_SERVER
         except PlacesNotServedError:
             return PLACES_NOT_SERVED, PLACES_UNREAD_NOTE
         except PlacesRefusedError:
@@ -322,9 +347,12 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     return replace(moved, drawn=drawn) if isinstance(moved, ChangeMove) else moved
 
 
-def _window_move(
-    card: UnitCard, block: Mapping[str, Any], offer: CardChanges, change: WindowChange
-) -> tuple[dict[str, Any], str] | tuple[str, str]:
+def _window_move(  # noqa: PLR0911 -- one refusal per way a change of years cannot apply
+    card: UnitCard,
+    definition: Mapping[str, Any] | None,
+    offer: CardChanges,
+    change: WindowChange,
+) -> tuple[DatasetEdit, str] | tuple[str, str]:
     window = offer.window
     if window is None:
         return "change_not_offered", "This card's years cannot change."
@@ -341,20 +369,18 @@ def _window_move(
     missing = set(window.missing_years or ())
     if all(year in missing for year in range(start, end + 1)):
         return "change_no_data", f"The data holds no figures from {start} to {end}."
-    scope = {
-        **(card.scope or {}),
-        "window": {
-            "kind": "range",
-            "start_year": start,
-            "end_year": end,
-            **window_include(card, block),
-        },
-    }
-    return scope, f"{start} to {end}"
+    window = {"kind": "range", "from": start, "to": end, **window_include(definition)}
+    try:
+        edit = DatasetEdit.model_validate({"base": card.drawn, "set": {"window": window}})
+    except ValidationError as exc:
+        # The definition on record keeps a window `include` outside route 5's contract.
+        logger.warning("years change refused: the edit is outside route 5's contract: %s", exc)
+        return "change_not_offered", "This card's years cannot change."
+    return edit, f"{start} to {end}"
 
 
 def _places_refusal(offer: CardChanges, change: PlacesChange) -> tuple[str, str] | None:
-    """Why `change` is refused before Search is read: a role the card does not
+    """Why `change` is refused before route 7 is read: a role the card does not
     offer, a count its `multiple` or `max` does not allow, or the places it
     shows."""
     places = next((p for p in offer.places or () if p.role == change.role), None)
@@ -385,24 +411,21 @@ def _places_move(
     if any(ref not in labels for ref in picked):
         return "change_not_offered", "That place is not offered for this card."
     kept = {**(card.labels or {}), **{ref: labels[ref] for ref in picked}}
-    entities = {**chosen_places(card, block), change.role: picked}
-    scope = {
-        **(card.scope or {}),
-        "entities": {role: [f"dcid:{ref}" for ref in refs] for role, refs in entities.items()},
-    }
-    # The window the picker listed the places over, so a card showing one
-    # value per series fetches the year its title keeps. A place with none
-    # there holds no figures.
-    window = drawn_window(card, block)
-    if window is not None:
-        scope["window"] = window
+    # The edit route 7 wrote, of the dataset it listed the places for, so a card
+    # showing one value per series fetches the year its title keeps. A place with
+    # none there holds no figures, and a place route 7 wrote no edit for is not offered.
+    try:
+        edit = picked_edit(listed, picked)
+    except (KeyError, ValueError):
+        return "change_not_offered", "That place is not offered for this card."
     new = tuple(labels[ref] for ref in picked)
     return ChangeMove(
         component_id,
         title,
         replace(card, labels=kept, shown={**drawn_places(card, block), change.role: picked}),
         change,
-        scope,
+        edit,
+        {**chosen_places(card, block), change.role: picked},
         joined(new, oxford=False),
         offer,
         dict(block),

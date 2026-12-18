@@ -21,12 +21,16 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      # Whitespace & endings
+      # Whitespace & endings. Chart parity bodies are named by the SHA-256 of their
+      # bytes, so no hook rewrites them.
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
+        exclude: ^services/harness/tests/fixtures/cards/chart_parity/bodies/
       - id: end-of-file-fixer
+        exclude: ^services/harness/tests/fixtures/cards/chart_parity/bodies/
       - id: mixed-line-ending
         args: [--fix=lf]
+        exclude: ^services/harness/tests/fixtures/cards/chart_parity/bodies/
 
       # Conflicts & platform quirks
       - id: check-case-conflict
@@ -46,7 +50,8 @@ repos:
         exclude: |
           (?x)^(
             \.idea/.*|
-            \.vscode/.*
+            \.vscode/.*|
+            services/harness/tests/fixtures/cards/chart_parity/bodies/.*
           )$
       - id: check-yaml
         args: [--allow-multiple-documents]
@@ -95,6 +100,7 @@ repos:
             .*\.feather|
             .*/tests/fixtures/.*\.jsonl?|
             .*/tests/wire_fixtures/.*\.json|
+            services/harness/tests/fixtures/cards/chart_parity/bodies/.*|
             evals/src/evals/planner_entry/cases/[^/]+/[^/]+/(recording|answers/[0-9a-f]{16})\.json
           )$
 

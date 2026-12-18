@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from enum import StrEnum
+from enum import Enum, StrEnum
+from typing import Final
 
-from common.apis.identity_view import engine_view
+from common.apis.identity_view import engine_view, is_version_2, unread_slots
 from common.canonical import canonical_digest
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 
 from harness.plan.search.groups import (
-    identity,
     is_country,
     mapping,
     sequence,
@@ -19,16 +19,9 @@ from harness.plan.search.groups import (
 )
 from harness.plan.terms.records import StatVarReading
 from harness.plan.terms.workflow import (
-    ElectedMeasure,
-    MeasureAlternative,
-    OpenEntityAxis,
     ReadingSetBy,
     SelectedSource,
 )
-
-# The `shape.kind` of an identity that describes its StatVars by schema and
-# slot bindings, where a pinned one names them.
-DESCRIBED_SHAPE_KIND = "statvar_schema"
 
 
 def count(value: object) -> int | None:
@@ -39,47 +32,6 @@ def count(value: object) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return None
     return value
-
-
-def slot_codes(resolved: Mapping[str, object]) -> dict[str, tuple[str, ...] | None] | None:
-    """The codes each slot of `resolved.slots` admits, by constraint property.
-
-    A `value` binding admits its ref and every code its `expansion` added;
-    Search states an expansion only when the walk added a code, so a value
-    without one admits its ref alone. A `set` binding admits each of its
-    values' refs and the codes its expansion added, and maps to `None` when
-    it states no expansion, since nothing says its values admit no
-    descendants and its codes are unknown. An unbound slot, and one with no
-    constraint property (the place, time window or source), is left out.
-    `None` when `resolved` lists no slots, or a slot carries a binding kind
-    this reader does not know or a value without a ref.
-    """
-    slots = sequence(resolved.get("slots"))
-    if not slots:
-        return None
-    codes: dict[str, tuple[str, ...] | None] = {}
-    for slot in slots:
-        prop = text(mapping(mapping(slot.get("key")).get("property")).get("ref"))
-        binding = mapping(slot.get("binding"))
-        if prop is None or binding.get("kind") == "unbound":
-            continue
-        match binding.get("kind"):
-            case "value":
-                values = [binding.get("value")]
-            case "set":
-                values = sequence_of_any(binding.get("values"))
-            case _:
-                return None
-        added = sequence_of_any(mapping(slot.get("expansion")).get("added"))
-        refs = [text(mapping(mapping(value).get("ref")).get("ref")) for value in values]
-        refs += [text(mapping(code).get("ref")) for code in added]
-        if not values or None in refs:
-            return None
-        if binding.get("kind") == "set" and not added:
-            codes[prop] = None
-            continue
-        codes[prop] = tuple(sorted({ref for ref in refs if ref is not None}))
-    return codes
 
 
 def entity_scopes_disjoint(left: SelectedSource, right: SelectedSource) -> bool:
@@ -118,7 +70,7 @@ def countries_apart(left: Collection[str], right: Collection[str]) -> bool:
 
 
 class FamilyOverlap(StrEnum):
-    """What two described StatVar families share, as their identities show it."""
+    """What two described StatVar families share, as their definitions show it."""
 
     DISJOINT = "disjoint"
     NESTED = "nested"
@@ -126,21 +78,19 @@ class FamilyOverlap(StrEnum):
 
 
 def family_overlap(left: SelectedSource, right: SelectedSource) -> FamilyOverlap:
-    """Whether two sources' described identities can bind a StatVar in common.
+    """Whether two sources' `/v2` definitions can bind a StatVar in common.
 
-    A StatVar has one population type, measured property, stat type,
-    measurement qualifier and denominator, which a described identity's
-    `shape` pins, and one code on each constraint property, which a member
-    carries from the codes its family's slot admits (`slot_codes`). So two
-    families are `DISJOINT` when a shape field differs as both state it, or
-    when a property both bind to stated codes admits no code in common.
-    Health and education aid bind `crsPurpose` to two subtrees of the code
-    index that share no code. They are `DISJOINT` too when one binds a
-    property its own identity lists and the other's does not, since a member
-    carries a code only on a property its family's schema lists. DAC2a aid
-    binds `dac2aAidType`, which no IDS debt family lists, so no StatVar is
-    both. A bound slot no identity lists, a where-classed constraint such as
-    `comparisonRegion`, proves nothing (`_binds_unlisted`).
+    Two definitions that each pin one StatVar (`pinned_stat_var`) are `NESTED`
+    when they pin the same one and `DISJOINT` otherwise.
+
+    A StatVar has one population type, measure, stat type, measurement
+    qualifier and denominator, which a described definition's `shape` states
+    (`_described_shape`), and at most one code on each constraint property,
+    which `shape.slots` bounds (`_admitted`). So two families are `DISJOINT`
+    when a shape field differs as both state it (`_states_apart`), or when a
+    property admits no code in common on the two sides: health and education
+    aid bind `crsPurpose` to two subtrees of the code index that share no
+    code, and `{"absent": true}` admits no member a bound slot admits.
 
     A shape field differs only when both sides state it as a dcid string, or
     both as `{"ref": dcid}`, and the dcids differ. A field one side leaves out
@@ -149,20 +99,20 @@ def family_overlap(left: SelectedSource, right: SelectedSource) -> FamilyOverlap
     family is written that way while its denominator node is provisional, and
     as `{"ref": dcid}` once the graph confirms it.
 
-    Two families are `NESTED` when their shapes state every field concretely
-    (a dcid string or `{"ref": dcid}`) and identically, and one binds every
-    property the other binds, each to codes the other admits. A family holds
-    every member of a family narrower than it, as all sectors holds health.
-    Two identities that each pin one StatVar (`pinned_stat_var`) are `NESTED`
-    when they pin the same one and `DISJOINT` otherwise.
+    Two families are `NESTED` when both definitions state the same `family`,
+    their shapes state every field concretely and identically (`_same_shape`),
+    and on every property one admits every code the other admits
+    (`_holds_on`). A definition leaves an unbound slot out, and one family
+    lists the same properties on both sides, so a slot one side leaves out
+    admits every code: all-sector aid holds health aid. Under two different
+    families, or with no family stated, a slot left out proves nothing.
 
-    Everything else is `UNDECIDED`. That covers a side with no described shape
-    or no `slot_codes`, a property bound to codes not stated (a `None` entry)
-    where the verdict would rest on it, two families that each bind a property
-    the other leaves open or whose identity lists no slots, and two that would
-    nest but whose shapes differ in a field one side leaves out, leaves
-    unresolved, or spells another way, since the open fields may name
-    different nodes.
+    Everything else is `UNDECIDED`: a side with no described shape, a bound
+    slot whose widened codes are not stated where the verdict rests on them,
+    two families that each bind a property the other leaves open, and two
+    that would nest but whose shapes differ in a field one side leaves out,
+    leaves unresolved, or spells another way, and a definition binding a slot in a
+    form no reader reads (`UnreadSlotBindingError`).
     """
     pinned = [pinned_stat_var(source.identity) for source in (left, right)]
     if pinned[0] is not None and pinned[1] is not None:
@@ -180,71 +130,224 @@ def _described_overlap(left: SelectedSource, right: SelectedSource) -> FamilyOve
         for field in left_shape.keys() & right_shape.keys()
     ):
         return FamilyOverlap.DISJOINT
-    if left.slot_codes is None or right.slot_codes is None:
+    family = _family(left)
+    same_family = family is not None and family == _family(right)
+    try:
+        left_slots = _definition_slots(left.identity)
+        right_slots = _definition_slots(right.identity)
+    except UnreadSlotBindingError:
         return FamilyOverlap.UNDECIDED
-    if (
-        any(
-            codes is not None
-            and (other := right.slot_codes.get(prop)) is not None
-            and set(codes).isdisjoint(other)
-            for prop, codes in left.slot_codes.items()
+    admitted = [
+        (
+            _admitted(left, left_slots.get(prop), prop, same_family=same_family),
+            _admitted(right, right_slots.get(prop), prop, same_family=same_family),
         )
-        or _binds_unlisted(left, right)
-        or _binds_unlisted(right, left)
-    ):
+        for prop in sorted(left_slots.keys() | right_slots.keys())
+    ]
+    if any(_codes_apart(*pair) for pair in admitted):
         return FamilyOverlap.DISJOINT
-    nested = _holds(left.slot_codes, right.slot_codes) or _holds(right.slot_codes, left.slot_codes)
-    if nested and _same_shape(left_shape, right_shape):
+    if (
+        same_family
+        and _same_shape(left_shape, right_shape)
+        and (
+            all(_holds_on(wider, narrower) for wider, narrower in admitted)
+            or all(_holds_on(wider, narrower) for narrower, wider in admitted)
+        )
+    ):
         return FamilyOverlap.NESTED
     return FamilyOverlap.UNDECIDED
 
 
-def _binds_unlisted(source: SelectedSource, other: SelectedSource) -> bool:
-    """Whether `source` binds a property both identities could list and `other`'s does not.
+class _Open(Enum):
+    """What a slot admits when no list of codes states it.
 
-    An identity lists the what and how slots alone: apis leaves every when,
-    where and source slot out, a constraint property classed `where` such as
-    `comparisonRegion` included (`search.engine.spec_id._EXCLUDED_SLOT_AXES`).
-    So only a property `source`'s own identity lists counts, and a slot
-    missing from both identities never reads as a binding difference.
-    Proves nothing when either identity states no slot list.
+    `EVERY`: every code and none, a slot the definition leaves out of a family
+    that lists it. `BOUND`: some codes, not stated, a slot bound to a node or a
+    set whose widening `SelectedSource.slot_codes` does not state. `UNKNOWN`:
+    nothing known, a slot left out under a family the other side does not
+    share, or a binding of another form.
     """
-    own, listed = _listed_properties(source), _listed_properties(other)
-    if own is None or listed is None:
-        return False
-    return any(prop in own and prop not in listed for prop in source.slot_codes or {})
+
+    EVERY = "every"
+    BOUND = "bound"
+    UNKNOWN = "unknown"
+
+
+# A slot's binding as the definition states it (`None` when unbound or left out),
+# beside what it admits: the codes a member may carry on the property, with `None`
+# for a member that carries none (`{"absent": true}`), or an `_Open` reading.
+type _Admits = tuple[object, frozenset[str | None] | _Open]
+
+
+def _admitted(source: SelectedSource, binding: object, prop: str, *, same_family: bool) -> _Admits:
+    """What `source` admits on `prop`, beside its definition's `binding` there.
+
+    A node or `{"set": [...]}` admits the codes `source.slot_codes` states for
+    `prop`, the named codes widened to their descendants
+    (`definition_slot_codes`), and is `_Open.BOUND` where it states none.
+    `{"exact": node}` admits that code alone and `{"absent": true}` no code. A
+    slot the definition leaves out (or states unbound) admits every code under
+    a family both sides share (`_Open.EVERY`), and is `_Open.UNKNOWN` otherwise.
+    """
+    if binding is None:
+        return binding, _Open.EVERY if same_family else _Open.UNKNOWN
+    if isinstance(binding, str) or (isinstance(binding, Mapping) and binding.keys() == {"set"}):
+        codes = (source.slot_codes or {}).get(prop)
+        return binding, frozenset(codes) if codes is not None else _Open.BOUND
+    if isinstance(binding, Mapping) and binding.keys() == {"exact"}:
+        exact = binding.get("exact")
+        return binding, frozenset({exact}) if isinstance(exact, str) else _Open.UNKNOWN
+    if isinstance(binding, Mapping) and binding == {"absent": True}:
+        return binding, frozenset({None})
+    return binding, _Open.UNKNOWN
+
+
+def _codes_apart(left: _Admits, right: _Admits) -> bool:
+    """Whether two readings of one slot admit no member in common: two stated code
+    lists that share none, or a slot no member asserts against a bound one."""
+    (_, left_codes), (_, right_codes) = left, right
+    if isinstance(left_codes, frozenset) and isinstance(right_codes, frozenset):
+        return left_codes.isdisjoint(right_codes)
+    for codes, other in ((left_codes, right_codes), (right_codes, left_codes)):
+        if other is _Open.BOUND and isinstance(codes, frozenset) and codes <= {None}:
+            return True
+    return False
+
+
+def _holds_on(wider: _Admits, narrower: _Admits) -> bool:
+    """Whether every member `narrower` admits on one slot, `wider` admits too: `wider`
+    admits every code, both state code lists and `wider`'s holds `narrower`'s, or both
+    state one binding."""
+    (wider_binding, wider_codes), (narrower_binding, narrower_codes) = wider, narrower
+    if wider_codes is _Open.EVERY:
+        return True
+    if isinstance(wider_codes, frozenset) and isinstance(narrower_codes, frozenset):
+        return narrower_codes <= wider_codes
+    return wider_binding is not None and wider_binding == narrower_binding
+
+
+def definition_slot_codes(
+    definition: Mapping[str, object] | None, part: Mapping[str, object]
+) -> dict[str, tuple[str, ...] | None] | None:
+    """The codes each slot a `/v2` definition binds admits, by property, as
+    `SelectedSource.slot_codes` holds them; `None` for any other identity.
+
+    `part` is the route 4 part answering the definition. Its `expanded_to_children`
+    assumption about `how:<property>` lists the codes the code index widened that
+    slot's named codes to. A node admits itself and those codes, a node no such
+    assumption widens is a leaf and admits itself alone, and `{"exact": node}`
+    admits that code alone. `{"set": [...]}` admits its nodes and the codes they
+    widened to, `None` where no assumption states a widening, since nothing then
+    says whether its nodes have descendants. An unbound slot and `{"absent": true}`
+    admit no stated code and are left out.
+
+    Raises:
+        UnreadSlotBindingError: If the definition binds a slot in a form no reader reads.
+    """
+    if not _is_definition(definition) or pinned_stat_var(definition) is not None:
+        return None
+    widened: dict[str, list[str]] = {}
+    for assumption in sequence(part.get("assumptions")):
+        if assumption.get("code") != "expanded_to_children":
+            continue
+        _, _, prop = (text(assumption.get("about")) or "").partition(":")
+        added = [text(mapping(node).get("id")) for node in sequence_of_any(assumption.get("value"))]
+        widened.setdefault(prop, []).extend(code for code in added if code is not None)
+    codes: dict[str, tuple[str, ...] | None] = {}
+    for prop, binding in _definition_slots(definition).items():
+        if isinstance(binding, str):
+            codes[prop] = tuple(sorted({binding, *widened.get(prop, ())}))
+            continue
+        bound = mapping(binding)
+        if bound.keys() == {"exact"} and isinstance(exact := bound["exact"], str):
+            codes[prop] = (exact,)
+        elif bound.keys() == {"set"}:
+            named = {ref for ref in sequence_of_any(bound["set"]) if isinstance(ref, str) and ref}
+            codes[prop] = tuple(sorted(named | set(widened[prop]))) if prop in widened else None
+    return codes
 
 
 def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
-    """The codes `source`'s identity binds `prop` to, in identity order.
+    """The codes `source`'s `/v2` definition binds `prop` to, in definition order.
 
-    A `value` binding names one code and a `set` binding each of its refs, once;
-    an unbound property, one the identity does not list, and a source with
-    no identity name none. These are the codes the question named, before
-    the code index widened them to their descendants (`slot_codes`).
+    The definition states each slot under `shape.slots` (`_definition_slots`): a
+    node binds one code, `{"set": [...]}` each of its nodes, and `{"exact": node}`
+    that one code with no descendants. Each is named once; an unbound property, one
+    the definition does not list, and a source with no definition name none. These
+    are the codes the question named, before the code index widened them to their
+    descendants (`SelectedSource.slot_codes`).
+
+    Raises:
+        UnreadSlotBindingError: If the definition binds a slot in a form no reader reads.
     """
-    slots = engine_view(source.identity or {}).get("slots")
-    for slot in slots if isinstance(slots, list) else ():
-        if not isinstance(slot, Mapping) or slot.get("property") != prop:
-            continue
-        binding = mapping(slot.get("binding"))
-        match binding.get("state"):
-            case "value":
-                refs: Sequence[object] = [binding.get("ref")]
-            case "set":
-                refs = sequence_of_any(binding.get("refs"))
-            case _:
-                refs = []
-        return tuple(dict.fromkeys(ref for ref in refs if isinstance(ref, str) and ref))
-    return ()
+    binding = _definition_slots(source.identity).get(prop)
+    if isinstance(binding, str):
+        refs: Sequence[object] = [binding]
+    elif isinstance(binding, Mapping):
+        refs = sequence_of_any(binding.get("set")) or [binding.get("exact")]
+    else:
+        refs = []
+    return tuple(dict.fromkeys(ref for ref in refs if isinstance(ref, str) and ref))
 
 
-def _listed_properties(source: SelectedSource) -> set[object] | None:
-    """The properties `source`'s identity lists a slot for, or `None` when it lists none."""
-    slots = engine_view(source.identity or {}).get("slots")
-    if not isinstance(slots, list):
+def _is_definition(identity: Mapping[str, object] | None) -> bool:
+    """Whether `identity` is a `/v2` definition: it states `"identity_version": 2`."""
+    return is_version_2(identity or {})
+
+
+class UnreadSlotBindingError(ValueError):
+    """A `/v2` definition binds a slot in a form no reader of it reads, so what the slot
+    admits is unknown. Only a definition dfo-apis refuses binds one."""
+
+    def __init__(self, properties: Sequence[str]) -> None:
+        self.properties = tuple(properties)
+        super().__init__(f"the definition binds the slots {', '.join(properties)} unreadably")
+
+
+def _definition_slots(identity: Mapping[str, object] | None) -> Mapping[str, object]:
+    """The slots `identity` states as a `/v2` definition, by property, each binding in
+    the definition's form (`_stated_binding`) as its engine view reads it
+    (`common.apis.identity_view.engine_view`); empty for any other identity, and for a
+    definition stating none.
+
+    Raises:
+        UnreadSlotBindingError: If the definition binds a slot the view cannot read
+            (`common.apis.identity_view.unread_slots`), which a slot left out would
+            read as admitting every code.
+    """
+    if not _is_definition(identity):
+        return {}
+    if unread := unread_slots(identity or {}):
+        raise UnreadSlotBindingError(unread)
+    slots = engine_view(identity or {}).get("slots")
+    return {
+        slot["property"]: _stated_binding(mapping(slot.get("binding")))
+        for slot in (slots if isinstance(slots, list) else ())
+        if isinstance(slot, Mapping) and isinstance(slot.get("property"), str)
+    }
+
+
+def _stated_binding(binding: Mapping[str, object]) -> object:
+    """An engine slot binding as a `/v2` definition states it: a node, `{"set": [...]}`,
+    `{"exact": node}`, `{"absent": true}`, or `None` for an unbound slot."""
+    match binding.get("state"):
+        case "value":
+            return binding.get("ref")
+        case "set":
+            return {"set": binding.get("refs")}
+        case "exact":
+            return {"exact": binding.get("ref")}
+        case "absent":
+            return {"absent": True}
+        case _:
+            return None
+
+
+def _family(source: SelectedSource) -> str | None:
+    """The `family` `source`'s `/v2` definition states, `None` where it states none."""
+    if not _is_definition(source.identity):
         return None
-    return {slot.get("property") for slot in slots if isinstance(slot, Mapping)}
+    return text((source.identity or {}).get("family"))
 
 
 def _same_shape(left: Mapping[str, object], right: Mapping[str, object]) -> bool:
@@ -276,35 +379,25 @@ def _states_apart(left: object, right: object) -> bool:
 
 
 def _described_shape(source: SelectedSource) -> Mapping[str, object] | None:
-    """`source`'s identity `shape` when it describes a family by schema; `None` otherwise."""
+    """The five-tuple fields of `source`'s `/v2` definition, `shape` without its
+    `slots`, when it describes a family; `None` for a pinned definition
+    (`shape.variable`), a shape stating no field, and any other identity."""
+    if not _is_definition(source.identity):
+        return None
     shape = mapping(engine_view(source.identity or {}).get("shape"))
-    return shape if shape.get("kind") == DESCRIBED_SHAPE_KIND else None
-
-
-def _holds(
-    wider: Mapping[str, tuple[str, ...] | None], narrower: Mapping[str, tuple[str, ...] | None]
-) -> bool:
-    """Whether every property `wider` binds is bound in `narrower` to codes `wider` admits.
-
-    A property either side binds to codes not stated proves nothing.
-    """
-    return all(
-        codes is not None and (inner := narrower.get(prop)) is not None and set(inner) <= set(codes)
-        for prop, codes in wider.items()
-    )
+    if shape.get("kind") != "statvar_schema":
+        return None
+    fields = {field: value for field, value in shape.items() if field != "kind"}
+    return fields or None
 
 
 def pinned_stat_var(identity: Mapping[str, object] | None) -> str | None:
-    """The one StatVar dcid `identity` pins (`shape.kind` `stat_var`), or `None` for any other identity.
-
-    A described identity (`statvar_schema`) names its members by schema and
-    slots, so no dcid can be read from it.
-    """
-    shape = engine_view(identity or {}).get("shape")
-    if not isinstance(shape, Mapping) or shape.get("kind") != "stat_var":
+    """The one StatVar dcid a `/v2` definition pins (`shape.variable`), or `None` for
+    a definition that describes a family and for any other identity."""
+    if not _is_definition(identity):
         return None
-    dcid = shape.get("id")
-    return dcid if isinstance(dcid, str) and dcid else None
+    shape = mapping(engine_view(identity or {}).get("shape"))
+    return text(shape.get("id")) if shape.get("kind") == "stat_var" else None
 
 
 def is_family(source: SelectedSource) -> bool:
@@ -319,9 +412,25 @@ def is_family(source: SelectedSource) -> bool:
     return source.served_count != 1
 
 
+PARTY_TOTALS_LEFT_OUT: Final = "left_out"
+"""The `party_totals` of a `/v2` definition whose versions leave out the group totals of
+its open party roles, the default dfo-apis stores for a definition with an open role."""
+
+
+def keeps_party_totals(identity: Mapping[str, object] | None) -> bool:
+    """Whether `identity` is a `/v2` definition whose versions keep the group totals of
+    its open party roles (`"party_totals": "kept"`). A definition stating none, which
+    dfo-apis stores as `left_out` for one with an open role, and any other identity
+    keep none."""
+    return _is_definition(identity) and (identity or {}).get("party_totals") == "kept"
+
+
 def cuts_party_totals(source: SelectedSource) -> bool:
-    """Whether a retrieval of `source` leaves out party totals: a flow role column is
-    among its stated or open entity axes (`get_data`'s `without_party_totals`)."""
+    """Whether a retrieval of `source` holds no party totals: a flow role column is
+    among its stated or open entity axes, and its definition does not keep the group
+    totals (`keeps_party_totals`), so dfo-apis' version build left them out."""
+    if keeps_party_totals(source.identity):
+        return False
     axes = {entity.role for entity in source.entities}
     axes.update(axis.column for axis in source.open_entity_axes or ())
     return bool(axes & FLOW_ROLE_COLUMNS.keys())
@@ -396,116 +505,3 @@ def stat_var_reading(source: SelectedSource, requested: StatVarReading | None) -
     return source.model_copy(
         update={"stat_var_reading": reading, "stat_var_reading_set_by": set_by}
     )
-
-
-def open_entity_axes_of(resolved: Mapping[str, object]) -> tuple[OpenEntityAxis, ...]:
-    """The entity axes a spec block's `resolved` leaves open, one per column, sorted by column.
-
-    Two fields state one: `scope` lists every member of the axis `search`
-    defaulted for a part that named no entity on it (the one member `Earth`
-    for a worldwide total), and each `role_axis_facts` entry counts the members of
-    a flow side the part left open. A count either field cannot state, such
-    as a `members` that is not a list, is `None`, never 0. When both state
-    one column, the fact's count wins on a flow side (`FLOW_ROLE_COLUMNS`),
-    since `search` counts its parties there and leaves out the group totals
-    the scope lists, which a flow retrieval does not return; on the place
-    axis the scope's count wins, since it lists the members it counts. A
-    column a `resolved.entities` entry binds is not open. Never
-    raises: `harness.pipeline.contracts` reads the search envelope with it
-    too, where a malformed field must not fail the digest.
-    """
-    bound = {text(entity.get("role")) for entity in sequence(resolved.get("entities"))}
-    counts: dict[str, int | None] = {}
-    for fact in sequence(resolved.get("role_axis_facts")):
-        if (role := text(fact.get("role"))) is not None:
-            counts[role] = count(fact.get("member_count"))
-    scope = mapping(resolved.get("scope"))
-    if (axis := text(scope.get("axis"))) is not None and (
-        axis not in FLOW_ROLE_COLUMNS or counts.get(axis) is None
-    ):
-        members = scope.get("members")
-        counts[axis] = len(members) if isinstance(members, list) else None
-    return tuple(
-        OpenEntityAxis(column=column, member_count=count)
-        for column, count in sorted(counts.items())
-        if column not in bound
-    )
-
-
-def elected_measure(resolved: Mapping[str, object]) -> ElectedMeasure | None:
-    """The measure `resolved.measure_label` names, with each of `resolved.alternative_measures`.
-
-    `None` when the block states no measure label. An alternative whose
-    `definition` names no spec id, or that states no label or axis, offers
-    nothing to switch to and is left out of the source's alternatives.
-    """
-    label = text(resolved.get("measure_label"))
-    if label is None:
-        return None
-    alternatives = []
-    for raw in sequence(resolved.get("alternative_measures")):
-        spec_id = text(mapping(raw.get("definition")).get("spec_id"))
-        alternative_label = text(raw.get("label"))
-        axis = text(raw.get("axis"))
-        if spec_id is not None and alternative_label is not None and axis is not None:
-            alternatives.append(
-                MeasureAlternative(
-                    spec_id=spec_id,
-                    label=alternative_label,
-                    axis=axis,
-                    identity=identity(mapping(raw.get("definition")).get("identity")),
-                )
-            )
-    return ElectedMeasure(label=label, alternatives=tuple(alternatives))
-
-
-def measure_named_by_query(block: Mapping[str, object]) -> bool:
-    """Whether the query's own words chose the measure a spec block's search elected.
-
-    They did when, for each other count of the flow the block offers
-    (`ElectedMeasure.other_counts`, the options
-    `harness.agents.planner.submit.chain.measure_choices` offers), every measure axis on
-    which that count's `measure_axis_values` differ from the block's own
-    has its `resolved.trace.slot_filters` entries all of provenance
-    `text_recognized`. An axis both counts agree on does not matter, so
-    "gross ODA" names gross over net though the engine elected the flow
-    type. A block stating no measure, no other count or no axis values, an
-    offered count stating no axis values, and a differing axis with no
-    filter or another provenance (`measure_elected`, `declared_default`,
-    `binder`) mean the words did not name it.
-    """
-    resolved = mapping(block.get("resolved"))
-    elected = elected_measure(resolved)
-    offered = {alternative.spec_id for alternative in elected.other_counts()} if elected else set()
-    ours = _axis_values(resolved.get("measure_axis_values"))
-    if not offered or not ours:
-        return False
-    provenances: dict[str, set[object]] = {}
-    for entry in sequence(mapping(resolved.get("trace")).get("slot_filters")):
-        axis = text(mapping(mapping(entry.get("key")).get("property")).get("ref"))
-        if axis is not None:
-            provenances.setdefault(axis, set()).add(entry.get("provenance"))
-    named = {axis for axis, found in provenances.items() if found == {_TEXT_RECOGNIZED}}
-    for alternative in sequence(resolved.get("alternative_measures")):
-        if text(mapping(alternative.get("definition")).get("spec_id")) not in offered:
-            continue
-        theirs = _axis_values(alternative.get("measure_axis_values"))
-        differing = {
-            axis for axis in ours.keys() | theirs.keys() if ours.get(axis) != theirs.get(axis)
-        }
-        if not theirs or not differing <= named:
-            return False
-    return True
-
-
-# The slot filter provenance of a value the query's own text named.
-_TEXT_RECOGNIZED = "text_recognized"
-
-
-def _axis_values(values: object) -> dict[str, str | None]:
-    """A `measure_axis_values` list as the value dcid on each axis property."""
-    return {
-        axis: text(mapping(entry.get("value")).get("ref"))
-        for entry in sequence(values)
-        if (axis := text(entry.get("axis"))) is not None
-    }

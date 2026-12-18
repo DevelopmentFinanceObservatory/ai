@@ -36,13 +36,10 @@ class Settings(FrameServiceSettings):
 
     `dfo_apis_url` is the single base URL of apis, read from
     `DFO_APIS_URL` per BaseServiceSettings' case-insensitive env matching.
-    apis is one FastAPI app serving both `/api/search/*` (always
-    mounted) and `/api/datasets/*` (gated by apis' own
-    `DFO_DATASETS_SURFACE` flag, default off) on the same host, whether
-    that is port 8083 in local dev or one internal Cloud Run URL in
-    deployment, so one field covers both. The `SEARCH_PREFIX` /
-    `DATASETS_PREFIX` split happens at the path level in `client.py`, not
-    here.
+    apis is one FastAPI app serving every surface data-mcp calls on the same
+    host, whether that is port 8083 in local dev or one internal Cloud Run
+    URL in deployment, so one field covers all of them. The split between
+    surfaces happens at the path level in `client.py`, not here.
 
     `dfo_site_origin` is the website's public origin, scheme and host only, read
     from `DFO_SITE_ORIGIN`. The artifact links this service hands to models and
@@ -103,24 +100,16 @@ class Settings(FrameServiceSettings):
     this field, and `EXTERNAL_CALL_BUDGET` through the combined server, whose own 42s
     deadline and reserves are derived and explained in that module's own comment.
     Every network and storage wait
-    in the call (the definition read, entity resolution, the mint POST, the operation
-    poll, the re-mint definition write, the frame store read and write, the frame fetch,
-    the statistics fetch) takes its bound from what remains of it, and a wait that runs
+    in the call (the version request, the job read, the version read, the file reads,
+    the frame store write) takes its bound from what remains of it, and a wait that runs
     out becomes a typed refusal or a degraded digest. The local work between those
     waits (hashing, Parquet parsing, rendering) is unbounded and runs in the reserves
     the waits leave. The default, 165s, sits 15s under the harness's 180s
     `call_timeout_s` for `get_data` (`harness.pipeline.surface.capabilities`).
-    `operation_poll_interval_s` is the fallback wait between poll attempts: apis'
-    own poll route names a pacing interval (`retry_after_ms`) only on the initial 202
-    response, never on a later `pending`/`running` poll (`OperationEnvelope.retry_after_ms`'s
-    own docstring), so every poll after the first falls back to
-    this fixed interval, itself still clamped to what remains of the call deadline.
 
     Every float field below that bounds a wait must be finite and positive: a
     non-finite or non-positive value would leave the wait it bounds either
-    unbounded or unable to run at all. `operation_poll_interval_s` additionally
-    floors at 0.5s, since a shorter fallback interval would spin the poll loop
-    against apis' own poll door. `get_data_deadline_s` must exceed the direct
+    unbounded or unable to run at all. `get_data_deadline_s` must exceed the direct
     budget's `pre_mint_reserve_s` (50s), which pre-mint work leaves for the mint and
     what follows it, and caps at 170s, 10s under the harness's own 180s
     `call_timeout_s` for `get_data` (`harness.pipeline.surface.capabilities`),
@@ -131,36 +120,8 @@ class Settings(FrameServiceSettings):
     zero is a legitimate "retry immediately, no backoff"
     configuration there, so it only has to stay finite and non-negative.
 
-    `external_mint_concurrency` caps the upstream mints this process holds for
-    `get_data` calls under `EXTERNAL_CALL_BUDGET`, the budget the combined server sets
-    for outside callers (`data_mcp.get_data.ledger`). A mint is held from its admission
-    until apis answers it, or for apis' 120s synchronous mint timeout when the POST was
-    sent and the call stopped waiting first, since apis keeps running the mint after
-    the client leaves. A call that finds every slot held waits up to 5 s for one
-    (`data_mcp.get_data.mint._MINT_SLOT_WAIT_S`), taking freed slots in arrival order, and
-    otherwise refuses `service_unavailable`. The cap is per process, so a deployment of
-    N harness instances holds at most N times it in outside mints, each one of the four
-    mint slots an apis instance has. At the default of 1 a second mint waits up to that
-    same wait while the held POST is open, and refuses once it is not. The harness's
-    in-process calls are not counted.
-
-    `external_mint_waiters` caps the outside calls that wait on a mint at once, per
-    process, whether queued for a slot or joining an open POST of their own request; a
-    call that finds that many waiting refuses `service_unavailable` at once. Each waiting call holds one of the combined server's in-flight slots
-    (`harness.settings.Settings.combined_mcp_max_in_flight`, default 16) for up to the
-    5 s wait, so without a cap one held mint and 15 waiters would refuse every
-    `search`, resource read and skill read for that long. The default of 4 keeps 11 of
-    the 16 slots for other calls while one mint is held.
-
     `search_sends_conversation_context` gates the parsed input's `user_message`
-    and `carried_entries`, and is on by default.
-
-    `get_data_reads_v2_versions` (`GET_DATA_READS_V2_VERSIONS`), off by default,
-    sends a `get_data` call that asks for the stored dataset as it stands (no
-    `scope`, `stat_vars`, `breakdown`, `place_types` or `without_party_totals`, and
-    not a background mint) to dfo-apis' `/v2` version routes
-    (`data_mcp.get_data.version_path`) in place of the `/api/datasets` mint. Off,
-    every call mints through `/api/datasets` as before.
+    and `carried_entries`, and the `/v2` answer route's `context`, and is on by default.
 
     `dfo_caller_principal` (`DFO_CALLER_PRINCIPAL`) is the secret dfo-apis shares
     with the website. Every dfo-apis call carries it beside an `ip:<digest>` or
@@ -189,9 +150,6 @@ class Settings(FrameServiceSettings):
         le=170.0,
         allow_inf_nan=False,
     )
-    operation_poll_interval_s: float = Field(default=2.0, ge=0.5, allow_inf_nan=False)
-    external_mint_concurrency: int = Field(default=1, ge=1)
-    external_mint_waiters: int = Field(default=4, ge=0)
     search_sends_conversation_context: bool = Field(
         default=True,
         description=(
@@ -199,19 +157,9 @@ class Settings(FrameServiceSettings):
             "(`search_tool.SearchContext`: the user's message and the carried scope "
             "entries) to the Search API as the parsed input's `user_message` and "
             "`carried_entries`, so a later search keeps the scope choices the "
-            "conversation settled. Off, the context is read and dropped, and each "
+            "conversation settled, and to the `/v2` answer route as its `context`. "
+            "Off, the context is read and dropped, and each "
             "search reads its parts alone."
-        ),
-    )
-
-    get_data_reads_v2_versions: bool = Field(
-        default=False,
-        description=(
-            "Whether a `get_data` call for the stored dataset as it stands reads the "
-            "latest version through dfo-apis' /v2 version routes (the version request, "
-            "then its Parquet file) in place of the /api/datasets mint. Calls with "
-            "scope, sum, breakdown, place types, party-total cuts or a background "
-            "admission mint through /api/datasets either way."
         ),
     )
 

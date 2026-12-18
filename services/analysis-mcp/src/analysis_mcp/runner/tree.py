@@ -29,7 +29,10 @@ takes what a Spec root takes. A record that names the file its frame was read fr
 pins the file: dfo-apis reads that file or refuses `artifact_expired`, so a file a later
 render linked in its place never answers for the frame. A record of the version's own
 frame names no file and its root pins none. A `spec_` pair neither the store nor dfo-apis names is
-sent as a version read with no columns, and an INFO line names the pair: a canonical
+sent as a version read with no columns, and an INFO line names the pair, unless it is
+a frame of a dfo-apis `/v2` dataset version, held in the store or served by dfo-apis
+(`RecordVerdict.version`, `common.materialisation.stores.holder.frame_mint_record`),
+which refuses `derived_dataset_unavailable`, since the runner reads version 1 frames alone: a canonical
 frame's pair is its own dataset version, and dfo-apis refuses any other pair it does not
 hold, which the runner client reads as the frame not held. Every other verdict of the
 record read (`common.materialisation.records.record_verdict.Verdict`) refuses as `_refused` says: a record that
@@ -45,7 +48,9 @@ at its newest version. With no `rendering` it takes the enrichment columns the
 dataset's roles need (dfo-apis `analysis_roots.enrichment_columns`), the columns
 the public `get_data` adds, so its root record, and the `ops_` id of a call over
 it, are those of the same call over the frame `get_data` returns. A bare
-`spec_id` argument is held in the op-spec as `newest_ref`, a pair naming no
+`spec_id` argument that names a dfo-apis `/v2` dataset refuses
+`derived_dataset_unavailable` before any runner call (`bare_spec_refusal`); any other is
+held in the op-spec as `newest_ref`, a pair naming no
 version, and `verb_tree` sends its Spec root in its place (`replaced`). A frame
 fetched again after the runner lost it is the Spec root of the rendering its mint
 record states, pinning no file, since the newest version may link another. A frame
@@ -91,9 +96,11 @@ import asyncio
 import logging
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from http import HTTPStatus
 from typing import Any
 
-from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
+from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S, problem_json, retry_after_s
+from common.apis.parsers import segment
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.anchor_record import AnchorRecordIntegrityError
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
@@ -113,7 +120,7 @@ from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.opspec.models import AggregateOpSpec, FilterOpSpec, RankOpSpec
 from analysis_mcp.opspec.types import PlaceLevelPredicate, Populations, Verb
 from analysis_mcp.runner.client import Anchor, Pair, Pin, RefsByPin, node_pin
-from analysis_mcp.runner.derived import DerivedUnread, read_derived_manifest
+from analysis_mcp.runner.derived import DerivedUnread, read_derived_manifest, runner_holder
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +203,64 @@ def _refused(ref: FrameRef, read: RecordVerdict, *, rebuilding: bool) -> ToolRef
             return ToolRefusal.frame_revoked(spec_id=spec_id, content_version=content_version)
 
 
+# The `/v2` dataset read (route 6), which answers 200 for a `/v2` dataset id alone: an
+# identity version 1 id dfo-apis maps answers 308, and one it does not hold 404
+# `dataset_unknown` (`not_found` for an id no dataset id can be) or 410
+# `dataset_not_carried_over`.
+_V2_DATASET_PATH = "/v2/datasets/{spec_id}"
+# The answers of route 6 that say the id is no `/v2` dataset, by status and problem code.
+_NOT_A_V2_DATASET = frozenset(
+    {
+        (HTTPStatus.NOT_FOUND, "dataset_unknown"),
+        (HTTPStatus.NOT_FOUND, "not_found"),
+        (HTTPStatus.GONE, "dataset_not_carried_over"),
+    }
+)
+
+
+async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
+    """The refusal of a bare `spec_id` argument that names a dfo-apis `/v2` dataset,
+    which the runner's Spec root does not read (`_V2_DATASET_PATH`); `None` only when
+    route 6 says the id is no `/v2` dataset (`_NOT_A_V2_DATASET`, or a 308 to the
+    dataset an identity version 1 id maps to), so it goes to the runner as a Spec root.
+
+    Any other answer refuses: a read that got no answer, a 429 or 5xx retryably, a
+    refused credential (401, 403) or a 404 with no problem code, which a dfo-apis that
+    mounts no `/v2` dataset routes answers, as a fault of this deployment no retry
+    mends, and any other problem under its own code."""
+    answer = await runner_holder.get().get(_V2_DATASET_PATH.format(spec_id=segment(spec_id)))
+    if isinstance(answer, ToolRefusal):
+        return answer
+    status = answer.status_code
+    if status == HTTPStatus.OK:
+        return ToolRefusal.derived_dataset_unavailable(spec_id=spec_id)
+    if status == HTTPStatus.PERMANENT_REDIRECT:
+        return None
+    problem = problem_json(answer) or {}
+    code = problem.get("code")
+    code = code if isinstance(code, str) else None
+    if (status, code) in _NOT_A_V2_DATASET:
+        return None
+    transient = status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR
+    misconfigured = code is None or status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+    detail = problem.get("detail")
+    if misconfigured and not transient:
+        detail = (
+            f"dfo-apis answered {status} to GET {_V2_DATASET_PATH}, so this deployment "
+            "cannot tell a /v2 dataset id from a version 1 one; check DFO_APIS_URL, its "
+            "/v2 dataset routes and this service's credential"
+        )
+        logger.error("%s", detail)
+    elif not isinstance(detail, str):
+        detail = code or f"dfo-apis answered {status}"
+    return ToolRefusal.upstream_error(
+        upstream_code=code,
+        detail=detail,
+        retry_after_s=retry_after_s(answer) if transient else None,
+        service_failure=transient or misconfigured,
+    )
+
+
 async def root_node(
     ref: FrameRef, *, default_enrichment: bool = False
 ) -> tuple[dict[str, Any], Pair] | ToolRefusal:
@@ -211,6 +276,10 @@ async def root_node(
         return refusal
     record = read.record
     if record is None:
+        if read.version is not None:
+            return ToolRefusal.derived_dataset_unavailable(
+                spec_id=ref.spec_id, content_version=ref.content_version
+            )
         logger.info(
             "no mint record for %s/%s; sending the frame pair as its dataset version",
             ref.spec_id,
@@ -235,6 +304,10 @@ async def spec_root(
     read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
     if (refusal := _refused(ref, read, rebuilding=True)) is not None:
         return refusal
+    if read.version is not None:
+        return ToolRefusal.derived_dataset_unavailable(
+            spec_id=ref.spec_id, content_version=ref.content_version
+        )
     if read.record is None:
         # Neither the store nor dfo-apis names the pair (`Verdict.SEND_AS_GIVEN`): it is
         # held nowhere, and a Spec root of another rendering holds other rows.
@@ -277,9 +350,10 @@ async def record_spec_reads(
 ) -> dict[str, tuple[FrameRef, ...]]:
     """The frames the runner read for the Spec roots of the request `tree` to compute
     `result`, each put in the store as its mint record, by the id sent. A frame whose
-    manifest or record cannot be read, or whose record cannot be stored, is left out,
-    so the caller is named no pair a later call cannot read again. The writes run
-    together under one bound (`write_mint_record`), since the answer already exists."""
+    manifest or record cannot be read, or whose record is not stored, is left out, so
+    the caller is named no pair a later call cannot read again. A record of a `/v2`
+    version's frame is never stored (`write_mint_record`). The writes run together,
+    each under `write_mint_record`'s bounds, since the answer already exists."""
     try:
         manifest = await read_derived_manifest(result)
     except DerivedUnread as exc:

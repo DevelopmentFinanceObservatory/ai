@@ -343,9 +343,7 @@ class Manifest(BaseModel):
     `artifacts` holds `ArtifactEntry` rather than upstream's
     `ArtifactEntryModel`. `series_count` is the number of distinct series.
     Per-series figures live in a `series-statistics/1` Parquet entry:
-    whenever `series_count` is not `None`, `artifacts` carries one
-    (`data_mcp.frames.series_statistics.find_statistics_artifact`) for a caller
-    to read.
+    whenever `series_count` is not `None`, `artifacts` carries one.
 
     `series_count` defaults to `None` because it is optional upstream too: a
     manifest minted before that field existed has no backfill path, and

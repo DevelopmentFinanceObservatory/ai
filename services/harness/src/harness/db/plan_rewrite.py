@@ -64,11 +64,16 @@ Modes: `--count` reads every conversation in a read-only transaction and locks
 no row; like every mode it takes this tool's session advisory lock and, per
 conversation, the migrations' advisory lock (`bound_and_lock`), so it waits out
 a migration. The default dry run does every write, checks the deferred constraints,
-and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables.
+and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables. It
+refuses while any conversation is unconverted to `/v2` datasets, because loading
+one converts it and records the conversion in those tables.
 
-The tool has no restore. The before-images are for inspection, and
-`plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply
-wrote. A faulty apply is fixed forward.
+This tool's own rewrite has no restore: its before-images are for inspection,
+`plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply wrote,
+and a faulty apply is fixed forward. The `/v2` conversion's before-images, which
+`harness.db.price_key_rewrite` and a load write, are restored by
+`harness.db.conversion_restore`; `--drop-backup` drops them too, so it runs only
+once no rollback to a release that reads version 1 datasets remains possible.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation with a change or a problem, naming its row id (`conversation`) and
@@ -1434,7 +1439,12 @@ async def read_rows(conn: Any, pk: int) -> list[Row]:
     return rows
 
 
-async def _ensure_tables(conn: Any) -> None:
+async def ensure_tables(conn: Any) -> None:
+    """Create the tables `record` writes where `--drop-backup` dropped them, with
+    the record's `written_xid`, which a table an earlier release created lacks. The
+    schema migrations create them (`0007_rewrite_record_tables.sql`,
+    `0008_conversation_last_write_xid.sql`); the jobs call this under the
+    migrations' advisory lock, the request path never."""
     await conn.execute(
         f"CREATE TABLE IF NOT EXISTS {BACKUP_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, table_name text NOT NULL, "
@@ -1442,6 +1452,13 @@ async def _ensure_tables(conn: Any) -> None:
         f"CREATE TABLE IF NOT EXISTS {CONVERSATIONS_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, targets text NOT NULL, "
         "PRIMARY KEY (rewrite_id, conversation)); "
+        # Altered only where the column is missing, so a held table takes no lock.
+        "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_attribute "
+        f"WHERE attrelid = '{CONVERSATIONS_TABLE}'::regclass AND attname = 'written_xid' "
+        f"AND NOT attisdropped) THEN ALTER TABLE {CONVERSATIONS_TABLE} "
+        "ADD COLUMN written_xid xid8; "
+        f"ALTER TABLE {CONVERSATIONS_TABLE} "
+        "ALTER COLUMN written_xid SET DEFAULT pg_current_xact_id(); END IF; END $$; "
         f"CREATE TABLE IF NOT EXISTS {MAP_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, old_revision text NOT NULL, "
         "new_revision text NOT NULL, PRIMARY KEY (rewrite_id, conversation, old_revision))",
@@ -1458,11 +1475,14 @@ async def record(
     targets: str,
 ) -> None:
     """Record that run `rewrite_id` wrote conversation `pk` under the targets
-    named `targets`, moving `revisions` (none when only shapes moved)."""
-    await _ensure_tables(conn)
+    named `targets`, moving `revisions` (none when only shapes moved). The record's
+    `written_xid` is this transaction's id, named in the INSERT so that a table with
+    no such column, as an image older than 0008 recreates it, fails the write where
+    a default would leave it NULL. `harness.db.conversion_restore` compares it with
+    `conversations.last_write_xid`. The tables are the migrations' (`ensure_tables`)."""
     await conn.execute(
-        f"INSERT INTO {CONVERSATIONS_TABLE} (rewrite_id, conversation, targets) "
-        "VALUES ($1, $2, $3)",
+        f"INSERT INTO {CONVERSATIONS_TABLE} (rewrite_id, conversation, targets, written_xid) "
+        "VALUES ($1, $2, $3, pg_current_xact_id())",
         rewrite_id,
         pk,
         targets,
@@ -1490,6 +1510,7 @@ async def _write(
 ) -> None:
     """Write `found`'s rewrite of conversation `pk` under the targets named
     `targets`: its record (`record`) and its before-images, then its rows."""
+    await ensure_tables(conn)
     await record(conn, pk=pk, revisions=found.revisions, rewrite_id=rewrite_id, targets=targets)
     # A cursor whose own row or any of its child rows changed: the first key part
     # of `turn_cursors` is its id, and of a turn-scoped table the cursor's.
@@ -1735,9 +1756,21 @@ async def run(
                 return 1
             try:
                 if mode is Mode.DROP_BACKUP:
-                    await conn.execute(
-                        f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, {CONVERSATIONS_TABLE}"
-                    )
+                    if unconverted := await conn.fetchval(_UNCONVERTED):
+                        # A load converting one of them records its rows in these
+                        # tables (`harness.db.price_key_rewrite.convert_conversation`).
+                        print(
+                            f"plan_rewrite: --drop-backup refused: {unconverted} conversations "
+                            "are not converted to /v2 datasets; run "
+                            "`python -m harness.db.price_key_rewrite --apply` first",
+                            file=sys.stderr,
+                        )
+                        status = 1
+                    else:
+                        await conn.execute(
+                            f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, "
+                            f"{CONVERSATIONS_TABLE}"
+                        )
                 else:
                     named = list(dict.fromkeys(conversations))
                     records = await conn.fetch(
@@ -1776,6 +1809,15 @@ async def run(
 
 
 DATABASE_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
+
+# The turn state key a conversation converted to `/v2` datasets is stamped with
+# (`harness.turn.conversation.store.serialize.KEY_CONVERTED`).
+CONVERSION_STAMP: Final = "v2_converted"
+# How many conversations are not stamped converted, each of which a load converts.
+_UNCONVERTED: Final = (
+    f"SELECT count(*) FROM conversations WHERE turn_state -> '{CONVERSION_STAMP}' "
+    "IS DISTINCT FROM 'true'::jsonb"
+)
 
 
 def lost(conn: Any, exc: BaseException) -> bool:

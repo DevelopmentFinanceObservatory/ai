@@ -3,16 +3,13 @@ and every read runs inside a span stating what it read."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
 import pytest
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
-from common.materialisation.records.record_lookup import FrameNotNamed
-from common.materialisation.records.record_verdict import verdict_of
+from common.materialisation.stores.holder import StoreUnread
 from dfo_frame_grammar import Frame
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import FrameColumns, every_series_selects
@@ -643,73 +640,74 @@ class _PairStore:
         return SimpleNamespace(num_rows=frame.num_rows, read=read)
 
 
-def _record(*, options: Mapping[str, Any] | None = None, **scope: Any) -> MintRecord:
-    """The mint record of a frame stored under `cv_b...` of dataset `spec_a...`, minted
-    with `scope` and `options` beside the default mint options."""
-    return MintRecord(
-        frame=FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32),
-        dataset=FrameRef(**_REF),
-        options={**DEFAULT_MINT_OPTIONS, **(options or {})},
-        scope=scope,
-    )
-
-
-_KENYA_SCOPE = {"entities": {"destination": ["country/KEN"]}}
-_SUMMED = {"groupby": {"by": ["time_period"], "op": "sum"}}
-_READ = {"spec_id": _REF["spec_id"], "scope": _KENYA_SCOPE, "place_types": True}
 _SERVED = {"spec_id": _REF["spec_id"], "content_version": "cv_" + "c" * 32}
 _KINDS = {_PROVIDER: {"donor/00": "party", "donor/01": "total"}}
 
 
+_VERSION = "cv_" + "d" * 32
+
+
 @pytest.mark.parametrize(
-    ("spec_id", "record", "served", "sent", "kinds"),
+    ("spec_id", "version", "served", "sent", "kinds"),
     [
-        (_REF["spec_id"], _record(**_KENYA_SCOPE), [_SERVED], [_READ], _KINDS),
-        (
-            _REF["spec_id"],
-            _record(options=_SUMMED, **_KENYA_SCOPE),
-            [_SERVED],
-            [{**_READ, "stat_vars": "sum"}],
-            _KINDS,
-        ),
-        ("ops_" + "a" * 32, _record(**_KENYA_SCOPE), [_SERVED], [], None),
-        (_REF["spec_id"], None, [_SERVED], [], None),
-        (_REF["spec_id"], _record(options={"format": "csv"}), [_SERVED], [], None),
-        (_REF["spec_id"], _record(**_KENYA_SCOPE), None, [_READ], None),
+        (_REF["spec_id"], None, [_SERVED], ["cv_" + "b" * 32], _KINDS),
+        (_REF["spec_id"], _VERSION, [_SERVED], [_VERSION], _KINDS),
+        ("ops_" + "a" * 32, None, [_SERVED], [], None),
+        (_REF["spec_id"], None, None, ["cv_" + "b" * 32], None),
     ],
-    ids=["own-record", "summed", "derived", "no-record", "unsendable-options", "refused"],
+    ids=["dataset", "rendering", "derived", "refused"],
 )
-async def test_a_dataset_frames_kinds_are_read_from_its_own_record(
+async def test_a_dataset_frames_kinds_are_read_from_its_dataset(
     monkeypatch: pytest.MonkeyPatch,
     spec_id: str,
-    record: MintRecord | None,
+    version: str | None,
     served: list[dict[str, Any]] | None,
-    sent: list[dict[str, Any]],
+    sent: list[str],
     kinds: dict[str, dict[str, str]] | None,
 ) -> None:
-    """A frame's kinds are read by minting its own retrieval again, with its dataset,
-    its scope, the arguments that shape its frame and `place_types`, and reading the
-    served frame's cells. A derived frame reads no record and sends nothing; a frame
-    with no record, one minted with options no call sends, and a refused read give no
-    kinds."""
+    """A dataset frame's kinds are read from the version it holds, with the places'
+    types, and the served frame's cells: by the frame's own pair, or for a rendering
+    (`common.materialisation.frame_name.frame_ref_for`) by the pair of the version the
+    store's trace names it read from. A derived frame sends nothing; a refused read
+    gives no kinds."""
     frames = {_SERVED["content_version"]: _kinds_frame(_KINDS[_PROVIDER])}
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _PairStore(frames))
-    looked_up: list[tuple[str, str]] = []
 
-    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
-        looked_up.append((spec_id, content_version))
-        return verdict_of(record if record is not None else FrameNotNamed())
+    async def stored_dataset(spec_id: str, content_version: str, *, logger: Any) -> FrameRef | None:
+        return None if version is None else FrameRef(spec_id=spec_id, content_version=version)
 
-    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
+    monkeypatch.setattr(frame_rows, "stored_dataset", stored_dataset)
     asked: list[dict[str, Any]] = []
 
-    async def read(arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
-        asked.append(arguments)
+    async def read(ask: frame_rows.KindAsk) -> list[dict[str, Any]] | None:
+        asked.append(ask)
         return served
 
     ref = {"spec_id": spec_id, "content_version": "cv_" + "b" * 32}
     got = await frame_rows.member_kinds(ref, read)
 
     assert got == kinds
-    assert asked == sent
-    assert looked_up == ([] if spec_id.startswith("ops_") else [(spec_id, ref["content_version"])])
+    assert asked == [
+        frame_rows.KindAsk(
+            frame_rows.VERSION_TYPES_TOOL,
+            {"frame_ref": {"spec_id": spec_id, "content_version": one}},
+        )
+        for one in sent
+    ]
+
+
+async def test_a_kinds_read_whose_version_the_store_cannot_tell_for_now_is_unread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed read of the store's trace (`StoreUnread`) is a kinds read to repeat."""
+
+    async def stored_dataset(spec_id: str, content_version: str, *, logger: Any) -> StoreUnread:
+        return StoreUnread()
+
+    monkeypatch.setattr(frame_rows, "stored_dataset", stored_dataset)
+
+    async def read(ask: frame_rows.KindAsk) -> list[dict[str, Any]] | None:
+        raise AssertionError(ask)
+
+    with pytest.raises(frame_rows.KindsUnread):
+        await frame_rows.member_kinds(_REF, read)

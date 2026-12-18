@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "OECD headline ODA from DAC countries for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1.",
+      "spec_id": "spec_ef138fc8431f328ceaa53da615abeac3",
+      "status": "definite"
+    },
+    "text": "spec_ef138fc8431f328ceaa53da615abeac3: OECD headline ODA from DAC countries for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_479e3baf9aec61cbd1a877cc4243f1db\"}"
+}

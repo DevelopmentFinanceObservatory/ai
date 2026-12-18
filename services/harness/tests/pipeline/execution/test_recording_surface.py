@@ -17,19 +17,15 @@ terminal is the retrieval itself.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-import httpx2
 import pytest
 from common.materialisation.frame_name import frame_ref_for
-from data_mcp.frames import stat_var_list
-from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
-from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.upstream.client import UpstreamClient
 from harness.cards.frames.provenance import ProvenanceInput, ProvenanceStore, merged_manifest
 from harness.graph import answer as answer_module
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
@@ -59,6 +55,7 @@ from testkit.harness.scripted import SCRIPTED_SPEC
 from testkit.harness.scripted import ScriptedSurface as ScriptedToolSurface
 
 from ...support.pipeline.unreachable_surface import unreachable_surface
+from ...support.pipeline.version_results import BUILT_AT, version_facts, version_result
 from ...support.plan.requirement_builders import filter_of
 from ...support.resolved_revision import resolved_revision
 from .conftest import (
@@ -67,7 +64,6 @@ from .conftest import (
     SPEC_GDP,
     SPEC_KENYA,
     ScriptedSurface,
-    _statistics_artifact,
     ok,
     refusal,
 )
@@ -103,14 +99,11 @@ async def test_a_component_from_a_planned_run_carries_its_retrievals_real_proven
 ) -> None:
     store = ProvenanceStore()
     rich_manifest = manifest(
-        citation={
-            "text": "World Bank, International Debt Statistics",
-            "sources": [{"ref": "worldbank", "label": "World Bank", "license": "CC BY 4.0"}],
-        },
+        citation=[{"source": "World Bank, International Debt Statistics", "licence": "CC BY 4.0"}],
         warnings=[
             {"code": "coverage_gap", "severity": "warn", "message": "2023's figure is provisional"}
         ],
-        artifacts=_artifacts("2019-05-01T00:00:00+00:00"),
+        built_at="2019-05-01T00:00:00Z",
     )
     scripted = ScriptedSurface(
         schemas=real_schemas,
@@ -143,7 +136,13 @@ async def test_a_component_from_a_planned_run_carries_its_retrievals_real_proven
     assert component is not None
     result = component["provenance"]
     assert result["citation"] == "World Bank, International Debt Statistics"
-    assert result["sources"] == [{"id": "worldbank", "name": "World Bank", "licence": "CC BY 4.0"}]
+    assert result["sources"] == [
+        {
+            "id": "World Bank, International Debt Statistics",
+            "name": "World Bank, International Debt Statistics",
+            "licence": "CC BY 4.0",
+        }
+    ]
     assert result["warnings"] == [
         {"code": "coverage_gap", "severity": "warn", "message": "2023's figure is provisional"}
     ]
@@ -161,13 +160,7 @@ async def test_a_retrieval_held_under_its_own_content_version_still_carries_its_
     manifest is recorded under that reference, the one the run links the terminal
     frame to, so the card keeps its source."""
     typed = {"spec_id": SPEC_KENYA, "content_version": "cv_" + "9" * 32}
-    stated = manifest(
-        citation={
-            "text": "World Bank, International Debt Statistics",
-            "sources": [{"ref": "worldbank", "label": "World Bank"}],
-        },
-        frame_ref=typed,
-    )
+    stated = manifest(frame_ref=typed)
     scripted = ScriptedSurface(
         schemas=real_schemas,
         responses={"get_data": [ok(stated)], "aggregate": [ok(RESULT_FRAME)]},
@@ -186,46 +179,6 @@ async def test_a_retrieval_held_under_its_own_content_version_still_carries_its_
     assert surface.retrieval_manifest(frame_ref=typed) == stated
     assert component is not None
     assert component["provenance"]["citation"] == "World Bank, International Debt Statistics"
-
-
-async def test_a_retrieval_whose_result_left_out_its_stat_var_list_is_recorded_with_it(
-    approved_plan: PlanFactory,
-    manifest: ManifestFactory,
-    real_schemas: list[ToolSchema],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The recorder reads the list back once, and the run's evidence check reads
-    the result it returns rather than reading the list again."""
-    whole = manifest()
-    left_out = {
-        **whole,
-        "trace": {
-            key: value for key, value in whole["trace"].items() if key != "resolved_stat_vars"
-        },
-        STAT_VARS_OMITTED_KEY: len(whole["trace"]["resolved_stat_vars"]),
-    }
-    reads: list[str] = []
-
-    def snapshot(request: httpx2.Request) -> httpx2.Response:
-        reads.append(request.url.path)
-        return httpx2.Response(200, json={"trace": whole["trace"]})
-
-    upstream = UpstreamClient(
-        settings=DataMcpSettings(upstream_max_attempts=1),
-        transport=httpx2.MockTransport(snapshot),
-    )
-    monkeypatch.setattr(stat_var_list, "get_client", lambda: upstream)
-    scripted = ScriptedSurface(
-        schemas=real_schemas,
-        responses={"get_data": [ok(left_out)], "aggregate": [ok(RESULT_FRAME)]},
-    )
-    surface = RecordingSurface(scripted, provenance=ProvenanceStore())
-
-    _finished, outcome = await execute_approved_plan(approved_plan(), surface=surface)
-
-    assert isinstance(outcome, Accepted), outcome
-    assert surface.retrieval_manifest(frame_ref=whole["frame_ref"]) == whole
-    assert reads == [f"/api/datasets/{SPEC_KENYA}/{CONTENT_VERSION}"]
 
 
 def test_create_app_shares_one_provenance_store_between_executor_and_surface_recorder(
@@ -271,39 +224,13 @@ async def test_two_independent_retrievals_each_attribute_to_their_own_frame(
     """
     debt_manifest = manifest_for(
         source(),
-        citation={
-            "text": "World Bank, International Debt Statistics",
-            "sources": [{"ref": "worldbank", "label": "World Bank"}],
-        },
-        artifacts=[
-            {
-                "artifact_digest": "sha256:" + "1" * 64,
-                "rendering": {"bundle": False, "format": "parquet", "layout": "frame"},
-                "bytes": 1024,
-                "media_type": "application/vnd.apache.parquet",
-                "created_at": "2019-05-01T00:00:00+00:00",
-                "tier": "working",
-            },
-            _statistics_artifact(),
-        ],
+        citation=[{"source": "World Bank, International Debt Statistics"}],
+        built_at="2019-05-01T00:00:00Z",
     )
     population_manifest = manifest_for(
         population_source(),
-        citation={
-            "text": "UN Population Division, World Population Prospects",
-            "sources": [{"ref": "un-pop", "label": "UN Population Division"}],
-        },
-        artifacts=[
-            {
-                "artifact_digest": "sha256:" + "2" * 64,
-                "rendering": {"bundle": False, "format": "parquet", "layout": "frame"},
-                "bytes": 2048,
-                "media_type": "application/vnd.apache.parquet",
-                "created_at": "2021-11-20T00:00:00+00:00",
-                "tier": "working",
-            },
-            _statistics_artifact(),
-        ],
+        citation=[{"source": "UN Population Division, World Population Prospects"}],
+        built_at="2021-11-20T00:00:00Z",
     )
     debt_totals = {
         **RESULT_FRAME,
@@ -375,13 +302,7 @@ async def test_a_stopped_runs_derived_frame_is_withheld_unlinked(
     finished. The debt branch's derived frame was never published with its
     replay recipe, so it is no answer (`answer_frames`): it is not linked,
     and no card is drawn on it."""
-    debt_manifest = manifest_for(
-        source(),
-        citation={
-            "text": "World Bank, International Debt Statistics",
-            "sources": [{"ref": "worldbank", "label": "World Bank"}],
-        },
-    )
+    debt_manifest = manifest_for(source())
     population_manifest = manifest_for(population_source())
     debt_totals = {**RESULT_FRAME, "spec_id": "ops_" + "6" * 32}
     store = ProvenanceStore()
@@ -435,15 +356,11 @@ async def test_a_single_source_chain_states_exactly_its_one_retrievals_provenanc
     carries its retrieval's sources and warnings verbatim, with no `spec_id`
     tag on any warning. That is the provenance the manifest alone gives."""
     stated = manifest(
-        citation={
-            "text": "World Bank, International Debt Statistics",
-            "sources": [{"ref": "worldbank", "label": "World Bank"}],
-        },
-        coverage={"rows": 10, "dimensions": [], "window": {"start_year": 2015, "end_year": 2024}},
+        coverage={"rows": 10, "from": 2015, "to": 2024},
         warnings=[
             {"code": "coverage_gap", "severity": "warn", "message": "2023's figure is provisional"}
         ],
-        artifacts=_artifacts("2019-05-01T00:00:00+00:00"),
+        built_at="2019-05-01T00:00:00Z",
     )
     scripted = ScriptedSurface(
         schemas=real_schemas,
@@ -466,7 +383,11 @@ async def test_a_single_source_chain_states_exactly_its_one_retrievals_provenanc
     assert provenance == {
         "inputs": [frame_ref],
         "sources": [
-            {"id": "worldbank", "name": "World Bank", "licence": "not stated by the platform"}
+            {
+                "id": "World Bank, International Debt Statistics",
+                "name": "World Bank, International Debt Statistics",
+                "licence": "not stated by the platform",
+            }
         ],
         "freshness": {
             "data_through": "2024",
@@ -488,13 +409,11 @@ _SUMMED_RENDERING = "cv_" + "5" * 32
 
 
 @pytest.mark.parametrize(
-    ("summed_by", "frame_ref"),
+    "frame_ref",
     [
-        pytest.param("retrieval", None, id="summed-by-the-retrieval"),
-        pytest.param("aggregate", None, id="summed-by-the-aggregate"),
+        pytest.param(None, id="summed-by-the-aggregate"),
         # A frame minted with extra columns is held under a pair of its own.
         pytest.param(
-            "aggregate",
             {"spec_id": SPEC_KENYA, "content_version": "cv_" + "9" * 32},
             id="summed-by-the-aggregate-over-a-frame-with-extra-columns",
         ),
@@ -506,14 +425,12 @@ async def test_a_card_counts_the_stat_vars_of_the_frame_it_draws_from(
     manifest_for: ManifestFactory,
     real_schemas: list[ToolSchema],
     requirement: Callable[..., DatasetRequirement],
-    summed_by: str,
     frame_ref: dict[str, str] | None,
 ) -> None:
-    """A family of StatVars summed into one series, either by the retrieval or
-    by the aggregate over it, so the aggregate's frame declares one StatVar,
-    the family ref. A card over the aggregate counts the StatVars the sum
-    added, which the summed retrieval's manifest states, or the aggregate's
-    answer does as dfo-apis writes it, naming the version it rendered for the
+    """A family of StatVars summed into one series by the aggregate over its
+    retrieval, so the aggregate's frame declares one StatVar, the family ref. A card
+    over the aggregate counts the StatVars the sum added, which the aggregate's
+    answer states as dfo-apis writes it, naming the version it rendered for the
     sum (`stat_vars_summed`). A card over the retrieval counts the same."""
     members = ["Debt_0", "Debt_1", "Debt_2"]
     family = source(
@@ -522,22 +439,12 @@ async def test_a_card_counts_the_stat_vars_of_the_frame_it_draws_from(
         shape_member_digest=member_digest(members),
         open_axes=(OpenAxis(property="crsPurpose", summable=True),),
     )
-    aggregate = RESULT_FRAME
-    dataset = requirement()
-    if summed_by == "retrieval":
-        retrieved = manifest_for(family) | {"stat_var_count": 1, "summed_stat_var_count": 3}
-    else:
-        # Read separately, the family reaches the aggregate unsummed, and the runner
-        # sums it on read (`harness.plan.shapes.rules.FrameShape.summed_on_read`).
-        dataset = requirement(stat_vars=StatVarReading.SEPARATE)
-        trace = manifest_for(family)["trace"] | {
-            "resolved_stat_vars": [
-                {"ref": f"dcid:{ref}", "roles": [], "observation_count": 10} for ref in members
-            ]
-        }
-        retrieved = manifest_for(family) | {"stat_var_count": 3, "trace": trace}
-        read = {"spec_id": SPEC_KENYA, "content_version": _SUMMED_RENDERING, "count": 3}
-        aggregate = RESULT_FRAME | {"stat_vars_summed": [read]}
+    # Read separately, the family reaches the aggregate unsummed, and the runner
+    # sums it on read (`harness.plan.shapes.rules.FrameShape.summed_on_read`).
+    dataset = requirement(stat_vars=StatVarReading.SEPARATE)
+    retrieved = manifest_for(family, stat_var_count=3)
+    read = {"spec_id": SPEC_KENYA, "content_version": _SUMMED_RENDERING, "count": 3}
+    aggregate = RESULT_FRAME | {"stat_vars_summed": [read]}
     if frame_ref is not None:
         retrieved |= {"frame_ref": frame_ref}
     scripted = ScriptedSurface(
@@ -562,46 +469,6 @@ async def test_a_card_counts_the_stat_vars_of_the_frame_it_draws_from(
     assert over_retrieval["fact_summary"]["attribution"]["indicator_count"] == 3
 
 
-async def test_a_single_retrieval_with_no_creation_time_reads_as_refreshed_today(
-    approved_plan: PlanFactory,
-    manifest: ManifestFactory,
-    real_schemas: list[ToolSchema],
-) -> None:
-    """A frame resting on one retrieval whose manifest states no `created_at`
-    reads `last_refreshed` as today's date. A frame resting on several
-    retrievals reads it as unknown when any of them states none."""
-    stated = manifest(
-        citation={
-            "text": "World Bank, International Debt Statistics",
-            "sources": [{"ref": "worldbank", "label": "World Bank"}],
-        },
-        coverage={"rows": 10, "dimensions": [], "window": {"start_year": 2015, "end_year": 2024}},
-        artifacts=_artifacts(None),
-    )
-    scripted = ScriptedSurface(
-        schemas=real_schemas,
-        responses={"get_data": [ok(stated)], "aggregate": [ok(RESULT_FRAME)]},
-    )
-    store = ProvenanceStore()
-    surface = RecordingSurface(scripted, provenance=store)
-    plan = approved_plan()
-    _finished, outcome = await execute_approved_plan(plan, surface=surface)
-    assert isinstance(outcome, Accepted), outcome
-    assert plan.workflow is not None
-    link_evidence_to_terminal_frames(surface, outcome, workflow=plan.workflow)
-    frame_ref = outcome.results["totals"].model_dump()
-
-    component = await _assemble(store, frame_ref)
-
-    assert component is not None
-    assert component["provenance"]["freshness"] == {
-        "data_through": "2024",
-        "last_refreshed": _today_utc(),
-        "partial_period": False,
-        "held": [],
-    }
-
-
 # ---------------------------------------------------------------------------
 # A terminal frame that rests on more than one retrieval
 # ---------------------------------------------------------------------------
@@ -619,53 +486,25 @@ _TERMINAL_FRAMES = {
 }
 
 
-def _artifacts(created_at: str | None) -> list[dict[str, Any]]:
-    # Always carries its own statistics artifact -- `manifest`/`manifest_for`'s own default
-    # `series_count` (1) still applies to a caller passing `artifacts=_artifacts(...)`, and
-    # `find_statistics_artifact` needs an entry to find, whatever this frame artifact's own
-    # creation time says.
-    frame_artifact = (
-        []
-        if created_at is None
-        else [
-            {
-                "artifact_digest": "sha256:" + "0" * 64,
-                "rendering": {"bundle": False, "format": "parquet", "layout": "frame"},
-                "bytes": 1024,
-                "media_type": "application/vnd.apache.parquet",
-                "created_at": created_at,
-                "tier": "working",
-            }
-        ]
-    )
-    return [*frame_artifact, _statistics_artifact()]
-
-
 def _stated(
     manifest_for: Callable[..., dict[str, Any]],
     retrieved: Any,
     *,
     text: str,
-    ref: str,
-    label: str,
-    created_at: str | None,
     end_year: int | None,
+    built_at: str = BUILT_AT,
     licence: str | None = None,
     content_version: str = CONTENT_VERSION,
     warnings: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """A `get_data` manifest for `retrieved` that states its own source, freshness and coverage.
-
-    The source carries a `license` only when `licence` is given."""
-    window = {"start_year": 2015, "end_year": end_year} if end_year is not None else None
+    """A `get_data` result for `retrieved` whose version cites `text`, was built at
+    `built_at` and covers 2015 to `end_year`. The citation carries a `licence` only
+    when `licence` is given."""
     return manifest_for(
         retrieved,
-        citation={
-            "text": text,
-            "sources": [{"ref": ref, "label": label, **({"license": licence} if licence else {})}],
-        },
-        coverage={"rows": 10, "dimensions": [], **({"window": window} if window else {})},
-        artifacts=_artifacts(created_at),
+        citation=[{"source": text, **({"licence": licence} if licence else {})}],
+        coverage={"rows": 10, "from": 2015, "to": end_year},
+        built_at=built_at,
         warnings=warnings or [],
         content_version=content_version,
     )
@@ -745,9 +584,7 @@ async def test_a_join_of_two_different_source_retrievals_states_both(
         manifest_for,
         source(),
         text="World Bank, International Debt Statistics",
-        ref="worldbank",
-        label="World Bank",
-        created_at="2019-05-01T00:00:00+00:00",
+        built_at="2019-05-01T00:00:00Z",
         end_year=2024,
         licence="OECD Terms and Conditions",
         warnings=[{"code": "coverage_gap", "severity": "warn", "message": "2023 is provisional"}],
@@ -756,9 +593,7 @@ async def test_a_join_of_two_different_source_retrievals_states_both(
         manifest_for,
         gdp_source(),
         text="IMF, World Economic Outlook",
-        ref="imf",
-        label="IMF",
-        created_at="2021-11-20T00:00:00+00:00",
+        built_at="2021-11-20T00:00:00Z",
         end_year=2022,
         content_version=_GDP_CONTENT_VERSION,
         warnings=[{"code": "estimate", "severity": "info", "message": "2022 is an estimate"}],
@@ -778,8 +613,16 @@ async def test_a_join_of_two_different_source_retrievals_states_both(
     provenance = component["provenance"]
     assert provenance["inputs"] == [run.terminal_frame, _DEBT_FRAME, _GDP_FRAME]
     assert provenance["sources"] == [
-        {"id": "worldbank", "name": "World Bank", "licence": "OECD Terms and Conditions"},
-        {"id": "imf", "name": "IMF", "licence": "not stated by the platform"},
+        {
+            "id": "World Bank, International Debt Statistics",
+            "name": "World Bank, International Debt Statistics",
+            "licence": "OECD Terms and Conditions",
+        },
+        {
+            "id": "IMF, World Economic Outlook",
+            "name": "IMF, World Economic Outlook",
+            "licence": "not stated by the platform",
+        },
     ]
     assert provenance["citation"] == (
         "World Bank, International Debt Statistics; IMF, World Economic Outlook"
@@ -815,18 +658,12 @@ async def test_a_join_of_two_retrievals_from_one_source_cites_it_once(
     gdp_source: Callable[..., Any],
     real_schemas: list[ToolSchema],
 ) -> None:
-    shared = {
-        "text": "World Bank, World Development Indicators",
-        "ref": "worldbank",
-        "label": "World Bank",
-    }
-    debt = _stated(
-        manifest_for, source(), created_at="2021-01-01T00:00:00+00:00", end_year=2024, **shared
-    )
+    shared = {"text": "World Bank, World Development Indicators"}
+    debt = _stated(manifest_for, source(), built_at="2021-01-01T00:00:00Z", end_year=2024, **shared)
     gdp = _stated(
         manifest_for,
         gdp_source(),
-        created_at="2021-01-01T00:00:00+00:00",
+        built_at="2021-01-01T00:00:00Z",
         end_year=2024,
         content_version=_GDP_CONTENT_VERSION,
         **shared,
@@ -839,39 +676,37 @@ async def test_a_join_of_two_retrievals_from_one_source_cites_it_once(
     assert component is not None
     provenance = component["provenance"]
     assert provenance["sources"] == [
-        {"id": "worldbank", "name": "World Bank", "licence": "not stated by the platform"}
+        {
+            "id": "World Bank, World Development Indicators",
+            "name": "World Bank, World Development Indicators",
+            "licence": "not stated by the platform",
+        }
     ]
     assert provenance["citation"] == "World Bank, World Development Indicators"
     assert provenance["inputs"] == [run.terminal_frame, _DEBT_FRAME, _GDP_FRAME]
     assert component["fact_summary"]["attribution"]["source_count"] == 1
 
 
-async def test_a_join_input_that_states_no_creation_date_or_end_year_leaves_them_unknown(
+async def test_a_join_input_that_states_no_end_year_leaves_the_data_through_year_unknown(
     join_plan: PlanFactory,
     manifest_for: Callable[..., dict[str, Any]],
     source: Callable[..., Any],
     gdp_source: Callable[..., Any],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """One input's undated manifest leaves the join's `last_refreshed`
-    unknown, and one input's unstated coverage leaves its `data_through`
-    unknown, whatever the other input states."""
+    """One input's version stating no last year leaves the join's `data_through`
+    unknown, whatever the other input states; `last_refreshed` is the older build."""
     debt = _stated(
         manifest_for,
         source(),
         text="World Bank, International Debt Statistics",
-        ref="worldbank",
-        label="World Bank",
-        created_at="2019-05-01T00:00:00+00:00",
+        built_at="2019-05-01T00:00:00Z",
         end_year=2024,
     )
     gdp = _stated(
         manifest_for,
         gdp_source(),
         text="IMF, World Economic Outlook",
-        ref="imf",
-        label="IMF",
-        created_at=None,
         end_year=None,
         content_version=_GDP_CONTENT_VERSION,
     )
@@ -883,7 +718,7 @@ async def test_a_join_input_that_states_no_creation_date_or_end_year_leaves_them
     assert component is not None
     assert component["provenance"]["freshness"] == {
         "data_through": "",
-        "last_refreshed": "",
+        "last_refreshed": "2019-05-01",
         "partial_period": False,
         "held": [],
     }
@@ -904,18 +739,14 @@ async def test_a_frame_missing_one_retrievals_manifest_is_not_linked_and_its_car
         manifest_for,
         source(),
         text="World Bank, International Debt Statistics",
-        ref="worldbank",
-        label="World Bank",
-        created_at="2019-05-01T00:00:00+00:00",
+        built_at="2019-05-01T00:00:00Z",
         end_year=2024,
     )
     gdp = _stated(
         manifest_for,
         gdp_source(),
         text="IMF, World Economic Outlook",
-        ref="imf",
-        label="IMF",
-        created_at="2021-11-20T00:00:00+00:00",
+        built_at="2021-11-20T00:00:00Z",
         end_year=2022,
         content_version=_GDP_CONTENT_VERSION,
     )
@@ -951,18 +782,14 @@ async def test_a_frame_whose_retrieval_has_no_evidence_record_is_not_linked(
         manifest_for,
         source(),
         text="World Bank, International Debt Statistics",
-        ref="worldbank",
-        label="World Bank",
-        created_at="2019-05-01T00:00:00+00:00",
+        built_at="2019-05-01T00:00:00Z",
         end_year=2024,
     )
     gdp = _stated(
         manifest_for,
         gdp_source(),
         text="IMF, World Economic Outlook",
-        ref="imf",
-        label="IMF",
-        created_at="2021-11-20T00:00:00+00:00",
+        built_at="2021-11-20T00:00:00Z",
         end_year=2022,
         content_version=_GDP_CONTENT_VERSION,
     )
@@ -1012,18 +839,14 @@ async def test_the_linked_retrievals_follow_workflow_order_whatever_the_set_iter
         manifest_for,
         source(),
         text="World Bank, International Debt Statistics",
-        ref="worldbank",
-        label="World Bank",
-        created_at="2019-05-01T00:00:00+00:00",
+        built_at="2019-05-01T00:00:00Z",
         end_year=2024,
     )
     gdp = _stated(
         manifest_for,
         gdp_source(),
         text="IMF, World Economic Outlook",
-        ref="imf",
-        label="IMF",
-        created_at="2021-11-20T00:00:00+00:00",
+        built_at="2021-11-20T00:00:00Z",
         end_year=2022,
         content_version=_GDP_CONTENT_VERSION,
     )
@@ -1052,7 +875,6 @@ async def test_the_linked_retrievals_follow_workflow_order_whatever_the_set_iter
             "evidence_frame_refs": [_DEBT_FRAME, _GDP_FRAME],
             "stat_var_count": _TERMINAL_FRAMES["join"]["stat_var_count"],
             "carried_frame_refs": [_DEBT_FRAME, _GDP_FRAME],
-            "summed_frame_refs": [],
             "summed_reads": [],
             "warnings": [],
         }
@@ -1073,18 +895,14 @@ async def test_a_join_whose_two_retrievals_overlap_still_states_both_in_workflow
         manifest_for,
         source(),
         text="World Bank, International Debt Statistics",
-        ref="worldbank",
-        label="World Bank",
-        created_at="2019-05-01T00:00:00+00:00",
+        built_at="2019-05-01T00:00:00Z",
         end_year=2024,
     )
     gdp = _stated(
         manifest_for,
         gdp_source(),
         text="IMF, World Economic Outlook",
-        ref="imf",
-        label="IMF",
-        created_at="2021-11-20T00:00:00+00:00",
+        built_at="2021-11-20T00:00:00Z",
         end_year=2022,
         content_version=_GDP_CONTENT_VERSION,
     )
@@ -1121,18 +939,14 @@ async def test_a_compare_or_share_of_over_two_retrievals_states_both(
         manifest_for,
         source(),
         text="World Bank, International Debt Statistics",
-        ref="worldbank",
-        label="World Bank",
-        created_at="2019-05-01T00:00:00+00:00",
+        built_at="2019-05-01T00:00:00Z",
         end_year=2024,
     )
     gdp = _stated(
         manifest_for,
         gdp_source(),
         text="IMF, World Economic Outlook",
-        ref="imf",
-        label="IMF",
-        created_at="2021-11-20T00:00:00+00:00",
+        built_at="2021-11-20T00:00:00Z",
         end_year=2022,
         content_version=_GDP_CONTENT_VERSION,
     )
@@ -1148,7 +962,10 @@ async def test_a_compare_or_share_of_over_two_retrievals_states_both(
 
     assert component is not None
     provenance = component["provenance"]
-    assert [row["id"] for row in provenance["sources"]] == ["worldbank", "imf"]
+    assert [row["id"] for row in provenance["sources"]] == [
+        "World Bank, International Debt Statistics",
+        "IMF, World Economic Outlook",
+    ]
     assert provenance["inputs"] == [run.terminal_frame, _DEBT_FRAME, _GDP_FRAME]
     assert provenance["freshness"] == {
         "data_through": "2022",
@@ -1338,16 +1155,20 @@ async def test_a_call_to_a_server_that_is_down_is_recorded_as_one_to_retry() -> 
     assert (refusal["code"], refusal["retry_mode"]) == ("transport_failed", "retry_after_delay")
 
 
-async def test_a_plan_steps_summary_is_its_manifests_line_never_the_models_digest(
+async def test_a_plan_steps_summary_is_its_versions_line_never_the_models_digest(
     real_schemas: list[ToolSchema],
 ) -> None:
-    """A fetch step reads as a direct fetch does, off its manifest; an
+    """A fetch step reads as a direct fetch does, off its version; an
     analysis step has none. Neither carries the digest, which names dcids
     and dimension keys for the model."""
-    manifest = {
-        "coverage": {"rows": 25, "window": {"start_year": 2000, "end_year": 2024}},
-        "citation": {"text": "World Bank International Debt Statistics (IDS)"},
-    }
+    facts = version_facts(
+        dataset="spec_" + "1" * 32,
+        version="cv_" + "1" * 32,
+        rows=25,
+        coverage={"rows": 25, "from": 2000, "to": 2024},
+        citation=[{"source": "World Bank International Debt Statistics (IDS)"}],
+    )
+    manifest = version_result(facts)
     fetched = ok(manifest, text="Retrieved the requested data for destination country/GHA.")
     grown = ok({}, text="growth: 2000..2024, entity_by financingRecipient")
     surface = RecordingSurface(
@@ -1382,6 +1203,25 @@ async def test_a_calls_progress_reaches_the_callback_through_the_recording_surfa
     assert reports == [report]
 
 
+def _held_member(
+    spec_id: str,
+    content_version: str,
+    stated: dict[str, Any],
+    *,
+    coverage: dict[str, Any] | None = None,
+) -> ProvenanceInput:
+    """A retrieval held under `spec_id` and `content_version`, read as a version of a
+    dataset of its own whose `coverage` states its years and the runs it holds back,
+    and whose result also states `stated`, such as the citation the wire provenance
+    below reads."""
+    facts = version_facts(
+        dataset="spec_" + hashlib.md5(spec_id.encode()).hexdigest(),
+        version="cv_" + hashlib.md5(content_version.encode()).hexdigest(),
+        **({"coverage": {"rows": 10, **coverage}} if coverage is not None else {}),
+    )
+    return ProvenanceInput(spec_id, content_version, {**version_result(facts), **stated})
+
+
 @pytest.mark.parametrize(
     ("stated", "wire"),
     [
@@ -1397,7 +1237,7 @@ def test_a_sources_licence_is_what_the_citation_states_when_it_states_one(
 ) -> None:
     manifest = {"citation": {"text": "T", "sources": [{"ref": "a", "label": "A", **stated}]}}
     frame_ref = {"spec_id": "spec_a", "content_version": "v1"}
-    lineage = (ProvenanceInput("spec_a", "v1", manifest),)
+    lineage = (_held_member("spec_a", "v1", manifest),)
 
     provenance = wire_provenance(
         frame_ref=frame_ref, lineage=lineage, manifest=manifest, platform_facts={}
@@ -1428,7 +1268,7 @@ def test_the_wire_freshness_states_the_partial_period_the_card_states(
 ) -> None:
     assert envelope_partial_period(envelope) is partial
     manifest = {"citation": {"text": "T", "sources": [{"ref": "a", "label": "A"}]}}
-    lineage = (ProvenanceInput("spec_a", "v1", manifest),)
+    lineage = (_held_member("spec_a", "v1", manifest),)
 
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
@@ -1441,253 +1281,143 @@ def test_the_wire_freshness_states_the_partial_period_the_card_states(
     assert provenance["freshness"]["partial_period"] is partial
 
 
-_HELD_MANIFEST_BASE: dict[str, Any] = {
+_CRS_CITATION: dict[str, Any] = {
     "citation": {"text": "T", "sources": [{"ref": "dfo/crs", "label": "CRS"}]},
 }
 
 
-def _served_run(kind: str, start: int, end: int, **extra: Any) -> dict[str, Any]:
-    """A CRS `held_back` run the read served."""
+def _run(start: int, end: int, *, partial: bool, served: bool, source: str) -> dict[str, Any]:
+    """A run of years `start` to `end` a version's `coverage.held_back_runs` states:
+    partly reported where `partial`, projected otherwise, served or left out."""
     return {
-        "kind": kind,
-        "served": True,
-        "source": "dfo/crs",
-        "source_name": "CRS",
         "start_year": start,
         "end_year": end,
-        **extra,
+        "partial": partial,
+        "served": served,
+        "source": source,
     }
 
 
-def _freshness_of(manifest: dict[str, Any], *, partial_period: bool = False) -> Freshness:
-    lineage = (ProvenanceInput("spec_a", "v1", manifest),)
+def _crs_run(kind: str, start: int, end: int) -> dict[str, Any]:
+    """A CRS run of `kind` the read served."""
+    return _run(start, end, partial=kind == "partial", served=True, source="dfo/crs")
+
+
+def _freshness_of(
+    coverage: dict[str, Any], *, partial_period: bool = False, drawn: dict[str, str] | None = None
+) -> Freshness:
+    """The wire freshness of a card over one retrieval whose version states `coverage`."""
+    lineage = (_held_member("spec_a", "v1", _CRS_CITATION, coverage=coverage),)
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
-        manifest=manifest,
+        manifest=merged_manifest(lineage),
         platform_facts={},
         partial_period=partial_period,
+        drawn=drawn,
     )
     return Freshness.model_validate(provenance["freshness"])
 
 
-def test_a_served_partial_entry_states_its_share_basis_and_against() -> None:
-    share = {"basis": "value", "share": 0.001, "against": 2024}
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {
-            "window": {"start_year": 2000, "end_year": 2025},
-            "held_back": [_served_run("partial", 2025, 2025, reported_share=share)],
-        },
-        "incomplete_after": [
-            {
-                "provenance": "dfo/crs",
-                "source": "dfo/crs",
-                "status": "partial",
-                "partial_period": "2025",
-                "reported_share": {"basis": "value", "share": 0.001, "against": 2024},
-            }
-        ],
-    }
+def test_a_served_partial_run_states_a_served_entry() -> None:
+    freshness = _freshness_of(
+        {"from": 2000, "to": 2025, "held_back_runs": [_crs_run("partial", 2025, 2025)]}
+    )
 
-    freshness = _freshness_of(manifest)
-
-    assert freshness.held == [
-        HeldPeriod(
-            status="partial",
-            start="2025",
-            end="2025",
-            served=True,
-            source_name="CRS",
-            share=0.001,
-            basis="value",
-            against="2024",
-        )
-    ]
+    assert freshness.held == [HeldPeriod(status="partial", start="2025", end="2025", served=True)]
     assert freshness.partial_period is True
     assert freshness.data_through == "2025"
 
 
 def test_a_held_back_projected_run_states_a_served_false_entry() -> None:
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {
-            "window": {"start_year": 2000, "end_year": 2025},
-            "held_back": [
-                {
-                    "kind": "projected",
-                    "source": "wb/ids",
-                    "source_name": "World Bank",
-                    "start_year": 2026,
-                    "end_year": 2030,
-                }
-            ],
-        },
-    }
-
-    freshness = _freshness_of(manifest)
+    freshness = _freshness_of(
+        {
+            "from": 2000,
+            "to": 2025,
+            "held_back_runs": [_run(2026, 2030, partial=False, served=False, source="wb/ids")],
+        }
+    )
 
     assert freshness.held == [
-        HeldPeriod(
-            status="projected", start="2026", end="2030", served=False, source_name="World Bank"
-        )
+        HeldPeriod(status="projected", start="2026", end="2030", served=False)
     ]
     assert freshness.partial_period is False
     assert freshness.data_through == "2025"
 
 
 def test_a_frame_with_projected_rows_reads_data_through_as_the_last_actual_year() -> None:
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {
-            "window": {"start_year": 2000, "end_year": 2030},
-            "held_back": [_served_run("projected", 2026, 2030)],
-        },
-        "incomplete_after": [
-            {"source": "dfo/crs", "status": "projected", "partial_period": "2026"}
-        ],
-    }
-
-    freshness = _freshness_of(manifest)
+    freshness = _freshness_of(
+        {"from": 2000, "to": 2030, "held_back_runs": [_crs_run("projected", 2026, 2030)]}
+    )
 
     assert freshness.data_through == "2025"
-    assert freshness.held == [
-        HeldPeriod(status="projected", start="2026", end="2030", served=True, source_name="CRS")
-    ]
+    assert freshness.held == [HeldPeriod(status="projected", start="2026", end="2030", served=True)]
     assert freshness.partial_period is False
 
 
 def test_a_manifest_stating_no_held_period_yields_an_empty_held_list() -> None:
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {"window": {"end_year": 2024}},
-        "incomplete_after": [{"status": "unmarked"}],
-    }
-
-    freshness = _freshness_of(manifest)
+    freshness = _freshness_of({"to": 2024})
 
     assert freshness.held == []
     assert freshness.data_through == "2024"
 
 
 def test_a_card_over_two_retrievals_labels_the_held_periods_of_both() -> None:
-    def member(spec_id: str, ref: str, label: str, **extra: Any) -> ProvenanceInput:
-        return ProvenanceInput(
+    def member(spec_id: str, ref: str, label: str, run: dict[str, Any]) -> ProvenanceInput:
+        return _held_member(
             spec_id,
             "v1",
-            {
-                "citation": {"text": label, "sources": [{"ref": ref, "label": label}]},
-                "coverage": {"window": {"end_year": 2025}, **extra},
-            },
+            {"citation": {"text": label, "sources": [{"ref": ref, "label": label}]}},
+            coverage={"to": 2025, "held_back_runs": [run]},
         )
 
-    served_partial = member(
-        "spec_a",
-        "dfo/crs",
-        "CRS",
-        held_back=[
-            _served_run(
-                "partial",
-                2025,
-                2025,
-                reported_share={"basis": "series", "share": 0.12, "against": 2024},
-            )
-        ],
+    lineage = (
+        member("spec_a", "dfo/crs", "CRS", _crs_run("partial", 2025, 2025)),
+        member(
+            "spec_b",
+            "wb/ids",
+            "World Bank",
+            _run(2026, 2030, partial=False, served=False, source="wb/ids"),
+        ),
     )
-    served_partial.manifest["incomplete_after"] = [
-        {
-            "source": "dfo/crs",
-            "status": "partial",
-            "partial_period": "2025",
-            "reported_share": {"basis": "series", "share": 0.12, "against": 2024},
-        }
-    ]
-    held_projection = member(
-        "spec_b",
-        "wb/ids",
-        "World Bank",
-        held_back=[
-            {
-                "kind": "projected",
-                "source": "wb/ids",
-                "source_name": "World Bank",
-                "start_year": 2026,
-                "end_year": 2030,
-            }
-        ],
-    )
-    lineage = (served_partial, held_projection)
-    manifest = merged_manifest(lineage)
 
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
-        manifest=manifest,
+        manifest=merged_manifest(lineage),
         platform_facts={},
     )
     freshness = Freshness.model_validate(provenance["freshness"])
 
     assert freshness.held == [
-        HeldPeriod(
-            status="partial",
-            start="2025",
-            end="2025",
-            served=True,
-            source_name="CRS",
-            share=0.12,
-            basis="series",
-            against="2024",
-        ),
-        HeldPeriod(
-            status="projected", start="2026", end="2030", served=False, source_name="World Bank"
-        ),
+        HeldPeriod(status="partial", start="2025", end="2025", served=True),
+        HeldPeriod(status="projected", start="2026", end="2030", served=False),
     ]
     assert freshness.partial_period is True
     assert freshness.data_through == "2025"
 
 
 def test_a_served_projected_run_ends_at_the_newest_projected_year_each_frame_holds() -> None:
-    """A served projected run ends where its retrieval's frame ends it. That is
-    the served `held_back` run apis states, past a window reaching further, and
-    on a card merging a shorter retrieval, past the merged window's end."""
-    projected = {
-        "provenance": "wb/ids",
-        "source": "wb/ids",
-        "status": "projected",
-        "partial_period": "2026",
-    }
-    ids = ProvenanceInput(
+    """A served projected run ends where its retrieval's version ends it. That is
+    the served run apis states, past a window reaching further, and on a card
+    merging a shorter retrieval, past the merged window's end."""
+    ids = _held_member(
         "spec_ids",
         "v1",
-        {
-            "citation": {"text": "IDS", "sources": [{"ref": "wb/ids", "label": "World Bank"}]},
-            "coverage": {
-                "window": {"start_year": 2020, "end_year": 2040},
-                "held_back": [
-                    {
-                        "kind": "projected",
-                        "served": True,
-                        "source": "wb/ids",
-                        "source_name": "World Bank",
-                        "start_year": 2026,
-                        "end_year": 2030,
-                    }
-                ],
-            },
-            "incomplete_after": [projected],
+        {"citation": {"text": "IDS", "sources": [{"ref": "wb/ids", "label": "World Bank"}]}},
+        coverage={
+            "from": 2020,
+            "to": 2040,
+            "held_back_runs": [_run(2026, 2030, partial=False, served=True, source="wb/ids")],
         },
     )
-    crs = ProvenanceInput(
+    crs = _held_member(
         "spec_crs",
         "v1",
-        {
-            "citation": {"text": "CRS", "sources": [{"ref": "dfo/crs", "label": "CRS"}]},
-            "coverage": {"window": {"start_year": 2020, "end_year": 2024}},
-        },
+        {"citation": {"text": "CRS", "sources": [{"ref": "dfo/crs", "label": "CRS"}]}},
+        coverage={"from": 2020, "to": 2024},
     )
-    served = HeldPeriod(
-        status="projected", start="2026", end="2030", served=True, source_name="World Bank"
-    )
+    served = HeldPeriod(status="projected", start="2026", end="2030", served=True)
 
     for lineage in ((ids,), (ids, crs)):
         provenance = wire_provenance(
@@ -1738,30 +1468,17 @@ def test_served_periods_describe_the_periods_the_card_draws(
     years the card draws, and `partial_period` follows the drawn years.
     `data_through` is the latest reported year, 2025, on a card drawing
     projected years only too."""
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {
-            "window": {"start_year": 2000, "end_year": 2030},
-            "held_back": [
-                _served_run("partial", 2025, 2025),
-                _served_run("projected", 2026, 2030),
+    freshness = _freshness_of(
+        {
+            "from": 2000,
+            "to": 2030,
+            "held_back_runs": [
+                _crs_run("partial", 2025, 2025),
+                _crs_run("projected", 2026, 2030),
             ],
         },
-        "incomplete_after": [
-            {"source": "dfo/crs", "status": "partial", "partial_period": "2025"},
-            {"source": "dfo/crs", "status": "projected", "partial_period": "2026"},
-        ],
-    }
-    lineage = (ProvenanceInput("spec_a", "v1", manifest),)
-
-    provenance = wire_provenance(
-        frame_ref={"spec_id": "spec_a", "content_version": "v1"},
-        lineage=lineage,
-        manifest=manifest,
-        platform_facts={},
         drawn=drawn,
     )
-    freshness = Freshness.model_validate(provenance["freshness"])
 
     assert [(entry.status, entry.start, entry.end) for entry in freshness.held] == held
     assert all(entry.served for entry in freshness.held)
@@ -1783,27 +1500,16 @@ def test_a_run_left_out_is_listed_only_where_the_drawn_years_run_on_into_it(
     """apis states a run whatever the read's window, so a card drawn to 2024
     lists no projected run from 2026. Its figures stop short of the newest
     actual year, and the reply has nothing to say of the run."""
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {
-            "window": {"start_year": 2000, "end_year": 2025},
-            "held_back": [
-                {"kind": "projected", "source": "wb/ids", "start_year": 2026, "end_year": 2030}
-            ],
+    freshness = _freshness_of(
+        {
+            "from": 2000,
+            "to": 2025,
+            "held_back_runs": [_run(2026, 2030, partial=False, served=False, source="wb/ids")],
         },
-    }
-    lineage = (ProvenanceInput("spec_a", "v1", manifest),)
-
-    provenance = wire_provenance(
-        frame_ref={"spec_id": "spec_a", "content_version": "v1"},
-        lineage=lineage,
-        manifest=manifest,
-        platform_facts={},
         drawn=drawn,
     )
 
-    held = Freshness.model_validate(provenance["freshness"]).held
-    assert [(entry.start, entry.end, entry.served) for entry in held] == (
+    assert [(entry.start, entry.end, entry.served) for entry in freshness.held] == (
         [("2026", "2030", False)] if listed else []
     )
 
@@ -1811,49 +1517,21 @@ def test_a_run_left_out_is_listed_only_where_the_drawn_years_run_on_into_it(
 def test_a_card_over_two_retrievals_lists_each_held_period_once() -> None:
     """Two retrievals serving CRS's partial 2025 give one row, and one that
     left it out adds none, since a run is one per kind and source."""
-    citation = {"text": "CRS", "sources": [{"ref": "dfo/crs", "label": "CRS"}]}
-    drew = ProvenanceInput(
-        "spec_a",
-        "v1",
-        {
-            "citation": citation,
-            "coverage": {
-                "window": {"end_year": 2025},
-                "held_back": [_served_run("partial", 2025, 2025)],
+    citation = {"citation": {"text": "CRS", "sources": [{"ref": "dfo/crs", "label": "CRS"}]}}
+    drew = {"to": 2025, "held_back_runs": [_crs_run("partial", 2025, 2025)]}
+    lineage = (
+        _held_member("spec_a", "v1", citation, coverage=drew),
+        _held_member("spec_b", "v1", citation, coverage=drew),
+        _held_member(
+            "spec_c",
+            "v1",
+            citation,
+            coverage={
+                "to": 2024,
+                "held_back_runs": [_run(2025, 2025, partial=True, served=False, source="dfo/crs")],
             },
-            "incomplete_after": [
-                {
-                    "provenance": "dfo/crs",
-                    "stat_vars": ["dcid:A"],
-                    "status": "partial",
-                    "partial_period": "2025",
-                    "reported_share": "unknown",
-                }
-            ],
-        },
+        ),
     )
-    also_drew = ProvenanceInput(
-        "spec_b",
-        "v1",
-        {
-            **drew.manifest,
-            "incomplete_after": [{**drew.manifest["incomplete_after"][0], "stat_vars": ["dcid:B"]}],
-        },
-    )
-    left_out = ProvenanceInput(
-        "spec_c",
-        "v1",
-        {
-            "citation": citation,
-            "coverage": {
-                "window": {"end_year": 2024},
-                "held_back": [
-                    {"kind": "partial", "source": "dfo/crs", "start_year": 2025, "end_year": 2025}
-                ],
-            },
-        },
-    )
-    lineage = (drew, also_drew, left_out)
 
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
@@ -1863,5 +1541,5 @@ def test_a_card_over_two_retrievals_lists_each_held_period_once() -> None:
     )
 
     assert Freshness.model_validate(provenance["freshness"]).held == [
-        HeldPeriod(status="partial", start="2025", end="2025", served=True, source_name="CRS")
+        HeldPeriod(status="partial", start="2025", end="2025", served=True)
     ]

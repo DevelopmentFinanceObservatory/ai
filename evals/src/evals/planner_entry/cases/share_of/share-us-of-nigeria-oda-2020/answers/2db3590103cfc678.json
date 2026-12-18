@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "United States of America's net disbursements (bilateral flows) to Nigeria for official development assistance, 1960 to 2024. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_878c3abd43208be0dadb481d6b34b9cf",
+      "status": "definite"
+    },
+    "text": "spec_878c3abd43208be0dadb481d6b34b9cf: United States of America's net disbursements (bilateral flows) to Nigeria for official development assistance, 1960 to 2024. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_9c37e048caae4dac4e3255c1221d177a\"}"
+}

@@ -231,7 +231,7 @@ def test_no_window_edit_goes_on_in_any_source_file() -> None:
     trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in files}
     wrapping = wrappers(list(trees.values()))
     in_module = {path: module_wrappers(tree, wrapping) for path, tree in trees.items()}
-    assert "_series_wanted" in in_module[_ROOT / "services/harness/src/harness/turn/price_gate.py"]
+    assert "copied_sources" in in_module[_ROOT / "services/harness/src/harness/turn/price_gate.py"]
 
     found = {
         f"{path.relative_to(_ROOT)}:{line}"

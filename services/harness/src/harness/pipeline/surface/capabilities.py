@@ -165,21 +165,32 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         input_schema_hash="7fb4385f87f51e1303e61cab922d1658d0f2c876a0cb1f178bd6b09bfe633d7d",
         call_timeout_s=30.0,
     ),
-    # The harness's own read: `harness.graph`'s `seed` node resolves each seed's
-    # identity again through Search, as does `harness.pipeline.translation.discovery.discover_source` for a seed's
-    # identity over a plan's years, and the `switch` node compiles a switched
-    # scope choice through it (`scope_entries`), as `harness.agents.planner.reads.source_reads.compile_whole`
-    # asks for a share's whole (`whole`). data-mcp stores the definition as it answers.
+    # The harness's own read: `harness.graph`'s `seed` node describes each seed's
+    # dataset through it, and discovery, the planner's reads and the plan card's
+    # switch edit a dataset through it (a window, a scope option) before describing
+    # the dataset the edit stores (`data_mcp.definitions.resolve_tool`).
     ToolCapability(
         tool=_data("resolve_definition"),
         phase=Phase.DISCOVERY,
         implementation_version="1",
-        input_schema_hash="50517f3e3dd2ae19b2ea00cee80cc13de840d21b2dbbb3b27ab67c90404b2b0d",
-        # Above data-mcp's resubmit budget
-        # (`data_mcp.definitions.resolve_tool.RESUBMIT_CALL_BUDGET_S`, 100 s), itself
-        # above the apis service's 90 s deadline for a resubmit whose member walk reads a
+        input_schema_hash="60d4b411926c4cc66b74bfd402af6f18f33143c560fd64b1e9d4424e03347c93",
+        # Above data-mcp's budget for the edit and the describe together
+        # (`data_mcp.definitions.resolve_tool.RESOLVE_CALL_BUDGET_S`, 100 s), itself
+        # above the apis service's 90 s deadline for a describe whose member walk reads a
         # family's whole subject set.
         call_timeout_s=110.0,
+    ),
+    # The harness's own read: a chart cut reads the types of the members of the
+    # version it draws through it (`harness.cards.charts.rows.member_kinds`,
+    # `data_mcp.get_data.version_types_tool`).
+    ToolCapability(
+        tool=_data("read_version_types"),
+        phase=Phase.DISCOVERY,
+        implementation_version="1",
+        input_schema_hash="7d40f7d3896ab3e3abd6e779fda59c67d2d5977d06f44c1eab8748d22f857445",
+        # A read of a stored version and its two files, under data-mcp's
+        # `Settings.get_data_deadline_s` as `get_data` is.
+        call_timeout_s=180.0,
     ),
     ToolCapability(
         tool=_data("get_data"),
@@ -190,9 +201,10 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
             ToolOutput(extract=Extract.FRAME_REF_FROM_MANIFEST, artifact=ArtifactKind.FRAME_REF),
         ),
         implementation_version="1",
-        # Pins the `place_types`, `without_party_totals` and `breakdown` parameters.
-        input_schema_hash="d8b8dd9059baef635de51d8fcf56737a47d7a5ea5e9488edd61ae62a423ca736",
-        # A mint is not safely retryable (`data_mcp.get_data.mint._post_mint`).
+        # Pins the `place_types` and `breakdown` parameters.
+        input_schema_hash="8fb56623ce527462f67820a478603bcc1930fa9b736ef3e3327c549d2fb3dc86",
+        # Not retried on a transport failure: data-mcp follows the version request's
+        # job within its own deadline (`data_mcp.get_data.version_path`).
         # The call timeout sits above data-mcp's `Settings.get_data_deadline_s`,
         # so get_data returns a result or a typed refusal before it fires.
         retry_on_transport_failure=False,

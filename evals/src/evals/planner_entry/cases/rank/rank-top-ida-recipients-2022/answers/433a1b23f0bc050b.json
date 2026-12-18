@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "International Development Association's gross disbursements (bilateral flows) to 116 recipients and 13 unallocated amounts for official development assistance, 1961 to 2024. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_be42612d2366a585cc88942c6aa32d0e",
+      "status": "definite"
+    },
+    "text": "spec_be42612d2366a585cc88942c6aa32d0e: International Development Association's gross disbursements (bilateral flows) to 116 recipients and 13 unallocated amounts for official development assistance, 1961 to 2024. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_f6ec7f3d61bffcc7a7fcdde63c36f79f\"}"
+}

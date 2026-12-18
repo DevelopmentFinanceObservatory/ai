@@ -1,0 +1,725 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-channels",
+    "oda-dac2a",
+    "oda-dataset-selection"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_85bf6207a395a5bd8681dac5d318d9a0",
+            "id": "spec_85bf6207a395a5bd8681dac5d318d9a0"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 7,
+          "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_60ebb3250cc64bcdd106f38ea5c8606e",
+            "set": {
+              "unit": {
+                "currency": "TZS",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Tanzanian shillings",
+          "params": {
+            "unit": {
+              "currency": "TZS",
+              "noun": "Tanzanian shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_60ebb3250cc64bcdd106f38ea5c8606e",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "TZS",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Tanzanian shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "TZS",
+              "noun": "Tanzanian shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_60ebb3250cc64bcdd106f38ea5c8606e",
+            "set": {
+              "unit": {
+                "currency": "EUR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current euros",
+          "params": {
+            "unit": {
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_60ebb3250cc64bcdd106f38ea5c8606e",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "EUR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 euros",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2015,
+        "kind": "exact",
+        "places": 1,
+        "rows": 7,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2021
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_60ebb3250cc64bcdd106f38ea5c8606e",
+        "id": "spec_60ebb3250cc64bcdd106f38ea5c8606e"
+      },
+      "guides": [
+        "oda-dac2a"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Germany",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Tanzania",
+          "node": "country/TZA",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2021",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        }
+      ],
+      "question": "bilateral ODA",
+      "sentence": "Germany's gross disbursements to Tanzania for official development assistance, 2015 to 2021. Current US dollars · OECD DAC2a.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/DEU",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Germany"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "gross disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/TZA",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Tanzania"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "node": "DAC2aAidType206",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2021"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC2A",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_2e7cbde7d8bd9c32400bdc78ff965829",
+            "set": {
+              "unit": {
+                "currency": "TZS",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Tanzanian shillings",
+          "params": {
+            "unit": {
+              "currency": "TZS",
+              "noun": "Tanzanian shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_2e7cbde7d8bd9c32400bdc78ff965829",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "TZS",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Tanzanian shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "TZS",
+              "noun": "Tanzanian shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_2e7cbde7d8bd9c32400bdc78ff965829",
+            "set": {
+              "unit": {
+                "currency": "EUR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current euros",
+          "params": {
+            "unit": {
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_2e7cbde7d8bd9c32400bdc78ff965829",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "EUR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 euros",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2015,
+        "kind": "exact",
+        "places": 1,
+        "rows": 7,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2021
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_2e7cbde7d8bd9c32400bdc78ff965829",
+        "id": "spec_2e7cbde7d8bd9c32400bdc78ff965829"
+      },
+      "departures": [
+        {
+          "code": "modelled_values",
+          "detail": "These values are modelled estimates.",
+          "served": "modelled"
+        }
+      ],
+      "guides": [
+        "oda-dataset-selection",
+        "oda-channels",
+        "oda-dac2a"
+      ],
+      "index": 1,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "842cf54e9b2262ec6c455fc1f1d269ae518e052e52b84f91206dcace3376b719",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Germany",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "imputed multilateral ODA",
+          "node": "attributedAmount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Tanzania",
+          "node": "country/TZA",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2021",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "method",
+          "label": "modelled",
+          "node": "Modelled",
+          "role": "assumed"
+        }
+      ],
+      "question": "imputed multilateral ODA",
+      "sentence": "Germany's imputed multilateral ODA to Tanzania, 2015 to 2021. Current US dollars · OECD DAC2a. These values are modelled estimates.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/DEU",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Germany"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "attributedAmount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "imputed multilateral ODA"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/TZA",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Tanzania"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2021"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC2A",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " These values are modelled estimates."
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_fdab417617f342afb7c284c4eefc1972",
+            "id": "spec_fdab417617f342afb7c284c4eefc1972"
+          },
+          "label": "Rate of Population Growth",
+          "reason": "Demographics",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_87e8ff0735ae5ab22f9478018949a3a3",
+            "id": "spec_87e8ff0735ae5ab22f9478018949a3a3"
+          },
+          "label": "Life Expectancy",
+          "reason": "Demographics",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2015,
+        "kind": "exact",
+        "rows": 7,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2021
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_b6dc0ff3a5d275c20d173b0693d023f7",
+        "id": "spec_b6dc0ff3a5d275c20d173b0693d023f7"
+      },
+      "index": 2,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 2,
+        "exact": false,
+        "served": 1
+      },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Tanzania",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2021",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Tanzania",
+          "node": "country/TZA",
+          "role": "asked"
+        }
+      ],
+      "question": "population",
+      "sentence": "Tanzania's total population, 2015 to 2021. World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Tanzania"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "count",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "total population"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2021"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "question": "How much ODA per person did Tanzania receive from Germany in each year from 2015 to 2021, counting both bilateral and imputed multilateral aid?",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Germany's gross disbursements to Tanzania for official development assistance, 2015 to 2021. Current US dollars · OECD DAC2a. Germany's imputed multilateral ODA to Tanzania, 2015 to 2021. Current US dollars · OECD DAC2a. These values are modelled estimates. Tanzania's total population, 2015 to 2021. World Development Indicators.",
+  "status": "definite"
+}

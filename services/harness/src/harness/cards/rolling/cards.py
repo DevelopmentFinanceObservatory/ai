@@ -33,10 +33,11 @@ A create (an intent with a `frame_ref` and no `component_id`):
    pair the recipe names it by, the pair dfo-apis' analysis runner gave it.
    data-mcp registers a frame under a pair of its own, which agrees with the
    runner's for the default rendering alone, so a root the store holds nothing
-   for under the runner's pair (a summed root, or one with columns) is minted
-   again from its record (`data_mcp.get_data.mint.mint_recorded_root`) and read
-   under the pair the mint names. A replay that follows takes that mint in
-   place of its own. A card whose populations cannot be built is refused
+   for under the runner's pair (one with columns, or one past the store's
+   retention) is read again at its dataset's latest stored version
+   (`data_mcp.get_data.version_path.read_recorded_root`) under the pair that read
+   names; a summed or cut root refuses there. A replay that follows takes that read
+   in place of its own. A card whose populations cannot be built is refused
    `rolling_replay_refused`.
 4. Populations equal to the frame's own leave the write as it is. Otherwise the
    recipe is replayed with them, which resolves the latest period again over
@@ -123,17 +124,19 @@ can read (`RollingCards.window`). A frame rests on the retrievals
 derived frame on its recipe's roots. The window of a frame resting on one retrieval
 is the `requested_window` of the definition that retrieval names, else of the
 definition under the frame's own `spec_id` when it has no record. The definition is
-read from the definition store. On a miss, a record's definition is read from
+the identity the definition store holds. On a miss, a record's definition is read from
 dfo-apis' definition route for the dataset version the record names
-(`common.apis.client.LiveApisClient.read_version_definition`), a read that rebuilds
-nothing there. A record whose definition neither holds, or whose version dfo-apis could
+(`common.apis.client.LiveApisClient.read_version_definition`), and the definition of a
+frame with no record is the `/v2` definition dfo-apis stores for its dataset (route 6,
+`common.apis.client.LiveApisClient.read_dataset_definition`). Neither read rebuilds
+anything there. A record whose definition neither holds, or whose version dfo-apis could
 not be read for, states the window in its own `scope.window`. A frame resting on
 several retrievals has no window, so a card stating a relative period on it is
 written as asked. A card is judged on the frame its write draws, read from the
 `frame_ref`'s `spec_id` and `content_version` alone, as presentation-mcp reads them. A
-`spec_` id passed with no version is judged by its own definition in the store; on a
-miss no version names a manifest to ask dfo-apis for, so the card is written as asked,
-logged at WARNING. A `frame_ref` whose ids fail their patterns names no stored frame, so
+`spec_` id passed with no version is judged by its own definition, read the same way;
+with none held no version names a manifest to ask dfo-apis for, so the card is written
+as asked, logged at WARNING. A `frame_ref` whose ids fail their patterns names no stored frame, so
 its card is written as asked and the platform refuses the ref itself. When no stored object states the window, the card refuses
 (`WindowUnread`): `frame_unavailable` when nothing was found,
 `frame_integrity_failed` when an object failed its check, dfo-apis' code when it no
@@ -177,9 +180,8 @@ from common.service.row_budget import RowBudgetExhausted, row_budget
 from data_mcp.definitions.holder import get_store as definition_store
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
-from data_mcp.get_data.mint import RootMint, mint_recorded_root
+from data_mcp.get_data.version_path import RootRead, VersionPending, read_recorded_root
 from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
-from data_mcp.upstream.operations import QueuedOperation
 from dfo_analysis_engine.spec.rolling import (
     anchor_populations,
     canonical_populations,
@@ -346,6 +348,13 @@ def identity_window(identity: Any) -> Mapping[str, Any] | None:
     """The window a definition's identity document states, in the version 1 form
     (`common.apis.identity_view`), `None` when it states none (`RollingCards.window`)."""
     return stated_window(identity) if isinstance(identity, Mapping) else None
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Stated:
+    """The window a dataset's definition states, `None` for none."""
+
+    window: Mapping[str, Any] | None
 
 
 def holds_relative_period(intent: Mapping[str, Any]) -> bool:
@@ -525,7 +534,7 @@ class CardReplay(Protocol):
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootMint | None],
+        minted: Sequence[RootRead | None],
     ) -> Replayed | Pending | Refused: ...
 
 
@@ -812,16 +821,37 @@ _UNAUTHENTICATED = 401
 _SERVER_ERROR = 500
 
 
+# The codes dfo-apis' dataset route refuses an id with that it holds no dataset under.
+_DATASET_UNHELD = frozenset({"dataset_unknown", "not_found", "dataset_not_carried_over"})
+
+
+def _unread_code(exc: LiveApisError, what: str) -> str:
+    """The code a card refuses with when dfo-apis failed the read of `what` and no other
+    stored object states the window, classed as the record lookup classes a failed
+    dfo-apis read (`common.materialisation.records.record_lookup`): `service_unavailable`
+    for a read a repeat may mend, a transport failure, an answer marked retryable, a 5xx
+    or a refused token; and `frame_unavailable` for any other refusal, logged as an
+    error."""
+    server_error = exc.status is not None and exc.status >= _SERVER_ERROR
+    if (
+        isinstance(exc, LiveApisTransportError)
+        or exc.retryable
+        or server_error
+        or exc.status == _UNAUTHENTICATED
+    ):
+        logger.warning("dfo-apis did not serve %s: %r", what, exc)
+        return _UNAVAILABLE
+    logger.error("dfo-apis refused %s: %r", what, exc)
+    return _FRAME_UNAVAILABLE
+
+
 async def _apis_definition(dataset: FrameRef) -> Mapping[str, Any] | str | None:
     """The identity of the definition the dataset version `dataset` was minted under, as
     dfo-apis' manifest of the version states it, read through the process's dfo-apis
     client (`common.materialisation.records.record_lookup.record_lookup_client`). `None` when the process holds
     no client. A failed read answers the code a card refuses with when no other stored
-    object states the window, classed as the record lookup classes a failed dfo-apis read
-    (`common.materialisation.records.record_lookup`): dfo-apis' own code for a version it does
-    not hold (`_VERSION_UNHELD`); `service_unavailable` for a read a repeat may mend, a
-    transport failure, an answer marked retryable, a 5xx or a refused token; and
-    `frame_unavailable` for any other refusal, logged as an error."""
+    object states the window: dfo-apis' own code for a version it does not hold
+    (`_VERSION_UNHELD`), else `_unread_code`'s."""
     client = record_lookup_client()
     if client is None:
         return None
@@ -833,18 +863,29 @@ async def _apis_definition(dataset: FrameRef) -> Mapping[str, Any] | str | None:
         if exc.code in _VERSION_UNHELD:
             logger.warning("dfo-apis holds no version %s: %s", dataset, exc.code)
             return exc.code
-        server_error = exc.status is not None and exc.status >= _SERVER_ERROR
-        if (
-            isinstance(exc, LiveApisTransportError)
-            or exc.retryable
-            or server_error
-            or exc.status == _UNAUTHENTICATED
-        ):
-            logger.warning("dfo-apis did not serve the version %s: %r", dataset, exc)
-            return _UNAVAILABLE
-        logger.error("dfo-apis refused the version %s: %r", dataset, exc)
-        return _FRAME_UNAVAILABLE
+        return _unread_code(exc, f"the version {dataset}")
     return definition["identity"]
+
+
+async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
+    """The window of the `/v2` definition dfo-apis stores for the dataset `dataset_id`,
+    read from its dataset route (route 6, `GET /v2/datasets/{id}`,
+    `common.apis.client.LiveApisClient.read_dataset_definition`) through the process's
+    dfo-apis client, as an identity's `requested_window`
+    (`harness.plan.state.plan_slots.requested_window`). `None` when the process holds no
+    client or dfo-apis holds no dataset under the id; `_unread_code`'s code for any
+    other failed read."""
+    client = record_lookup_client()
+    if client is None:
+        return None
+    try:
+        definition = await client.read_dataset_definition(dataset_id=dataset_id)
+    except LiveApisError as exc:
+        if exc.code in _DATASET_UNHELD:
+            logger.warning("dfo-apis holds no dataset %s: %s", dataset_id, exc.code)
+            return None
+        return _unread_code(exc, f"the dataset {dataset_id}")
+    return _Stated(window=stated_window(definition))
 
 
 # A dataset's `spec_` id passed with no version, whose newest version the platform draws.
@@ -914,7 +955,7 @@ class RollingCards:
         self,
         *,
         replay: CardReplay | None,
-        mint_root: MintRoot = mint_recorded_root,
+        mint_root: MintRoot = read_recorded_root,
         deadline_s: float = CARD_REPLAY_DEADLINE_S,
         clock: Callable[[], float] = time.monotonic,
         surface: str = STUDIO_SURFACE,
@@ -969,7 +1010,7 @@ class RollingCards:
         self._unread: dict[_FrameKey, tuple[float, dict[str, Any]]] = {}
         # Column reads in flight, so cards written side by side share one.
         self._reading: SingleFlight[
-            _FrameKey, tuple[list[frozenset[str]], list[RootMint | None]]
+            _FrameKey, tuple[list[frozenset[str]], list[RootRead | None]]
         ] = SingleFlight(on_failure=None)
         # Each replay's frame, with when it stops serving cards.
         self._replayed: OrderedDict[_ReplayKey, tuple[float, FrameRef]] = OrderedDict()
@@ -1232,16 +1273,17 @@ class RollingCards:
         # The code a failed dfo-apis read refuses with, when nothing else states the window.
         unread: str | None = None
         if record is not None or not derived:
-            named = record.dataset.spec_id if record is not None else spec_id
-            identity = await self._definition(named)
-            if identity is None and record is not None:
-                # Only a record names the dataset version whose manifest states it.
-                read = await _apis_definition(record.dataset)
-                identity, unread = (None, read) if isinstance(read, str) else (read, None)
-            if identity is False:
+            stated = (
+                await self._dataset_window(spec_id)
+                if record is None
+                else await self._recorded_window(record)
+            )
+            if isinstance(stated, _Stated):
+                return stated.window
+            if stated is False:
                 failed = True
-            elif identity is not None:
-                return identity_window(identity)
+            elif isinstance(stated, str):
+                unread = stated
         if record is not None and isinstance(scoped := record.scope.get("window"), Mapping):
             return scoped
         code = unread or (_INTEGRITY_FAILED if failed else _FRAME_UNAVAILABLE)
@@ -1249,24 +1291,64 @@ class RollingCards:
 
     async def _bare_window(self, spec_id: str) -> Mapping[str, Any] | None:
         """The window of the dataset `spec_id` passed with no version, from its own
-        definition in the definition store. A store miss leaves no version to ask dfo-apis
-        for, so the window is unknown and the card is written as asked.
+        definition (`_dataset_window`). With none held there is no version to ask
+        dfo-apis for, so the window is unknown and the card is written as asked.
 
         Raises:
-            WindowUnread: The definition fails its check (`frame_integrity_failed`), or the
-                store could not be read (`service_unavailable`).
+            WindowUnread: The definition fails its check (`frame_integrity_failed`), or a
+                store or dfo-apis read failed (`_dataset_window`'s code).
         """
-        identity = await self._definition(spec_id)
-        if identity is False:
+        stated = await self._dataset_window(spec_id)
+        if stated is False:
             raise WindowUnread(_INTEGRITY_FAILED, f"the definition {spec_id} fails its check")
-        if identity is None:
+        if isinstance(stated, str):
+            raise WindowUnread(stated, f"the definition {spec_id} was not read")
+        if stated is None:
             logger.warning(
                 "a card stating a relative period on %s with no version is written as asked: "
                 "no definition is held",
                 spec_id,
             )
             return None
-        return identity_window(identity)
+        return stated.window
+
+    @classmethod
+    async def _dataset_window(cls, spec_id: str) -> _Stated | str | Literal[False] | None:
+        """The window the definition of the dataset `spec_id` states: the identity the
+        definition store holds under it, else the `/v2` definition dfo-apis stores for
+        it (`_stored_dataset_window`). `False` when the stored identity fails its check;
+        a refusal code when dfo-apis' read failed; `None` when neither holds one.
+
+        Raises:
+            WindowUnread: The definition store could not be read.
+        """
+        identity = await cls._definition(spec_id)
+        if identity is False:
+            return False
+        if identity is not None:
+            return _Stated(window=identity_window(identity))
+        return await _stored_dataset_window(spec_id)
+
+    @classmethod
+    async def _recorded_window(cls, record: MintRecord) -> _Stated | str | Literal[False] | None:
+        """The window the definition of the dataset version `record` names states: the
+        identity the definition store holds under its dataset, else the one dfo-apis'
+        manifest of the version states (`_apis_definition`). `False` when the stored
+        identity fails its check; a refusal code when dfo-apis' read failed; `None` when
+        neither holds one.
+
+        Raises:
+            WindowUnread: The definition store could not be read.
+        """
+        identity = await cls._definition(record.dataset.spec_id)
+        if identity is False:
+            return False
+        if identity is None:
+            read = await _apis_definition(record.dataset)
+            if read is None or isinstance(read, str):
+                return read
+            identity = read
+        return _Stated(window=identity_window(identity))
 
     @staticmethod
     async def _definition(spec_id: str) -> Mapping[str, Any] | Literal[False] | None:
@@ -1552,7 +1634,7 @@ class RollingCards:
         caller_bound = within_s is not None and within_s < work_s
         # The key the replay runs under, its populations and the card's root mints,
         # once the card reaches the replay.
-        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootMint | None]]] = []
+        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootRead | None]]] = []
         try:
             async with asyncio.timeout(within_s if caller_bound else work_s):
                 return await self._frame_within(
@@ -1594,7 +1676,7 @@ class RollingCards:
         *,
         selection: Mapping[str, list[str]],
         deadline: CallDeadline,
-        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootMint | None]]],
+        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootRead | None]]],
         caller: CallDeadline | None,
     ) -> FrameRef:
         """`_frame_for` once the card's selection counts, inside `deadline`. The
@@ -1692,7 +1774,7 @@ class RollingCards:
         return held is not None and self._clock() < held[0]
 
     def _known_roots(
-        self, frame: RollingFrame, *, minted: Sequence[RootMint | None]
+        self, frame: RollingFrame, *, minted: Sequence[RootRead | None]
     ) -> _RootVersions | None:
         """The dataset versions a replay of `frame` would read its roots at, as far as
         this process knows: those the last replay of the frame read
@@ -1715,7 +1797,7 @@ class RollingCards:
         frame: RollingFrame,
         populations: list[dict[str, Any]],
         *,
-        minted: Sequence[RootMint | None],
+        minted: Sequence[RootRead | None],
     ) -> FrameRef | None:
         """The frame a replay of `frame` over `populations` gave, kept under the root
         versions a replay would read now (`_known_roots`) and for no longer than
@@ -1784,7 +1866,7 @@ class RollingCards:
 
     async def _columns(
         self, frame: RollingFrame, *, deadline: CallDeadline
-    ) -> tuple[list[frozenset[str]], list[RootMint | None]]:
+    ) -> tuple[list[frozenset[str]], list[RootRead | None]]:
         """The column names of each root frame of `frame`'s recipe, indexed by root
         as `anchor_populations` reads them, and the roots that read minted
         (`_read_columns`). The names are read once for each rolling frame whose
@@ -1810,7 +1892,7 @@ class RollingCards:
 
     async def _read_columns(
         self, frame: RollingFrame, *, deadline: CallDeadline
-    ) -> tuple[list[frozenset[str]], list[RootMint | None]]:
+    ) -> tuple[list[frozenset[str]], list[RootRead | None]]:
         """Read the column names of the roots `frame`'s recipe tree reads
         (`common.apis.recipe.read_roots`), with the mint of each root that was minted
         to read them. Both lists hold one entry for each root of the recipe, in
@@ -1854,13 +1936,12 @@ class RollingCards:
 
     async def _read_roots(
         self, frame: RollingFrame, *, deadline: CallDeadline
-    ) -> tuple[list[frozenset[str]], list[RootMint | None], bool]:
+    ) -> tuple[list[frozenset[str]], list[RootRead | None], bool]:
         """`_read_columns`' two lists, and whether every root minted for them
         names the version of its dataset its record names.
 
-        Roots are minted one after another, since data-mcp admits one mint at a
-        time (`data_mcp.get_data.ledger`). A root that ends pending leaves the read
-        going, so one read sends the mint of every root it lacks, and the read is
+        Roots are read one after another. A root that ends pending leaves the read
+        going, so one read requests every root it lacks, and the read is
         pending once all are sent. A recipe the replay refuses before any mint
         (`harness.cards.rolling.recipe_replay.recipe_refusal`) mints no root: the first root the
         store lacks withholds the card as its replay would.
@@ -1868,7 +1949,7 @@ class RollingCards:
         roots = frame.recipe["roots"]
         refused = recipe_refusal(frame.recipe)
         columns: list[frozenset[str]] = [frozenset()] * len(roots)
-        minted: list[RootMint | None] = [None] * len(roots)
+        minted: list[RootRead | None] = [None] * len(roots)
         current = True
         pending: list[str] = []
         read = sorted(read_roots(frame.recipe["tree"]))
@@ -1902,7 +1983,7 @@ class RollingCards:
         deadline: CallDeadline,
         *,
         refused: Refused | None,
-    ) -> tuple[frozenset[str], RootMint | None, bool]:
+    ) -> tuple[frozenset[str], RootRead | None, bool]:
         """The column names of the recipe root `root`, its mint when it was minted
         to read them, and whether that mint names the version of its dataset the
         root's record names.
@@ -1912,9 +1993,10 @@ class RollingCards:
         data-mcp registers a frame under a pair of its own, which agrees with the
         runner's for the default rendering alone. A root the store holds no live
         frame for under that pair, such as a summed root, one with columns, or
-        one past the store's retention, is read as a mint record, minted again
-        from it (`data_mcp.get_data.mint.mint_recorded_root`), and read under
-        the pair the mint names. Only such a root has to be a mint record, and
+        one past the store's retention, is read as a mint record, read again at
+        its dataset's latest stored version
+        (`data_mcp.get_data.version_path.read_recorded_root`), and read under the pair
+        that read names. Only such a root has to be a mint record, and
         it is minted only when the replay would mint it: `refused`, the
         replay's own refusal of `frame`'s recipe before any mint, withholds the
         card as the replay's would (`_replay_withheld`).
@@ -1957,7 +2039,7 @@ class RollingCards:
             )
         return held, root_mint, root_mint.dataset == record.dataset
 
-    async def _mint(self, record: MintRecord, deadline: CallDeadline) -> RootMint:
+    async def _mint(self, record: MintRecord, deadline: CallDeadline) -> RootRead:
         """The root `record` describes, minted again inside `deadline`. A mint
         refused for a dataset that moved since is sent again as a replay's is
         (`harness.cards.rolling.recipe_replay.retried_on_upstream_change`).
@@ -1984,7 +2066,7 @@ class RollingCards:
             )
         # Not kept: the next card sends the same mint, which apis answers from
         # the operation it holds.
-        if isinstance(minted, QueuedOperation):
+        if isinstance(minted, VersionPending):
             raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, minted)
         if isinstance(minted, ToolResult):
             outcome = replay_stop(minted.structured_content, stage="mint")
@@ -2001,7 +2083,7 @@ class RollingCards:
         populations: list[dict[str, Any]],
         *,
         key: _ReplayKey,
-        minted: list[RootMint | None],
+        minted: list[RootRead | None],
         deadline: CallDeadline,
     ) -> FrameRef:
         """`_replay_once`, with its frame kept under the root versions the replay
@@ -2035,7 +2117,7 @@ class RollingCards:
         frame: RollingFrame,
         populations: list[dict[str, Any]],
         *,
-        minted: list[RootMint | None],
+        minted: list[RootRead | None],
         deadline: CallDeadline,
     ) -> Replayed:
         """`frame`'s recipe replayed over `populations` inside `deadline`, a root in

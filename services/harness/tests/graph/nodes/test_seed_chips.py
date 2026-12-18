@@ -4,7 +4,8 @@ turn loop over Postgres.
 The turn opens with the chip (`harness.turn.slots.keys.APPLY_CHOICE_STATE_KEY`)
 and the reading an earlier turn stored, and the real `seed`, `orchestrate`
 and `ask` nodes run in a test-only graph (`tests.support.graph.graph_turns`). The chip's
-resubmit reaches data-mcp in process over a `SearchStub`, and its fetch is
+describe reaches data-mcp in process over a `SearchStub`, its route 5 edit reaches the
+same stub as the process's dfo-apis client (`serving_apis`), and its fetch is
 the orchestrator's own `fetch` tool (`harness.graph.nodes.seed.chip_fetch`).
 """
 
@@ -13,7 +14,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from data_mcp.definitions.memory import InMemoryDefinitionStore
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.records.chips import CHIP_STALE_NOTE
 from harness.cards.records.text import SearchReading
@@ -21,6 +21,7 @@ from harness.graph.nodes.seed import chip_fetch
 from harness.graph.nodes.switch import SCOPE_CHOICE_NOT_APPLIED
 from harness.pipeline.contracts import HarnessCode, reading_facts
 from harness.pipeline.surface.tool_surface import ProgressCallback
+from harness.plan.search.answer import spec_block_view
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.keys import (
@@ -32,7 +33,15 @@ from harness.turn.slots.keys import (
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness import scripted
-from testkit.harness.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from testkit.harness.data_mcp_definitions import (
+    ANSWER_PATH,
+    DATASETS_PATH,
+    DataMcpDefinitions,
+    SearchStub,
+    StubDataset,
+    problem,
+    serving_apis,
+)
 from testkit.harness.scripted import SCRIPTED_CV
 from testkit.harness.scripted_genai import ScriptedGenai, reply, text_part
 from testkit.harness.scripted_tools import no_resolver, search_call
@@ -40,11 +49,9 @@ from testkit.harness.turn_driver import TurnDriver, scripted_models
 
 from ...support.graph.graph_turns import agent_read, opening_graph, opening_nodes
 from ...support.graph.scope_scenarios import (
-    _AFRICA_TOTAL,
-    _AFRICA_UNKNOWN_CLASS,
-    _AFRICA_UNPOSTABLE,
     _hashed_scope,
     _switched_answer,
+    switch_datasets,
 )
 
 
@@ -89,20 +96,18 @@ async def _chip_turn(
     option_id: str = "sector:120+130",
     executor: _RecordingExecutor | None = None,
     spec_id: str | None = None,
-    entity_groups: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], ScriptedGenai, _RecordingExecutor, dict[str, Any]]:
     """A turn applying a chip that moves the US health aid answer's
     `option_id` axis to `option_id`, offered on the reading `spec_id`, by
-    default the answer's own, its reading stored by an earlier turn from a
-    block naming `entity_groups` when given, resubmitted through `search`.
+    default the answer's own, its reading stored by an earlier turn from the part
+    `search` holds for the answer's dataset, edited through `search`.
     Its model tries to search, then answers. Returns the turn's state as its
     nodes read it, the turn's spec blocks among it, the agent's model, the
     executor and the scope."""
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
-    block = {"spec_id": pin, "resolved": {"scope_choices": scope}}
-    if entity_groups is not None:
-        block["resolved"]["entity_groups"] = entity_groups
+    part = search.datasets[pin].part
+    block = spec_block_view(part)
     reading = SearchReading.from_part(
         {"variable": "health aid", "status": "definite", "spec_id": pin, **reading_facts(block)}
     ).model_dump(mode="json")
@@ -115,23 +120,28 @@ async def _chip_turn(
         orchestrator_agent(tools),
         models,
         executor=executor,
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
         fetch=chip_fetch(tools),
     )
     driver = TurnDriver(engine, graph=opening_graph(nodes))
     axis = option_id.split(":", maxsplit=1)[0]
-    run = await driver.turn(
-        "Count health and population.",
-        state={
-            "surface": "studio",
-            APPLY_CHOICE_STATE_KEY: {
-                "choice_id": f"{scope['id']}:{axis}",
-                "option_id": option_id,
-                "spec_id": spec_id or pin,
+    async with serving_apis(search):
+        run = await driver.turn(
+            "Count health and population.",
+            state={
+                "surface": "studio",
+                APPLY_CHOICE_STATE_KEY: {
+                    "choice_id": f"{pin}:{axis}",
+                    "option_id": option_id,
+                    "spec_id": spec_id or pin,
+                },
+                ORCHESTRATOR_PRIOR_LEDGER_KEY: {
+                    "readings": [reading],
+                    "warnings": {},
+                    "spec_ids": [],
+                },
             },
-            ORCHESTRATOR_PRIOR_LEDGER_KEY: {"readings": [reading], "warnings": {}, "spec_ids": []},
-        },
-    )
+        )
     state = dict(run.cursor.state)
     if specs := await driver.turns.specs(run.cursor):
         state[ORCHESTRATOR_SPECS_KEY] = specs
@@ -141,25 +151,28 @@ async def _chip_turn(
 async def test_a_chip_compiles_through_search_fetches_what_it_compiled_and_never_searches(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The `seed` node posts the stored reading's base identity with the
-    switched entries, stores the reading Search compiles, fetches its spec_id
-    and hands the agent the result; the agent's own search is refused unsent."""
+    """The `seed` node describes the stored reading's dataset on route 4, posts the
+    ready edit its part lists for the option to route 5, describes the dataset that
+    stores, stores its reading, fetches its spec_id and hands the agent the result;
+    the agent's own search is refused unsent."""
     scope = _hashed_scope()
-    new_pin, envelope = _switched_answer(scope)
-    search = SearchStub(answer={scope["id"]: envelope})
+    new_pin, _ = _switched_answer(scope)
+    search = SearchStub(switch_datasets(scope))
 
     state, model, executor, scope = await _chip_turn(pg_engine, search)
 
-    (posted,) = search.posted
-    (entry,) = posted["input"]["entries"]
-    assert entry["identity"] == scope["base"]["identity"]
-    assert entry["scope_entries"][-1]["option_id"] == "sector:120+130"
+    pin = scope["compiled"]["spec_id"]
+    assert search.posted == [
+        (ANSWER_PATH, {"base": pin}),
+        (DATASETS_PATH, {"base": pin, "options": ["sector:120+130"]}),
+        (ANSWER_PATH, {"base": new_pin}),
+    ]
     assert [c["args"]["spec_id"] for c in executor.calls if c["tool"] == "get_data"] == [new_pin]
     stored = SearchReading.model_validate(state[ORCHESTRATOR_SEARCHES_KEY][-1])
     assert (stored.text, stored.spec_id) == ("health aid", new_pin)
     assert stored.fetch is not None and stored.fetch.refusal_code is None
     assert state[ORCHESTRATOR_APPLIED_KEY] == {
-        "choice_id": f"{scope['id']}:sector",
+        "choice_id": f"{pin}:sector",
         "option_id": "sector:120+130",
         "from_option_id": "sector:120",
         "spec_id": new_pin,
@@ -173,51 +186,6 @@ async def test_a_chip_compiles_through_search_fetches_what_it_compiled_and_never
     assert [step["result"]["outcome"] for step in executor.steps] == ["ok"]
 
 
-@pytest.mark.parametrize(
-    "group", [_AFRICA_TOTAL, _AFRICA_UNKNOWN_CLASS], ids=["total", "unknown-class"]
-)
-async def test_a_chip_posts_the_groups_its_reading_was_resolved_with(
-    pg_engine: AsyncEngine, group: dict[str, Any]
-) -> None:
-    """The answer's reading came from a search whose block named Africa as the
-    set its recipients were asked for, and no plan kept that block. The chip's
-    resubmit posts the set as every resubmit does (`harness.plan.search.groups.wire_groups`),
-    one naming a class of party this release does not know too, since the reading
-    stored what the resubmit posts of it."""
-    scope = _hashed_scope()
-    _, envelope = _switched_answer(scope)
-    search = SearchStub(answer={scope["id"]: envelope})
-
-    await _chip_turn(pg_engine, search, entity_groups={"destination": group})
-
-    (posted,) = search.posted
-    (entry,) = posted["input"]["entries"]
-    assert entry["entity_groups"] == {"destination": {"label": "Africa", "ref": "africa"}}
-
-
-async def test_a_chip_whose_readings_sets_could_not_be_read_posts_nothing(
-    pg_engine: AsyncEngine,
-) -> None:
-    """The answer's reading came from a block naming a set on its recipients with a
-    registry id that is not text, and no block of it is kept, so nothing names the set. Posting the part
-    without it would let Search count another population, so the chip posts nothing
-    and its step fails as a plan card's switch over such a block does."""
-    scope = _hashed_scope()
-    _, envelope = _switched_answer(scope)
-    search = SearchStub(answer={scope["id"]: envelope})
-
-    state, _, executor, _ = await _chip_turn(
-        pg_engine, search, entity_groups={"destination": _AFRICA_UNPOSTABLE}
-    )
-
-    assert search.posted == []
-    (step,) = executor.steps
-    refusal = step["result"]["refusal"]
-    assert (refusal["code"], refusal["retry_mode"]) == (SCOPE_CHOICE_NOT_APPLIED, "do_not_retry")
-    assert not any(c["tool"] == "get_data" for c in executor.calls)
-    assert ORCHESTRATOR_APPLIED_KEY not in state
-
-
 async def test_a_chip_offered_on_another_reading_is_refused_stale_and_compiles_nothing(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -225,8 +193,7 @@ async def test_a_chip_offered_on_another_reading_is_refused_stale_and_compiles_n
     after a later switch of that choice: it is refused as the studio refuses a
     stale chip, and nothing is posted or fetched."""
     scope = _hashed_scope()
-    _, envelope = _switched_answer(scope)
-    search = SearchStub(answer={scope["id"]: envelope})
+    search = SearchStub(switch_datasets(scope))
 
     state, model, executor, _ = await _chip_turn(pg_engine, search, spec_id=f"spec_{'9' * 32}")
 
@@ -243,9 +210,7 @@ async def test_a_chip_whose_fetch_raises_answers_as_the_agents_own_fetch_would(
 ) -> None:
     """The chip's fetch raises inside DFO: the agent is handed the failure the
     orchestrator's own tool calls answer with, and the turn goes on."""
-    scope = _hashed_scope()
-    _, envelope = _switched_answer(scope)
-    search = SearchStub(answer={scope["id"]: envelope})
+    search = SearchStub(switch_datasets(_hashed_scope()))
 
     _, model, _, _ = await _chip_turn(pg_engine, search, executor=_BrokenFetchExecutor())
 
@@ -258,27 +223,25 @@ async def test_a_chip_whose_fetch_raises_answers_as_the_agents_own_fetch_would(
     ("code", "retryable", "step_code", "retry_mode"),
     [
         ("requested_option_unavailable", False, "requested_option_unavailable", "do_not_retry"),
-        # A Search that did not answer states no code of its own.
-        ("transient_unavailable", True, SCOPE_CHOICE_NOT_APPLIED, "retry_after_delay"),
+        ("upstream_unavailable", True, "upstream_unavailable", "retry_after_delay"),
     ],
     ids=["refused", "transient"],
 )
 async def test_a_chip_search_refuses_reads_as_a_plan_cards_switch_and_fetches_nothing(
     pg_engine: AsyncEngine, code: str, retryable: bool, step_code: str, retry_mode: str
 ) -> None:
-    """The chip's step fails with the code and retryability the plan card's
-    switch reports for the same refusal."""
-    scope = _hashed_scope()
+    """Route 5 refuses the chip's edit: the chip's step fails with the code and
+    retryability the plan card's switch reports for the same refusal."""
+    base, switched = switch_datasets(_hashed_scope())
+    refusal = problem(
+        503 if retryable else 422,
+        code,
+        "retry" if retryable else "fix",
+        "The option cannot apply to this dataset.",
+    )
     search = SearchStub(
-        refuse={
-            scope["id"]: {
-                "code": code,
-                "title": "Requested Option Unavailable",
-                "detail": "Scope entry 1 cannot apply to this part: option_unknown.",
-                "pointer": "/input/entries/0/scope_entries/1",
-                "retryable": retryable,
-            }
-        }
+        [base, StubDataset(part=switched.part, definition=switched.definition)],
+        edits=lambda _: refusal,
     )
 
     state, model, executor, _ = await _chip_turn(pg_engine, search)

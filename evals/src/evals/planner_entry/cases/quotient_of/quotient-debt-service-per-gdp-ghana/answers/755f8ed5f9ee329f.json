@@ -1,0 +1,45 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "recipient": [
+            "country/GHA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "financialFlowType": "ServicingPayment",
+            "interestRateVariability": {
+              "absent": true
+            }
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        },
+        "window": {
+          "from": 2012,
+          "kind": "range",
+          "to": 2021
+        }
+      },
+      "id": "spec_49a8263f641cfd698317ad7935e8e778",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_49a8263f641cfd698317ad7935e8e778/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_49a8263f641cfd698317ad7935e8e778 {\"body\":null}"
+}

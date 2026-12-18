@@ -5,12 +5,15 @@ A root frame is one data-mcp's `get_data` registered from an apis service mint. 
 `MaterialisationTrace` names the pair the frame is held under and nothing about
 the request that produced it, and that trace is written inside the frame's
 insert-only object, so it can gain no field for a frame the store already holds.
-The mint record is written separately, under the same pair, on every `get_data`
-call that registers or finds the frame. Three other writers cover a frame no `get_data`
-named: `analysis_mcp.runner.tree.record_spec_reads` records the frame a Spec root read,
-from the stored recipe's root records, `rendering.record_bare_read` records the pair a
-bare `spec_id` resolved to, and `presentation_mcp.assembler.refusals._record_moved_pair` copies a lost frame's rendering to the
-pair `frame_ref_for` derives from the version dfo-apis' frame refresh moved it to.
+The mint record is written separately, under the same pair. `get_data` reads `/v2`
+dataset versions (`data_mcp.get_data.version_path`) and writes none; the records a
+store holds come from version 1 mints and from three writers, each through
+`rendering.write_mint_record`, which writes none for a `/v2` version:
+`analysis_mcp.runner.tree.record_spec_reads` records the frame a Spec root read, from
+the stored recipe's root records, `rendering.record_bare_read` records the pair a bare
+`spec_id` resolved to, and `presentation_mcp.assembler.refusals._record_moved_pair`
+copies a lost frame's rendering to the pair `frame_ref_for` derives from the version
+dfo-apis' frame refresh moved it to.
 That pair names no file digest, and `get_data` names every rendering by its file's
 digest, so no mint stores a frame under it: it keys the moved record alone.
 
@@ -115,8 +118,8 @@ from common.materialisation.frame_ref import FrameRef
 MINT_RECORD_SCHEMA_VERSION = 1
 
 # The `options` of a mint that sums nothing and selects no columns. Its frame is
-# read from the version's canonical frame
-# (`data_mcp.frames.register.CANONICAL_FRAME_RENDERING`), and the requested
+# read from the version's canonical frame (the snapshot route's `{"format": "frame"}`
+# rendering), and the requested
 # rendering itself is never fetched. A mint cannot ask for the canonical frame alone,
 # since apis' `MintOptions.format` is `csv`, `xlsx` or `parquet` and every mint renders
 # one of them, so this asks for the cheapest, a bare parquet file in the frame layout,

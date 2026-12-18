@@ -10,7 +10,7 @@ name: CI
 # `lint` and `docker`.
 on:
   pull_request:
-    branches: [dev, main, v2, "toolkit/**"]
+    branches: [dev, main, v2, "toolkit/**", "cc/**"]
     # `edited` catches a stacked PR's base retargeting, which emits only that
     # event. Without it, required checks would hang on "Expected".
     # `ready_for_review` starts the run when a draft is marked ready; the jobs
@@ -286,6 +286,26 @@ jobs:
       - name: zizmor
         run: pipx run --spec zizmor==1.33.1 zizmor --offline .github
 
+  # Studio's /v2 reads stay off dev and main until the turn-on release: while
+  # .github/v2-hold exists, a pull request into either fails here, and so does
+  # every deploy workflow's call, a push to dev or main or a dispatch from any
+  # branch (.github/scripts/v2_hold.sh). The turn-on release deletes the file.
+  v2-hold:
+    if: >-
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No /v2 hold on dev or main
+        env:
+          EVENT: ${{ github.event_name }}
+          TARGET: ${{ github.base_ref || github.ref_name }}
+        run: .github/scripts/v2_hold.sh
+
   # The check the dev ruleset requires under the name `test`, which the
   # unsharded test job held before. A skipped required check counts as
   # passed, so this job carries no condition beyond the draft and closed
@@ -296,7 +316,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [lint, pytest, browser, docker, workflow-lint]
+    needs: [lint, pytest, browser, docker, workflow-lint, v2-hold]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

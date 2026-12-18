@@ -1,9 +1,10 @@
-"""The public parent's middleware: result shaping, argument checks, bare-spec registration
-and refusal of raised errors."""
+"""The public parent's middleware: result shaping, argument checks, the import of a
+version 1 `spec_` id passed alone, and refusal of raised errors."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
@@ -11,6 +12,8 @@ from dataclasses import dataclass
 from typing import Any, override
 
 from analysis_mcp.server import PUBLIC_SHAPES as ANALYSIS_PUBLIC_SHAPES
+from common.apis.errors import LiveApisError
+from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.echoed_text import truncate_value
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import (
@@ -18,13 +21,18 @@ from common.mcp.meta_keys import (
     FRAME_REF_META_KEY,
     HOST_KEYS,
     MOVES_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_ANSWER_META_KEY,
+    SEARCH_SKILL_DESCRIPTIONS_META_KEY,
+    SEARCH_YEARS_ASKED_META_KEY,
 )
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
-from data_mcp.definitions.registration import register_held_definition
+from data_mcp.definitions.holder import get_store
+from data_mcp.definitions.identity import IdentityMismatch
+from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
 from data_mcp.definitions.writes import SPEC_ID_PATTERN
-from data_mcp.search.digest import render_digest
+from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
+from data_mcp.search.tool import render_answer_digest
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from fastmcp import FastMCP
 from fastmcp.exceptions import FastMCPError, NotFoundError, ResourceError, ValidationError
@@ -36,6 +44,7 @@ from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_PUBLIC_SHAPES
 from pydantic import ValidationError as PydanticValidationError
 
+from harness.plan.search.dataset_definition import importer_refused
 from harness.public_mcp.server.admission import envelope_in_meta, refusal
 
 # The logger name is fixed: readers select `/mcp`'s request lines by it.
@@ -84,7 +93,7 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     `structuredContent`, with only the `_meta` keys whose audience is the host
     (`common.mcp.meta_keys.HOST_KEYS`) and the moves `NextLine` reads, a refusal with its envelope in `_meta`
     (`envelope_in_meta`), `search`'s digest rendered again from its
-    envelope for the parent's own calls (`PUBLIC_SOURCES_POINTER`), and `get_data`'s
+    `/v2` answer for the parent's own calls (`PUBLIC_SOURCES_POINTER`), and `get_data`'s
     digest ending with its frame line (`frame_reference_line`).
 
     The digest in `content` is the surface built for a model. A tool whose
@@ -92,9 +101,12 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     carries the view's layout in `structuredContent` and the values the view binds in
     `_meta`, which the host's renderer reads, so its `structuredContent` passes, found
     from the tool's declaration, and a new app tool needs no change here. A refusal
-    carries no `structuredContent` from any tool, an app tool's included. `search` puts the whole upstream envelope in its result's
-    `_meta` under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call
-    data-mcp in process, and the digest is rendered again from it. `get_data`
+    carries no `structuredContent` from any tool, an app tool's included. `search` puts its
+    `/v2` answer in its result's `_meta` under `SEARCH_ANSWER_META_KEY` for the harness's
+    own readers, which call data-mcp in process, with its guides' descriptions under
+    `SEARCH_SKILL_DESCRIPTIONS_META_KEY` and, per part, whether the request named a closed
+    range of years under `SEARCH_YEARS_ASKED_META_KEY`, and the digest is rendered again
+    from those. `get_data`
     names its frame in `_meta` (`FRAME_REF_META_KEY`), and the line a model copies the
     pair from is written here, last in the digest, before the `Next:` line
     `NextLine` appends.
@@ -107,17 +119,34 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
         return ToolResult(
             content=result.content, structured_content=result.structured_content, meta=meta
         )
-    envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
     content = list(result.content)
-    if tool is not None and tool.name == "search" and isinstance(envelope, Mapping):
-        digest = render_digest(envelope, sources_pointer=PUBLIC_SOURCES_POINTER)
-        content = [TextContent(type="text", text=digest)]
+    if tool is not None and tool.name == "search":
+        digest = _public_search_digest(result.meta or {})
+        if digest is not None:
+            content = [TextContent(type="text", text=digest)]
     pair = (result.meta or {}).get(FRAME_REF_META_KEY)
     first = content[0] if content else None
     if isinstance(pair, Mapping) and isinstance(first, TextContent):
         line = frame_reference_line(pair)
         content[0] = first.model_copy(update={"text": f"{first.text}\n\n{line}"})
     return ToolResult(content=content, meta=meta)
+
+
+def _public_search_digest(meta: Mapping[str, Any]) -> str | None:
+    """`search`'s digest from its result's `_meta`, with `PUBLIC_SOURCES_POINTER` as its
+    pointer to what DFO holds: from the `/v2` answer and its guides' descriptions; `None`
+    when `meta` holds no answer."""
+    answer = meta.get(SEARCH_ANSWER_META_KEY)
+    if not isinstance(answer, Mapping):
+        return None
+    descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
+    asked = meta.get(SEARCH_YEARS_ASKED_META_KEY)
+    return render_answer_digest(
+        answer,
+        skill_descriptions=descriptions if isinstance(descriptions, Mapping) else None,
+        years_asked=[a is True for a in asked] if isinstance(asked, list) else None,
+        sources_pointer=PUBLIC_SOURCES_POINTER,
+    )
 
 
 def frame_reference_line(pair: Mapping[str, Any]) -> str:
@@ -160,20 +189,98 @@ def public_arguments(name: str, sent: Mapping[str, Any]) -> dict[str, Any]:
     return {**sent, **shape.forced}
 
 
-async def register_bare_specs(name: str, arguments: Mapping[str, Any]) -> ToolResult | None:
-    """Register with dfo-apis the definition of each `spec_` id `arguments` pass
-    alone, before tool `name` runs with them, so an id fresh from `search` reads as
-    `get_data` would mint it (`data_mcp.definitions.registration`).
+async def import_bare_specs(name: str, arguments: Mapping[str, Any]) -> dict[str, Any] | ToolResult:
+    """The arguments tool `name` runs with when a caller passes `arguments`: each
+    `spec_` id passed alone that is a version 1 id moved to the `/v2` dataset dfo-apis
+    imports it to (`v2_dataset_id`), every other argument as sent.
 
-    Each id registers once a process. A failure a retry may mend lets the call run,
-    and the refusal of a registration dfo-apis refuses with a 4xx is returned, in
-    `name`'s name, to answer the call. Studio goes through `get_data`, which
-    registers as it mints.
+    A version 1 id fresh from `search` names a definition data-mcp's definition store
+    holds, and dfo-apis' `/v2` route 5 imports it (`{"import": definition}`), so the
+    call runs on the `/v2` dataset. An id the store does not hold, a `/v2` dataset id
+    among them, passes as sent. Returns the refusal, in `name`'s name, of the first id
+    that cannot be imported in place of the arguments. Studio goes through `get_data`,
+    and its conversations hold `/v2` datasets once loaded.
     """
-    outcomes = await asyncio.gather(
-        *(register_held_definition(spec_id, tool=name) for spec_id in _bare_spec_ids(arguments))
+    spec_ids = _bare_spec_ids(arguments)
+    moved = await asyncio.gather(*(v2_dataset_id(spec_id, tool=name) for spec_id in spec_ids))
+    if refused := next((one for one in moved if isinstance(one, ToolResult)), None):
+        return refused
+    moves = {
+        spec_id: dataset_id
+        for spec_id, dataset_id in zip(spec_ids, moved, strict=True)
+        if isinstance(dataset_id, str) and dataset_id != spec_id
+    }
+    return _with_spec_ids(arguments, moves)
+
+
+# What one id may take of a call: the store read.
+_STORE_READ_LIMIT_S = 2.0
+# How long a caller waits before retrying an import dfo-apis did not answer.
+_IMPORT_RETRY_AFTER_S = 2.0
+# The `/v2` dataset each version 1 id this process imported moved to, oldest first.
+# Route 5 answers an id it imported before with the same dataset.
+_IMPORTED_LIMIT = 10_000
+_imported: dict[str, str] = {}
+
+
+async def v2_dataset_id(spec_id: str, *, tool: str) -> str | ToolResult:
+    """The id tool `tool` reads `spec_id` under: the `/v2` dataset dfo-apis' route 5
+    imports it to when data-mcp's definition store holds it as a version 1 definition,
+    else `spec_id` itself, logged when the store could not answer.
+
+    Returns the refusal of `tool` for an import that did not land:
+    `ToolRefusal.spec_not_registered` where dfo-apis' importer refuses the definition
+    (`harness.plan.search.dataset_definition.importer_refused`), which the same id
+    meets again, else `ToolRefusal.service_unavailable`, to retry.
+    """
+    if (held := _imported.get(spec_id)) is not None:
+        return held
+    definition = await _held_definition(spec_id)
+    if definition is None:
+        return spec_id
+    client = record_lookup_client()
+    if client is None:
+        logger.warning("no dfo-apis client imports %s", spec_id)
+        return _import_unavailable(tool, detail=None)
+    try:
+        dataset = await client.import_dataset(definition=definition)
+    except LiveApisError as exc:
+        logger.warning("dfo-apis did not import %s: %r", spec_id, exc)
+        if importer_refused(exc):
+            return to_tool_result(
+                ToolRefusal.spec_not_registered(
+                    tool=tool, spec_id=spec_id, upstream_code=exc.code, detail=exc.detail
+                )
+            )
+        return _import_unavailable(tool, detail=exc.code)
+    dataset_id = str(dataset["id"])
+    _imported[spec_id] = dataset_id
+    while len(_imported) > _IMPORTED_LIMIT:
+        del _imported[next(iter(_imported))]
+    return dataset_id
+
+
+async def _held_definition(spec_id: str) -> dict[str, Any] | None:
+    """The version 1 definition data-mcp's definition store holds for `spec_id`, `None`
+    where it holds none or could not answer, which is logged."""
+    try:
+        async with asyncio.timeout(_STORE_READ_LIMIT_S):
+            stored = await get_store().get(spec_id, schema_version=SCHEMA_VERSION)
+    except (TimeoutError, DefinitionStoreUnavailable, IdentityMismatch):
+        logger.warning("definition of %s unread; passed as sent", spec_id, exc_info=True)
+        return None
+    return json.loads(stored.canonical_bytes) if stored is not None else None
+
+
+def _import_unavailable(tool: str, *, detail: str | None) -> ToolResult:
+    """`tool`'s refusal of an id whose import dfo-apis did not answer, to retry."""
+    return to_tool_result(
+        ToolRefusal.service_unavailable(
+            service=f"{tool}'s dataset import",
+            retry_after_s=_IMPORT_RETRY_AFTER_S,
+            detail=detail,
+        )
     )
-    return next((outcome for outcome in outcomes if outcome is not None), None)
 
 
 class ShapeResults(Middleware):
@@ -262,12 +369,37 @@ def _bare_spec_ids(arguments: Mapping[str, Any]) -> list[str]:
     )
 
 
-class RegisterBareSpecs(Middleware):
-    """Runs `register_bare_specs` before each call to one of `tools`, mounted child tools
-    the parent lists. A registration dfo-apis refuses with a 4xx answers the call. A name
-    outside them, disabled or misspelt, never reaches dfo-apis. The parent's own tools,
-    such as `run_steps`, `chart` and `describe`, check their arguments first, and their
-    `harness.public_mcp.ops.executor.ChildExecutor` registers before each child call it sends.
+def _with_spec_ids(arguments: Mapping[str, Any], moves: Mapping[str, str]) -> dict[str, Any]:
+    """`arguments` with each frame that passes a `spec_` id of `moves` alone naming the
+    id it moves to."""
+
+    def moved(frame: object) -> object:
+        if (
+            isinstance(frame, dict)
+            and frame.get("content_version") is None
+            and isinstance(spec_id := frame.get("spec_id"), str)
+            and spec_id in moves
+        ):
+            return {**frame, "spec_id": moves[spec_id]}
+        return frame
+
+    out = {
+        name: moved(value) if name in _FRAME_ARGUMENTS else value
+        for name, value in arguments.items()
+    }
+    intent = out.get("intent")
+    if isinstance(intent, dict) and "frame_ref" in intent:
+        out["intent"] = {**intent, "frame_ref": moved(intent["frame_ref"])}
+    return out
+
+
+class ImportBareSpecs(Middleware):
+    """Calls each of `tools`, mounted child tools the parent lists, with the arguments
+    `import_bare_specs` moves to `/v2` datasets, or answers the call with its refusal. A
+    name outside them, disabled or misspelt, never reaches dfo-apis. The parent's own
+    tools, such as `run_steps`, `chart` and `describe`, check their arguments first, and
+    their `harness.public_mcp.ops.executor.ChildExecutor` imports before each child call
+    it sends.
     """
 
     def __init__(self, *, tools: frozenset[str]) -> None:
@@ -281,10 +413,14 @@ class RegisterBareSpecs(Middleware):
     ) -> ToolResult:
         if context.message.name not in self._tools:
             return await call_next(context)
-        refused = await register_bare_specs(context.message.name, context.message.arguments or {})
-        if refused is not None:
-            return refused
-        return await call_next(context)
+        sent = context.message.arguments or {}
+        arguments = await import_bare_specs(context.message.name, sent)
+        if isinstance(arguments, ToolResult):
+            return arguments
+        if arguments == sent:
+            return await call_next(context)
+        message = context.message.model_copy(update={"arguments": arguments})
+        return await call_next(context.copy(message=message))
 
 
 def public_tool(tool: Tool) -> Tool:

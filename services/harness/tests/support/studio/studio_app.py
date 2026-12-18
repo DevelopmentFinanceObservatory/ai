@@ -21,6 +21,7 @@ from harness.studio.routes.router import create_studio_router
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.slots.frames import frame_id_for
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.data_mcp_definitions import StubDataset
 from testkit.harness.scripted_tools import (
     CannedSearch,
     chart,
@@ -206,7 +207,7 @@ def build_app(
     edit_model: Any | None = None,
     engine: AsyncEngine | None = None,
     store: StudioStore | None = None,
-    served: Sequence[Mapping[str, Any]] = (),
+    served: Sequence[StubDataset] = (),
     definition_surface: Any = None,
     early_mints: EarlyMints | None = None,
     heartbeat_seconds: float | None = None,

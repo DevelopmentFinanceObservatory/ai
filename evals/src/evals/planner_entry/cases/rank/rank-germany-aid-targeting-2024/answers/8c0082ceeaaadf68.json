@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Germany's grant equivalents for official development assistance, 2015 to 2025. Current US dollars \u00b7 OECD DAC1.",
+      "spec_id": "spec_d3ef99d46f709afd7a6bcfb0eeabb99f",
+      "status": "definite"
+    },
+    "text": "spec_d3ef99d46f709afd7a6bcfb0eeabb99f: Germany's grant equivalents for official development assistance, 2015 to 2025. Current US dollars \u00b7 OECD DAC1."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_190b8bd39d6998543dad02199d7280f8\"}"
+}

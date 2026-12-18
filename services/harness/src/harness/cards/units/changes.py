@@ -1,27 +1,30 @@
-"""The change builders of a unit card: the unit, window and places changes a card offers, and the identity a change keeps."""
+"""The change builders of a unit card: the unit, window and places changes a card offers, and the definition a change keeps."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
 
-from common.apis.identity_view import engine_view, identity_window, is_version_2, with_window
-from data_mcp.definitions.writes import EditNeedsServer
+from common.apis.identity_view import identity_window
 
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
+    FACET_KEYS,
     SummedFrame,
     UnitCard,
+    block_places,
     bound_facets,
-    chosen_places,
+    converted_unit,
+    definition_role,
     drawn_places,
-    open_roles_left_open,
+    drawn_unit,
     role_column,
     stored_block,
     year,
 )
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
-from harness.cards.units.place_options import peers_listable
+from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
+from harness.plan.search.part_reads import served_places, served_span
 from harness.wire.units import (
     CardChanges,
     PlaceOption,
@@ -32,15 +35,30 @@ from harness.wire.units import (
 )
 
 
-def card_unit_change(card: UnitCard, block: Mapping[str, Any] | None) -> UnitChange | None:
+def card_unit_change(
+    card: UnitCard,
+    block: Mapping[str, Any] | None,
+    *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
+) -> UnitChange | None:
     """The `unit_change` of a card reading `card`'s spec, whose Search block is
-    `block`: the units the block converts into, starting on the one it is
+    `block`: the units the block converts into (`unit_offer` over `currencies`, the
+    conversation's held route 7 currencies by dataset), starting on the one it is
     served in; `None` when it converts into none or its served unit lies
     outside them, and for a card on a sum (`UnitCard.total`), whose unit
     change would redraw the card on the retrieval and not on its sum."""
     if block is None or card.total is not None:
         return None
-    offer = unit_offer([block])
+    # A card drawing a copy offers the currencies route 7 gives for that copy, whose
+    # places can hold other currencies than its spec's.
+    spec_id = block.get("spec_id")
+    if (
+        card.dataset_id is not None
+        and isinstance(spec_id, str)
+        and (drawn := currencies.get(card.dataset_id)) is not None
+    ):
+        currencies = {**currencies, spec_id: drawn}
+    offer = unit_offer([block], currencies=currencies)
     served = served_unit(block)
     if offer is None or served is None or offered_unit_refusal(offer, served) is not None:
         return None
@@ -48,7 +66,11 @@ def card_unit_change(card: UnitCard, block: Mapping[str, Any] | None) -> UnitCha
 
 
 def stored_unit_change(
-    entry: Mapping[str, Any], turn_specs: Mapping[str, Any], turns: list[dict[str, Any]]
+    entry: Mapping[str, Any],
+    turn_specs: Mapping[str, Any],
+    turns: list[dict[str, Any]],
+    *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> UnitChange | None:
     """The `unit_change` of the card whose stored entry is `entry`: its
     `UnitCard` with the Search block a turn kept for its spec, read as
@@ -57,7 +79,8 @@ def stored_unit_change(
     card = UnitCard.from_json(entry.get(CARD_UNIT_KEY))
     if card is None:
         return None
-    return card_unit_change(card, stored_block(turn_specs, turns, card.spec_id))
+    block = stored_block(turn_specs, turns, card.spec_id)
+    return card_unit_change(card, block, currencies=currencies)
 
 
 def card_changes(
@@ -72,19 +95,16 @@ def card_changes(
     offers no change.
 
     `window` is offered when the card draws one year or a range and its data
-    holds more than one: Search's `years_with_data`, else the window its
-    answer serves (`download.window`, then `coverage.window`), widened to the
-    years the card draws. A card whose scope names other places than the
+    holds more than one: the years the part the block keeps covers
+    (`years_held`), widened to the years the card draws. A card whose copy binds other places than the
     block offers the years Search stated for them (`UnitCard.years`), and
     none while it states none for its spec and places. With `places`
-    (Search's places door is on), `places` holds each role whose places the
+    (the places read (route 7) is on), `places` holds each role whose places the
     card draws. A card cut to its largest members at one period
     (`UnitCard.cut`) offers neither, since other years or places have other
     largest members, and nor does a card stored with no encoding
     (`UnitCard.roles` is `None`), since a change of its years or places
-    cannot be checked against what it draws. A card whose spec is a version 2
-    identity offers no places, since its identity over other places is an edit
-    only Search makes (`places_identity`)."""
+    cannot be checked against what it draws."""
     if block is None or card.roles is None or (card.facets_unread and card.total is None):
         return None
     held = _years_of(card, block)
@@ -93,86 +113,61 @@ def card_changes(
         if card.cut or held is None
         else _window_offer(held, fact_summary, single=card.single, drawn=card.drawn_year)
     )
-    over_places = places and not card.cut and not _version_2(block)
-    roles = _places_offers(card, block) if over_places else []
+    roles = _places_offers(card, block) if places and not card.cut else []
     if window is None and not roles:
         return None
     return CardChanges(spec_id=card.spec_id, window=window, places=roles or None)
 
 
 def kept_card(
-    card: UnitCard, block: Mapping[str, Any] | None, *, fact_summary: Mapping[str, Any] | None
+    card: UnitCard,
+    block: Mapping[str, Any] | None,
+    *,
+    fact_summary: Mapping[str, Any] | None,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> bool:
     """Whether a written card's entry keeps `card`: when the card converts
-    its unit, offers years or places with Search's places door on, or is cut
+    its unit, offers years or places with the places read (route 7) on, or is cut
     to its largest members (`UnitCard.cut`), which a later revise or swap
     reads back so the card offers no years or places. The door's state
     applies when an offer is served, so a card written while Places is down
     keeps what it offers once Places answers again."""
     return (
         card.cut
-        or card_unit_change(card, block) is not None
+        or card_unit_change(card, block, currencies=currencies) is not None
         or card_changes(card, block, fact_summary=fact_summary, places=True) is not None
     )
 
 
 def years_held(block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:
     """The first and last year `block`'s spec holds data, with the years
-    between them it holds none of. They come from `years_with_data` where
-    Search states it, else from the window its answer serves, with none
-    missing."""
-    resolved = block.get("resolved") or {}
-    held = resolved.get("years_with_data")
-    if isinstance(held, Mapping):
-        start, end = held.get("start_year"), held.get("end_year")
-        if isinstance(start, int) and isinstance(end, int):
-            gaps = [year for year in held.get("gap_years") or () if isinstance(year, int)]
-            return start, end, gaps
-    for window in (
-        (resolved.get("download") or {}).get("window"),
-        (resolved.get("coverage") or {}).get("window"),
-    ):
-        if isinstance(window, Mapping):
-            start, end = window.get("start_year"), window.get("end_year")
-            if isinstance(start, int) and isinstance(end, int):
-                return start, end, []
-    return None
-
-
-def _scoped_entities(card: UnitCard) -> dict[str, list[str]] | None:
-    """The places `card`'s scope names, by role, refs without the `dcid:`
-    mark; `None` when it names none."""
-    scoped = (card.scope or {}).get("entities")
-    if not isinstance(scoped, Mapping):
-        return None
-    return {
-        str(role): [str(ref).removeprefix("dcid:") for ref in refs]
-        for role, refs in scoped.items()
-        if isinstance(refs, list)
-    }
+    between them it holds none of: the span the coverage of the part the block
+    keeps states (`served_span`), which states no years between with none, so
+    none are missing. `None` where it states no span."""
+    span = served_span(block)
+    return (span[0], span[1], []) if span is not None else None
 
 
 def scope_needs_years(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[str]] | None:
-    """The places `card`'s scope names when they are not `block`'s own, so
+    """The places the copy `card` draws binds when they are not `block`'s own, so
     the block's years do not describe the card and Search must be read for
-    them (`UnitCard.years`); `None` when the block's years do."""
-    scoped = _scoped_entities(card)
-    identity = (block.get("definition") or {}).get("identity") or {}
-    own = {
-        str(role): [str(ref) for ref in refs]
-        for role, refs in (engine_view(identity).get("entities") or {}).items()
-        if isinstance(refs, list)
-    }
-    if scoped is None or {r: sorted(v) for r, v in scoped.items()} == {
-        r: sorted(v) for r, v in own.items()
-    }:
+    them (`UnitCard.years`); `None` when the block's years do. Roles compare by
+    the noun a `/v2` definition names them under (`definition_role`), so a role
+    keyed by its axis and the same role keyed by its noun are one."""
+    scoped = card.places
+    if scoped is None or _by_noun(scoped) == _by_noun(block_places(block)):
         return None
     return scoped
 
 
+def _by_noun(places: Mapping[str, list[str]]) -> dict[str, list[str]]:
+    """`places` keyed by the noun a `/v2` definition names each role under, refs sorted."""
+    return {definition_role(role): sorted(refs) for role, refs in places.items()}
+
+
 def _years_of(card: UnitCard, block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:
     """The years `card`'s spec holds over the places it shows: the block's
-    (`years_held`), else, for a scope naming other places, the ones Search
+    (`years_held`), else, for a copy binding other places, the ones Search
     stated for those places and that spec (`UnitCard.years`)."""
     scoped = scope_needs_years(card, block)
     if scoped is None:
@@ -188,45 +183,67 @@ def _years_of(card: UnitCard, block: Mapping[str, Any]) -> tuple[int, int, list[
     return years.first, years.last, list(years.gaps)
 
 
-def window_include(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
-    """The `include` of the window `card` reads, as `{"include": [...]}`, or
-    `{}` for none. The window is its scope's, which replaces the block's
-    whole, else the one its block's identity requests."""
-    window = (card.scope or {}).get("window")
-    if not isinstance(window, Mapping):
-        window = identity_window((block.get("definition") or {}).get("identity") or {})
-    include = window.get("include") if isinstance(window, Mapping) else None
+def window_include(definition: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The `include` of the window `definition`, the `/v2` definition on record for the
+    dataset a card draws, asks for, as `{"include": [...]}`, or `{}` for none."""
+    include = (identity_window(definition or {}) or {}).get("include")
     return {"include": list(include)} if isinstance(include, list) and include else {}
 
 
-def drawn_window(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The `get_data` window `card` reads over its block, with the `include`
-    of the window it reads (`window_include`). A card showing one value per
-    series reads the one year it draws (`drawn_year`), whatever its data
-    holds and its scope or block requests, so the picker lists the places
-    with a value that year and a change of its places fetches it, which its
-    title keeps. Any other card reads its scope's window; `None` when the
-    scope names none, so the block's own applies."""
-    if card.single and card.drawn_year is not None:
-        year = card.drawn_year
-        return {
-            "kind": "range",
-            "start_year": year,
-            "end_year": year,
-            **window_include(card, block),
-        }
-    window = (card.scope or {}).get("window")
-    return dict(window) if isinstance(window, Mapping) else None
+def drawn_window(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The `/v2` window, as route 5's `set` takes it, that pins the one year `card`
+    draws over the dataset it draws, whose definition on record is `definition`, with
+    that definition's `include` (`window_include`): a card showing one value per
+    series reads the one year it draws (`drawn_year`), whatever its data holds, so the
+    picker lists the places with a value that year and a change of its places fetches
+    it, which its title keeps. `None` for any other card, whose dataset's own window
+    applies."""
+    if not card.single or card.drawn_year is None:
+        return None
+    year = card.drawn_year
+    return {"kind": "range", "from": year, "to": year, **window_include(definition)}
 
 
-def facets_held(card: UnitCard, block: Mapping[str, Any] | None) -> bool:
+def facets_held(card: UnitCard, definition: Mapping[str, Any] | None) -> bool:
     """Whether a change's fetch of `card` binds every facet the card was drawn
-    with (`bound_facets`), so a fetch over more years than the card draws
-    elects none the card does not show. A card whose spec's identity binds a
-    facet otherwise, as a unit request does, and a `continued` card, whose
-    method stays unbound, do not, and `strayed_facets` would refuse a redraw
-    the wider fetch elected another facet for."""
-    return set(card.facets or {}) <= set(bound_facets(card, block) or {})
+    with (`bound_facets`, over `definition`, the `/v2` definition on record for the
+    dataset it draws), so a fetch over more years than the card draws elects none
+    the card does not show. A card whose dataset requests a unit does not, and
+    `strayed_facets` would refuse a redraw the wider fetch elected another facet for. A
+    converted unit is held by the conversion that serves it, a default's series or
+    `set.unit` (`drawn_unit`), and binds no facet."""
+    drawn = {
+        FACET_KEYS.get(axis, axis)
+        for axis, ref in (card.facets or {}).items()
+        if not (axis == "unit" and converted_unit(ref) is not None)
+    }
+    return drawn <= set(bound_facets(card, definition) or {})
+
+
+def drawn_set(
+    card: UnitCard,
+    definition: Mapping[str, Any] | None,
+    facets: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """The route 5 `set` that pins, over the dataset `card` draws, whose `/v2`
+    definition on record is `definition`, what the card shows and that definition
+    leaves unstated: the one year a card showing one value per series draws
+    (`drawn_window`), each facet of `facets`, by the contract's keys, the
+    definition binds otherwise (`bound_facets` gives them), and the converted unit the
+    card was drawn in as `unit` (`drawn_unit`). `{}` when the definition states it all,
+    so route 7 lists the places of the dataset itself."""
+    pinned: dict[str, Any] = {}
+    window = drawn_window(card, definition)
+    if window is not None:
+        pinned["window"] = window
+    unit = drawn_unit(card, definition)
+    if unit is not None:
+        pinned["unit"] = unit
+    stated = (definition or {}).get("facets") or {}
+    unstated = {axis: node for axis, node in (facets or {}).items() if stated.get(axis) != node}
+    if unstated:
+        pinned["facets"] = unstated
+    return pinned
 
 
 def _latest_end(end: Any) -> int | None:
@@ -324,75 +341,6 @@ def _period_year(period: Any, *, end: int, first_year: int | None) -> int | None
     return max(end + offset, min(first_year, end))
 
 
-def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
-    """The identity `card` reads, which the picker's search, the years read
-    for new places (`years_identity`) and a change's fetch all state: its
-    block's, with the places its scope names (each of the block's
-    `open_roles` on an axis they bind closed, as the data API closes it),
-    the window it draws (`drawn_window`), and the facets a change's fetch
-    binds (`bound_facets`), each bound by value, in place of the block's
-    own, as the data API reads `get_data`'s scope over it.
-
-    Raises:
-        EditNeedsServer: If the block's identity is a version 2 one and the card
-            scopes other places or binds facets, an edit only Search makes.
-    """
-    own = (block.get("definition") or {}).get("identity") or {}
-    identity = dict(own)
-    scoped = _scoped_entities(card)
-    facets = bound_facets(card, block)
-    if is_version_2(own) and (scoped is not None or facets is not None):
-        raise EditNeedsServer
-    if scoped is not None:
-        identity["entities"] = scoped
-        identity.pop("open_roles", None)
-        if left := open_roles_left_open(own, scoped):
-            identity["open_roles"] = left
-    window = drawn_window(card, block)
-    if window is not None:
-        identity = with_window(identity, window)
-    if facets is not None:
-        identity["facets"] = {
-            axis: {"state": "value", "ref": binding["ref"]} for axis, binding in facets.items()
-        }
-    return identity
-
-
-def _version_2(block: Mapping[str, Any]) -> bool:
-    return is_version_2((block.get("definition") or {}).get("identity") or {})
-
-
-def places_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
-    """The identity a read of the places `card` can change to states
-    (`effective_identity`), for a card whose places can change.
-
-    Raises:
-        EditNeedsServer: If the block's identity is a version 2 one, whose
-            identity over other places only Search makes.
-    """
-    if _version_2(block):
-        raise EditNeedsServer
-    return effective_identity(card, block)
-
-
-def years_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
-    """The identity whose years Search states for the places `card`'s scope
-    names (`harness.cards.units.switch.scope_years`): `effective_identity`, over the
-    years its block requests with the `include` the card reads, since the
-    card offers every year its spec holds over those places, and not only
-    the ones it draws.
-
-    Raises:
-        EditNeedsServer: As `effective_identity` does.
-    """
-    identity = effective_identity(card, block)
-    own = identity_window((block.get("definition") or {}).get("identity") or {})
-    if own is None:
-        return with_window(identity, None)
-    window = {k: v for k, v in own.items() if k != "include"}
-    return with_window(identity, {**window, **window_include(card, block)})
-
-
 def _window_offer(
     held: tuple[int, int, list[int]],
     fact_summary: Mapping[str, Any] | None,
@@ -435,11 +383,7 @@ def _places_offers(card: UnitCard, block: Mapping[str, Any]) -> list[PlacesOffer
     roles = dict(card.roles or {})
     # In the order Search lists the block's places, so every redraw lists
     # the roles alike.
-    listed = [
-        str(entity.get("role"))
-        for entity in (block.get("resolved") or {}).get("entities") or ()
-        if isinstance(entity, Mapping)
-    ]
+    listed = [entity.role for entity in served_places(block)]
     roles = dict(
         sorted(
             roles.items(), key=lambda kv: listed.index(kv[0]) if kv[0] in listed else len(listed)
@@ -462,7 +406,6 @@ def _places_offers(card: UnitCard, block: Mapping[str, Any]) -> list[PlacesOffer
         if shown.get(role)
         and all(labels.get(ref) for ref in shown[role])
         and (most.get(role) is None or len(shown[role]) <= most[role])
-        and peers_listable(role, chosen_places(card, block).get(role) or (), block)
     ]
 
 
@@ -489,12 +432,8 @@ def _summed_roles(
 
 
 def place_labels(block: Mapping[str, Any]) -> dict[str, str]:
-    """The label Search gives each place `block` binds, by ref."""
-    return {
-        str(entity["ref"]): str(entity.get("label") or entity["ref"])
-        for entity in (block.get("resolved") or {}).get("entities") or ()
-        if isinstance(entity, Mapping) and entity.get("ref")
-    }
+    """The label Search gives each place `block` binds, by ref (`served_places`)."""
+    return {entity.ref: entity.label or entity.ref for entity in served_places(block)}
 
 
 def stored_card_changes(

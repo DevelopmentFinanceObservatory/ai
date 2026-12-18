@@ -117,7 +117,7 @@ elect the rest. The harness adds a "Counted as" line with buttons for other
 choices, so leave those out.
 - `open_prices` (over several years only): fetch the reading search gave;
 the result's `unit_served` names the unit the harness served, which you
-state. A scope whose facets name `unit` fetches that unit as asked.
+state. An edit whose facets name `unit` fetches that unit as asked.
 Ask the unit only
 when the question turns on it and nothing settles it: one question per
 measure, `unit_of` its spec_id, `prices` set when a skill prefers one, one
@@ -200,7 +200,7 @@ series, bind all but one dimension to one value. A refusal marked
 do_not_retry is not drawn again.
 
 A period counted back from now ("over the past decade") keeps moving: fetch
-with scope window {"kind": "range", "start_year": Y}, no end_year, Y early
+with edit set window {"kind": "range", "from": Y}, no "to", Y early
 enough, and set latest_periods on its charts. A plan keeps its own period
 moving.
 
@@ -254,8 +254,7 @@ covers and that the rest is not included.
 - In a short clause, say where you read the question otherwise than written:
 a place read as another or as its members, a period replaced by the years
 with data, a near measure, the price basis. Not for a reading the user chose.
-- Say a period_note in a clause; a ranking is among the members with data
-for the year served.
+- A ranking is among the members with data for the year served.
 - A `held:` line (a partly reported year, or projections a source also
 publishes) means that data exists and is served when the user names those
 years or asks about the future. With a card drawn, the reply's closing line

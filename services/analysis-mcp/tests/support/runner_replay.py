@@ -30,6 +30,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,8 @@ from dfo_analysis_engine.vocabulary.place_type import (
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 
 REPLIES_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "runner_replies.json"
+# The path of a `/v2` dataset read (route 6).
+_V2_DATASET = re.compile(r"/v2/datasets/[^/]+")
 RUNNER_URL = "http://runner.test"
 # The member of a replies file naming the revisions its replies were recorded at
 # (`runner_record/record.py` writes it); no request key takes this form.
@@ -203,9 +206,11 @@ class ReplayedRunner:
 
     A graph nodes read (`common.reading.breakdown_labels.NODES_PATH`), which labels a
     digest's breakdown cells, answers every dcid as not held, so each cell keeps
-    its value, and is kept in `node_reads`. An unrecorded request answers 409
-    with the problem code `unrecorded`, which the tools refuse at once and no
-    caller retries."""
+    its value, and is kept in `node_reads`. A `/v2` dataset read (route 6) answers
+    404 `dataset_unknown` for every id, as dfo-apis answers for the version 1
+    datasets these tests seed (`analysis_mcp.runner.tree.bare_spec_refusal`). An
+    unrecorded request answers 409 with the problem code
+    `unrecorded`, which the tools refuse at once and no caller retries."""
 
     def __init__(self, replies_path: Path = REPLIES_PATH) -> None:
         # Record into scratch. Test examples still read the committed file.
@@ -222,6 +227,10 @@ class ReplayedRunner:
             self.node_reads.append(dcids)
             held = [{"ref": dcid, "status": "not_held"} for dcid in dcids]
             return httpx2.Response(200, json={"nodes": held})
+        if request.method == "GET" and _V2_DATASET.fullmatch(path):
+            return httpx2.Response(
+                404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
+            )
         if request.method == "GET":
             query = request.url.query.decode()
             key = read_key(path, query)

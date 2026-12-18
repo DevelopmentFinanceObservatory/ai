@@ -18,12 +18,13 @@ version 2 one as its engine view under the version 1 marker, so keys hashed from
 match across versions. An identity posted to Search is the one stated, never a view.
 
 The view never raises. On a document dfo-apis refuses, it leaves out each slot or facet
-binding and each open role it cannot read, and keeps every other member as written: an
+binding and each open role it cannot read (`unread_slots` names the slots), and keeps every other member as written: an
 unknown role, facet axis or window member, a `variable` beside `slots`, or both a
 top-level `unit` and `facets.unit`, where the top-level `unit` wins.
 
 The window functions read the years through the view: `identity_window` in the engine
-form, `same_window` to compare, and `with_window` and `without_window` to write and drop
+form, `definition_window` for a version 2 `window` member on its own, `same_window` to
+compare, and `with_window` and `without_window` to write and drop
 them in the identity's own form. A version 2 window reads with its `include` in the
 canonical form (sorted, no repeats, an empty one as none); a version 1 window as stated,
 since its spec_id hashes `include` in the order written.
@@ -166,6 +167,15 @@ def engine_view(identity: Mapping[str, Any]) -> Mapping[str, Any]:
     return _engine_view(identity) if is_version_2(identity) else identity
 
 
+def unread_slots(identity: Mapping[str, Any]) -> list[str]:
+    """The properties of the slots a version 2 `identity` binds in a form the view
+    cannot read, which `engine_view` leaves out; none for a version 1 identity."""
+    if not is_version_2(identity):
+        return []
+    slots = _mapping(_mapping(identity.get("shape")).get("slots"))
+    return [str(key) for key, value in slots.items() if _binding(value) is None]
+
+
 def dataset_view(identity: Mapping[str, Any]) -> dict[str, Any]:
     """The version 1 identity of the dataset `identity` states, less its years: what one
     dataset states over every window and in either identity version. A version 1
@@ -197,6 +207,12 @@ def identity_window(identity: Mapping[str, Any]) -> dict[str, Any] | None:
     if not isinstance(stated, Mapping):
         return None
     return _canonical_include(dict(stated)) if is_version_2(identity) else dict(stated)
+
+
+def definition_window(window: object) -> dict[str, Any] | None:
+    """`window`, the `window` member of a version 2 identity, in the engine form, as
+    `identity_window` reads an identity stating it. `None` for no object."""
+    return identity_window({"identity_version": 2, V2_WINDOW_KEY: window})
 
 
 def same_window(identity: Mapping[str, Any], window: Mapping[str, Any]) -> bool:

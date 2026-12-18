@@ -1,0 +1,37 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "EconomicActivity",
+          "slots": {
+            "activitySource": "GrossDomesticProduction"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        },
+        "window": {
+          "from": 2022,
+          "kind": "range",
+          "to": 2022
+        }
+      },
+      "id": "spec_4271baa2b1ef6290fa05ac6d8ada9c6b",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_4271baa2b1ef6290fa05ac6d8ada9c6b/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_4271baa2b1ef6290fa05ac6d8ada9c6b {\"body\":null}"
+}

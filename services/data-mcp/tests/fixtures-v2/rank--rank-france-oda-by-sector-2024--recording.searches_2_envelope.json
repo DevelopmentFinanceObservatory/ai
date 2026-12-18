@@ -1,0 +1,517 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-crs"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+            "set": {
+              "unit": {
+                "currency": "EUR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current euros",
+          "params": {
+            "unit": {
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "EUR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 euros",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "measure_basis",
+          "id": "measure_basis:gross",
+          "label": "gross disbursements, current USD",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
+          "label": "net disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+            "options": [
+              "measure_basis:grant_equivalent"
+            ]
+          },
+          "id": "measure_basis:grant_equivalent",
+          "label": "grant equivalents, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
+          "label": "commitments, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "provider",
+          "id": "provider:bilateral",
+          "label": "bilateral flows only",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "provider",
+          "edit": {
+            "base": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+            "options": [
+              "provider:inclusive"
+            ]
+          },
+          "id": "provider:inclusive",
+          "label": "bilateral plus imputed multilateral, 2024",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "assumptions": [
+        {
+          "about": "where:",
+          "code": "open_role",
+          "detail": "every recipient"
+        }
+      ],
+      "coverage": {
+        "from": 1994,
+        "kind": "breadth",
+        "places": 146,
+        "rows": 11176,
+        "rows_exact": true,
+        "series": 11176,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_6a1cf7b6572b9482e13b90957d3cd867",
+        "id": "spec_6a1cf7b6572b9482e13b90957d3cd867"
+      },
+      "entity_axes": [
+        {
+          "members": 166,
+          "role": "recipient"
+        }
+      ],
+      "guides": [
+        "oda-crs"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1587,
+        "digest": "3674ffc136f2f5c2da202ee6a02bcea05f924da2046346ae4a4c5a7961e2d898",
+        "exact": true,
+        "served": 3701
+      },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "France",
+          "node": "country/FRA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross ODA disbursements",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "144 recipients and 22 unallocated amounts",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1994 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "source",
+          "label": "CRS",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "asked"
+        }
+      ],
+      "open_axes": [
+        {
+          "axis": "crsPurpose",
+          "distinct": 231,
+          "summable": true,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 17,
+              "value": "CRSPurposeCode99810"
+            },
+            {
+              "count": 16,
+              "value": "CRSPurposeCode43010"
+            },
+            {
+              "count": 16,
+              "value": "CRSPurposeCode15110"
+            },
+            {
+              "count": 15,
+              "value": "CRSPurposeCode41010"
+            },
+            {
+              "count": 15,
+              "value": "CRSPurposeCode15170"
+            },
+            {
+              "count": 14,
+              "value": "CRSPurposeCode31110"
+            },
+            {
+              "count": 14,
+              "value": "CRSPurposeCode11110"
+            },
+            {
+              "count": 14,
+              "value": "CRSPurposeCode11420"
+            },
+            {
+              "count": 13,
+              "value": "CRSPurposeCode12110"
+            },
+            {
+              "count": 13,
+              "value": "CRSPurposeCode16050"
+            }
+          ]
+        },
+        {
+          "axis": "crsTypeOfFinance",
+          "distinct": 16,
+          "summable": true,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 1210,
+              "value": "CRSTypeOfFinance110"
+            },
+            {
+              "count": 319,
+              "value": "CRSTypeOfFinance421"
+            },
+            {
+              "count": 25,
+              "value": "CRSTypeOfFinance510"
+            },
+            {
+              "count": 16,
+              "value": "CRSTypeOfFinance520"
+            },
+            {
+              "count": 3,
+              "value": "CRSTypeOfFinance621"
+            },
+            {
+              "count": 3,
+              "value": "CRSTypeOfFinance620"
+            },
+            {
+              "count": 2,
+              "value": "CRSTypeOfFinance618"
+            },
+            {
+              "count": 1,
+              "value": "CRSTypeOfFinance634"
+            },
+            {
+              "count": 1,
+              "value": "CRSTypeOfFinance633"
+            },
+            {
+              "count": 1,
+              "value": "CRSTypeOfFinance611"
+            }
+          ]
+        },
+        {
+          "axis": "crsCooperationModality",
+          "distinct": 21,
+          "summable": true,
+          "unstated": 294,
+          "values": [
+            {
+              "count": 415,
+              "value": "CRSCooperationModalityC01"
+            },
+            {
+              "count": 158,
+              "value": "CRSCooperationModalityD01"
+            },
+            {
+              "count": 132,
+              "value": "CRSCooperationModalityD02"
+            },
+            {
+              "count": 126,
+              "value": "CRSCooperationModalityB01"
+            },
+            {
+              "count": 101,
+              "value": "CRSCooperationModalityB04"
+            },
+            {
+              "count": 79,
+              "value": "CRSCooperationModalityB03"
+            },
+            {
+              "count": 68,
+              "value": "CRSCooperationModalityE01"
+            },
+            {
+              "count": 51,
+              "value": "CRSCooperationModalityH01"
+            },
+            {
+              "count": 51,
+              "value": "CRSCooperationModalityA02"
+            },
+            {
+              "count": 30,
+              "value": "CRSCooperationModalityB032"
+            }
+          ]
+        }
+      ],
+      "question": "ODA by sector",
+      "sentence": "France's gross ODA disbursements to 144 recipients and 22 unallocated amounts, 1994 to 2024. Latest year with data · Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every recipient.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/FRA",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "France"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "gross ODA disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "144 recipients and 22 unallocated amounts"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1994 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " Latest year with data · "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD Creditor Reporting System (CRS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every recipient."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        },
+        {
+          "code": "role_scope_defaulted",
+          "detail": "No recipient was named, so the answer covers all 144 recipients and 22 unallocated amounts with data from France.",
+          "params": {
+            "axis": "destination"
+          },
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "ODA by sector",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "France's gross ODA disbursements to 144 recipients and 22 unallocated amounts, 1994 to 2024. Latest year with data · Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every recipient.",
+  "status": "definite"
+}

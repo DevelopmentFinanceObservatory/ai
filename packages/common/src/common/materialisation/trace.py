@@ -34,6 +34,12 @@ class StoredFrameTrace(Protocol):
         ...
 
 
+# The format of a trace written now, whose `v2_version` is authoritative, and of a
+# trace stored before it had the member.
+TRACE_FORMAT_VERSION = 2
+LEGACY_TRACE_FORMAT = 1
+
+
 @dataclass(frozen=True, kw_only=True)
 class MaterialisationTrace:
     """The trace for a frame nobody computed -- a direct materialisation,
@@ -50,8 +56,7 @@ class MaterialisationTrace:
     registered under a pair `common.materialisation.frame_name.frame_ref_for` derives
     from its columns and groupby carries what that pair was derived from.
 
-    `enrichment_stamp` is the stamp the pair is named under
-    (`data_mcp.frames.register.recorded_stamp`): set on a frame minted with
+    `enrichment_stamp` is the stamp the pair is named under: set on a frame minted with
     party kinds whose artifact carried one, and `None` on any other frame and on one
     registered with a trace that lacks the member.
 
@@ -64,6 +69,18 @@ class MaterialisationTrace:
     minted under (the mint record's `dataset`), from which `frame_ref_for` derives the
     pair a rendering is named by. `None` on a frame registered with a trace that lacks
     the member.
+
+    `v2_version` is true on a frame read from a `/v2` dataset version, its canonical frame
+    or a rendering of it, which only `data_mcp.get_data.version_path` writes; such a
+    frame has no mint record, and no version 1 route serves its pair
+    (`common.materialisation.stores.holder.stored_version`). False on a v1 mint's frame,
+    whose trace names its dataset pair too, and on one registered with a trace that
+    lacks the member.
+
+    `format_version` is `TRACE_FORMAT_VERSION` on every trace written now, and
+    `LEGACY_TRACE_FORMAT` on one stored before the trace kept `v2_version`. In a current
+    trace `v2_version` decides whether the frame was read from a `/v2` version; a legacy
+    trace cannot say (`common.materialisation.stores.holder.version_of`).
 
     `rendered_content_version` is a rendering's own frame-grammar `cv_`
     (`mint_content_version` over the stored frame's `dfo_frame_grammar.frame_sha256`, the hash of its rows), which its pair does
@@ -80,6 +97,8 @@ class MaterialisationTrace:
     artifact_digest: str | None = None
     dataset_content_version: str | None = None
     rendered_content_version: str | None = None
+    v2_version: bool = False
+    format_version: int = TRACE_FORMAT_VERSION
 
     @property
     def frame_content_version(self) -> str:

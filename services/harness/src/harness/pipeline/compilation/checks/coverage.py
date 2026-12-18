@@ -20,7 +20,7 @@ from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import DatasetRequirement, opened_role
-from harness.plan.search.families import bound_codes, stat_var_reading
+from harness.plan.search.families import UnreadSlotBindingError, bound_codes, stat_var_reading
 from harness.plan.search.groups import open_side_column
 from harness.plan.terms.operations import CompareOperation, JoinOperation, RetrieveOperation
 from harness.plan.terms.records import StatVarReading
@@ -311,26 +311,21 @@ class CoverageChecks(BuildBase):
         system, so a source whose members state no value on it has no codes
         to break its total down by. The level read is set by the codes the
         source names (`harness.pipeline.compilation.shapes.breakdown_level`), so a named code
-        the graph holds no path to leaves no level to retrieve at. A read
+        the graph holds no path to, or a definition binding a slot in a form no reader
+        reads, leaves no level to retrieve at. A read
         of the hierarchy that failed never reaches compile:
         `propose_operations` answers it `surface_unavailable`.
         """
         if requirement.breakdown is None:
             return
         code_system = BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]
-        if not any(axis.property == code_system for axis in source.open_axes):
+        if not _varies_along(source, code_system):
             detail = (
                 f"its StatVars do not vary by {requirement.breakdown.dimension.value} "
                 f"({code_system}), so it has no breakdown by it"
             )
         elif breakdown_level(requirement.breakdown, source) is None:
-            unread = [
-                code for code in bound_codes(source, code_system) if not source.code_paths.get(code)
-            ]
-            detail = (
-                f"the {code_system} hierarchy holds no path to {', '.join(unread)}, "
-                "so no level of its breakdown is known"
-            )
+            detail = _unknown_level(source, code_system)
         else:
             return
         self._issue(
@@ -361,3 +356,40 @@ class CoverageChecks(BuildBase):
         for reason in reasons:
             operation_id, _, detail = reason.partition(": ")
             self._issue(CompileIssueCode.INPUT_SHAPE_UNSUPPORTED, detail, operation_id=operation_id)
+
+
+def _varies_along(source: SelectedSource, prop: str) -> bool:
+    """Whether `source`'s member StatVars state more than one value on `prop`.
+
+    A `/v2` part lists an axis among its `open_axes` only where its definition leaves
+    the property unbound. A definition binding it to several codes, or to one its
+    members widen to descendants, also has members that differ on it: a set of nodes,
+    or a node the part's `expanded_to_children` assumption widens
+    (`SelectedSource.slot_codes`). One code admitted alone, a leaf or an `exact`
+    binding, leaves nothing to vary.
+    """
+    if any(axis.property == prop for axis in source.open_axes):
+        return True
+    slot_codes = source.slot_codes or {}
+    if prop not in slot_codes:
+        return False
+    codes = slot_codes[prop]
+    return codes is None or len(codes) > 1
+
+
+def _unknown_level(source: SelectedSource, code_system: str) -> str:
+    """Why no level of a breakdown of `source` by `code_system` is known: its
+    definition binds a slot in a form no reader reads, or the hierarchy holds no path
+    to a code it names."""
+    try:
+        codes = bound_codes(source, code_system)
+    except UnreadSlotBindingError as exc:
+        return (
+            f"its definition binds {', '.join(exc.properties)} in a form no reader reads, "
+            "so no level of its breakdown is known"
+        )
+    unread = [code for code in codes if not source.code_paths.get(code)]
+    return (
+        f"the {code_system} hierarchy holds no path to {', '.join(unread)}, "
+        "so no level of its breakdown is known"
+    )

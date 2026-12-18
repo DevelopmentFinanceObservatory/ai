@@ -7,6 +7,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Final, NamedTuple, cast
 
+from pydantic import Field
+
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.search import requirement_parties, search_part
@@ -24,6 +26,7 @@ from harness.plan.state.plan_slots import (
     AlignedPin,
     CompileWarnings,
     aligned_pins,
+    minted_window_key,
 )
 from harness.plan.state.slot import SessionState, Slot, tuple_of_list
 from harness.plan.state.standing import compile_warnings
@@ -102,7 +105,7 @@ class SearchedPin(StrictModel):
     (`harness.pipeline.translation.discovery.describe.requirement_revision`), so a requirement restated
     with other words, parties or years is searched again. `spec_id` is the
     dataset Search settled on and `digest` its answer as a search's digest
-    (`harness.pipeline.contracts.resolver_digest`), which the planner adapter stores
+    (`harness.pipeline.answer_digest.answer_digest`), which the planner adapter stores
     as a reading of the conversation; both are `None` when Search settled on
     no one dataset, and `aligned_bases` then refuses the plan. `status` is
     the status Search answered the part with (`definite`, `ambiguous`,
@@ -112,13 +115,16 @@ class SearchedPin(StrictModel):
     searched words state (`harness.pipeline.translation.stated_drop.stated_drop_answer`), which keeps
     its `spec_id` and `digest` and which `aligned_bases` refuses each time it is
     read until the user accepts the drop. `asked_roles` and `open_roles` are the parties the search named
-    and held open.
+    and held open. `answer` is the `/v2` part Search answered with when data-mcp's
+    `search` reads the `/v2` answer, which the held search's readers read in place of
+    the digest's block; `None` for an answer of the resolve route.
     """
 
     requirement_key: str
     status: str
     spec_id: str | None = None
     digest: dict[str, Any] | None = None
+    answer: dict[str, Any] | None = Field(default=None, exclude_if=lambda answer: answer is None)
     asked_roles: tuple[str, ...] = ()
     open_roles: tuple[str, ...] = ()
 
@@ -176,10 +182,13 @@ def unpinned_wanted(result: Mapping[str, object]) -> list[Unpinned]:
 
 class ScopeRead(NamedTuple):
     """One input of an aligning calculation pinned to a candidate whose scope
-    choices Search has not stated (`SCOPE_UNREAD_BLOCK_KEY` in `harness.plan.state.plan_slots`).
+    choices Search has not stated (`SCOPE_UNREAD_BLOCK_KEY` in `harness.plan.state.plan_slots`),
+    or a pin whose dataset has no definition on record while the user's prices are in
+    force (`harness.pipeline.prices.unread_measures`).
 
     `spec_id` is the pin, `requirement_id` the dataset requirement pinning
-    it and `step_id` the calculation that aligns it.
+    it and `step_id` the calculation that aligns it, or the slot of the prices
+    decision it may read.
     """
 
     spec_id: str
@@ -199,6 +208,50 @@ def scopes_wanted(result: Mapping[str, object]) -> list[ScopeRead]:
             step_id=entry["step_id"],
         )
         for entry in detail.get("read") or ()
+    ]
+
+
+class WindowWanted(NamedTuple):
+    """A copy of the dataset `spec_id` over `window`, a `/v2` definition's window, that the dataset requirement `requirement_id` reads over its period
+    (`harness.agents.planner.submit.chain._window_pins`). dfo-apis' route 5 stores it
+    (`harness.agents.planner.reads.source_reads.mint_window`). `party_totals` is the
+    definition's `party_totals` the copy sets, `left_out` where a step ranks or
+    aggregates a dataset that keeps them, and `None` where the copy keeps the
+    dataset's own."""
+
+    spec_id: str
+    requirement_id: str
+    window: dict[str, Any]
+    party_totals: str | None = None
+
+    @property
+    def key(self) -> str:
+        """The key `MINTED_WINDOWS_SLOT` holds route 5's answer under (`minted_window_key`)."""
+        return minted_window_key(self.spec_id, self.window, party_totals=self.party_totals)
+
+
+class WindowsUnminted(Exception):  # noqa: N818 -- a request for reads, not a fault
+    """Admission needs dfo-apis' copy of a pinned dataset over a window for each of
+    `wanted` before it can pin the plan's requirements to their periods."""
+
+    def __init__(self, wanted: Sequence[WindowWanted]) -> None:
+        super().__init__(f"{len(wanted)} window copies wanted")
+        self.wanted = tuple(wanted)
+
+
+def windows_wanted(result: Mapping[str, object]) -> list[WindowWanted]:
+    """The copies a `WINDOW_UNMINTED` refusal asks dfo-apis for; empty for any other answer."""
+    if result.get("code") != ProblemCode.WINDOW_UNMINTED.value:
+        return []
+    detail = cast("Mapping[str, Any]", result.get("detail") or {})
+    return [
+        WindowWanted(
+            spec_id=entry["spec_id"],
+            requirement_id=entry["requirement_id"],
+            window=dict(entry["window"]),
+            party_totals=entry.get("party_totals"),
+        )
+        for entry in detail.get("window") or ()
     ]
 
 

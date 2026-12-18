@@ -138,7 +138,7 @@ def is_upstream_error_without_wait(code: str, retry_after_s: float | None) -> bo
 # itself (a 5xx, an answer with no problem document, no answer, or an unusable
 # response); without it the server refused the request under a code it does not map.
 SERVICE_FAILURE = "service_failure"
-# On `upstream_error`: data-mcp refused a definition dfo-apis would not register, and
+# On `upstream_error`: a definition dfo-apis' importer refuses to a `/v2` dataset, and
 # another definition gets past it.
 SPEC_NOT_REGISTERED = "spec_not_registered"
 # On `frame_integrity_failed`: the frame data-mcp minted under one content version reads

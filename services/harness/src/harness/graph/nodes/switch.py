@@ -3,11 +3,13 @@
 The `approve` node routes an answer carrying `switch` here. The node reads
 the decision the user switched and every decision the card lists with it
 (`harness.cards.plan_card.display.listed_together`), and for each the source it pins
-and that source's stored scope (`harness.cards.records.text.SearchReading.scope`).
-It posts the scope's base identity with its entries and the switch
-(`harness.plan.search.scope_choices.switch_entries`) through data-mcp's
-`resolve_definition` (`harness.pipeline.translation.discovery.resolution.resolve_definition`), which
-registers the identity they compile to. That answer is the switched pin.
+and the `/v2` part that source holds. A source holding none is described on route 4
+first, through data-mcp's `resolve_definition`
+(`harness.pipeline.translation.discovery.resolution.resolve_definition`), so it holds
+one. The part lists the option the user picked with its ready route 5 edit
+(`harness.plan.search.alternatives.part_alternatives`), which the switch posts as it
+is and describes (`harness.plan.search.dataset_edit.edited_answer`); the harness
+builds no identity, entry or group. The dataset the edit stores is the switched pin.
 The plan pins it, and its reading and pin source state the dataset over
 the years the question asked for. Admission finds it on record through
 its saved pin source (`harness.plan.state.plan_slots.identity_on_record`), so where the
@@ -21,7 +23,7 @@ plan is then revised by the planner adapter with no model call
 switched source pins the compiled one, the decisions follow their pins,
 and the plan compiles again. The node stores each new reading, so later
 searches carry the switch, and offers the revised plan back to `approve`
-with what else moved (`harness.plan.search.scope_choices.moved_choices`).
+with what else moved (`harness.plan.search.alternatives.moved_alternatives`).
 
 The switch reads each requirement as the planner states it
 (`harness.agents.planner.submit.pins.statement`): an input alignment moved onto another
@@ -81,8 +83,8 @@ state put back. A second Stop ends the turn. A switch that raises closes
 the turn with nothing it wrote stored.
 
 A chip under an answer applies one option the same way, with no plan
-(`apply_stored_choice`): the `seed` node posts the stored reading's base
-identity with the switched entries, stores the reading Search compiles,
+(`apply_stored_choice`): the `seed` node describes the stored reading's dataset,
+posts its part's ready edit for the option, stores the dataset the edit stores,
 fetches it through the orchestrator's `fetch` tool and hands the result to
 the agent, which answers from it with no search. A chip naming another
 count of a part fetches that count, a dataset Search already named, with
@@ -95,12 +97,11 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, TypedDict, cast
 
 from common.mcp.echoed_text import quoted_value
 from common.mcp.refusal import RetryMode
-from data_mcp.search.scope import ScopeEntry
 from pydantic import ValidationError
 
 from harness.agents.host.decision_pick import picks_the_chosen_option
@@ -137,7 +138,8 @@ from harness.cards.units.offer import (
 from harness.cards.units.switch import UnitRefused, UnitResubmitted
 from harness.graph.interfaces import PlannerModel
 from harness.graph.nodes.orchestrate import reread_in_unit, turn_id
-from harness.pipeline.contracts import HarnessCode, resolver_digest
+from harness.pipeline.answer_digest import recorded_answer_digest
+from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.prices import (
     PRICES_SLOT_PREFIX,
     UNIT_SLOT_PREFIX,
@@ -156,16 +158,31 @@ from harness.plan.model.decisions import Decision, is_scope_choice
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import exact_codes, repinned
 from harness.plan.model.requirements import AlignedInput, DatasetRequirement
-from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.search.groups import readable_wire_groups
+from harness.plan.search.alternatives import (
+    answered_part,
+    mark_settled_axes,
+    moved_alternatives,
+    part_alternatives,
+    settled_after_edit,
+)
+from harness.plan.search.answer import (
+    ANSWER_ENTRY_KEY,
+    answer_exact_codes,
+    block_source,
+    dataset_id,
+)
+from harness.plan.search.dataset_definition import PartRecords
+from harness.plan.search.dataset_edit import (
+    APIS_UNAVAILABLE,
+    UPSTREAM_UNAVAILABLE,
+    EditNotAppliedError,
+    described_answer,
+    edited_answer,
+    ready_edit,
+)
 from harness.plan.search.scope_choices import (
-    PartScope,
-    ScopeChoice,
     mark_planner_axes,
-    moved_choices,
-    part_scope,
     planner_axes,
-    switch_entries,
 )
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
@@ -173,12 +190,10 @@ from harness.plan.state.plan_slots import (
     WINDOWED_PINS_SLOT,
     PinSource,
     compiled_pin,
-    earlier_block,
     earlier_blocks,
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
-from harness.plan.terms.workflow import ResolvedGroup
 from harness.tools.call import OrchestratorCall
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
@@ -188,6 +203,8 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.searches import conversation_readings, readable_plan, store_search
 from harness.turn.slots.units import (
     counted_from,
+    held_part_records,
+    hold_currencies,
     own_block,
     pin_block,
     record_units_reread,
@@ -256,55 +273,6 @@ class SwitchFailedError(Exception):
         self.code = code
         self.retryable = retryable
         self.answer = answer
-
-
-@dataclass(frozen=True)
-class _Target:
-    """What one decision of the switched row moves: the pin the planner states
-    for it, the reading the switch stores it under, the scope the switch posts
-    from and its choice on the switched axis.
-
-    `moved_for` is `None` for a pin's own scope decision, which every
-    requirement stating `pin` follows. Its scope is that of the newest reading
-    of `pin`, and `block` is `None`; with no such reading, the scope is that of
-    the block on record for `pin` (`harness.plan.state.standing.held_sources`), `block` that
-    block, and `reading` the requirements' own (`_stated_reading`). For an
-    input alignment moved onto a compile (`harness.plan.state.plan_slots.AlignedPin`), the
-    decision on an axis it moved is that requirement's alone: `moved_for` is
-    its id, `scope` the compile's, and `block` the compile's spec block.
-
-    `origin` is the spec block the switch posts the named sets of (`_groups`)
-    and copies the rows of the search that served it from
-    (`harness.plan.search.envelope.with_origin_showing_keys`): `block` where there is one,
-    else the block stored for `pin` or the one the planner was shown for it.
-    `None` when none is on record, as for a scope read from a reading alone.
-    """
-
-    pin: str
-    reading: SearchReading
-    scope: PartScope
-    choice: ScopeChoice
-    moved_for: str | None = None
-    block: Mapping[str, Any] | None = None
-    origin: Mapping[str, Any] | None = None
-
-
-@dataclass(frozen=True)
-class _Switched:
-    """One source the switch moves: the pin it held, its reading and scope,
-    the answer Search gave, and the spec_id and scope that answer states.
-    `moved_for` names the one requirement it moves, `None` when it moves every
-    requirement stating `pin`, and `block` is the spec block the switch read
-    the scope from when no reading held it (`_Target`)."""
-
-    pin: str
-    reading: SearchReading
-    scope: PartScope
-    envelope: dict[str, Any]
-    spec_id: str
-    after: PartScope
-    moved_for: str | None = None
-    block: Mapping[str, Any] | None = None
 
 
 def switch_node(*, planner: PlannerModel, definition_surface: ToolSurface) -> Node[GraphEvent]:
@@ -503,11 +471,11 @@ async def _switched_plan(
     }
     held = ALIGNMENTS_SLOT.read(state)
     readings = _readings(ctx)
-    sources = PIN_SOURCES_SLOT.read(state)
     on_record = held_sources(state)
     stated = statement_of(plan, state)
+    together = listed_together(plan, clicked.slot)
     targets = [
-        _target(
+        _edit_target(
             plan,
             decision,
             state=state,
@@ -517,46 +485,278 @@ async def _switched_plan(
             to_origin=to_origin,
             readings=readings,
         )
-        for decision in listed_together(plan, clicked.slot)
+        for decision in together
     ]
-    label = next(
-        (option.label for option in targets[0].choice.options if option.option_id == option_id),
+    return await _switched_by_edit(
+        ctx,
+        plan,
+        targets,
+        axis=axis,
+        choice_id=choice_id,
+        option_id=option_id,
+        label=_option_label(clicked, option_id),
+        planner=planner,
+        surface=surface,
+    )
+
+
+def _option_label(decision: Decision, option_id: str) -> str:
+    """The label `decision`, a scope decision, gives the option `option_id`, else the id."""
+    assert decision.scope is not None
+    return next(
+        (
+            label
+            for label, state in zip(decision.options, decision.scope.options, strict=False)
+            if state.option_id == option_id
+        ),
         option_id,
     )
-    if any(not any(o.option_id == option_id for o in t.choice.options) for t in targets):
+
+
+@dataclass(frozen=True)
+class _EditTarget:
+    """What one decision of the switched row moves: the pin the planner states for it,
+    the reading the switch stores it under, the `/v2` part the switch reads its
+    alternatives from, and the block on record for it, `None` for a source held as its
+    part alone or read from a reading. `dataset` is the dataset the part describes; a
+    source holding no part holds one once route 4 describes `dataset` (`_described`).
+
+    `moved_for` is `None` for a pin's own scope decision, which every requirement
+    stating `pin` follows. For an input alignment moved onto a compile
+    (`harness.plan.state.plan_slots.AlignedPin`), the decision on an axis it moved is
+    that requirement's alone: `moved_for` is its id, and `dataset` and `block` are the
+    compile's."""
+
+    pin: str
+    reading: SearchReading
+    dataset: str
+    part: Mapping[str, Any] | None = None
+    block: Mapping[str, Any] | None = None
+    moved_for: str | None = None
+
+
+def _edit_target(
+    plan: PlannerPlan,
+    decision: Decision,
+    *,
+    state: SessionState,
+    on_record: Mapping[str, PinSource],
+    stated: PlannerPlan,
+    held: Mapping[str, AlignedInput],
+    to_origin: Mapping[str, str],
+    readings: Sequence[SearchReading],
+) -> _EditTarget:
+    """What switching `decision`, a decision of `plan`'s switched row, moves (`_EditTarget`).
+
+    A pin's own scope decision (`harness.plan.model.decisions.is_scope_choice`) moves the
+    pin it fixes, a windowed copy read as the pin it copies (`to_origin`). Its part is the
+    one the pin's source on record holds (`PinSource.answer`, or a block keeping one,
+    `on_record`), and its reading the newest of the pin, else the pin read as the
+    requirements stating it state it (`_stated_reading`), with the block on record. A
+    decision on an axis alignment moved for one requirement (`held`), which only that
+    requirement cites, moves that requirement alone, from the compile it is pinned to
+    (`harness.plan.state.plan_slots.compiled_pin`); its reading is the newest of the pin
+    the alignment record says it states (`AlignedInput.stated_pin`), whose words and roles
+    the input keeps.
+
+    Raises:
+        SwitchFailedError: If `decision` is neither, nothing on record for its pin holds
+            what the switch reads, or the requirements stating the pin read it in
+            different words or parties.
+    """
+    if decision.fixes is None or decision.scope is None:
+        raise _choice_gone()
+    pinned = decision.fixes.source_spec_id or ""
+    pin = to_origin.get(pinned, pinned)
+    if is_scope_choice(decision):
+        source = on_record.get(pin)
+        block = source.spec_block(pin) if source is not None else None
+        part = (source.answer if source is not None else None) or answered_part(block)
+        reading = next((r for r in readings if r.spec_id == pin), None)
+        return _EditTarget(
+            pin=pin,
+            reading=reading or _stated_reading(stated, pin=pin),
+            dataset=pin,
+            part=part,
+            block=block if part is not None or reading is None else None,
+        )
+    if decision.caveat is not None:
+        raise _choice_gone()
+    moved = next(
+        (
+            entry
+            for requirement in plan.evidence_requirements
+            if decision.slot in requirement.decision_ids
+            and (entry := held.get(requirement.id)) is not None
+        ),
+        None,
+    )
+    if moved is None:
+        raise _choice_gone()
+    compiled = compiled_pin(state, moved)
+    if compiled is None:
+        raise _record_gone()
+    reading = next((r for r in readings if r.spec_id == moved.stated_pin), None)
+    if moved.stated_pin is None or reading is None:
+        raise _record_gone()
+    return _EditTarget(
+        pin=moved.stated_pin,
+        reading=reading,
+        dataset=compiled.spec_id,
+        part=answered_part(compiled.block),
+        block=compiled.block,
+        moved_for=moved.requirement_id,
+    )
+
+
+async def _described(target: _EditTarget, surface: ToolSurface, *, label: str) -> _EditTarget:
+    """`target` with its `/v2` part: the one it holds, else the route 4 part describing
+    `target.dataset` through data-mcp's `resolve_definition`.
+
+    Raises:
+        SwitchFailedError: If the describe does not complete, Search refuses it, or its
+            answer is not one definite part.
+    """
+    if target.part is not None:
+        return target
+    try:
+        part = await resolve_definition(surface, spec_id=target.dataset)
+    except DefinitionNotResolvedError as exc:
+        logger.info(
+            "plan switch source not described: pin=%s code=%s: %s", target.pin, exc.code, exc
+        )
+        failure = "unanswered" if exc.retryable or exc.not_issued else "empty"
+        raise _compile_failed(
+            failure, label=label, code=exc.code or SCOPE_CHOICE_NOT_APPLIED
+        ) from exc
+    if part.get("status") != "definite" or dataset_id(part) is None:
+        raise _compile_failed("empty", label=label, code=SCOPE_CHOICE_NOT_APPLIED)
+    return replace(target, part=part)
+
+
+@dataclass(frozen=True)
+class _Edited:
+    """One source an edit moved: its target, the answer describing the dataset the
+    edit stored, that dataset's id, and the digest the switch stores for it."""
+
+    target: _EditTarget
+    answer: Mapping[str, Any]
+    spec_id: str
+    digest: dict[str, Any]
+
+
+async def _edited(
+    target: _EditTarget, *, axis: str, option_id: str, label: str, held: PartRecords | None = None
+) -> _Edited:
+    """`target` moved to `option_id` on `axis`: the ready edit its part's alternative
+    carries, posted as it is to route 5, and the answer describing the dataset it
+    stored (`harness.plan.search.dataset_edit.edited_answer`).
+
+    The digest keeps the words of the reading it replaces, records the switched axis as
+    `SWITCHED` and every other as the part held it (`settled_after_edit`), and keeps the
+    planner's axes less the switched one.
+
+    Raises:
+        SwitchFailedError: If the part offers no edit to the option, or dfo-apis did
+            not apply or describe it.
+    """
+    assert target.part is not None, "a target is described before it is edited"
+    before = part_alternatives(target.part)
+    option = before.option(option_id)
+    if option is None or option.edit is None:
         raise SwitchFailedError(
             f"Search does not offer {label} for this source.", code=_OPTION_UNAVAILABLE
         )
+    try:
+        answer = await edited_answer(ready_edit(option.edit))
+    except EditNotAppliedError as exc:
+        logger.info("plan switch not applied: pin=%s code=%s: %s", target.pin, exc.code, exc)
+        if exc.retryable or exc.code in (APIS_UNAVAILABLE, UPSTREAM_UNAVAILABLE):
+            failure = "unanswered"
+        elif exc.code in _SCOPE_REFUSALS:
+            failure = "refused"
+        else:
+            failure = "empty"
+        raise _compile_failed(failure, label=label, code=exc.code) from exc
+    (part,) = answer["parts"]
+    spec_id = dataset_id(part)
+    if spec_id is None:
+        raise _compile_failed("empty", label=label, code=SCOPE_CHOICE_NOT_APPLIED)
+    digest = await recorded_answer_digest(answer, skill_descriptions={}, held=held)
+    (summary,) = digest.get("part_digests") or [{}]
+    summary["variable"] = target.reading.text
+    summary["choice_base"] = _choice_base(target.reading)
+    mark_settled_axes(digest, settled_after_edit(before, moved=(axis,)))
+    settled = target.reading.planner_axes if target.block is None else planner_axes(target.block)
+    mark_planner_axes(digest, set(settled) - {axis})
+    return _Edited(target=target, answer=answer, spec_id=spec_id, digest=digest)
+
+
+def _choice_base(reading: SearchReading) -> str | None:
+    """The dataset the choice ids of `reading` name (`SearchReading.held_choices`), which
+    the reading a switch stores from it keeps, so each choice keeps its id: the
+    reading's own `choice_base`, else its spec_id."""
+    return reading.choice_base or reading.spec_id
+
+
+async def _switched_by_edit(
+    ctx: NodeCtx[GraphEvent],
+    plan: PlannerPlan,
+    targets: Sequence[_EditTarget],
+    *,
+    axis: str,
+    choice_id: str,
+    option_id: str,
+    label: str,
+    planner: PlannerModel,
+    surface: ToolSurface,
+) -> dict[str, Any]:
+    """The `approve` payload of `plan` revised for the switch of `targets`' sources to
+    `option_id` on `axis`, named `label` where no part lists it.
+
+    A source holding no part is described on route 4 first (`_described`), so every
+    target holds a `/v2` part. Each part's alternative for `option_id` carries
+    its ready edit, which the switch posts and then describes (`_edited`); the harness
+    builds no identity, entry or group. Each requirement pinning a switched source is
+    re-pinned to the dataset the edit stored, an axis alignment's input alone where the
+    row is its own, and the plan is revised by the planner adapter with no model call
+    (`harness.graph.interfaces.PlannerModel.revise`), each switched source held as its
+    described part with its stored definition.
+
+    Raises:
+        SwitchFailedError: If the switch cannot be applied, with the note to show.
+    """
+    state = cast(SessionState, ctx.state)
+    targets = await run_together(_described(target, surface, label=label) for target in targets)
+    first = part_alternatives(targets[0].part or {}).option(option_id)
+    label = first.label if first is not None else label
     switched = await run_together(
-        _resubmit(
-            surface,
-            target=target,
-            entries=switch_entries(target.scope, choice=target.choice, option_id=option_id),
-            groups=_groups(target.reading, target.origin, pin=target.pin),
-            label=label,
-        )
+        _edited(target, axis=axis, option_id=option_id, label=label, held=held_part_records(state))
         for target in targets
     )
-    digests = [_reading_digest(item, axis=axis) for item in switched]
+    sources = PIN_SOURCES_SLOT.read(state)
     PIN_SOURCES_SLOT.write(
         state,
         {
             **sources,
             **{
-                item.spec_id: _pin_source(sources.get(item.pin), digest, item.reading)
-                for item, digest in zip(switched, digests, strict=True)
+                item.spec_id: _pin_source(
+                    sources.get(item.target.pin), item.digest, item.target.reading
+                ).model_copy(update={"answer": dict(item.answer["parts"][0])})
+                for item in switched
             },
         },
     )
     codes = {
-        item.spec_id: _exact_codes(digest) for item, digest in zip(switched, digests, strict=True)
+        item.spec_id: frozenset(answer_exact_codes(item.answer["parts"][0])) for item in switched
     }
-    # Each requirement reads as the planner states it: an input alignment moved
-    # onto a compile reads its own pin, so a switch of that pin's row moves it
-    # too, and admission aligns it again from the switched pin. A row of an axis
-    # alignment moved is that input's alone: the user takes the input over.
-    moved_to = {item.pin: item.spec_id for item in switched if item.moved_for is None}
-    taken_over = {item.moved_for: item.spec_id for item in switched if item.moved_for is not None}
+    stated = statement_of(plan, state)
+    moved_to = {item.target.pin: item.spec_id for item in switched if item.target.moved_for is None}
+    taken_over = {
+        item.target.moved_for: item.spec_id
+        for item in switched
+        if item.target.moved_for is not None
+    }
     requirements = [
         repinned(requirement, new, codes[new]).model_dump(mode="json")
         for requirement in stated.evidence_requirements
@@ -566,13 +766,11 @@ async def _switched_plan(
         )
         is not None
     ]
-    # Admission finds each switched dataset on record through its saved pin source
-    # (`harness.plan.state.standing.held_sources`), so it copies the dataset over the plan's years.
     revised = await planner.revise(
         ctx=ctx,
         prior_plan=plan.model_dump(mode="json"),
         evidence_requirements=requirements,
-        inherits={item.spec_id: item.pin for item in switched},
+        inherits={item.spec_id: item.target.pin for item in switched},
     )
     if "plan" not in revised:
         refused = revised.get("refused") or {}
@@ -585,32 +783,61 @@ async def _switched_plan(
         )
     revised_plan = PlannerPlan.model_validate(revised["plan"])
     ctx.state["plan"] = revised_plan.model_dump_json()
-    # The minimal planner's program, re-pinned as the revision re-pinned its reads.
     repinned_program(ctx.state, plan, revised_plan, requirements)
-    for item, digest in zip(switched, digests, strict=True):
+    for item in switched:
         store_search(
             ctx.state,
-            digest,
-            asked=[item.reading.asked_roles],
-            held_open=[item.reading.open_roles],
+            item.digest,
+            asked=[item.target.reading.asked_roles],
+            held_open=[item.target.reading.open_roles],
         )
     logger.info(
-        "plan switched: choice_id=%s option_id=%s sources=%d version=%d",
+        "plan switched by edit: choice_id=%s option_id=%s sources=%d version=%d",
         choice_id,
         option_id,
         len(switched),
         revised_plan.version,
     )
-    return plan_card(
-        revised_plan,
-        summary=revised["summary"],
-        moved=_moved_entries(
-            revised_plan,
-            switched,
-            axis=axis,
-            stated=statement_of(revised_plan, state),
+    restated = statement_of(revised_plan, state)
+    pins = {item.spec_id for item in switched}
+    moved: dict[str, dict[str, str]] = {}
+    for item in switched:
+        after = part_alternatives(item.answer["parts"][0])
+        before = part_alternatives(item.target.part or {})
+        for entry in moved_alternatives(before, after, switched=axis):
+            row = _row_on(revised_plan, item.spec_id, entry["axis"], switched=pins, stated=restated)
+            moved.setdefault(
+                row,
+                {
+                    "choice_id": row,
+                    "from_label": entry["from_label"],
+                    "to_label": entry["to_label"],
+                    "reason": entry["reason"],
+                },
+            )
+    return plan_card(revised_plan, summary=revised["summary"], moved=list(moved.values()))
+
+
+def _row_on(
+    plan: PlannerPlan, spec_id: str, axis: str, *, switched: Collection[str], stated: PlannerPlan
+) -> str:
+    """The card's id for the row of `axis` on the switched dataset `spec_id`, as
+    `_moved_row` names it: `plan`'s row for it, else the id such a row would have over
+    every switched source, else the axis's own id on the dataset."""
+    decision = next(
+        (
+            decision
+            for decision in plan.decisions
+            if decision.scope is not None
+            and decision.scope.axis == axis
+            and decision.fixes is not None
+            and decision.fixes.source_spec_id == spec_id
         ),
+        None,
     )
+    if decision is not None:
+        return row_choice_id(plan, decision)
+    return pinned_choice_id(stated, switched, axis) or f"{spec_id}:{axis}"
 
 
 async def _switched_count(
@@ -630,8 +857,12 @@ async def _switched_count(
     listed with it, a windowed copy read as the pin it copies. The row's
     counts are those every pin offers (`harness.cards.plan_card.display.count_options`),
     and each pin's other count is a dataset Search already named beside it,
-    with a definition on record (`_count_spec_ids`), so nothing is posted to
-    Search: every requirement stating any of the pins
+    with a definition on record (`_count_spec_ids`), so no edit is posted to
+    Search. A count a `/v2` part offers with no block on record of its own
+    (`_undescribed`) is
+    described on route 4 (`_described_count`), and its block stored with the
+    revision (`harness.turn.slots.searches.store_search`), so a later switch of the
+    card's unit row reads that count's unit offer. Every requirement stating any of the pins
     (`harness.agents.planner.submit.pins.statement`) is re-pinned to its pin's other count
     (`harness.plan.model.plan.repinned`) in one revision, and the plan is revised with
     no model call, the user's pick of each count held
@@ -640,8 +871,9 @@ async def _switched_count(
 
     Raises:
         SwitchFailedError: If the row offers no count under `option_id`, no
-            record names that count's spec_id for one of its pins, no
-            requirement states a pin, or the revision is refused.
+            record names that count's spec_id for one of its pins, a count to
+            describe is not described, no requirement states a pin, or the
+            revision is refused.
     """
     state = cast(SessionState, ctx.state)
     to_origin = {
@@ -668,6 +900,18 @@ async def _switched_count(
     stated = statement_of(plan, state)
     blocks = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)
     earlier = earlier_blocks()
+    readings = _readings(ctx)
+    held = _blocks_held(ctx)
+    described = {
+        new: await _described_count(
+            new,
+            reading=_reading_of(readings, pin),
+            label=label,
+            held=held_part_records(cast(SessionState, ctx.state)),
+        )
+        for pin, new in moves.items()
+        if _undescribed(held.get(pin) or earlier(pin), blocks.get(new) or earlier(new))
+    }
     requirements: list[dict[str, Any]] = []
     for requirement in stated.evidence_requirements:
         if not isinstance(requirement, DatasetRequirement):
@@ -675,7 +919,11 @@ async def _switched_count(
         new = moves.get(requirement.source_spec_id or "")
         if new is None:
             continue
-        block = blocks.get(new) or earlier(new)
+        if new in described:
+            (summary,) = described[new]["part_digests"]
+            block = summary["spec_block"]
+        else:
+            block = blocks.get(new) or earlier(new)
         requirements.append(repinned(requirement, new, exact_codes(block)).model_dump(mode="json"))
     if {r["source_spec_id"] for r in requirements} != set(moves.values()):
         raise _choice_gone()
@@ -699,6 +947,8 @@ async def _switched_count(
     ctx.state["plan"] = revised_plan.model_dump_json()
     # The minimal planner's program, re-pinned as the revision re-pinned its reads.
     repinned_program(ctx.state, plan, revised_plan, requirements)
+    for digest in described.values():
+        store_search(ctx.state, digest)
     logger.info(
         "plan count switched: choice_id=%s moves=%s version=%d",
         choice_id,
@@ -706,6 +956,54 @@ async def _switched_count(
         revised_plan.version,
     )
     return plan_card(revised_plan, summary=revised["summary"], moved=[])
+
+
+def _undescribed(pinned: Mapping[str, Any] | None, block: Mapping[str, Any] | None) -> bool:
+    """Whether the count a switch moves a pin to, whose block on record is `block`, is
+    to be described: the pin's own block `pinned` keeps a `/v2` part
+    (`harness.plan.search.answer.ANSWER_ENTRY_KEY`), and `block` is none or keeps an
+    entry stating no `status`, the part's `measure` alternative, which lists no unit
+    offer."""
+    if answered_part(pinned) is None:
+        return False
+    entry = None if block is None else block.get(ANSWER_ENTRY_KEY)
+    return block is None or (isinstance(entry, Mapping) and entry.get("status") is None)
+
+
+def _reading_of(readings: Sequence[SearchReading], pin: str) -> SearchReading | None:
+    """The newest of `readings` reading `pin`, `None` when none does."""
+    return next((reading for reading in readings if reading.spec_id == pin), None)
+
+
+async def _described_count(
+    dataset: str, *, reading: SearchReading | None, label: str, held: PartRecords | None = None
+) -> dict[str, Any]:
+    """The digest of the route 4 answer describing `dataset`, a count a switch moves a
+    pin to (`harness.plan.search.dataset_edit.described_answer`), keeping the words and
+    choice base of `reading`, the pin's reading, where there is one.
+
+    Raises:
+        SwitchFailedError: If dfo-apis did not describe it.
+    """
+    try:
+        described = await described_answer(dataset)
+    except EditNotAppliedError as exc:
+        logger.info("count switch not described: dataset=%s code=%s: %s", dataset, exc.code, exc)
+        unanswered = exc.retryable or exc.code in (APIS_UNAVAILABLE, UPSTREAM_UNAVAILABLE)
+        raise _compile_failed(
+            "unanswered" if unanswered else "empty", label=label, code=exc.code
+        ) from exc
+    held = held or PartRecords()
+    if described.definition is not None:
+        held = held.model_copy(
+            update={"definitions": {**held.definitions, dataset: described.definition}}
+        )
+    digest = await recorded_answer_digest(described.answer, skill_descriptions={}, held=held)
+    if reading is not None:
+        (summary,) = digest.get("part_digests") or [{}]
+        summary["variable"] = reading.text
+        summary["choice_base"] = _choice_base(reading)
+    return digest
 
 
 async def _switched_unit(
@@ -810,7 +1108,7 @@ async def _switched_unit(
         if isinstance(read, UnitResubmitted)
     }
     moves = {pin: read.spec_id for pin, read in read_as.items() if pin in pins}
-    _hold_read_sources(ctx, read_as)
+    await _hold_read_sources(ctx, read_as)
     blocks = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)
     earlier = earlier_blocks()
     requirements: list[dict[str, Any]] = []
@@ -876,16 +1174,14 @@ async def _reread_pin(
 ) -> UnitResubmitted | UnitRefused | None:
     """Search's read of the series `pin` in `unit`
     (`harness.graph.nodes.orchestrate.reread_in_unit`), `None` when its block
-    (`harness.turn.slots.units.pin_block`) is served in `unit` as it stands: for
-    another count with no block of its own, when its definition requests
-    the unit.
+    (`harness.turn.slots.units.pin_block`) is served in `unit` as it stands.
 
-    The series is posted from the newest of `readings` of it, so a scope a
-    switch read it with stands (`harness.cards.units.switch.resubmit_unit`), else
-    from its block. A pin a count switch moved to another count of a series
-    (`harness.turn.slots.units.counted_from`) has no reading of its own: it is
-    posted from that series' newest reading, its scope compiled over the
-    count's identity (`_count_reading`).
+    The series is posted from the newest of `readings` of it, so its words and roles
+    stand, else from its block. A pin a count switch moved to another count of a series
+    (`harness.turn.slots.units.counted_from`) has no block or reading of its own: its
+    block is the `/v2` alternative the series' part offers it as
+    (`harness.turn.slots.units.count_block`), a dataset of its own holding any scope
+    the series was switched to, read under the series' newest reading.
 
     Raises:
         SwitchFailedError: Non-retryable when no block on record states `pin`.
@@ -894,15 +1190,10 @@ async def _reread_pin(
     block = pin_block(state, pin)
     if block is None:
         raise _unit_not_switchable()
-    source = counted_from(state, pin) if own_block(state, pin) is None else None
-    # A count's unit is read off its own definition alone: the block offering
-    # it states the unit of its own count.
-    served = served_unit({"definition": block.get("definition")} if source else block)
-    if served == unit:
+    if served_unit(block) == unit:
         return None
-    reading = next((r for r in readings if r.spec_id == pin), None)
-    if reading is None and source is not None:
-        reading = _count_reading(next((r for r in readings if r.spec_id == source), None), block)
+    source = counted_from(state, pin) if own_block(state, pin) is None else None
+    reading = next((r for r in readings if r.spec_id == (source or pin)), None)
     label = (reading.text if reading is not None else None) or pin
     return await reread_in_unit(
         state, surface, reading=reading, block=block, unit=unit, label=label
@@ -934,24 +1225,9 @@ async def _reread_unread(
     return read
 
 
-def _count_reading(reading: SearchReading | None, block: Mapping[str, Any]) -> SearchReading | None:
-    """`reading`, of the series a count switch moved a pin from, as the read
-    of that pin, the other count whose definition `block` states: its scope,
-    when it holds choices, compiled over the count's identity in place of
-    the series' base, so a scope switch read before the count switch stands
-    and Search answers with the scope's choices again, which a resubmit of
-    the count's identity alone leaves out."""
-    if reading is None or reading.scope is None or not reading.scope.choices:
-        return reading
-    identity = (block.get("definition") or {}).get("identity")
-    if not isinstance(identity, Mapping):
-        return reading.model_copy(update={"scope": None})
-    scope = reading.scope
-    base = scope.base.model_copy(update={"identity": dict(identity)})
-    return reading.model_copy(update={"scope": scope.model_copy(update={"base": base})})
-
-
-def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmitted]) -> None:
+async def _hold_read_sources(
+    ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmitted]
+) -> None:
     """Hold each series Search read a unit row's pin as (`reads`, by the pin)
     as a pin source (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), the pin's source replaced
     by it (`_pin_source`), as a scope switch holds what it compiles.
@@ -962,15 +1238,27 @@ def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmi
     state = cast(SessionState, ctx.state)
     sources = PIN_SOURCES_SLOT.read(state)
     readings = _readings(ctx)
-    held: dict[str, PinSource] = {}
-    for pin, result in reads.items():
-        reading = next((r for r in readings if r.spec_id == result.spec_id), None)
-        if reading is None:
-            continue
-        digest = resolver_digest({"parts": [dict(result.part)]})
-        held[result.spec_id] = _pin_source(sources.get(pin), digest, reading)
+    read = {
+        pin: (result, reading)
+        for pin, result in reads.items()
+        if (reading := next((r for r in readings if r.spec_id == result.spec_id), None)) is not None
+    }
+    digests = await run_together(
+        recorded_answer_digest(
+            {"parts": [dict(result.part)]},
+            skill_descriptions={},
+            held=held_part_records(state),
+        )
+        for result, _ in read.values()
+    )
+    held: dict[str, PinSource] = {
+        result.spec_id: _pin_source(sources.get(pin), digest, reading)
+        for (pin, (result, reading)), digest in zip(read.items(), digests, strict=True)
+    }
     if held:
         PIN_SOURCES_SLOT.write(state, {**sources, **held})
+    for digest in digests:
+        hold_currencies(state, digest.get("currencies"))
 
 
 def _picked_unit(offer: UnitOffer, *, option_id: str, unit: object) -> UnitChoice:
@@ -1040,22 +1328,14 @@ def _count_spec_ids(ctx: NodeCtx[GraphEvent], pin: str) -> dict[str, str]:
     source that offers `pin`. Empty when no block on record names `pin`'s
     counts.
     """
-    state = cast(SessionState, ctx.state)
-    earlier = earlier_blocks()
-    blocks = {
-        spec_id: block
-        for spec_id, source in held_sources(state).items()
-        if (block := source.spec_block(spec_id, earlier)) is not None
-    }
-    for spec_id, block in ORCHESTRATOR_SPECS_SLOT.read(ctx.state).items():
-        blocks.setdefault(spec_id, block)
-    if pin not in blocks and (own := earlier(pin)) is not None:
+    blocks = _blocks_held(ctx)
+    if pin not in blocks and (own := earlier_blocks()(pin)) is not None:
         blocks[pin] = own
     offers: list[tuple[str, Mapping[str, Any]]] = [(pin, blocks[pin])] if pin in blocks else []
     offers += [(spec_id, block) for spec_id, block in blocks.items() if spec_id != pin]
     for spec_id, block in offers:
         try:
-            elected = source_from_spec_block(block).elected_measure
+            elected = block_source(block).elected_measure
         except ValueError:
             continue
         if elected is None:
@@ -1068,69 +1348,20 @@ def _count_spec_ids(ctx: NodeCtx[GraphEvent], pin: str) -> dict[str, str]:
     return {}
 
 
-def _moved_entries(
-    plan: PlannerPlan,
-    switched: Sequence[_Switched],
-    *,
-    axis: str,
-    stated: PlannerPlan,
-) -> list[dict[str, str]]:
-    """Each other choice the switch on `axis` moved (`moved_choices`), once per card row.
-
-    A move is listed under its row's id (`_moved_row`), so one move across
-    several switched sources sharing a row, or showing none, is listed once.
-    `stated` is `plan` as the planner states it (`harness.agents.planner.submit.pins.statement`).
-    """
-    pins = {item.spec_id for item in switched}
-    moved: dict[str, dict[str, str]] = {}
-    for item in switched:
-        for entry in moved_choices(item.scope, item.after, switched=axis):
-            row = _moved_row(plan, item, entry["choice_id"], switched=pins, stated=stated)
-            moved.setdefault(row, {**entry, "choice_id": row})
-    return list(moved.values())
-
-
-def _moved_row(
-    plan: PlannerPlan,
-    item: _Switched,
-    moved: str,
-    *,
-    switched: Collection[str],
-    stated: PlannerPlan,
-) -> str:
-    """The card's id for the choice of `item`'s compiled scope Search names `moved`.
-
-    The id of `plan`'s row for it (`harness.cards.plan_card.display.choice_id`); for a
-    choice the plan holds no decision for, so the card shows no row, the id
-    such a row would have over every switched source (`switched`,
-    `pinned_choice_id` on `stated`, the plan as the planner states it), so
-    the move is one entry of the card's `moved` list on each axis whichever
-    source Search moved. Search's own id when no requirement pins a switched
-    source either.
-    """
-    axis = next((choice.axis for choice in item.after.choices if choice.id == moved), None)
-    decision = next(
-        (
-            decision
-            for decision in plan.decisions
-            if decision.scope is not None
-            and decision.scope.axis == axis
-            and decision.fixes is not None
-            and decision.fixes.source_spec_id == item.spec_id
-        ),
-        None,
-    )
-    if decision is not None:
-        return row_choice_id(plan, decision)
-    if axis is None:
-        return moved
-    return pinned_choice_id(stated, switched, axis) or moved
-
-
-def _exact_codes(digest: Mapping[str, Any]) -> frozenset[str]:
-    """The publisher codes the dataset of `digest`'s one part is exactly, none when its block cannot be read."""
-    (part,) = digest["part_digests"]
-    return exact_codes(part["spec_block"])
+def _blocks_held(ctx: NodeCtx[GraphEvent]) -> dict[str, Mapping[str, Any]]:
+    """The block of each source the planner holds
+    (`harness.plan.state.standing.held_sources`), then of each this turn's searches
+    returned, by spec_id."""
+    state = cast(SessionState, ctx.state)
+    earlier = earlier_blocks()
+    blocks = {
+        spec_id: block
+        for spec_id, source in held_sources(state).items()
+        if (block := source.spec_block(spec_id, earlier)) is not None
+    }
+    for spec_id, block in ORCHESTRATOR_SPECS_SLOT.read(ctx.state).items():
+        blocks.setdefault(spec_id, block)
+    return blocks
 
 
 def _readings(ctx: NodeCtx[GraphEvent]) -> list[SearchReading]:
@@ -1144,98 +1375,6 @@ def _readings(ctx: NodeCtx[GraphEvent]) -> list[SearchReading]:
     return readings
 
 
-def _target(
-    plan: PlannerPlan,
-    decision: Decision,
-    *,
-    state: SessionState,
-    on_record: Mapping[str, PinSource],
-    stated: PlannerPlan,
-    held: Mapping[str, AlignedInput],
-    to_origin: Mapping[str, str],
-    readings: Sequence[SearchReading],
-) -> _Target:
-    """What switching `decision`, a decision of `plan`'s switched row, moves (`_Target`).
-
-    A pin's own scope decision (`harness.plan.model.decisions.is_scope_choice`) moves the pin it
-    fixes, a windowed copy read as the pin it copies (`to_origin`), from the
-    newest reading of it with a scope holding the decision's axis. With no such
-    reading, it moves from the block on record for the pin (`on_record`,
-    `harness.plan.state.standing.held_sources`), the one the card read the row from: a
-    dataset the planner was shown, or a compile it was not. The switched
-    dataset is then read as the requirements stating the pin (`stated`, the
-    plan as the planner states it) state it (`_stated_reading`). A decision on an
-    axis alignment moved for one requirement (`held`), which only that
-    requirement cites and which fixes the pin it states, moves that requirement
-    alone, from the compile it is pinned to (`harness.plan.state.plan_slots.compiled_pin`): its
-    scope and block are the compile's, and its reading the newest of the pin the
-    alignment record says it states (`AlignedInput.stated_pin`), with a scope or
-    none, whose words and roles the input keeps.
-
-    Raises:
-        SwitchFailedError: If `decision` is neither, nothing on record for its
-            pin holds what the switch reads, or the requirements stating the
-            pin read it in different words or parties.
-    """
-    if decision.fixes is None or decision.scope is None:
-        raise _choice_gone()
-    axis = decision.scope.axis
-    pinned = decision.fixes.source_spec_id or ""
-    pin = to_origin.get(pinned, pinned)
-    if is_scope_choice(decision):
-        newest = _newest_with(readings, pin=pin, axis=axis)
-        if newest is not None:
-            reading, choice = newest
-            assert reading.scope is not None
-            origin = ORCHESTRATOR_SPECS_SLOT.read(state).get(pin) or _source_block(
-                PIN_SOURCES_SLOT.read(state).get(pin), pin
-            )
-            return _Target(
-                pin=pin, reading=reading, scope=reading.scope, choice=choice, origin=origin
-            )
-        source = on_record.get(pin)
-        block = source.spec_block(pin) if source is not None else None
-        scope, choice = _scope_on(pin, block, axis=axis)
-        return _Target(
-            pin=pin,
-            reading=_stated_reading(stated, pin=pin),
-            scope=scope,
-            choice=choice,
-            block=block,
-            origin=block,
-        )
-    if decision.caveat is not None:
-        raise _choice_gone()
-    moved = next(
-        (
-            entry
-            for requirement in plan.evidence_requirements
-            if decision.slot in requirement.decision_ids
-            and (entry := held.get(requirement.id)) is not None
-        ),
-        None,
-    )
-    if moved is None:
-        raise _choice_gone()
-    compiled = compiled_pin(state, moved)
-    if compiled is None:
-        raise _record_gone()
-    scope, choice = _scope_on(compiled.spec_id, compiled.block, axis=axis)
-    stated_pin = moved.stated_pin
-    reading = next((reading for reading in readings if reading.spec_id == stated_pin), None)
-    if stated_pin is None or reading is None:
-        raise _record_gone()
-    return _Target(
-        pin=stated_pin,
-        reading=reading,
-        scope=scope,
-        choice=choice,
-        moved_for=moved.requirement_id,
-        block=compiled.block,
-        origin=compiled.block,
-    )
-
-
 def _choice_gone() -> SwitchFailedError:
     """The refusal of a switch whose row the plan no longer holds."""
     return SwitchFailedError("That choice is no longer on the plan.", code=SCOPE_CHOICE_NOT_APPLIED)
@@ -1246,22 +1385,6 @@ def _record_gone() -> SwitchFailedError:
     return SwitchFailedError(
         "Search's record of this source is gone.", code=SCOPE_CHOICE_NOT_APPLIED
     )
-
-
-def _scope_on(
-    spec_id: str, block: Mapping[str, Any] | None, *, axis: str
-) -> tuple[PartScope, ScopeChoice]:
-    """The scope `block`, the spec block of `spec_id`, carries and its choice on `axis`.
-
-    Raises:
-        SwitchFailedError: If there is no block, or it carries no scope or no
-            choice on `axis`.
-    """
-    scope = part_scope(spec_id, block)
-    choice = next((c for c in scope.choices if c.axis == axis), None) if scope else None
-    if scope is None or choice is None:
-        raise _record_gone()
-    return scope, choice
 
 
 def _stated_reading(stated: PlannerPlan, *, pin: str) -> SearchReading:
@@ -1299,136 +1422,6 @@ def _stated_reading(stated: PlannerPlan, *, pin: str) -> SearchReading:
     )
 
 
-def _newest_with(
-    readings: Sequence[SearchReading], *, pin: str, axis: str
-) -> tuple[SearchReading, ScopeChoice] | None:
-    """The newest of `readings` of `pin` whose scope holds a choice on `axis`, and
-    that choice; `None` when no reading of `pin` holds one."""
-    for reading in readings:
-        if reading.spec_id != pin or reading.scope is None:
-            continue
-        choice = next((c for c in reading.scope.choices if c.axis == axis), None)
-        if choice is not None:
-            return reading, choice
-    return None
-
-
-def _source_block(source: PinSource | None, pin: str) -> Mapping[str, Any] | None:
-    """The block the planner was shown for `pin`, when it was shown one."""
-    return source.spec_block(pin) if source is not None else None
-
-
-def _groups(
-    reading: SearchReading, block: Mapping[str, Any] | None, *, pin: str
-) -> tuple[ResolvedGroup, ...]:
-    """The entity groups a switch of `reading`, pinned as `pin`, posts beside the part,
-    as every resubmit posts them (`harness.plan.search.groups.wire_groups`), so Search names
-    them again.
-
-    They are `block`'s groups, read for what the resubmit posts alone
-    (`harness.plan.search.groups.readable_wire_groups`), where `block` is at hand and names
-    sets that read, else the groups `reading` was resolved with
-    (`SearchReading.entity_groups`) where those read, else none where `block`
-    reads and names none.
-
-    Raises:
-        SwitchFailedError: If neither reads: what `block`'s groups post is not
-            readable or there is no `block`, and `reading`'s were not readable when
-            it was stored (`SearchReading.entity_groups_unreadable`) or, beside a
-            block naming sets, it holds none, since the switch would post the part
-            without them.
-    """
-    groups = readable_wire_groups(block) if block is not None else None
-    # A block naming no sets says nothing of the reading's, so readable stored sets
-    # stand. A block whose sets do not read falls back only to stored sets that
-    # do: an empty stored tuple beside it would post the part without them.
-    stored_stands = not reading.entity_groups_unreadable and (
-        groups is not None or block is None or bool(reading.entity_groups)
-    )
-    if not groups and stored_stands:
-        groups = reading.entity_groups
-    if groups is None:
-        logger.warning("plan switch not compiled: pin=%s named sets not readable", pin)
-        raise SwitchFailedError(
-            "Search's record of this source could not be read.", code=SCOPE_CHOICE_NOT_APPLIED
-        )
-    return tuple(groups)
-
-
-async def _resubmit(
-    surface: ToolSurface,
-    *,
-    target: _Target,
-    entries: Sequence[ScopeEntry],
-    groups: Sequence[ResolvedGroup],
-    label: str,
-) -> _Switched:
-    """Post `target`'s scope's base identity with `entries` through data-mcp's `resolve_definition`.
-
-    The scope is the reading's, or, for an axis alignment moved or a pin no
-    reading names, the block's the switch read it from (`_Target`), and
-    `entries` the switch's (`switch_entries`). The same
-    resubmit a compile on another basis posts
-    (`harness.agents.planner.reads.source_reads.compile_on_basis`), through
-    `harness.pipeline.translation.discovery.resolution.resolve_definition`: the part's entity groups
-    beside it, as every resubmit posts them (`harness.plan.search.groups.wire_groups`),
-    so Search names them again (`_groups`). The answer's spec states the rows
-    and source constraints of the search that served `target.origin`, where
-    they still name its parties
-    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`); with no origin it
-    states none, which is logged.
-
-    Raises:
-        SwitchFailedError: If the call does not complete, Search refuses it,
-            or its answer is not one definite part with a scope.
-    """
-    pin, scope = target.pin, target.scope
-    if not target.origin:
-        logger.info("compiled block has no origin, so it carries no search rows: pin=%s", pin)
-    try:
-        part = await resolve_definition(
-            surface,
-            spec_id=scope.base.spec_id,
-            identity=scope.base.identity,
-            named_by=target.origin,
-            groups=groups,
-            scope_entries=[entry.model_dump(mode="json", exclude_none=True) for entry in entries],
-        )
-    except DefinitionNotResolvedError as exc:
-        logger.info("plan switch not compiled: pin=%s code=%s: %s", pin, exc.code, exc)
-        if exc.retryable or exc.not_issued:
-            failure = "unanswered"
-        elif exc.refused or exc.code in _SCOPE_REFUSALS:
-            failure = "refused"
-        else:
-            failure = "empty"
-        raise _compile_failed(
-            failure, label=label, code=exc.code or SCOPE_CHOICE_NOT_APPLIED
-        ) from exc
-    spec = part.get("spec") if part.get("status") == "definite" else None
-    if not isinstance(spec, dict) or not spec.get("spec_id"):
-        raise _compile_failed("empty", label=label, code=SCOPE_CHOICE_NOT_APPLIED)
-    resolved = spec.get("resolved")
-    try:
-        after = PartScope.from_search(
-            resolved.get("scope_choices") if isinstance(resolved, dict) else None
-        )
-    except ValidationError as exc:
-        raise SwitchFailedError(
-            f"Search's answer for {label} could not be read.", code=SCOPE_CHOICE_NOT_APPLIED
-        ) from exc
-    return _Switched(
-        pin=pin,
-        reading=target.reading,
-        scope=scope,
-        envelope={"parts": [dict(part)]},
-        spec_id=str(spec["spec_id"]),
-        after=after,
-        moved_for=target.moved_for,
-        block=target.block,
-    )
-
-
 # How a switch's compile fails, by what Search did: the sentence the card
 # shows, worded for `{label}`, and whether the same switch can succeed if
 # asked again. Search not answering (unreachable, out of time) can;
@@ -1446,30 +1439,6 @@ def _compile_failed(failure: str, *, label: str, code: str) -> SwitchFailedError
     return SwitchFailedError(sentence.format(label=label), code=code, retryable=retryable)
 
 
-def _reading_digest(item: _Switched, *, axis: str) -> dict[str, Any]:
-    """The digest `store_search` stores for `item`'s answer, switched on `axis`, under the text of the reading it replaces.
-
-    Search echoes the spec_id data-mcp posts as the part's text, so the
-    reading keeps the words the user's search used. The axes the planner
-    settled stay the planner's through the switch, less the switched axis,
-    which is the user's (`harness.plan.search.scope_choices.PLANNER_AXES_BLOCK_KEY`):
-    those its words settled on the reading (`SearchReading.planner_axes`), or,
-    for a source read from its block (`_Target.block`), those the block marks,
-    every axis alignment moved among them.
-
-    Each block it carries holds the rows of the search that served the block
-    the switch posted from (`_Target.origin`), as `_resubmit` read the answer,
-    so a pin names the answer's sets by the words that search named them in.
-    With no such block it holds none, and a pin names a set by its label.
-    """
-    digest = resolver_digest(item.envelope)
-    (part,) = digest.get("part_digests") or [{}]
-    part["variable"] = item.reading.text
-    settled = item.reading.planner_axes if item.block is None else planner_axes(item.block)
-    mark_planner_axes(digest, set(settled) - {axis})
-    return digest
-
-
 def _pin_source(
     replaced: PinSource | None, digest: Mapping[str, Any], reading: SearchReading
 ) -> PinSource:
@@ -1479,18 +1448,27 @@ def _pin_source(
     pin from a search part that dropped part of the ask only once the
     translator's own search, asking the requirement's roles and years,
     answered with that pin and dropped nothing (`harness.pipeline.translation.discovery`), so
-    the identity the switch resubmits from answers the requirement. The
-    switched dataset is Search's answer for that identity on the option the
-    user picked, which posts no text for Search to drop, and the run
-    retrieves the dataset the card shows
-    (`harness.pipeline.translation.discovery.pins.narrowed_pin`). A reading of it in a later turn
-    carries no warnings either (`_reading_digest`).
+    the dataset the switch edits answers the requirement. The switched dataset is
+    the one route 5 stores for that dataset on the option the user picked, which
+    posts no text for Search to drop, and the run retrieves the dataset the card
+    shows (`harness.pipeline.translation.discovery.pins.narrowed_pin`). A reading of
+    it in a later turn carries no warnings either. It holds the definition dfo-apis
+    stores for the dataset where the digest read it (`recorded_answer_digest`); the
+    digest's currencies are the conversation's to hold once
+    (`harness.turn.slots.units.held_currency_offers`).
     """
     (part,) = digest["part_digests"]
     block = part["spec_block"]
+    dataset = dataset_id(answered_part(block) or {})
+    definition = (digest.get("definitions") or {}).get(dataset)
+    records: dict[str, Any] = {
+        "definition": dict(definition) if definition is not None else None,
+    }
     if replaced is None:
-        return PinSource(block=block, settled=True, asked_roles=reading.asked_roles)
-    return replaced.model_copy(update={"block": block, "earlier_turn": False, "warnings": ()})
+        return PinSource(block=block, settled=True, asked_roles=reading.asked_roles, **records)
+    return replaced.model_copy(
+        update={"block": block, "earlier_turn": False, "warnings": (), **records}
+    )
 
 
 async def apply_stored_choice(
@@ -1508,9 +1486,10 @@ async def apply_stored_choice(
     `option_id`, fetch what Search compiles, and return the hand-back the
     agent answers from.
 
-    The reading's base identity is posted with its entries and the switch
-    (`switch_entries`) through `surface` (`_resubmit`), the reading Search
-    compiles is stored as the plan-card switch stores it, and its spec_id is
+    The reading's dataset is described on route 4 through `surface` (`_described`),
+    the ready edit its part's alternative for `option_id` carries is posted to route 5
+    (`_edited`), the dataset the edit stores is stored as the plan-card switch stores
+    it, and its spec_id is
     fetched with the orchestrator's `fetch` tool once for each way the answer
     fetched the reading, with that fetch's arguments (`FetchReading.args`:
     its places, period and reading of the family), so the chip changes the
@@ -1522,7 +1501,7 @@ async def apply_stored_choice(
     A chip that cannot be applied, because no reading holds the choice or
     the newest one is not `spec_id` (`CHIP_STALE_NOTE`, as the studio refuses
     it), the option is not one Search can serve, or Search refuses or fails
-    the resubmit, fetches nothing: the hand-back carries the note a plan-card
+    the describe or the edit, fetches nothing: the hand-back carries the note a plan-card
     switch shows, and the `APPLY_CHOICE_STEP_TOOL` step fails with it under
     the code the switch reports (`SwitchFailedError.code`), to be retried
     after a delay where the same chip can succeed later
@@ -1546,7 +1525,7 @@ async def apply_stored_choice(
         )
     args = _Pick(choice_id=choice_id, option_id=option_id)
     reading, choice = stored_choice(conversation_readings(ctx.state), choice_id) or (None, None)
-    option = next((o for o in choice.options if o.option_id == option_id), None) if choice else None
+    option = choice.alternatives.option(option_id) if choice is not None else None
     label = option.label if option is not None else option_id
     try:
         if reading is None or choice is None:
@@ -1555,32 +1534,28 @@ async def apply_stored_choice(
             )
         if reading.spec_id != spec_id:
             raise SwitchFailedError(CHIP_STALE_NOTE, code=SCOPE_CHOICE_NOT_APPLIED)
-        if (
-            option is None
-            or option_id == choice.active
-            or option.availability.status == "unavailable"
-        ):
+        if option is None or option_id == choice.active or option.status == "unavailable":
             raise SwitchFailedError(
                 f"Search does not offer {label} for this source.", code=_OPTION_UNAVAILABLE
             )
-        assert reading.scope is not None and reading.spec_id is not None
-        pin = reading.spec_id
-        origin = ORCHESTRATOR_SPECS_SLOT.read(ctx.state).get(pin) or earlier_block(pin)
-        switched = await _resubmit(
+        assert reading.spec_id is not None
+        target = await _described(
+            _EditTarget(pin=reading.spec_id, reading=reading, dataset=reading.spec_id),
             surface,
-            target=_Target(
-                pin=pin, reading=reading, scope=reading.scope, choice=choice, origin=origin
-            ),
-            entries=switch_entries(reading.scope, choice=choice, option_id=option_id),
-            groups=_groups(reading, origin, pin=pin),
             label=label,
+        )
+        switched = await _edited(
+            target,
+            axis=choice.axis,
+            option_id=option_id,
+            label=label,
+            held=held_part_records(cast(SessionState, ctx.state)),
         )
     except SwitchFailedError as exc:
         return _not_applied(record_step, args=args, label=label, error=exc)
-    assert reading.scope is not None
     store_search(
         ctx.state,
-        _reading_digest(switched, axis=choice.axis),
+        switched.digest,
         asked=[reading.asked_roles],
         held_open=[reading.open_roles],
     )
@@ -1607,14 +1582,19 @@ async def apply_stored_choice(
         args=args,
         result={"outcome": "ok", "frame_refs": [], "summary": f"counting {label}"},
     )
-    held = choice.active_option
+    held = choice.alternatives.active
+    assert target.part is not None
     moved = [
         f"Search also moved {entry['from_label']} to {entry['to_label']}: {entry['reason']}"
-        for entry in moved_choices(reading.scope, switched.after, switched=choice.axis)
+        for entry in moved_alternatives(
+            part_alternatives(target.part),
+            part_alternatives(switched.answer["parts"][0]),
+            switched=choice.axis,
+        )
     ]
     lead = (
         f"The user chose to count "
-        f"{quoted_value(reading.text or reading.sentence or pin, cap=False)} as {label}"
+        f"{quoted_value(reading.text or reading.sentence or spec_id, cap=False)} as {label}"
         f"{f' in place of {held.label}' if held is not None else ''}. Search counted it again "
         f"as {switched.spec_id}, and its data was fetched for you below, once for each way the "
         "answer fetched it. Answer the user's last "
