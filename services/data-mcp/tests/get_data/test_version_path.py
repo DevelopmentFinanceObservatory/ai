@@ -537,7 +537,7 @@ _FAILED_JOB = {
             {("POST", _VERSIONS): [_problem("unit_request_unsupported")]},
             "upstream_error",
             "correct_and_retry",
-            {"detail": "because"},
+            {"detail": "«because»"},
             id="fix",
         ),
         pytest.param(
@@ -579,7 +579,7 @@ _FAILED_JOB = {
             },
             "upstream_error",
             "correct_and_retry",
-            {"detail": "because"},
+            {"detail": "«because»"},
             id="fix_on_the_rows_route",
         ),
         pytest.param(

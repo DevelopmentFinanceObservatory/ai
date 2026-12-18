@@ -162,7 +162,7 @@ async def test_an_option_dfo_apis_cannot_apply_refuses_under_its_code_and_is_not
     )
     assert (refusal["fix"]["cause"], refusal["fix"]["alternatives"]) == (
         "option_not_covered",
-        alternatives,
+        [{**alternatives[0], "label": "«official donors only»"}],
     )
     assert [path for path, _ in apis.posted] == ["/v2/datasets"]
 
@@ -176,7 +176,7 @@ async def test_an_invalid_edit_names_resolve_definition_and_its_arguments() -> N
     assert refusal is not None
     assert refusal["code"] == "request_invalid"
     assert refusal["fix"]["tool"] == "resolve_definition"
-    assert refusal["fix"]["problems"] == ["spec_id: because"]
+    assert refusal["fix"]["problems"] == ["spec_id: «because»"]
     assert refusal["fix"]["accepted"] == ["spec_id", "scope_options", "set", "clear"]
 
 

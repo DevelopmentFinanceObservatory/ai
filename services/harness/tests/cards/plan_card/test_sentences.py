@@ -308,15 +308,10 @@ _FAILURE_SOURCES: tuple[Collection[str], ...] = (
     COMPILER_PROVABLE_CODES,
     STOP_CODES,
     _spec_kit_presentation_codes(),
-    # What presentation-mcp answers from `/v2`: the registry's refusals, those the copied
-    # registry does not list, and its own reading of the route.
+    # What presentation-mcp answers from `/v2`: the registry's refusals, and two of its own
+    # reading of the route.
     problem_codes(),
-    {
-        "authentication_required",
-        "idempotency_key_reused",
-        "response_invalid",
-        "subject_inactive",
-    },
+    {"authentication_required", "response_invalid"},
     # The codes a refused plan's step is worded from.
     StopCode,
     ProblemCode,

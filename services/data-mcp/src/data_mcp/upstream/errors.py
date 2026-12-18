@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from common.apis.v2_problem import Action, V2Problem
+from common.mcp.refusal import fenced_problem
 
 
 class UpstreamError(Exception):
@@ -68,6 +69,9 @@ _NAMED_V2_MEMBERS = frozenset(
     {"type", "status", "code", "title", "detail", "action", "retry_after", "trace_id"}
 )
 
+# The contract's `fix`, but the credential is this service's and no argument mends it.
+_CREDENTIAL_CODES = frozenset({"unauthenticated", "invalid_api_key"})
+
 
 def v2_upstream_error(
     problem: V2Problem, *, body: bytes, pointer: str | None = None
@@ -75,8 +79,12 @@ def v2_upstream_error(
     """`problem` as the `UpstreamError` an earlier apis problem of the same code gives, so
     one refusal mapping reads both. `retryable` is the problem's `action`, `cause`, a
     sub-code, becomes `{"code": cause}`, and `pointer` stands in for the problem's own
-    when given."""
+    when given. Its text is fenced (`common.mcp.refusal.fenced_problem`). A refused
+    credential's action is `stop`."""
+    problem = fenced_problem(problem)
     extensions = {k: v for k, v in problem.document.items() if k not in _NAMED_V2_MEMBERS}
+    if "alternatives" in extensions:
+        extensions["alternatives"] = list(problem.alternatives)
     if pointer is not None:
         extensions["pointer"] = pointer
     if problem.cause is not None:
@@ -91,7 +99,7 @@ def v2_upstream_error(
         body=body,
         extensions=extensions,
         retry_after_s=problem.retry_after_s,
-        action=problem.action,
+        action="stop" if problem.code in _CREDENTIAL_CODES else problem.action,
     )
 
 

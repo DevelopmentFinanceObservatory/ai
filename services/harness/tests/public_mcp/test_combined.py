@@ -153,7 +153,7 @@ from testkit.harness.data_mcp_definitions import (
     problem,
     recorded_import,
 )
-from testkit.v2_contract import check_body, problem_response
+from testkit.v2_contract import check_body, check_header, problem_response
 
 from ..support.public_mcp.public_mcp_server import (
     COMBINED,
@@ -1828,7 +1828,7 @@ class _NativeComponents(_CardUnits):
         if request.url.path != "/v2/components":
             return super().answer(request)
         check_body("ComponentCreateRequest", json.loads(request.content))
-        token = request.headers["idempotency-key"]
+        token = check_header("IdempotencyKey", request)
         self.tokens.append(token)
         key = "\n".join((request.headers.get("x-dfo-caller", ""), token, request.content.decode()))
         replayed = key in self.minted

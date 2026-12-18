@@ -19,7 +19,7 @@
   "content-type": "A POST to routes 4 or 8 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Without it the request answers 400 request_invalid. A page on another site cannot send JSON without a preflight and an Origin.",
   "origin": "A request to routes 4 or 8 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. A caller outside a browser sends no Origin and is unaffected.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
-  "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
+  "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, X-API-Key, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
   "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch or another Content-Type answers 400 request_invalid, and an Origin outside the first-party allow-list 403 forbidden."
  },
  "x-input-bounds": {
@@ -340,6 +340,10 @@
    "status": 422,
    "action": "fix"
   },
+  "idempotency_key_reused": {
+   "status": 422,
+   "action": "fix"
+  },
   "constraint_violation": {
    "status": 422,
    "action": "fix"
@@ -402,6 +406,10 @@
    "action": "stop"
   },
   "component_withdrawn": {
+   "status": 410,
+   "action": "stop"
+  },
+  "subject_inactive": {
    "status": 410,
    "action": "stop"
   },
@@ -2083,7 +2091,7 @@
      "versions"
     ],
     "summary": "Route 11. Files by format, or a paged JSON preview",
-    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet, tool get_data. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
     "x-route": 11,
     "x-cache-class": [
      {
@@ -2880,15 +2888,16 @@
      "components"
     ],
     "summary": "Route 16. Create a component or page",
-    "description": "A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and a signed-in account's 51st citation in a UTC day answers 429 allowance_exhausted. A first-party visitor with components scope can cite without a daily citation count. Publishing alone cites nothing.",
+    "description": "A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and a signed-in account's 51st citation in a UTC day answers 429 allowance_exhausted. A first-party visitor with components scope can cite without a daily citation count. Publishing alone cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true, listed false and cite false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts.",
     "x-route": 16,
     "x-cache-class": "no-store",
     "x-caller": "token with scope components, or MCP within its limit",
     "x-metered": "write by minute, component by UTC day, and cite by UTC day for a citation",
-    "x-component-rules": "listed is set only by a first-party token, and another token that sends it gets 403 forbidden. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.",
+    "x-component-rules": "listed is set only by a first-party token, and another token that sends it gets 403 forbidden. The token of a deleted account, or of a guest whose components moved to an account, gets 410 subject_inactive, whatever its key and body, also when it retries a create that succeeded. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.",
     "x-reads-headers": [
      "Authorization",
-     "X-API-Key"
+     "X-API-Key",
+     "Idempotency-Key"
     ],
     "security": [
      {
@@ -2898,6 +2907,11 @@
      },
      {
       "apiKeyAuth": []
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
      }
     ],
     "requestBody": {
@@ -2918,6 +2932,8 @@
      "invalid_api_key",
      "forbidden",
      "forbidden",
+     "subject_inactive",
+     "idempotency_key_reused",
      "rate_limited",
      "allowance_exhausted",
      "select_limit_exceeded",
@@ -2935,7 +2951,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The same owner and canonical body made an active component in the last 24 hours, or for an ownerless component the same address and body. A withdrawn component does not prevent a new create.",
+      "description": "The same caller sent this Idempotency-Key with the same body before, and the key is still bound to that create. The response is the component that request made, as it is now. Two creates with different keys make two components, whatever their bodies.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/ComponentCacheNoStore"
@@ -3139,6 +3155,7 @@
      "components"
     ],
     "summary": "Route 18. A component drawn on its data",
+    "description": "A v1 component or share id answers 308 to the component mapped from it. A page mapped from a live v1 share follows the share's revisions. When a takedown withdraws an item, the item stays withdrawn on the page until the share's next revision, even after the share's v1 slot moves to a version that was not taken down.",
     "x-route": 18,
     "x-cache-class": [
      {
@@ -3384,6 +3401,7 @@
      "forbidden",
      "not_found",
      "component_withdrawn",
+     "subject_inactive",
      "edit_conflict",
      "precondition_required",
      "select_limit_exceeded",
@@ -3504,6 +3522,7 @@
      "forbidden",
      "not_found",
      "component_withdrawn",
+     "subject_inactive",
      "edit_conflict",
      "precondition_required",
      "rate_limited",
@@ -3620,7 +3639,8 @@
        "idempotentHint": false,
        "destructiveHint": false
       },
-      "x-ruling": "C3 ruling 5. A revise passes component and revision. The adapter reads the component (route 18), refuses with edit_conflict when the revision differs, and otherwise sends the ETag it read as If-Match. A 412's next is a re-read of the component."
+      "x-ruling": "C3 ruling 5. A revise passes component and revision. The adapter reads the component (route 18), refuses with edit_conflict when the revision differs, and otherwise sends the ETag it read as If-Match. A 412's next is a re-read of the component.",
+      "x-idempotency-rule": "A create needs an Idempotency-Key. The adapter makes one for each tool call and repeats it when it retries the request, so two calls make two components. The key is not in the tool's input schema or its result."
      },
      {
       "name": "describe",
@@ -3801,6 +3821,16 @@
     "schema": {
      "type": "string",
      "pattern": "^wait=([0-9]|[1-5][0-9]|60)$"
+    }
+   },
+   "IdempotencyKey": {
+    "name": "Idempotency-Key",
+    "in": "header",
+    "required": true,
+    "description": "A random value the caller makes to identify one create. Send a new one for each create, unique and hard to guess, such as a version 4 UUID, and repeat it when retrying that create. It is scoped to the caller, which is the component's owner, or the address of a caller without a token. It lasts 24 hours, or until its create settles when that is later. Signing in changes the caller, so a key sent before a sign-in is new after it, and repeating it under the account token makes a second component. To retry across a sign-in, repeat the create with the guest token and the same key. 200 or 201 returns the component. 410 subject_inactive means the guest's components are moving to the account. Then read GET /v2/components?owner=me with the account token, and send the create again only once the move has finished and the component is not there. A missing or malformed key, or more than one, answers 400 request_invalid.",
+    "schema": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{16,128}$"
     }
    },
    "IfMatch": {
@@ -4521,7 +4551,6 @@
       "detail": "The question asks for an argument and names no data to show.",
       "next": [
        {
-        "tool": "run_steps",
         "method": "POST",
         "href": "/v2/datasets"
        }
@@ -4746,21 +4775,9 @@
      "method",
      "href"
     ],
-    "description": "A ready request. `next` is a list of these everywhere (answer, refusal, problem, version facts).",
-    "x-ruling": "C1 ruling 1. The member that names the MCP tool making the same request is `tool`, optional. It is not `action`, which means retry, fix or stop.",
+    "description": "A ready HTTP request, given by its method, href and body. `next` is a list of these everywhere (answer, refusal, problem, version facts).",
+    "x-ruling": "C1 ruling 1",
     "properties": {
-     "tool": {
-      "type": "string",
-      "enum": [
-       "search",
-       "refine",
-       "get_data",
-       "run_steps",
-       "chart",
-       "describe",
-       "get_skill"
-      ]
-     },
      "method": {
       "type": "string",
       "enum": [
@@ -4775,7 +4792,7 @@
      },
      "body": {
       "type": "object",
-      "description": "The body of the request, such as an edit for refine. A POST without it is the request whose body the caller writes, as run_steps after requires_analysis takes the caller's steps."
+      "description": "The body to send. A POST without it takes a body the caller writes. For POST /v2/datasets, where the request sits says which body. In a problem it is the definition to store. In an answer, in version facts and in a requires_analysis refusal it is a derive with the caller's inputs and steps."
      }
     }
    },
@@ -4834,6 +4851,7 @@
       }
      },
      "next": {
+      "description": "Requests that follow the answer. A POST /v2/datasets without a body is a derive the caller writes, with the dataset of any part that has both `dataset` and `steps` as its input.",
       "type": "array",
       "items": {
        "$ref": "#/components/schemas/NextRequest"
@@ -11090,6 +11108,10 @@
        ]
       }
      },
+     "live": {
+      "type": "boolean",
+      "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A page fix with require_snapshot true succeeds only when the page it saves reads false."
+     },
      "cite": {
       "type": "boolean",
       "description": "true on a source component that is a citation, so a reader can tell a citation from a kept source. It has a fixed source and is published, and it makes its version permanent."
@@ -11239,6 +11261,28 @@
         "type": "string"
        }
       }
+     }
+    },
+    "if": {
+     "properties": {
+      "kind": {
+       "const": "page"
+      }
+     },
+     "required": [
+      "kind"
+     ]
+    },
+    "then": {
+     "required": [
+      "live"
+     ]
+    },
+    "else": {
+     "not": {
+      "required": [
+       "live"
+      ]
      }
     }
    },
@@ -11443,7 +11487,7 @@
      },
      "require_snapshot": {
       "const": true,
-      "description": "Use with fix true on a page to require a fixed revision for every item, including items in nested pages. Unavailable items with saved revisions still count as fixed."
+      "description": "Use with fix true on a page to require a fixed revision for every item, including items in nested pages. Unavailable items with saved revisions still count as fixed. The page it saves reads live false."
      }
     }
    },

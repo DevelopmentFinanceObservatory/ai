@@ -36,7 +36,7 @@ from presentation_mcp.assembler.native import _PATCH_MEMBERS
 from presentation_mcp.settings import Settings
 from presentation_mcp.tools import ViewSupport, _component_reply
 from pydantic import SecretStr
-from testkit.v2_contract import check_body, contract, problem_response, route_codes
+from testkit.v2_contract import check_body, check_header, contract, problem_response, route_codes
 
 _COMPONENT = "comp_" + "7" * 26
 _DATASET = "spec_" + "1" * 32
@@ -79,6 +79,11 @@ def _client(handler: Any, *, enabled: bool = True) -> PlatformAssembler:
     async def workload() -> dict[str, str]:
         return {"X-Serverless-Authorization": "Bearer cloud-run"}
 
+    def checked(request: httpx2.Request) -> Any:
+        if (request.method, request.url.path) == ("POST", "/v2/components"):
+            _key(request)
+        return handler(request)
+
     return PlatformAssembler(
         settings=Settings(
             v2_components_enabled=enabled,
@@ -86,7 +91,7 @@ def _client(handler: Any, *, enabled: bool = True) -> PlatformAssembler:
             datasets_first_party_principal="legacy-publisher",
         ),
         auth=workload,
-        transport=httpx2.MockTransport(handler),
+        transport=httpx2.MockTransport(checked),
     )
 
 
@@ -442,8 +447,8 @@ async def test_identical_public_creates_post_one_native_request_under_one_caller
     assert first.content == second.content
     assert first.headers["x-dfo-caller"] == second.headers["x-dfo-caller"]
     assert json.loads(first.content)["source"] == {"dataset": _DATASET, "version": _VERSION}
-    key = first.headers["idempotency-key"]
-    assert second.headers["idempotency-key"] == key
+    key = _key(first)
+    assert _key(second) == key
     assert b"cmw_" not in first.content
     for reply in replies:
         assert key not in repr(reply)
@@ -478,13 +483,8 @@ async def test_a_public_create_with_no_fixed_version_refuses_before_any_call(
     assert requests == []
 
 
-_CREATE_KEY = re.compile(r"[A-Za-z0-9_-]{16,128}")
-
-
 def _key(request: httpx2.Request) -> str:
-    key = request.headers["idempotency-key"]
-    assert _CREATE_KEY.fullmatch(key)
-    return key
+    return check_header("IdempotencyKey", request)
 
 
 async def test_a_public_create_keys_on_the_bytes_it_posts_and_the_release() -> None:
@@ -545,7 +545,6 @@ _REBUILT = "cv_" + "5" * 32
 _VERSIONS = f"/v2/datasets/{_DATASET}/versions"
 _REBUILD_NEXT = [
     {
-        "tool": "get_data",
         "method": "POST",
         "href": f"{_VERSIONS}?rebuild={_VERSION}",
         "body": {},

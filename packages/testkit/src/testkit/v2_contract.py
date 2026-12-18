@@ -3,7 +3,8 @@ data-mcp's tests keep.
 
 `problem` builds a refusal from the contract's problem registry (`x-problem-registry`), so
 a fake states the status and action dfo-apis does and no member the contract lacks.
-`check_body` holds a posted body to a component schema.
+`check_body` holds a posted body to a component schema, and `check_header` a request's
+header to its parameter's.
 """
 
 from __future__ import annotations
@@ -63,6 +64,21 @@ def check_body(schema: str, body: object) -> None:
         f"{error.json_path}: {error.message}" for error in _validator(schema).iter_errors(body)
     ]
     assert errors == [], f"outside {schema}: {errors}"
+
+
+def check_header(parameter: str, request: httpx2.Request) -> str:
+    """The one value `request` sends for the contract's header `parameter`, held to its
+    schema.
+
+    Raises:
+        AssertionError: `request` sends the header no times or twice, or its value breaks
+            the schema.
+    """
+    stated = contract()["components"]["parameters"][parameter]
+    values = request.headers.get_list(stated["name"])
+    assert len(values) == 1, f"{stated['name']} sent {len(values)} times"
+    Draft202012Validator(stated["schema"]).validate(values[0])
+    return values[0]
 
 
 def problem(code: str, **members: Any) -> dict[str, Any]:

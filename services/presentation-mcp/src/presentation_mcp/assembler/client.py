@@ -44,8 +44,7 @@ from common.http import default_sleep, parse_problem_json, retry_pause_s
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import frame_verdict
 from common.materialisation.rendering import record_bare_read
-from common.mcp.echoed_text import fenced_value
-from common.mcp.refusal import RETRY_MODE_BY_ACTION, RetryMode
+from common.mcp.refusal import RETRY_MODE_BY_ACTION, RetryMode, fenced_problem
 from common.service.call_limit import WRITE_RESERVE_S, current_call_deadline
 from common.service.caller import (
     WEBSITE_CALLER,
@@ -1651,9 +1650,8 @@ class PlatformAssembler:
 
     def _to_platform_error(self, response: httpx2.Response) -> PlatformError:
         """Classify a non-2xx response into a `PlatformError`, a `/v2` problem by its
-        `action` (`common.apis.v2_problem`), its `detail` and its alternatives' labels capped
-        and fenced (`common.mcp.echoed_text.fenced_value`): a model reads both, and a
-        publisher's catalogue can word them.
+        `action` (`common.apis.v2_problem`) with its text fenced
+        (`common.mcp.refusal.fenced_problem`).
 
         Falls back to treating any unparsed 5xx as retryable and any
         unparsed 4xx as not, leaving `code` as `None` either way; `code` is
@@ -1665,18 +1663,14 @@ class PlatformAssembler:
             retry_after=response.headers.get("Retry-After"),
         )
         if v2 is not None:
+            v2 = fenced_problem(v2)
             return PlatformError(
                 status=response.status_code,
                 code=v2.code,
                 retryable=v2.retryable,
-                detail=None if v2.detail is None else fenced_value(v2.detail),
+                detail=v2.detail,
                 pointer=v2.pointer,
-                alternatives=[
-                    {**entry, "label": fenced_value(label)}
-                    if isinstance(label := entry.get("label"), str)
-                    else entry
-                    for entry in v2.alternatives
-                ],
+                alternatives=list(v2.alternatives),
                 trace_id=v2.trace_id,
                 cause_code=v2.cause,
                 action=v2.action,

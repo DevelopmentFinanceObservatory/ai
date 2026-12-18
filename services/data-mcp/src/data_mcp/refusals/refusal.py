@@ -42,7 +42,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any, Self
 
 from common.apis.v2_problem import Action
-from common.mcp.echoed_text import truncate_value
+from common.mcp.echoed_text import fenced_value, truncate_value
 from common.mcp.refusal import (
     MINTED_FRAME,
     RETRY_MODE_BY_ACTION,
@@ -596,9 +596,11 @@ class ToolRefusal:
         """dfo-apis' importer refused the version 1 definition of `spec_id`, which `tool`
         was passed alone, so no `/v2` dataset reads it. Its message names `tool`, whose
         caller never asked for an import. The same id reaches the same refusal, so
-        it names no delay. It shares `upstream_error` with an upstream service's own
+        it names no delay. `detail`, the problem's own, is fenced
+        (`echoed_text.fenced_value`). It shares `upstream_error` with an upstream service's own
         failures, and `fix.kind` (`SPEC_NOT_REGISTERED`) tells it apart. Another
         definition gets past it, and waiting on the service does not."""
+        detail = None if detail is None else fenced_value(detail)
         return cls(
             code=ToolErrorCode.UPSTREAM_ERROR,
             message=(

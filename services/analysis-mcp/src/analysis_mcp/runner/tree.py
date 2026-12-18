@@ -108,6 +108,7 @@ from common.materialisation.records.mint_record import MintRecord, read_mint_rec
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.materialisation.rendering import root_rendering, write_mint_record
 from common.materialisation.stores.holder import get_store
+from common.mcp.refusal import fenced_problem
 from dfo_analysis_engine.vocabulary.place_type import (
     PLACE_ROLE,
     TYPED_ROLES,
@@ -228,7 +229,8 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
     Any other answer refuses: a read that got no answer, a 429 or 5xx retryably, a
     refused credential (401, 403) or a 404 with no problem code, which a dfo-apis that
     mounts no `/v2` dataset routes answers, as a fault of this deployment no retry
-    mends, and any other problem under its own code with the `action` it states."""
+    mends, and any other problem under its own code with the `action` it states and its
+    detail fenced (`common.mcp.refusal.fenced_problem`)."""
     answer = await runner_holder.get().get(_V2_DATASET_PATH.format(spec_id=segment(spec_id)))
     if isinstance(answer, ToolRefusal):
         return answer
@@ -240,9 +242,12 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
     problem = read_v2_problem(
         answer.content, status=status, retry_after=answer.headers.get("Retry-After")
     )
-    # A dfo-apis that mounts no `/v2` route may answer an earlier apis problem.
-    stated = problem.document if problem is not None else problem_json(answer) or {}
-    code, detail = text(stated.get("code")), text(stated.get("detail"))
+    if problem is not None:
+        code, detail = problem.code, fenced_problem(problem).detail
+    else:
+        # A dfo-apis that mounts no `/v2` route may answer an earlier apis problem.
+        stated = problem_json(answer) or {}
+        code, detail = text(stated.get("code")), text(stated.get("detail"))
     if (status, code) in _NOT_A_V2_DATASET:
         return None
     transient = (

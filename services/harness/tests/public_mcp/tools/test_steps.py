@@ -46,6 +46,7 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp.tools import ViewSupport
 from testkit.clock import until
+from testkit.v2_contract import problem_codes, route_codes
 
 from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autouse fixture
     COMBINED,
@@ -771,6 +772,14 @@ async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_c
     assert "fewer" not in envelope["message"]
 
 
+# `not_found` is a read's: a create answers `dataset_unknown` for a source it lacks.
+_REFUSED_FOR_GOOD = sorted(
+    code
+    for code in route_codes("POST", "/v2/components") - {"not_found"}
+    if problem_codes()[code][1] != "retry"
+)
+
+
 @pytest.mark.parametrize(
     ("code", "beside", "may_have_written"),
     [
@@ -778,7 +787,8 @@ async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_c
         ("transient_unavailable", False, True),
         ("service_unavailable", False, True),
         ("allowance_exhausted", False, None),
-        ("subject_inactive", False, None),
+        # What the native components route refuses for good, each before its write.
+        *((code, False, None) for code in _REFUSED_FOR_GOOD),
     ],
 )
 async def test_a_refused_create_may_have_written_unless_refused_before_its_write(

@@ -37,7 +37,8 @@ class V2Problem:
     # On a 422 only: the other things dfo-apis could serve, each with its `relation` and
     # `label`, and its ready `edit`, `ask` or `dataset`.
     alternatives: tuple[dict[str, Any], ...] = ()
-    # The requests that go on from here, each a `tool`, or a `method` and `href`.
+    # The requests that go on from here, each a `method`, an `href` and, where the request
+    # has one ready, a `body`.
     next: tuple[dict[str, Any], ...] = ()
     document: Mapping[str, Any] = field(default_factory=dict, repr=False)
 

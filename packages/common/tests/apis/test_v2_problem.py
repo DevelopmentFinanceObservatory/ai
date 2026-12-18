@@ -12,7 +12,7 @@ from testkit.v2_contract import problem, problem_codes
 @pytest.mark.parametrize("code", sorted(problem_codes()))
 def test_every_registry_problem_is_read_with_its_code_and_action(code: str) -> None:
     status, action = problem_codes()[code]
-    next_calls = [{"tool": "get_data", "method": "GET", "href": "/v2/datasets"}]
+    next_calls = [{"method": "GET", "href": "/v2/datasets"}]
     document = problem(code, detail="What happened.", pointer="/select", next=next_calls)
 
     read = read_v2_problem(json.dumps(document).encode(), status=status, retry_after=None)

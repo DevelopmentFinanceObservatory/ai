@@ -170,9 +170,7 @@ def _presentation_codes() -> set[str]:
     }
     # `/v2/components` and its frame views answer these under `V2_COMPONENTS_ENABLED`.
     # A rebuild's refusal reaches the caller under one of them.
-    # The copied contract does not list `subject_inactive`.
-    listed = set().union(*(route_codes(*route) for route in _V2_ROUTES))
-    return built | passed | listed | {"subject_inactive"}
+    return built | passed | set().union(*(route_codes(*route) for route in _V2_ROUTES))
 
 
 def _emitted() -> dict[str, set[str]]:
@@ -562,7 +560,7 @@ def test_a_public_refusal_with_a_zero_wait_states_no_wait(child_tool: str, code:
     assert re.search(r"\b\d+ seconds?\b", envelope["message"]) is None, envelope["message"]
 
 
-@pytest.mark.parametrize("code", ["unauthenticated", "invalid_api_key", "subject_inactive"])
+@pytest.mark.parametrize("code", ["unauthenticated", "invalid_api_key"])
 def test_a_credential_no_argument_mends_asks_for_no_corrected_call(code: str) -> None:
     envelope = _envelope(
         "write_component", code, name="chart", mode=RetryMode.CORRECT_AND_RETRY, retry_after_s=None

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, MutableMapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import lru_cache, reduce
 from operator import or_
@@ -38,7 +38,8 @@ from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, TypeAdapter,
 from pydantic.errors import PydanticUserError
 from pydantic.fields import FieldInfo
 
-from common.apis.v2_problem import Action
+from common.apis.v2_problem import Action, V2Problem
+from common.mcp.echoed_text import fenced_value
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.reading.lists import joined
 from common.telemetry.tracing import current_trace_id
@@ -61,6 +62,23 @@ RETRY_MODE_BY_ACTION: Mapping[Action, RetryMode] = {
     "fix": RetryMode.CORRECT_AND_RETRY,
     "stop": RetryMode.DO_NOT_RETRY,
 }
+
+
+def fenced_problem(problem: V2Problem) -> V2Problem:
+    """`problem` with its `detail` and its alternatives' labels capped and fenced
+    (`common.mcp.echoed_text.fenced_value`): a model reads both, and a publisher's catalogue
+    can word them. `document` stays as answered."""
+    return replace(
+        problem,
+        detail=None if problem.detail is None else fenced_value(problem.detail),
+        alternatives=tuple(
+            {**entry, "label": fenced_value(label)}
+            if isinstance(label := entry.get("label"), str)
+            else entry
+            for entry in problem.alternatives
+        ),
+    )
+
 
 _RETRY_MODE_BY_VALUE: Mapping[str, RetryMode] = {mode.value: mode for mode in RetryMode}
 

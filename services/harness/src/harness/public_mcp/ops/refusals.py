@@ -590,9 +590,8 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     "unauthenticated": _UNVOUCHED,
     "invalid_api_key": _UNVOUCHED,
     # A visitor's sign-in that moved to another account, which a public chart never sends.
-    "subject_inactive": Row(
-        template="The sign-in behind this call is no longer in use, so {name} stored nothing.",
-        retry_mode=RetryMode.DO_NOT_RETRY,
+    "subject_inactive": (
+        "The sign-in behind this call is no longer in use, so {name} stored nothing."
     ),
     "forbidden": "This caller may not store or read this chart.",
     "rate_limited": "This caller has sent too many requests. {retry}",
