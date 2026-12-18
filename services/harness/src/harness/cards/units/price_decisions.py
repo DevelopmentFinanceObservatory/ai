@@ -1,18 +1,19 @@
 """Each part's prices decision: the one record of the unit a part is served in.
 
-A decision (`decided`) is `{"unit", "route", "sibling", "source", "reason"}`
+A decision (`decided`) is `{"unit", "route", "source", "reason"}`
 by part key (`part_key`), so a re-search of the part under another
 window or spec_id finds it. Its `source` says who decided: `default`, the
-part's first read served it through a series in constant prices, `unit` (on
-the `route` `harness.cards.units.prices.PriceDefault` names, `sibling` the constant
-reading on the `sibling` route), or the user left a unit question to the
-harness and the part goes on in its start unit; `default_refused`, that read
+part's first read served it through a series in constant prices, `unit`, re-read
+in `unit` through a route 5 edit (`route` `unit_request`), or the user left a unit
+question to the harness and the part goes on in its start unit; `default_refused`, that read
 served it in `unit`, the unit it is searched in or its scope named (`None`
 when the harness reads none), for `reason`, a sentence; or `user`, the user
 picked `unit`. A `default` or `user` decision always names its unit, so a
 writer that reads none writes no decision. A `default` lasts the
 conversation and is written once; a `default_refused` lasts the turn; a
-`user` decision replaces any other. These helpers import no graph state, so the conversation state
+`user` decision replaces any other. A stored decision may also hold a `sibling`
+member, a constant reading Search offered as a dataset of its own, which no reader
+reads. These helpers import no graph state, so the conversation state
 (`harness.turn.conversation.state`) can read them.
 """
 
@@ -22,13 +23,17 @@ import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, overload
+from typing import Any, Literal, Protocol, overload
+
+from common.apis.identity_view import is_version_2
 
 from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
-    measure_key,
+    answer_measure_key,
+    identity_measure_key,
     source_measure_key,
 )
+from harness.plan.search.alternatives import answered_part
 from harness.plan.terms.workflow import SelectedSource
 from harness.wire.units import UnitChoice
 
@@ -56,22 +61,67 @@ def part_key(
     *,
     block: Mapping[str, Any] | None = None,
     source: SelectedSource | None = None,
+    definition_of: Callable[[str], Mapping[str, Any] | None] | None = None,
 ) -> str:
-    """The identity a decision on the part `spec_id` is keyed by: what it
-    measures, its window and price basis left out, with the currency it is
-    served in (`harness.pipeline.prices.measure_key`), as `part_<32 hex>`,
-    read from `block` when held, else from `source`, the source a search or a
-    resolve stated for it. Two reads of one dataset over other windows, or in
-    another price basis, share it; datasets, measure-changing facets and
-    currencies set it apart. `spec_id` itself for a part with no identity
-    from either, which is never open to a price choice."""
-    if block:
-        key = measure_key(block)
+    """The identity a decision on the part `spec_id` is keyed by: what its identity
+    version 2 definition measures, its window and price basis left out, with the
+    currency it is served in (`harness.pipeline.prices.identity_measure_key`), as
+    `part_<32 hex>`.
+
+    The definition is the one on record for the dataset, which `definition_of` looks
+    up by spec_id: the definition dfo-apis stores for a `/v2` dataset, the one a stored
+    version 1 dataset was converted to among them
+    (`harness.turn.conversation.store.convert`), so a version 1 dataset and its `/v2`
+    copies share a key. With none on record it is the version 2 definition `source`
+    states. The currency is read from the `/v2` part `block` keeps when held, read with
+    the definition (`harness.pipeline.prices.answer_measure_key`), else from `source`.
+    Two reads of one dataset over other windows, or in another price basis, share the
+    key; datasets, measure-changing facets and currencies set it apart. `spec_id`
+    itself for a part with no version 2 definition from any of them, such as a version
+    1 dataset dfo-apis refuses to import, which is never open to a price choice."""
+    definition = definition_of(spec_id) if definition_of is not None else None
+    answer = answered_part(block)
+    if answer is not None:
+        key = answer_measure_key(answer, definition)
+    elif definition is not None:
+        key = identity_measure_key(definition, source)
     elif source is not None:
         key = source_measure_key(source)
     else:
         key = None
     return _keyed(key, spec_id)
+
+
+class RecordOfPart(Protocol):
+    """What a stored record holds of one part: its `spec_id`, the spec blocks on record
+    for it (`blocks`, `/v2` views keeping their part, and the version 1 blocks a
+    conversion reads), and the definitions on record for it (`definitions`, the one
+    route 6 stores or the one dfo-apis imports a version 1 dataset to)."""
+
+    @property
+    def spec_id(self) -> str: ...
+
+    @property
+    def blocks(self) -> tuple[Mapping[str, Any], ...]: ...
+
+    @property
+    def definitions(self) -> tuple[Mapping[str, Any], ...]: ...
+
+
+def part_key_of_record(spec_id: str, recorded: RecordOfPart) -> str | None:
+    """`part_key` of the part `spec_id` from what a stored record holds of it: keyed by
+    the first identity version 2 definition among `recorded.definitions`, read with the
+    first of `recorded.blocks` for its currency when it keeps a `/v2` part, else that
+    definition's unit. A version 1 block states no currency here; the key it gave read
+    through its import is the conversion's (`harness.db.price_key_rewrite.imported_part_key`).
+    `None` when no version 2 definition is on record, or none keys (`part_key` answering
+    the spec_id itself)."""
+    definition = next((one for one in recorded.definitions if is_version_2(one)), None)
+    if definition is None:
+        return None
+    block = recorded.blocks[0] if recorded.blocks else None
+    key = part_key(spec_id, block=block, definition_of={spec_id: definition}.get)
+    return key if key.startswith(_PART_PREFIX) else None
 
 
 def part_identity(block: Mapping[str, Any] | None, spec_id: str) -> str:
@@ -94,17 +144,24 @@ def decision_keys(
     spec_ids: Iterable[str],
     block_of: Callable[[str], Mapping[str, Any] | None],
     links: Mapping[str, Iterable[Mapping[str, Any]]],
+    *,
+    definition_of: Callable[[str], Mapping[str, Any] | None],
 ) -> list[str]:
     """The identities `spec_ids` stand for (`part_key`, each block read
-    through `block_of`), each series a default served through also standing
+    through `block_of` and each dataset's definition on record through
+    `definition_of`), each series a default served through also standing
     for the parts its `links` name, once each."""
     keys: dict[str, None] = {}
+
+    def key(spec_id: str) -> str:
+        return part_key(spec_id, block=block_of(spec_id), definition_of=definition_of)
+
     for spec_id in spec_ids:
-        keys[part_key(spec_id, block=block_of(spec_id))] = None
+        keys[key(spec_id)] = None
         for link in links.get(spec_id) or ():
             part = link.get("part")
             if isinstance(part, str):
-                keys[part_key(part, block=block_of(part))] = None
+                keys[key(part)] = None
     return list(keys)
 
 
@@ -176,7 +233,6 @@ def decided(
     unit: HeldUnit,
     *,
     source: Literal["default", "user"],
-    sibling: str | None = None,
     reason: str | None = None,
 ) -> dict[str, Any]: ...
 
@@ -186,7 +242,6 @@ def decided(
     unit: HeldUnit | None,
     *,
     source: Literal["default_refused"],
-    sibling: str | None = None,
     reason: str | None = None,
 ) -> dict[str, Any]: ...
 
@@ -195,7 +250,6 @@ def decided(
     unit: HeldUnit | None,
     *,
     source: PriceSource,
-    sibling: str | None = None,
     reason: str | None = None,
 ) -> dict[str, Any]:
     """A decision as the record holds it. A `default` or `user` decision
@@ -212,8 +266,7 @@ def decided(
     )
     return {
         "unit": stated,
-        "route": None if source != "default" else "sibling" if sibling else "unit_request",
-        "sibling": sibling,
+        "route": "unit_request" if source == "default" else None,
         "source": source,
         "reason": reason,
     }
@@ -258,14 +311,21 @@ def merged_links(*held: Mapping[str, Iterable[Any]]) -> dict[str, list[dict[str,
     """The links of each series a `fetch` or a card change served a part
     through by default, over each of `held` in order (series -> links, as
     `harness.turn.slots.keys.ORCHESTRATOR_UNIT_DEFAULTS_KEY` holds them), each
-    `{"part", "unit", "sibling", "facets"}` (`harness.cards.units.series.Served.link`)
+    `{"part", "unit", "facets"}` (`harness.cards.units.series.Served.link`)
     once: two parts one identity apart in facets the scope replaces can share
-    a series. An entry that is no mapping naming a part is dropped."""
+    a series. An entry that is no mapping naming a part is dropped. A stored link
+    may name a `sibling`, a constant reading Search offered as a dataset of its
+    own: a link naming one is dropped, since its series is no re-read of the part
+    in a unit, and an empty `sibling` member is left out."""
     merged: dict[str, dict[str, dict[str, Any]]] = {}
     for defaults in held:
         for series, links in defaults.items():
             kept = merged.setdefault(series, {})
             for link in links:
-                if isinstance(link, Mapping) and isinstance(link.get("part"), str):
-                    kept.setdefault(json.dumps(link, sort_keys=True), dict(link))
+                if not isinstance(link, Mapping) or not isinstance(link.get("part"), str):
+                    continue
+                if link.get("sibling") is not None:
+                    continue
+                read = {key: value for key, value in link.items() if key != "sibling"}
+                kept.setdefault(json.dumps(read, sort_keys=True), read)
     return {series: list(links.values()) for series, links in merged.items()}

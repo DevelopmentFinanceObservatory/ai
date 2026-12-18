@@ -1,4 +1,5 @@
-"""Tests for the `search` tool: translation, client wiring, and refusals."""
+"""Tests for the `search` tool's arguments: their schema, local refusals, and the
+conversation context a call sends, over dfo-apis' `/v2` answer route."""
 
 from __future__ import annotations
 
@@ -9,82 +10,57 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.mcp.meta_keys import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
-from common.service.call_limit import CallDeadline
-from data_mcp.search import tool as search_tool
-from data_mcp.search.answer import render_answer
-from data_mcp.search.digest import render_digest
-from data_mcp.search.tool import (
-    TIME_FORMS,
-    SearchContext,
-    SearchEntity,
-    SearchPart,
-    SearchSource,
-    search,
-    to_wire_request,
-)
+from common.mcp.meta_keys import SEARCH_CONTEXT_META_KEY
+from data_mcp.search.answer_route import to_answer_request
+from data_mcp.search.tool import TIME_FORMS, SearchEntity, SearchPart, search
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import TypeAdapter, ValidationError
-from testkit.clock import FakeClock
 
-from ..support.search_digest import _envelope, _spec
-from ..support.search_tool import _json_handler
-from ..support.upstream_client import Handler, _client, _problem_body, text_of
+from ..support.upstream_client import _client, text_of
+
+CARRIED_SECTOR = {
+    "axis": "sector",
+    "option_id": "sector:120",
+    "provenance": "carried",
+    "concept": "health",
+    "origin": {"kind": "choice", "choice_id": "spec_6176d83382fca6c596e00cb242a06803:sector"},
+}
+
+# A one-part answer of route 4, as dfo-apis serves it.
+_ANSWER = {
+    "status": "definite",
+    "parts": [
+        {
+            "status": "definite",
+            "question": "aid",
+            "dataset": {"id": "spec_" + "1" * 32},
+            "sentence": "Aid.",
+        }
+    ],
+}
 
 
-async def _call_search(handler: Handler, parts: list[dict[str, object]]) -> CallToolResult:
-    arguments: dict[str, object] = {"parts": parts}
+async def _search_with_meta(meta: dict[str, object]) -> tuple[CallToolResult, list[dict[str, Any]]]:
+    """`search` for "aid" with `meta`, and each body route 4 was posted."""
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/v2/search/resolve":
+            sent.append(json.loads(request.content))
+            return httpx2.Response(200, json=_ANSWER)
+        return httpx2.Response(200, json={"skills": []})
+
     async with _client(handler) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
-            return await client.call_tool("search", arguments, raise_on_error=False)
-
-
-# to_wire_request translation
-
-
-def test_to_wire_request_renames_fields_and_nests_correctly() -> None:
-    parts = [
-        SearchPart(
-            variable="malaria grants",
-            entities=[
-                SearchEntity(text="France", role="from"),
-                SearchEntity(text="Togo", role="to"),
-            ],
-            time="2015 to 2024",
-            unit="US dollars",
-            sources=[SearchSource(text="OECD"), SearchSource(text="CRS", exclude=True)],
-        )
-    ]
-
-    wire = to_wire_request(parts)
-
-    assert wire == {
-        "schema_version": 1,
-        "input": {
-            "kind": "parsed",
-            "parts": [
-                {
-                    "variable_text": "malaria grants",
-                    "entities": [
-                        {"text": "France", "role_text": "from"},
-                        {"text": "Togo", "role_text": "to"},
-                    ],
-                    "time_text": "2015 to 2024",
-                    "unit_text": "US dollars",
-                    "sources": [
-                        {"text": "OECD", "polarity": "include"},
-                        {"text": "CRS", "polarity": "exclude"},
-                    ],
-                }
-            ],
-        },
-        "response_options": {"include_skills": True},
-    }
+            result = await client.call_tool(
+                "search", {"parts": [{"variable": "aid"}]}, meta=meta, raise_on_error=False
+            )
+    return result, sent
 
 
 def test_the_time_description_lists_exactly_the_forms_the_door_binds() -> None:
@@ -98,68 +74,6 @@ def test_the_time_description_lists_exactly_the_forms_the_door_binds() -> None:
         "latest",
     )
     assert all(f"'{form}'" in description for form in TIME_FORMS)
-
-
-def test_to_wire_request_drops_none_fields() -> None:
-    wire = to_wire_request([SearchPart(variable="malaria grants")])
-
-    assert wire["input"] == {"kind": "parsed", "parts": [{"variable_text": "malaria grants"}]}
-
-
-# A carried entry as Search's `Entry` writes one, from an earlier part's sector choice.
-CARRIED_SECTOR = {
-    "axis": "sector",
-    "option_id": "sector:120",
-    "provenance": "carried",
-    "concept": "health",
-    "origin": {"kind": "choice", "choice_id": "spec_6176d83382fca6c596e00cb242a06803:sector"},
-}
-
-
-@pytest.mark.parametrize(
-    ("context", "members"),
-    [
-        (
-            SearchContext(user_message="now Ghana", carried_entries=[CARRIED_SECTOR]),
-            {"user_message": "now Ghana", "carried_entries": [CARRIED_SECTOR]},
-        ),
-        (
-            SearchContext(user_message="health aid to Africa"),
-            {"user_message": "health aid to Africa"},
-        ),
-        (SearchContext(carried_entries=[CARRIED_SECTOR]), {"carried_entries": [CARRIED_SECTOR]}),
-        (SearchContext(), {}),
-        (None, {}),
-    ],
-)
-def test_a_parsed_request_carries_the_context_members_that_are_set(
-    context: SearchContext | None, members: dict[str, object]
-) -> None:
-    wire = to_wire_request([SearchPart(variable="aid")], context=context)
-
-    assert wire["input"] == {"kind": "parsed", "parts": [{"variable_text": "aid"}], **members}
-
-
-def test_a_long_message_is_sent_as_its_newest_4000_characters() -> None:
-    message = "q" * 3990 + "\n(then: now Ghana)"
-
-    wire = to_wire_request(
-        [SearchPart(variable="aid")], context=SearchContext(user_message=message)
-    )
-
-    assert wire["input"]["user_message"] == message[-4000:]
-    assert wire["input"]["user_message"].endswith("(then: now Ghana)")
-
-
-def test_at_most_the_16_newest_carried_entries_are_sent() -> None:
-    entries = [{**CARRIED_SECTOR, "concept": f"concept-{index}"} for index in range(20)]
-
-    wire = to_wire_request(
-        [SearchPart(variable="aid")],
-        context=SearchContext(carried_entries=entries),
-    )
-
-    assert wire["input"]["carried_entries"] == entries[4:]
 
 
 async def test_the_context_stays_off_the_tools_input_schema() -> None:
@@ -199,23 +113,6 @@ async def test_a_search_without_parts_or_with_raw_query_is_refused_before_any_up
     assert named in text_of(result)
 
 
-async def _search_with_meta(meta: dict[str, object]) -> tuple[CallToolResult, list[dict[str, Any]]]:
-    sent: list[dict[str, Any]] = []
-    envelope = _envelope("definite", spec=_spec())
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        sent.append(json.loads(request.content))
-        return httpx2.Response(200, json=envelope)
-
-    async with _client(handler) as upstream:
-        client_holder.set_client(upstream)
-        async with Client(mcp) as client:
-            result = await client.call_tool(
-                "search", {"parts": [{"variable": "aid"}]}, meta=meta, raise_on_error=False
-            )
-    return result, sent
-
-
 @pytest.mark.parametrize(
     ("setting", "enabled"),
     [(None, True), ("true", True), ("false", False)],
@@ -240,10 +137,8 @@ async def test_the_context_in_meta_reaches_search_unless_the_setting_is_off(
         result, sent = await _search_with_meta({SEARCH_CONTEXT_META_KEY: context})
 
     assert result.is_error is False
-    members = context if enabled else {}
-    assert [body["input"] for body in sent] == [
-        {"kind": "parsed", "parts": [{"variable_text": "aid"}], **members}
-    ]
+    members = {"context": context} if enabled else {}
+    assert sent == [{"parts": [{"text": "aid"}], **members}]
     dropped = [
         span
         for span in exported_spans.get_finished_spans()
@@ -294,65 +189,7 @@ async def test_a_context_of_the_wrong_shape_is_dropped_unread_when_the_setting_i
     result, sent = await _search_with_meta({SEARCH_CONTEXT_META_KEY: {"message": "now Ghana"}})
 
     assert result.is_error is False
-    assert [body["input"] for body in sent] == [
-        {"kind": "parsed", "parts": [{"variable_text": "aid"}]}
-    ]
-
-
-def test_to_wire_request_carries_open_roles_as_given() -> None:
-    parts = [
-        SearchPart(
-            variable="debt service",
-            entities=[SearchEntity(text="Nigeria", role="debtor")],
-            open_roles=["creditor"],
-        )
-    ]
-
-    wire = to_wire_request(parts)
-
-    assert wire["input"]["parts"][0]["open_roles"] == ["creditor"]
-
-
-def test_category_ranking_opens_the_category_axis_in_variable_text() -> None:
-    # No operation field exists, so the wire's `variable_text` is the only carrier
-    # of the axis.
-    wire = to_wire_request(
-        [
-            SearchPart(
-                variable="ODA by sector",
-                entities=[SearchEntity(text="United States", role="from")],
-            )
-        ]
-    )
-
-    assert wire["input"]["parts"][0] == {
-        "variable_text": "ODA by sector",
-        "entities": [{"text": "United States", "role_text": "from"}],
-    }
-
-
-@pytest.mark.parametrize(
-    ("entities", "expected_entities"),
-    [
-        ([SearchEntity(text="Africa", members=True)], [{"text": "Africa", "members": True}]),
-        ([SearchEntity(text="Kenya")], [{"text": "Kenya"}]),
-    ],
-)
-def test_country_rankings_keep_the_scope_the_user_named(
-    entities: list[SearchEntity], expected_entities: list[dict[str, object]]
-) -> None:
-    wire = to_wire_request(
-        [
-            SearchPart(
-                variable="external debt",
-                entities=entities,
-            )
-        ],
-    )
-
-    part = wire["input"]["parts"][0]
-    assert part["entities"] == expected_entities
-    assert "open_roles" not in part
+    assert sent == [{"parts": [{"text": "aid"}]}]
 
 
 def test_a_part_carrying_operations_is_refused() -> None:
@@ -364,77 +201,6 @@ def test_a_part_carrying_operations_is_refused() -> None:
     assert [(error["type"], error["loc"]) for error in refused.value.errors()] == [
         ("extra_forbidden", ("operations",))
     ]
-
-
-def test_to_wire_request_entity_with_no_role_omits_role_text() -> None:
-    parts = [SearchPart(variable="x", entities=[SearchEntity(text="Togo")])]
-
-    wire = to_wire_request(parts)
-
-    assert wire["input"]["parts"][0]["entities"] == [{"text": "Togo"}]
-
-
-@pytest.mark.parametrize(
-    ("members", "expected"),
-    [
-        (None, {"text": "Africa"}),
-        (False, {"text": "Africa"}),
-        (True, {"text": "Africa", "members": True}),
-    ],
-)
-def test_to_wire_request_sends_members_only_when_set(
-    members: bool | None, expected: dict[str, object]
-) -> None:
-    parts = [SearchPart(variable="x", entities=[SearchEntity(text="Africa", members=members)])]
-
-    wire = to_wire_request(parts)
-
-    assert wire["input"]["parts"][0]["entities"] == [expected]
-
-
-@pytest.mark.parametrize(
-    ("separate", "sent"),
-    [(None, False), (False, False), (True, True)],
-)
-def test_to_wire_request_sends_separate_only_when_set(separate: bool | None, sent: bool) -> None:
-    wire = to_wire_request([SearchPart(variable="health aid", separate=separate)])
-
-    part = wire["input"]["parts"][0]
-    assert ("separate" in part) is sent
-    assert part.get("separate", False) is sent
-
-
-@pytest.mark.parametrize(
-    ("identities", "expected"),
-    [
-        (
-            [{"name": "Democratic Republic of the Congo"}, {"name": "Republic of the Congo"}],
-            [
-                {"text": "Congo", "role_text": "from", "name": "Democratic Republic of the Congo"},
-                {"text": "Congo", "role_text": "to", "name": "Republic of the Congo"},
-            ],
-        ),
-        (
-            [{"dcid": "country/COD"}, {"dcid": "country/COG"}],
-            [
-                {"text": "Congo", "role_text": "from", "dcid": "country/COD"},
-                {"text": "Congo", "role_text": "to", "dcid": "country/COG"},
-            ],
-        ),
-    ],
-    ids=["name", "dcid"],
-)
-def test_two_entities_written_alike_go_out_as_two_rows_with_their_identities(
-    identities: list[dict[str, str]], expected: list[dict[str, str]]
-) -> None:
-    entities = [
-        SearchEntity(text="Congo", role=role, **identity)
-        for role, identity in zip(("from", "to"), identities, strict=True)
-    ]
-
-    wire = to_wire_request([SearchPart(variable="aid", entities=entities)])
-
-    assert wire["input"]["parts"][0]["entities"] == expected
 
 
 def test_an_entity_with_both_a_name_and_a_dcid_is_refused() -> None:
@@ -451,15 +217,6 @@ def test_an_entity_with_an_unknown_field_is_refused() -> None:
         SearchEntity.model_validate({"text": "Africa", "each_member": True})
 
     assert [error["type"] for error in refused.value.errors()] == ["extra_forbidden"]
-
-
-def test_to_wire_request_asks_for_skills_and_leaves_include_observations_unset() -> None:
-    wire = to_wire_request([SearchPart(variable="x")])
-
-    assert wire["response_options"] == {"include_skills": True}
-
-
-# The docstring's worked example
 
 
 def test_docstring_worked_example_validates_against_search_part() -> None:
@@ -483,265 +240,12 @@ def test_docstring_ranking_example_opens_the_creditor_side() -> None:
     assert match is not None
 
     part = SearchPart.model_validate(json.loads(match.group(1)))
-    wire = to_wire_request([part])
+    body = to_answer_request([part])
 
-    (wire_part,) = wire["input"]["parts"]
-    assert wire_part["open_roles"] == ["creditor"]
+    (wire_part,) = body["parts"]
+    # Route 4 names the creditor's side of a flow `provider`.
+    assert wire_part["open_roles"] == ["provider"]
     assert "operations" not in wire_part
-
-
-# End-to-end tool wiring of the result's three parts and is_error
-
-
-@pytest.mark.parametrize(
-    ("status", "payload"),
-    [
-        ("definite", {"spec": _spec()}),
-        (
-            "candidates",
-            {
-                "candidates": {
-                    "ordering": "intent_rank",
-                    "max_candidates": 5,
-                    "specs": [_spec(spec_id="a"), _spec(spec_id="b")],
-                    "truncated": False,
-                }
-            },
-        ),
-        ("no_data", {"no_data": {"reason": "no_observations", "category": "absent"}}),
-        (
-            "unsupported",
-            {
-                "unsupported": {
-                    "code": "facet_binding_unsupported",
-                    "pointer": "/identity/facets/provenance",
-                    "detail": "no binding exists",
-                    "definition": {},
-                }
-            },
-        ),
-    ],
-)
-async def test_every_semantic_status_is_a_success_of_digest_answer_and_envelope(
-    status: str, payload: dict[str, Any]
-) -> None:
-    envelope = _envelope(status, **payload)
-    handler = _json_handler(200, envelope)
-
-    result = await _call_search(handler, [{"variable": "malaria grants"}])
-
-    assert result.is_error is False
-    assert text_of(result) == render_digest(envelope)
-    assert result.structured_content == render_answer(envelope)
-    assert result.meta is not None
-    assert result.meta[SEARCH_ENVELOPE_META_KEY] == envelope
-    assert "diagnostics" not in (result.structured_content or {})
-
-
-async def test_a_refusal_carries_its_teaching_payload_and_no_envelope() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError("boom", request=request)
-
-    result = await _call_search(handler, [{"variable": "malaria grants"}])
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert "retry_mode" in result.structured_content
-    assert not result.meta or SEARCH_ENVELOPE_META_KEY not in result.meta
-
-
-async def test_skills_the_envelope_attaches_reach_the_digest() -> None:
-    spec = _spec()
-    spec["resolved"]["skills"] = ["health-financing"]
-    envelope = _envelope("definite", spec=spec)
-    envelope["skills"] = {
-        "health-financing": {
-            "id": "health-financing",
-            "name": "health-financing",
-            "description": "Health aid purpose codes and deflation choices.",
-            "content_version": "sha256:abc",
-        }
-    }
-    sent: list[dict[str, Any]] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        sent.append(json.loads(request.content))
-        return httpx2.Response(200, json=envelope)
-
-    result = await _call_search(handler, [{"variable": "health aid"}])
-
-    assert sent[0]["response_options"]["include_skills"] is True
-    assert result.is_error is False
-    assert "- health-financing: Health aid purpose codes and deflation choices." in text_of(result)
-
-
-async def test_a_no_data_part_counts_the_indicators_it_checked_naming_none() -> None:
-    """`elected_count` counts the flagged match's family. For "top donors to guatemala
-    since 2020" Search checked 6,310 StatVars, which the digest counts without naming
-    one."""
-    envelope = _envelope(
-        "no_data",
-        no_data={
-            "reason": "qualifier_not_bound",
-            "category": "absent",
-            "elected_count": 6_310,
-            "flagged_match": _spec(spec_id="spec_flagged", member_count=6_310),
-        },
-    )
-
-    result = await _call_search(_json_handler(200, envelope), [{"variable": "top donors"}])
-
-    assert result.is_error is False
-    assert result.meta is not None
-    assert result.meta[SEARCH_ENVELOPE_META_KEY] == envelope
-    assert "Checked 6,310 matching indicators. None has data for this ask." in text_of(result)
-
-
-# Refusal paths
-
-
-async def test_transport_error_becomes_a_refusal() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError("boom", request=request)
-
-    result = await _call_search(handler, [{"variable": "malaria grants"}])
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["retry_mode"] == "retry_after_delay"
-
-
-@pytest.mark.parametrize(
-    ("attempt_cost_s", "attempts"),
-    [(0.0, 2), (3.0, 1)],
-    ids=["a fast 503 is retried", "a 503 that spent the budget is not"],
-)
-async def test_a_retry_starts_only_while_the_call_budget_has_time_left(
-    monkeypatch: pytest.MonkeyPatch, attempt_cost_s: float, attempts: int
-) -> None:
-    clock = FakeClock()
-    monkeypatch.setattr(
-        search_tool,
-        "_call_deadline",
-        lambda _budget_s: CallDeadline.after(2.5, clock=clock),
-    )
-    envelope = _envelope("no_data", no_data={"reason": "no_observations", "category": "absent"})
-    calls = 0
-
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        nonlocal calls
-        calls += 1
-        clock.now += attempt_cost_s
-        if calls == 1:
-            return httpx2.Response(
-                503, content=_problem_body(code="temporarily_unavailable", retryable=True)
-            )
-        return httpx2.Response(200, json=envelope)
-
-    result = await _call_search(handler, [{"variable": "malaria grants"}])
-
-    assert calls == attempts
-    assert result.is_error is (attempts == 1)
-
-
-async def test_request_invalid_problem_body_becomes_a_correct_and_retry_refusal_with_pointer() -> (
-    None
-):
-    problem = json.loads(
-        _problem_body(
-            code="request_invalid", retryable=False, pointer="/input/parts/0/variable_text"
-        )
-    )
-    handler = _json_handler(400, problem)
-
-    result = await _call_search(handler, [{"variable": "malaria grants"}])
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "request_invalid"
-    assert result.structured_content["retry_mode"] == "correct_and_retry"
-    assert result.structured_content["fix"]["tool"] == "search"
-    assert result.structured_content["fix"]["problems"][0].startswith("parts.0.variable_text: ")
-
-
-# Unusable search responses form the same class of gap `get_data/tool.py` guards its
-# own mint response against, applied here to the resolve response.
-
-
-async def test_non_json_search_response_refuses_rather_than_raising() -> None:
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=b"not json")
-
-    result = await _call_search(handler, [{"variable": "malaria grants"}])
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "upstream_error"
-    assert result.structured_content["retry_mode"] == "do_not_retry"
-    # The decoder's line and column name a body no caller sees; only the log keeps them.
-    detail = result.structured_content["fix"]["detail"]
-    assert detail == "the search response body could not be read as JSON"
-    assert "Expecting value" not in result.structured_content["message"]
-
-
-async def test_invalid_utf8_search_response_refuses_rather_than_raising() -> None:
-    """`httpx2.Response.json()` raises `UnicodeDecodeError` on invalid UTF-8, a `ValueError`
-    sibling of `json.JSONDecodeError` rather than a subclass, so a bare `except
-    json.JSONDecodeError` lets this escape uncaught.
-    """
-
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=b"\xff\xfe\x00invalid utf8 \xff")
-
-    result = await _call_search(handler, [{"variable": "malaria grants"}])
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "upstream_error"
-    assert result.structured_content["retry_mode"] == "do_not_retry"
-
-
-async def test_malformed_envelope_refuses_rather_than_raising() -> None:
-    """A warning entry that isn't a mapping breaks `warning_lines`' `.get()` walk in
-    `render_digest`. No spec node here gives `_register_definitions` anything to trip
-    over first, so this proves the render-side guard specifically.
-    """
-    envelope = {
-        "status": "definite",
-        "parts": [{"status": "definite", "variable_text": "x", "spec": _spec()}],
-        "diagnostics": {"warnings": ["oops"]},
-    }
-    handler = _json_handler(200, envelope)
-
-    result = await _call_search(handler, [{"variable": "malaria grants"}])
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "upstream_error"
-    assert result.structured_content["retry_mode"] == "do_not_retry"
-
-
-async def test_malformed_spec_node_in_register_definitions_refuses_rather_than_raising() -> None:
-    """A non-mapping `spec` on a definite part breaks `_register_definitions`'s own `.get()`
-    walk in `_spec_nodes`, which runs before `render_digest`, so a guard placed only around
-    rendering can't catch this. The exception has to be caught around `_register_definitions`
-    itself, not just around the render call that happens to run after it.
-    """
-    envelope = {
-        "status": "definite",
-        "parts": [{"status": "definite", "variable_text": "x", "spec": "not-a-spec"}],
-    }
-    handler = _json_handler(200, envelope)
-
-    result = await _call_search(handler, [{"variable": "malaria grants"}])
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "upstream_error"
-    assert result.structured_content["retry_mode"] == "do_not_retry"
-
-
-# Local argument validation
 
 
 async def test_empty_variable_is_rejected_locally() -> None:
@@ -760,105 +264,3 @@ async def test_seven_parts_is_rejected_locally() -> None:
         result = await client.call_tool("search", {"parts": parts}, raise_on_error=False)
 
     assert result.is_error is True
-
-
-@pytest.mark.parametrize(
-    ("body", "logged"),
-    [
-        (
-            {"kind": "catalogue", "scope": {"place": {"ref": "country/KEN", "label": "Kenya"}}},
-            "'catalogue' answer",
-        ),
-        ({"kind": "declined", "reason": "out_of_scope", "scope": {}}, "'declined' answer"),
-        ({"kind": "resolution", "parts": []}, "no parts"),
-        ({"parts": []}, "no parts"),
-        ({"kind": None}, "no parts"),
-        ({"kind": False, "parts": [{"variable_text": "aid"}]}, "a False answer"),
-        ({"kind": 0, "parts": [{"variable_text": "aid"}]}, "a 0 answer"),
-        ({"kind": "", "parts": [{"variable_text": "aid"}]}, "'' answer"),
-    ],
-    ids=[
-        "catalogue",
-        "declined",
-        "empty_parts",
-        "empty_parts_no_kind",
-        "null_kind_no_parts",
-        "false_kind",
-        "zero_kind",
-        "empty_string_kind",
-    ],
-)
-async def test_an_envelope_that_is_not_a_resolution_is_refused(
-    caplog: pytest.LogCaptureFixture, body: dict[str, Any], logged: str
-) -> None:
-    """Only Search's raw-text door answers `catalogue` or `declined`, and `search`
-    sends parts, so such a body breaks the resolve contract and is refused. A resolution
-    with no parts breaks it too. The log line names the cause and the upstream trace."""
-    envelope = {
-        "schema_version": 1,
-        "query_echo": {"entry_path": "parsed", "extract_skipped": False},
-        "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
-        **body,
-    }
-
-    with caplog.at_level(logging.WARNING):
-        result = await _call_search(_json_handler(200, envelope), [{"variable": "aid"}])
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "upstream_error"
-    assert result.structured_content["retry_mode"] == "do_not_retry"
-    assert any(logged in r.getMessage() and "trace-1" in r.getMessage() for r in caplog.records)
-
-
-async def test_a_null_kind_reads_as_a_resolution() -> None:
-    envelope = {**_envelope("definite", spec=_spec()), "kind": None}
-
-    result = await _call_search(_json_handler(200, envelope), [{"variable": "aid"}])
-
-    assert result.is_error is False
-    assert result.structured_content is not None
-    assert result.structured_content["kind"] == "resolution"
-
-
-@pytest.mark.parametrize("exclude", [False, True])
-async def test_search_retries_an_ambiguous_source_with_the_chosen_reference(exclude):
-    """The user's choice pins the offered identity while retaining the original wording."""
-    seen = []
-
-    def handler(request):
-        seen.append(json.loads(request.content))
-        return httpx2.Response(200, json=_envelope("no_data", no_data={"reason": "no_match"}))
-
-    result = await _call_search(
-        handler,
-        [
-            {
-                "variable": "debt service",
-                "sources": [
-                    {
-                        "text": "World Bank",
-                        "ref": "provenance/WorldBankInternationalDebtStatistics",
-                        "exclude": exclude,
-                    }
-                ],
-            }
-        ],
-    )
-
-    assert not result.is_error
-    assert seen[0]["input"]["parts"][0]["sources"] == [
-        {
-            "text": "World Bank",
-            "ref": "provenance/WorldBankInternationalDebtStatistics",
-            "polarity": "exclude" if exclude else "include",
-        }
-    ]
-
-
-def test_to_wire_request_carries_source_code_verbatim() -> None:
-    parts = [SearchPart(variable="debt service", source_code="DT.TDS.DEGG.CD")]
-
-    wire = to_wire_request(parts)
-
-    assert wire["input"]["parts"][0]["source_code"] == "DT.TDS.DEGG.CD"

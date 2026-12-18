@@ -3,8 +3,8 @@
 `scripted_orchestrator` builds the real orchestrator agent
 (`harness.agents.orchestrator.agent.orchestrator_agent`) on the real tools
 (`harness.tools.build.build_orchestrator_tools`), bound to stand-ins:
-`CannedSearch` answers `search` from data-mcp envelopes `definite_envelope`
-builds, and `no_resolver` and `no_executor` fail the test on any call they
+`CannedSearch` answers `search` from dfo-apis' route 4 answers, such as the one
+`definite_envelope` builds, and `no_resolver` and `no_executor` fail the test on any call they
 receive. Pass `testkit.harness.scripted.ScriptedExecutor()` as the executor for a
 turn that fetches or draws.
 
@@ -16,12 +16,13 @@ turn that fetches or draws.
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from google.genai import types
 from harness.agents.orchestrator.agent import Orchestrator, orchestrator_agent
-from harness.pipeline.contracts import ResolverError, resolver_digest
+from harness.pipeline.answer_digest import recorded_answer_digest
+from harness.pipeline.contracts import ResolverError
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.search import Resolver
@@ -44,50 +45,63 @@ async def no_executor(*, tool: str, args: dict[str, Any], on_progress: Any = Non
 def definite_envelope(
     *, spec_id: str = SCRIPTED_SPEC, sentence: str = "Life expectancy in Kenya"
 ) -> dict[str, Any]:
-    """A data-mcp search envelope with one definite part reading `spec_id`."""
-    spec = {
-        "spec_id": spec_id,
-        "resolved": {
-            "rendered_sentence": sentence,
-            "confidence": "high",
-            "coverage": {
-                "kind": "exact",
-                "has_data": True,
-                "window": {"start_year": 1960, "end_year": 2023},
-            },
-            "stat_vars": {
-                "member_count": 1,
-                "member_count_exact": True,
-                "served_count": 1,
-                "data_date_range": {"start": "1960", "end": "2023"},
-            },
-            "entities": [{"role": "observationAbout", "label": "Kenya", "ref": "country/KEN"}],
-            "facets": {},
-        },
-        "definition": {
-            "schema_version": 1,
-            "spec_id": spec_id,
-            "identity": {"stat_var": "LifeExpectancy_Person"},
-        },
+    """dfo-apis' route 4 answer with one definite part describing the dataset `spec_id`
+    with `sentence`: Kenya, asked, over 1960 to 2023."""
+    part = {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        "sentence": sentence,
+        "coverage": {"kind": "exact", "from": 1960, "to": 2023, "rows": 64},
+        "members": {"count": 1, "exact": True, "served": 1},
+        "names": [
+            {
+                "about": "where:",
+                "kind": "place",
+                "label": "Kenya",
+                "node": "country/KEN",
+                "role": "asked",
+            }
+        ],
+        "alternatives": [],
+        "warnings": [],
     }
-    part = {"status": "definite", "variable_text": sentence, "warnings": [], "spec": spec}
-    return {"schema_version": 1, "kind": "resolution", "status": "definite", "parts": [part]}
+    return {"status": "definite", "release": "b" * 64, "parts": [part]}
+
+
+async def canned_digest(
+    answer: Mapping[str, Any], *, parts: Sequence[Mapping[str, Any]] | None
+) -> dict[str, Any]:
+    """`answer`, a route 4 answer to a search for `parts`, digested as
+    `harness.studio.clients.resolver.McpResolver` digests it
+    (`harness.pipeline.answer_digest.recorded_answer_digest`): with the definition and
+    currencies the dfo-apis client the process holds stores for each definite part's
+    dataset, none where it holds no client.
+
+    Raises:
+        ResolverError: If the digest cannot read `answer` for `parts`.
+    """
+    try:
+        return await recorded_answer_digest(answer, skill_descriptions={}, request_parts=parts)
+    except ValueError as exc:
+        raise ResolverError(f"search answered unreadably: {exc}") from exc
 
 
 class CannedSearch:
-    """A resolver answering each search with the next envelope, digested as
-    `harness.studio.clients.resolver.McpResolver` digests it. `calls` records each call's
-    arguments. A search past the last envelope raises `ResolverError`."""
+    """A resolver answering each search with the next route 4 answer, digested as
+    `harness.studio.clients.resolver.McpResolver` digests it (`canned_digest`).
+    `calls` records each call's arguments. A search past the last answer raises
+    `ResolverError`, as does an answer the digest cannot read for the parts asked."""
 
-    def __init__(self, *envelopes: Mapping[str, Any]) -> None:
-        self._envelopes = [dict(envelope) for envelope in envelopes]
+    def __init__(self, *answers: Mapping[str, Any]) -> None:
+        self._answers = [dict(answer) for answer in answers]
         self.calls: list[dict[str, Any]] = []
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(kwargs)
-        if not self._envelopes:
+        if not self._answers:
             raise ResolverError("no further search result was scripted")
-        return resolver_digest(self._envelopes.pop(0))
+        return await canned_digest(self._answers.pop(0), parts=kwargs.get("parts"))
 
 
 def scripted_orchestrator(

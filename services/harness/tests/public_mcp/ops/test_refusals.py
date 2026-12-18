@@ -51,7 +51,6 @@ from common.service.lifecycle import LIFECYCLE
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.refusals.refusal import to_tool_result as data_result
-from data_mcp.refusals.upstream_map import EntityCandidate
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.tools.base import ToolResult
@@ -200,7 +199,6 @@ def _recorded_runner_refusals() -> list[tuple[str, httpx2.Response]]:
 # child's own argument names and pointers, and values a caller already holds.
 _NOT_CARRIED = {
     "composed_unit_sum_unsupported": {"side", "verb"},
-    "cross_frame_unit_mismatch": set(),
     "growth_gap_year": set(),
     "place_levels_mixed": set(),
     "quotient_of_side_unit_unsupported": {"reason", "side", "unit"},
@@ -843,28 +841,30 @@ def test_places_of_types_no_table_names_read_as_plain_nouns_of_their_own(
 
 
 def _ambiguous(count: int | None) -> ToolResult:
-    """data-mcp's `entity_ambiguous` refusal of a name matching `count` entities, or,
-    with `count` None, a refusal listing five that states no count."""
+    """An `entity_ambiguous` refusal of a name matching `count` entities, listing at most
+    five, or, with `count` None, a refusal listing five that states no count."""
+    shown = min(count or 5, 5)
     candidates = [
-        EntityCandidate(dcid=f"country/C{n}", label=f"Congo {n}", type="Country")
-        for n in range(count or 5)
-    ]
-    refused = ToolRefusal.entity_ambiguous(role="to", query="Congo", candidates=candidates)
-    result = data_result(refused)
-    if count is None:
-        envelope = dict(result.structured_content or {})
-        fix = {
-            k: v for k, v in envelope["fix"].items() if k not in ("candidate_count", "truncated")
+        {
+            "dcid": f"country/C{n}",
+            "label": f"Congo {n}",
+            "type": "Country",
+            "entity": f"dcid:country/C{n}",
         }
-        result = refusal_result(
-            RefusalEnvelope(
-                code=envelope["code"],
-                retry_mode=RetryMode(envelope["retry_mode"]),
-                message=envelope["message"],
-                fix=fix,
-            )
+        for n in range(shown)
+    ]
+    named = [f"{one['label']} ({one['entity']})" for one in candidates]
+    fix: dict[str, Any] = {"role": "to", "candidates": candidates}
+    if count is not None:
+        fix |= {"candidate_count": count, "truncated": count > shown}
+    return refusal_result(
+        RefusalEnvelope(
+            code=DataCode.ENTITY_AMBIGUOUS.value,
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message=f"'Congo' as to is ambiguous among {shown} candidates: {named}.",
+            fix=fix,
         )
-    return result
+    )
 
 
 @pytest.mark.parametrize(
@@ -1065,22 +1065,23 @@ class _WriteServer:
 async def test_the_executor_notes_a_write_only_as_it_goes_out(
     arguments: dict[str, Any], kind: tuple[str, str | None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A step cut while the executor still checks a write, such as while it registers
+    """A step cut while the executor still checks a write, such as while it imports
     the write's bare frames, sent nothing, so the write is noted only as the call goes
     to the child, a patch with the component it names."""
     noted: list[tuple[str, str | None]] = []
-    at_registration: list[list[tuple[str, str | None]]] = []
+    at_import: list[list[tuple[str, str | None]]] = []
 
-    async def registering(tool: str, sent: Mapping[str, Any]) -> None:
-        at_registration.append(list(noted))
+    async def importing(tool: str, sent: Mapping[str, Any]) -> dict[str, Any]:
+        at_import.append(list(noted))
+        return dict(sent)
 
-    monkeypatch.setattr(public_mcp.ops.executor, "register_bare_specs", registering)
+    monkeypatch.setattr(public_mcp.ops.executor, "import_bare_specs", importing)
     server = _WriteServer(noted)
 
     with recording_writes(lambda written, component_id: noted.append((written, component_id))):
         await ChildExecutor(servers=[server]).call("write_component", arguments)
 
-    assert at_registration == [[]]
+    assert at_import == [[]]
     assert server.seen == [[kind]]
 
 

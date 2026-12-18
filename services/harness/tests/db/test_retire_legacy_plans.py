@@ -130,8 +130,16 @@ async def test_a_legacy_conversation_is_retired_and_every_other_byte_stays(
         run["submission"] = None
     (cursor,) = expected["turn_cursors"].values()
     cursor["state"] = {**cursor["state"], "plan": None, PLAN_STATE_KEY: None}
+    ((written_xid,),) = await _all(
+        pg_engine, f"SELECT written_xid::text FROM {plan_rewrite.CONVERSATIONS_TABLE}"
+    )
     (conversation,) = expected["conversations"].values()
-    conversation.update(lease_segment_id=None, lease_owner=None, lease_expires_at=None)
+    conversation.update(
+        lease_segment_id=None,
+        lease_owner=None,
+        lease_expires_at=None,
+        last_write_xid=written_xid,
+    )
     assert after == expected
     backed_up = await _all(
         pg_engine,

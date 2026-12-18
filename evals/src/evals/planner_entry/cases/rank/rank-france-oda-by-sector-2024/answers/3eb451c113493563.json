@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "France's gross ODA disbursements to 175 recipients and 23 unallocated amounts, 1990 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
+      "spec_id": "spec_5e215ea3883fe6d11f34ad478aaefa80",
+      "status": "definite"
+    },
+    "text": "spec_5e215ea3883fe6d11f34ad478aaefa80: France's gross ODA disbursements to 175 recipients and 23 unallocated amounts, 1990 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_cef2d255f2f875a72522d3b5b04081b7\"}"
+}

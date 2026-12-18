@@ -6,6 +6,7 @@ import logging
 from collections.abc import Iterable, Mapping
 from typing import Any, overload
 
+from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.plan_slots import (
     ALIGNED_PIN_WARNINGS_SLOT,
@@ -63,9 +64,16 @@ FOUND_BY_BLOCK_KEY = "_found_by"
 # A later discovery search leaves them (`save_searched_sources`).
 READ_ROWS_BLOCK_KEY = "_rows_read"
 
+# The key a found block carries for the definition dfo-apis stores for its dataset, as
+# translation's discovery read it beside a `definite` answer
+# (`harness.pipeline.translation.discovery.discover_source.found_blocks`). A found
+# source is held with it, and with the `/v2` part its block keeps, as a compiled pin is
+# (`held_blocks`), so its prices and measure read as a shown part's do.
+DEFINITION_BLOCK_KEY = "_definition"
+
 # The keys a spec block carries for the search answer that served it rather
 # than for the series its spec_id names: the source constraints the part was
-# asked with, the entity rows it bound (`harness.plan.search.envelope.outcome_from_envelope`),
+# asked with, the entity rows it bound (`harness.pipeline.answer_digest`),
 # the draft whose search found it (`FOUND_BY_BLOCK_KEY`), and whether no search
 # recorded those rows (`READ_ROWS_BLOCK_KEY`).
 SHOWING_KEYS = ("_resolved_sources", "_bound_refs", FOUND_BY_BLOCK_KEY, READ_ROWS_BLOCK_KEY)
@@ -163,6 +171,19 @@ def with_blocks(
     }
 
 
+def _found_source(block: Mapping[str, Any]) -> PinSource:
+    """A found source's entry: its block, with the `/v2` part the block keeps when that is
+    a part, stating its `status`, and the definition discovery read for its dataset
+    (`DEFINITION_BLOCK_KEY`)."""
+    part = block.get(ANSWER_ENTRY_KEY)
+    definition = block.get(DEFINITION_BLOCK_KEY)
+    return PinSource(
+        block=dict(block),
+        answer=dict(part) if isinstance(part, Mapping) and part.get("status") else None,
+        definition=dict(definition) if isinstance(definition, Mapping) else None,
+    )
+
+
 def compile_warnings(state: SessionState) -> dict[CompileKey, tuple[str, ...]]:
     """The warning codes `ALIGNED_PIN_WARNINGS_STATE_KEY` holds, by compile; empty when unset.
 
@@ -207,19 +228,25 @@ def held_blocks(
 ) -> dict[str, PinSource]:
     """`held_sources` of a state whose `PIN_SOURCES_SLOT` are `shown`, whose
     `aligned_pins` are `compiled` and whose `FOUND_SOURCES_SLOT` are `found`."""
+    compiled = tuple(compiled)
     compiled_blocks = {pin.spec_id: block for pin in compiled if (block := pin.block) is not None}
+    # A pin dfo-apis stored as a `/v2` dataset holds its part and stored definition, as a
+    # shown part does.
+    definitions = {pin.spec_id: pin.definition for pin in compiled}
     held = {
         **{
-            spec_id: PinSource(block=dict(block))
+            spec_id: PinSource(
+                block=dict(block),
+                answer=dict(part) if (part := block.get(ANSWER_ENTRY_KEY)) else None,
+                definition=definitions.get(spec_id),
+            )
             for spec_id, block in compiled_blocks.items()
             if spec_id not in shown
         },
         **shown,
     }
     held |= {
-        spec_id: PinSource(block=dict(block))
-        for spec_id, block in found.items()
-        if spec_id not in held
+        spec_id: _found_source(block) for spec_id, block in found.items() if spec_id not in held
     }
     rivalled = shown.keys() & (compiled_blocks.keys() | found.keys()) | (
         compiled_blocks.keys() & found.keys()
@@ -236,5 +263,22 @@ def held_blocks(
             holder = compiled_blocks[spec_id]
             block = standing_block(holder, found.get(spec_id))
         if block is not holder and block is not None:
-            held[spec_id] = source.model_copy(update={"block": dict(block), "earlier_turn": False})
+            read = _found_source(block)
+            held[spec_id] = source.model_copy(
+                update={
+                    "block": dict(block),
+                    "earlier_turn": False,
+                    "answer": source.answer or read.answer,
+                    "definition": source.definition or read.definition,
+                }
+            )
+        elif held[spec_id].definition is None:
+            # A definition is dfo-apis' record of the dataset, one for its id, so a
+            # rival block's stands beside the holder's scope content.
+            rival = _found_source(found[spec_id]) if spec_id in found else None
+            definition = (rival.definition if rival is not None else None) or definitions.get(
+                spec_id
+            )
+            if definition is not None:
+                held[spec_id] = source.model_copy(update={"definition": definition})
     return held

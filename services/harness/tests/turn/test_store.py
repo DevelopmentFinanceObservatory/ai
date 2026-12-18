@@ -201,6 +201,73 @@ async def test_a_write_from_a_stale_cursor_is_refused_and_leaves_the_row_as_writ
     assert await store.specs(stored) == {"spec_a": {"by": "winner"}}
 
 
+async def test_a_write_racing_a_held_fence_waits_for_it_and_never_deadlocks(
+    pg_engine: AsyncEngine,
+) -> None:
+    """Migration 0008's trigger updates the conversation row after a cursor
+    write. Transaction A fences the conversation, a second `advance` from the
+    same cursor (B) starts, and A then writes the cursor and commits. Under a
+    FOR SHARE fence B also holds the share lock and writes the cursor; its
+    trigger waits on A's share lock while A's cursor write waits on B's row,
+    and Postgres aborts one with deadlock_detected (40P01). Under the
+    FOR NO KEY UPDATE fence B waits at the fence until A commits and then
+    raises CursorStale, since A moved the cursor. The lock watch runs on its own
+    engine, for A and B take both of `pg_engine`'s two pooled connections."""
+    conversation = await create_conversation(pg_engine)
+    store = TurnStore(pg_engine)
+    opened = await _open(store)
+    watcher = create_async_engine(pg_engine.url)
+    async with (
+        contextlib.AsyncExitStack() as stack,
+        pg_engine.connect() as holder,
+        watcher.connect() as watch,
+    ):
+        stack.push_async_callback(watcher.dispose)
+        await holder.execute(
+            turn_store._FENCE, {"conversation": conversation, "segment_id": SEGMENT}
+        )
+        holder_pid = await holder.scalar(text("SELECT pg_backend_pid()"))
+        advancing = asyncio.create_task(
+            store.advance(
+                opened,
+                segment_id=SEGMENT,
+                node="b",
+                node_input=None,
+                state={},
+                lineage=None,
+            )
+        )
+        for _ in range(500):
+            waiting = await watch.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE CAST(:holder AS int) = ANY(pg_blocking_pids(pid))"
+                ),
+                {"holder": holder_pid},
+            )
+            if waiting:
+                break
+            await asyncio.sleep(0.01)
+        else:
+            await holder.rollback()
+            advancing.cancel()
+            raise AssertionError("the second write never waited on a lock")
+        # B waits on the fence, or, under a FOR SHARE fence, has written the
+        # cursor and waits in its trigger. A's own cursor write then deadlocks
+        # with B under FOR SHARE and queues behind nothing under the real fence.
+        await asyncio.wait_for(
+            holder.execute(
+                text("UPDATE turn_cursors SET version = version + 1 WHERE conversation = :c"),
+                {"c": conversation},
+            ),
+            timeout=15,
+        )
+        await holder.commit()
+
+    with pytest.raises(CursorStale):
+        await asyncio.wait_for(advancing, timeout=15)
+
+
 async def test_writes_are_refused_once_another_segment_holds_the_lease(
     pg_engine: AsyncEngine,
 ) -> None:

@@ -13,7 +13,7 @@ from common.reading.figures import (
     relative_change,
     unit_reading,
 )
-from dfo_analysis_engine.artifact import Exclusion, Time
+from dfo_analysis_engine.run.artifact import Exclusion, Time
 
 from analysis_mcp.digest.shared import (
     column_nouns,

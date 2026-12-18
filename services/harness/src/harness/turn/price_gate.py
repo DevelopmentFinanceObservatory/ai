@@ -19,15 +19,13 @@ import logging
 from collections.abc import Awaitable, Callable, Container, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from typing import Any, Final, Literal, cast
+from typing import Any, Final, Literal, NamedTuple, cast
 
+from common.apis.identity_view import identity_window, is_version_2
 from common.mcp.refusal import RetryMode
-from data_mcp.definitions.writes import windowed_identity
 from pydantic import ValidationError
 
 from harness.cards.units.offer import (
-    alternatives,
-    definition_unit,
     ref_unit,
     served_unit,
     unit_offer,
@@ -43,41 +41,51 @@ from harness.cards.units.series import (
     Refused,
     Served,
     default_entry,
+    edited_part,
+    read_unit_edit,
     ref_facets,
     refused_entry,
     resolve_series,
     searched_entry,
     series_args,
-    series_identity,
     series_scope,
-    sibling_identity,
 )
 from harness.pipeline.compilation.unit_pairs import unit_groups
-from harness.pipeline.contracts import HarnessCode, measure_choice, settled_window
+from harness.pipeline.contracts import HarnessCode, settled_window
 from harness.pipeline.prices import source_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
-from harness.pipeline.translation.discovery.resolution import resolve_definition
-from harness.plan.model.decisions import is_scope_choice, is_search_pin, pin_slot_moves
-from harness.plan.model.plan import Plan
+from harness.pipeline.window_copy import EDIT_ARG
+from harness.plan.model.plan import Plan, pins_moved
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.alternatives import answered_part
+from harness.plan.search.answer import block_source
+from harness.plan.search.dataset_definition import (
+    NO_HELD_CURRENCIES,
+    HeldCurrencies,
+    read_dataset_definition,
+)
 from harness.plan.state.plan_slots import (
     WINDOWED_PINS_SLOT,
     WindowedPin,
+    dataset_window,
+    definition_unit_request,
+    requested_window,
     scope_unread,
     windowed_origins,
 )
 from harness.plan.state.slot import SessionState, Slot, view_of
 from harness.plan.state.source_saves import save_read_sources
 from harness.plan.state.standing import with_blocks
+from harness.plan.terms.licence import closed_range
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.budget import current_turn_budget
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
 from harness.turn.slots.units import (
     decide_price,
+    held_currency_offers,
     keep_price_decision,
     own_block,
     price_decision,
@@ -92,7 +100,7 @@ from harness.wire.units import UnitChoice
 logger = logging.getLogger(__name__)
 
 # The series each part is served through this turn: part spec_id -> the JSON
-# of the unit, sibling and facets it was resolved with (`_link_key`) ->
+# of the unit and facets it was resolved with (`_link_key`) ->
 # `{"spec_id", "link"}`, or `None` for one `get_data` refused as not held or
 # stale (`_held_series`).
 PRICE_SERIES_KEY = "orchestrator:price_series"
@@ -237,25 +245,33 @@ class PartUnit:
 
 
 def first_read(
-    part: Part, read: PartRead, surface: ToolSurface | None
+    part: Part,
+    read: PartRead,
+    surface: ToolSurface | None,
+    *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> tuple[Verdict, PriceDefault | NoPriceDefault | None]:
     """The verdict of a first read of `part` as `read` (`Verdict`), defined
     once for every reader, and the default the read would take with any
-    unit its scope names left out (`price_wanted`). Prices are open where a
-    read would default, or covers one period of data that would (`_open`)."""
+    unit its scope names left out (`price_wanted`, over `currencies`, the held map).
+    Prices are open where a read would default, or covers one period of data that
+    would (`_open`)."""
     if part.block is None:
         if read.source is None or not part.key.startswith("part_"):
             return Unread(), None
         return SourceOnly(source_served_unit(read.source)), None
     block = part.block
-    wanted = price_wanted(block=block, scope=_without_unit(read.scope), surface=surface)
+    wanted = price_wanted(
+        block=block, scope=_without_unit(read.scope), surface=surface, currencies=currencies
+    )
     if not _open(wanted):
         return Fixed(served_unit(block)), wanted
     if _names_unit(read.scope):
         return AsSearched(_scope_unit(read.scope) or served_unit(block), _NAMED_UNIT), wanted
     if isinstance(wanted, PriceDefault):
         return Open(wanted), wanted
-    return AsSearched(served_unit(block), single_period_reason(block)), wanted
+    reason = single_period_reason(block, currencies=currencies)
+    return AsSearched(served_unit(block), reason), wanted
 
 
 def part_unit(state: SessionState, read: PartRead, surface: ToolSurface | None) -> PartUnit:
@@ -267,7 +283,7 @@ def part_unit(state: SessionState, read: PartRead, surface: ToolSurface | None) 
     part = resolve_part(state, read.spec_id, block=read.block, source=read.source)
     keys = [part.key, part.spec_id, *((read.source.spec_id,) if read.source else ())]
     held = read_price_decision(state, keys)
-    verdict, wanted = first_read(part, read, surface)
+    verdict, wanted = first_read(part, read, surface, currencies=held_currency_offers(state))
     decision, held_under = held if held is not None else (None, None)
     return PartUnit(part, decision, held_under, verdict, wanted)
 
@@ -298,6 +314,24 @@ def turn_time_left() -> float | None:
     return budget.wall_left() if budget is not None else None
 
 
+def gate_scope(args: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What the gate reads of the years and unit `args`, a part's `get_data` arguments,
+    ask for, as a `get_data` scope: the card's `scope`, else, for a fetch's edit of the
+    dataset (`EDIT_ARG`), the window it sets (`requested_window`) and each facet it
+    binds to one node, which a series in another unit binds beside its unit
+    (`harness.cards.units.series.series_args`). `None` when neither states one."""
+    if (scope := args.get("scope")) is not None:
+        return dict(scope)
+    edit_set = (args.get(EDIT_ARG) or {}).get("set") or {}
+    read: dict[str, Any] = {}
+    if (window := requested_window(edit_set.get("window"))) is not None:
+        read["window"] = window
+    facets = edit_set.get("facets") or {}
+    if bound := {axis: {"ref": node} for axis, node in facets.items() if isinstance(node, str)}:
+        read["facets"] = bound
+    return read or None
+
+
 def _without_unit(scope: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """`scope` less its unit facet."""
     if scope is None:
@@ -324,23 +358,24 @@ def price_wanted(
     block: Mapping[str, Any] | None,
     scope: Mapping[str, Any] | None,
     surface: ToolSurface | None,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> PriceDefault | NoPriceDefault | None:
     """The default a read of the part whose block is `block`, over `scope`,
     its `get_data` scope less any unit it names, would take on its own
-    (`harness.cards.units.prices.price_default`, the window settled with the
-    scope's in place, `settled_window`); `None` with no `surface` to read
-    Search on, or no block."""
+    (`harness.cards.units.prices.price_default`): over the years the scope's window
+    names where it is a range with both ends (`closed_range`), `"source": "requested"`,
+    else the years the part is served across (`settled_window`); `None` with no
+    `surface` to read Search on, or no block."""
     if surface is None or not block:
         return None
-    definition = dict(block.get("definition") or {})
-    if scope is not None and scope.get("window") is not None:
-        identity = {**(definition.get("identity") or {}), "requested_window": scope["window"]}
-        definition["identity"] = identity
-    return price_default(
-        [block],
-        window=settled_window({**block, "definition": definition}),
-        other_prices=measure_choice(dict(block)).get("other_prices") or (),
+    asked = (scope or {}).get("window")
+    years = closed_range(asked) if isinstance(asked, Mapping) else None
+    window = (
+        {"start": years[0], "end": years[1], "source": "requested"}
+        if years is not None
+        else settled_window(block)
     )
+    return price_default([block], window=window, currencies=currencies)
 
 
 def _open(wanted: PriceDefault | NoPriceDefault | None) -> bool:
@@ -359,11 +394,15 @@ def _unit(decision: Mapping[str, Any]) -> UnitChoice | None:
         return None
 
 
-def single_period_reason(block: Mapping[str, Any]) -> str:
+def single_period_reason(
+    block: Mapping[str, Any], *, currencies: HeldCurrencies = NO_HELD_CURRENCIES
+) -> str:
     """Why a part whose first read this turn covered one period is served
-    as searched over several."""
+    as searched over several, its unit named as its offer names it (`currencies` the
+    held map)."""
     served = served_unit(block)
-    words = unit_words(served, unit_offer([block])) if served is not None else "its own unit"
+    offer = unit_offer([block], currencies=currencies)
+    words = unit_words(served, offer) if served is not None else "its own unit"
     return (
         f"An earlier fetch of this data this turn covered one period in "
         f"{words[:1].lower()}{words[1:]}, so every fetch of it this turn is served in them."
@@ -377,12 +416,14 @@ def unit_refusal(
     reason: str,
     *,
     retryable: bool,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> dict[str, Any]:
     """The refusal of a read of `spec_id`, decided in `unit` (`None` for a
     unit the harness cannot read), that could not be served in it, for
-    `reason`: the part is served in that unit or not at all."""
+    `reason`: the part is served in that unit or not at all. `currencies`, the held
+    map, names the unit's currency as its offer does."""
     words = (
-        unit_phrase(unit, unit_offer([block]) if block else None)
+        unit_phrase(unit, unit_offer([block], currencies=currencies) if block else None)
         if unit is not None
         else "the unit decided for it"
     )
@@ -397,46 +438,22 @@ def unit_refusal(
     }
 
 
-def _wanted_link(
-    part: str, scope: Mapping[str, Any] | None, unit: UnitChoice, sibling: str | None
-) -> dict[str, Any]:
-    """The link of a series serving `part` in `unit`, on the `sibling`
-    route when one is named, over `scope`'s facets (`harness.cards.units.series.Served.link`)."""
+def _wanted_link(part: str, scope: Mapping[str, Any] | None, unit: UnitChoice) -> dict[str, Any]:
+    """The link of a series serving `part` in `unit` over `scope`'s facets
+    (`harness.cards.units.series.Served.link`)."""
     return {
         "part": part,
         "unit": unit.model_dump(mode="json", exclude_none=True),
-        "sibling": sibling,
         "facets": ref_facets((scope or {}).get("facets")),
     }
 
 
 def _link_key(link: Mapping[str, Any]) -> str:
     """The JSON of what a series is resolved with, from its `link`: the
-    unit, the sibling and the scope's facets. A part's series this turn are
+    unit and the scope's facets. A part's series this turn are
     held under it (`PRICE_SERIES_KEY`), so a decision on another unit never
     finds the series held for the first."""
-    return json.dumps({key: link.get(key) for key in ("unit", "sibling", "facets")}, sort_keys=True)
-
-
-def _sibling_for(
-    block: Mapping[str, Any], decision: Mapping[str, Any], unit: UnitChoice
-) -> str | None:
-    """The constant reading `block` offers that serves the part in `unit`,
-    read on the `sibling` route. A decision whose own unit is `unit` gives
-    its route: its sibling when `block` offers it, none on its
-    `unit_request` route. A decision in another unit says nothing of
-    `unit`, so the reading is then the first of `block`'s
-    `resolved.alternative_measures` whose unit id names exactly `unit`."""
-    offered = alternatives(block)
-    if _unit(decision) == unit:
-        if decision.get("sibling") in offered:
-            return str(decision["sibling"])
-        if decision.get("route") == "unit_request":
-            return None
-    return next(
-        (spec_id for spec_id, definition in offered.items() if definition_unit(definition) == unit),
-        None,
-    )
+    return json.dumps({key: link.get(key) for key in ("unit", "facets")}, sort_keys=True)
 
 
 # What discovery adds to a source beyond its block: the entities and groups
@@ -454,15 +471,24 @@ _DISCOVERED_FIELDS = (
 )
 
 
-def moved_source(source: SelectedSource, series_block: Mapping[str, Any]) -> SelectedSource:
-    """`source` moved to the series whose block is `series_block`: the series'
-    own source (`harness.plan.search.envelope.source_from_spec_block`), with only what
-    discovery added to `source` (`_DISCOVERED_FIELDS`) kept.
+async def moved_source(source: SelectedSource, series_block: Mapping[str, Any]) -> SelectedSource:
+    """`source` moved to the series whose block is `series_block`: the series' own
+    source (`harness.plan.search.answer.block_source`), with only what discovery added
+    to `source` (`_DISCOVERED_FIELDS`) kept. A block keeping a `/v2` part reads the
+    definition dfo-apis stores for its dataset as the series' identity
+    (`read_dataset_definition`), as discovery reads a `/v2` source; a resolve block
+    carries its own.
 
     Raises:
         ValueError: If `series_block` is not readable as a source.
     """
-    series = source_from_spec_block(series_block)
+    spec_id = series_block.get("spec_id")
+    definition = (
+        await read_dataset_definition(spec_id)
+        if isinstance(spec_id, str) and answered_part(series_block) is not None
+        else None
+    )
+    series = block_source(series_block, definition=definition)
     return series.model_copy(update={name: getattr(source, name) for name in _DISCOVERED_FIELDS})
 
 
@@ -484,8 +510,8 @@ class _PlanRead:
 
     @property
     def block(self) -> Mapping[str, Any] | None:
-        """The block of the part's origin: the block its searched unit, its
-        sibling offers and its wording are read from."""
+        """The block of the part's origin: the block its searched unit and its
+        wording are read from."""
         return self.unit.part.block
 
 
@@ -657,8 +683,8 @@ def _plan_read(
     stated unit enters the solve on its own."""
     pin = requirement.source_spec_id
     spec_id = _origin(state, origins.get(pin, pin) if pin is not None else source.spec_id)
-    window = (source.identity or {}).get("requested_window")
-    scope = {"window": window} if isinstance(window, Mapping) else None
+    window = identity_window(source.identity or {})
+    scope = {"window": window} if window is not None else None
     read = PartRead(spec_id, source=source, scope=scope)
     stated = (
         UnitChoice.model_validate(requirement.unit.model_dump(mode="json"))
@@ -959,13 +985,16 @@ def _not_served(
     by_request: bool = False,
     retryable: bool = False,
     not_issued: bool = False,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> UnitNotServed:
     """The refusal of `read`, which no series serves in `unit`, by request
     when `by_request`, for `cause`: naming why it is read there (`_Why`) and,
     as its partners, the requirements an operation combines it with that
     gave it its unit or form."""
     requirement_id = read.requirement.id
-    words = unit_phrase(unit, unit_offer([read.block]) if read.block else None)
+    words = unit_phrase(
+        unit, unit_offer([read.block], currencies=currencies) if read.block else None
+    )
     beside, form = because.beside, because.form
     match because.unit:
         case "stated":
@@ -998,46 +1027,38 @@ def _not_served(
     )
 
 
-def _series_wanted(
+async def _series_wanted(
     read: _PlanRead,
     unit: UnitChoice,
-    decision: Mapping[str, Any] | None,
     searched: UnitChoice | None,
     *,
+    currencies: HeldCurrencies,
     by_request: bool = False,
-) -> tuple[str, dict[str, Any], str | None]:
-    """The spec_id and identity of the series serving `read`'s part in
-    `unit` over its source's window, and the constant reading it is read
-    as: the one its block offers in `unit` on the `sibling` route
-    (`_sibling_for`, over the part's `decision`), else the source's identity
-    requesting `unit` (`harness.cards.units.series.series_identity`). In the part's
-    `searched` unit it is the part itself over the read's window, and
-    `by_request` takes the request whatever the part offers.
+) -> dict[str, Any]:
+    """The route 5 edit that stores the series serving `read`'s part in `unit` over its
+    source's window. In the part's `searched` unit it is the part itself with the
+    window of a `/v2` source set, `include` kept on every kind. Else it is the source's
+    dataset in `unit` (`harness.cards.units.series.read_unit_edit`, over `currencies`, the held map): the
+    ready edit route 7 lists for the source's dataset in `unit`, a base year other than
+    the one an unnamed one completes to read from route 7 then, else the ready edit of
+    the part's unit alternative in `unit` where the source is the part itself, else
+    `{base, set: {unit}}`. `by_request` takes the request whatever the part offers. An edit of a
+    `base` alone is that dataset as it stands.
 
     Raises:
-        ValueError: If no reading is offered in `unit` and the source states
-            no identity, or `unit` is not one Search states.
+        ValueError: If `unit` is not one Search states, or the source names no dataset.
     """
     identity = read.source.identity or {}
-    window: Any = identity.get("requested_window")
+    # A version 1 source sets no window, so the part keeps its own years.
+    window = identity_window(identity) if is_version_2(identity) else None
+    windowed = {"set": {"window": dataset_window(window)}} if window is not None else {}
     if unit == searched and read.block:
         # Back to the part as searched, over the read's years: a read whose
         # source is a series in another unit, a pricing copy among them.
-        origin = (read.block.get("definition") or {}).get("identity") or {}
-        if isinstance(window, Mapping):
-            return (*windowed_identity(origin, window), None)
-        return read.part.spec_id, dict(origin), None
-    sibling = (
-        _sibling_for(read.block, decision or {}, unit) if read.block and not by_request else None
-    )
-    offered = sibling_identity(read.block, sibling) if read.block and sibling else None
-    if offered is not None and sibling is not None:
-        if isinstance(window, Mapping):
-            return (*windowed_identity(offered, window), sibling)
-        return sibling, dict(offered), sibling
-    if not identity:
-        raise ValueError("the source states no identity")
-    return (*series_identity(identity, facets=None, unit=unit), None)
+        return {"base": read.part.spec_id, **windowed}
+    own = read.source.spec_id == read.part.spec_id and read.block and not by_request
+    target = read.block if own and read.block else {"spec_id": read.source.spec_id}
+    return await read_unit_edit(target, unit, currencies=currencies)
 
 
 async def _series_source(
@@ -1047,45 +1068,42 @@ async def _series_source(
     surface: ToolSurface,
     *,
     because: _Why,
-    decision: Mapping[str, Any] | None,
     searched: UnitChoice | None = None,
     by_request: bool = False,
-) -> tuple[SelectedSource, Served, bool] | UnitNotServed:
+) -> _SeriesRead | UnitNotServed:
     """`read`'s source as the series serving its part in `unit`
-    (`_series_wanted`): from the block on record for that series with no
-    call (`own_block`), else from data-mcp's `resolve_definition`, which a
-    translation asks once a turn
-    (`harness.pipeline.translation.discovery.resolution.resolving_once`), so a later round of the
-    planner entry reads the part it answered with no second call. The source is the series' own
-    (`moved_source`), and the flag says whether it is a dataset on record. A block Search answered
-    states the rows and source constraints of the search that served the
-    part's block (`_PlanRead.block`) where they still name its parties
-    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`). `UnitNotServed`
-    when none serves it, naming why it is read in `unit` (`_not_served`)."""
+    (`_series_wanted`), read with no call where it is on record: a dataset as it
+    stands, and a series the turn holds for the very edit (`_held_for_edit`), since
+    route 5 stores one dataset per definition, are read from the block on record for
+    them (`own_block`). Every other series is the dataset route 5 stores for its edit,
+    which data-mcp's `resolve_definition` posts and describes
+    (`harness.cards.units.series.edited_part`) once a turn
+    (`harness.pipeline.translation.discovery.resolution.resolving_once`), so a later
+    round of the planner entry reads the part it answered with no second call; one
+    whose answer is a dataset on record is on record too. The source is the series'
+    own (`moved_source`). `UnitNotServed` when none serves it, naming why it is read
+    in `unit` (`_not_served`)."""
+    currencies = held_currency_offers(state)
     try:
-        spec_id, identity, sibling = _series_wanted(
-            read, unit, decision, searched, by_request=by_request
+        edit = await _series_wanted(
+            read, unit, searched, currencies=currencies, by_request=by_request
         )
     except ValueError as exc:
-        return _not_served(read, unit, because, str(exc), by_request=by_request)
-    held = own_block(state, spec_id)
+        return _not_served(
+            read, unit, because, str(exc), by_request=by_request, currencies=currencies
+        )
+    standing = str(edit["base"]) if edit.keys() == {"base"} else _held_for_edit(state, edit)
+    held = own_block(state, standing) if standing is not None else None
     source: SelectedSource | None = None
     kept: Mapping[str, Any] | None = None
     if held is not None:
         with suppress(ValueError):
-            source = moved_source(read.source, held)
+            source = await moved_source(read.source, held)
     on_record = source is not None
     if source is None:
         try:
-            found = await resolve_definition(
-                surface,
-                spec_id=spec_id,
-                identity=identity,
-                named_by=read.block,
-                groups=read.source.groups,
-            )
-            resolved = resolved_spec(found, spec_id=spec_id)
-            source = moved_source(read.source, resolved)
+            resolved = resolved_spec(await edited_part(surface, edit))
+            source = await moved_source(read.source, resolved)
         except DefinitionNotResolvedError as exc:
             return _not_served(
                 read,
@@ -1095,80 +1113,42 @@ async def _series_source(
                 by_request=by_request,
                 retryable=exc.retryable and not exc.not_issued,
                 not_issued=exc.not_issued,
+                currencies=currencies,
             )
         except PartNotResolvedError as exc:
-            return _not_served(read, unit, because, PART_FAULTS[exc.fault], by_request=by_request)
-        except ValueError as exc:
-            return _not_served(read, unit, because, str(exc), by_request=by_request)
-        kept = scope_unread(resolved)
-    link = _wanted_link(read.part.spec_id, None, unit, sibling)
-    return source, Served(spec_id, kept, None, link), on_record
-
-
-def _repinned(plan: Plan, pins: Mapping[str, str]) -> Plan:
-    """`plan` with each dataset requirement `pins` names, by id, pinned to
-    the series it maps to, as admission moves a pin to a windowed copy
-    (`harness.agents.planner.submit.chain._window_pins`): a decision fixing a moved
-    requirement's old pin moves with it when every requirement citing it
-    pins that one series, and one code wrote for the pin
-    (`harness.plan.model.decisions.is_search_pin`, `harness.plan.model.decisions.is_scope_choice`)
-    takes the series' slot (`harness.plan.model.decisions.pin_slot_moves`), cited under it. A
-    decision whose new slot another decision holds keeps its pin and slot."""
-    datasets = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
-    moved_from = {r.source_spec_id for r in datasets if r.id in pins}
-    targets: dict[str, set[str | None]] = {}
-    for requirement in datasets:
-        pin = pins.get(requirement.id, requirement.source_spec_id)
-        for slot in requirement.decision_ids:
-            targets.setdefault(slot, set()).add(pin)
-    held_slots = {decision.slot for decision in plan.decisions}
-    slots: dict[str, str] = {}
-    decisions = []
-    for decision in plan.decisions:
-        fixes = decision.fixes
-        pin = fixes.source_spec_id if fixes is not None else None
-        target = targets.get(decision.slot, set())
-        if (
-            fixes is None
-            or pin not in moved_from
-            or len(target) != 1
-            or None in target
-            or target == {pin}
-            or (decision.scope is not None and not is_scope_choice(decision))
-        ):
-            decisions.append(decision)
-            continue
-        (series,) = cast("set[str]", target)
-        update: dict[str, Any] = {"fixes": fixes.model_copy(update={"source_spec_id": series})}
-        if is_search_pin(decision) or is_scope_choice(decision):
-            slot = pin_slot_moves(cast("str", pin), series)[decision.slot]
-            if slot in held_slots or slot in slots.values():
-                decisions.append(decision)
-                continue
-            slots[decision.slot] = update["slot"] = slot
-        decisions.append(decision.model_copy(update=update))
-    requirements = []
-    for requirement in plan.evidence_requirements:
-        update = {}
-        if isinstance(requirement, DatasetRequirement) and requirement.id in pins:
-            update["source_spec_id"] = pins[requirement.id]
-        if slots.keys() & set(requirement.decision_ids):
-            update["decision_ids"] = tuple(
-                slots.get(slot, slot) for slot in requirement.decision_ids
+            return _not_served(
+                read,
+                unit,
+                because,
+                PART_FAULTS[exc.fault],
+                by_request=by_request,
+                currencies=currencies,
             )
-        requirements.append(requirement.model_copy(update=update) if update else requirement)
-    moved = plan.model_copy(
-        update={"decisions": tuple(decisions), "evidence_requirements": tuple(requirements)}
-    )
-    return Plan.model_validate(moved.model_dump())
+        except ValueError as exc:
+            return _not_served(
+                read, unit, because, str(exc), by_request=by_request, currencies=currencies
+            )
+        kept = scope_unread(resolved)
+        on_record = own_block(state, source.spec_id) is not None
+    link = _wanted_link(read.part.spec_id, None, unit)
+    return _SeriesRead(source, Served(source.spec_id, kept, None, link, edit=edit), on_record)
+
+
+class _SeriesRead(NamedTuple):
+    """A plan read moved to a series (`_series_source`): the series' `source`, the
+    `served` series to keep, with the route 5 edit that stores it (`Served.edit`), and
+    whether it is a dataset `on_record`."""
+
+    source: SelectedSource
+    served: Served
+    on_record: bool
 
 
 def _by_request(source: SelectedSource) -> bool:
-    """Whether `source` states its unit by request, the form its frame's
-    `unit` cells take (`harness.pipeline.compilation.readings.frame_unit`), rather than by ref."""
-    facets = (source.identity or {}).get("facets")
-    unit = facets.get("unit") if isinstance(facets, Mapping) else None
-    return isinstance(unit, Mapping) and unit.get("request") is not None
+    """Whether `source` states its unit by request (`definition_unit_request`), the
+    form its frame's `unit` cells take (`harness.pipeline.compilation.readings.frame_unit`),
+    rather than by ref."""
+    return definition_unit_request(source.identity) is not None
 
 
 @dataclass
@@ -1204,7 +1184,6 @@ class _Moves:
             unit,
             surface,
             because=target.because,
-            decision=entry.decision,
             searched=None if by_request else entry.searched,
             by_request=by_request,
         )
@@ -1401,14 +1380,6 @@ def _key_why(entry: _KeyUnit, near: Sequence[str]) -> _Why:
     return _Why("paired_elsewhere", beside=beside)
 
 
-def _route_sibling(entry: _KeyUnit, unit: UnitChoice) -> str | None:
-    """The constant reading a part's block offers in `unit`, the route the
-    part takes on its own (`_sibling_for`), whatever form a plan reads it
-    in: the route its decision records."""
-    block = next((read.block for read in entry.reads if read.block), None)
-    return _sibling_for(block, {}, unit) if block else None
-
-
 async def price_plan_reads(
     state: SessionState,
     *,
@@ -1486,17 +1457,15 @@ async def price_plan_reads(
         if entry.decision is not None or not choosing:
             continue
         if entry.free and entry.unit is not None:
-            decisions[key] = decided(
-                entry.unit, source="default", sibling=_route_sibling(entry, entry.unit)
-            )
+            decisions[key] = decided(entry.unit, source="default")
         elif entry.record is not None:
             record = entry.record
             if record.get("source") == "default" and record.get("unit"):
                 unit = UnitChoice.model_validate(record["unit"])
-                record = decided(unit, source="default", sibling=_route_sibling(entry, unit))
+                record = decided(unit, source="default")
             decisions[key] = record
     moved, pins = moves.moved, moves.pins
-    priced_plan = _repinned(plan, pins) if pins else plan
+    priced_plan = pins_moved(plan, pins) if pins else plan
     operations = tuple(
         operation.model_copy(update={"spec_id": moved[operation.requirement_id].spec_id})
         if isinstance(operation, RetrieveOperation) and operation.requirement_id in moved
@@ -1521,21 +1490,21 @@ def _held_series(
     part: str,
     scope: Mapping[str, Any] | None,
     unit: UnitChoice,
-    sibling: str | None,
 ) -> Served | None:
-    """The series that serves `part` in `unit`, on the `sibling` route,
-    over `scope`'s facets: the one this turn resolved (`PRICE_SERIES_KEY`),
-    else the newest one a read linked to the part with that unit, route and
-    facets, this turn or an earlier one (`unit_defaults`); `None` for none,
-    or one `get_data` refused as stale this turn (`_drop_series`)."""
-    wanted = _wanted_link(part, scope, unit, sibling)
+    """The series that serves `part` in `unit` over `scope`'s facets: the one this
+    turn resolved (`PRICE_SERIES_KEY`), with the route 5 edit that stored it, else
+    the newest one a read linked to the part with that unit and facets, this turn or
+    an earlier one (`unit_defaults`); `None` for none, or one `get_data` refused as
+    stale this turn (`_drop_series`)."""
+    wanted = _wanted_link(part, scope, unit)
     turn = PRICE_SERIES_SLOT.read(state).get(part) or {}
     key = _link_key(wanted)
     if key in turn:
         held = turn[key]
         if held is None:
             return None
-        return Served(held["spec_id"], None, series_scope(scope), held["link"])
+        edit = json.loads(held["edit"]) if isinstance(held.get("edit"), str) else None
+        return Served(held["spec_id"], None, series_scope(scope), held["link"], edit=edit)
     for series, links in reversed(list(unit_defaults(state).items())):
         if wanted in links:
             return Served(series, None, series_scope(scope), wanted)
@@ -1544,13 +1513,16 @@ def _held_series(
 
 def _keep_series(state: SessionState, served: Served, block_of: BlockOf) -> None:
     """Keep `served` for the turn (`PRICE_SERIES_KEY`), under its part and
-    what it was resolved with (`_link_key`), its block with the turn's
+    what it was resolved with (`_link_key`), beside the route 5 edit that
+    stores it (`Served.edit`, read by `_held_for_edit`), where known; its block with the turn's
     (`ORCHESTRATOR_SPECS_KEY`), read through `block_of` for a series reused
-    by its link, since a card drawn on it reads its changes from it, and its
+    by its link, since a card drawn on it reads its changes from it; and its
     link with the conversation's (`record_unit_default`)."""
     part = served.link["part"]
     series = PRICE_SERIES_SLOT.read(state)
-    kept = {"spec_id": served.spec_id, "link": dict(served.link)}
+    kept: dict[str, Any] = {"spec_id": served.spec_id, "link": dict(served.link)}
+    if served.edit is not None:
+        kept["edit"] = _edit_key(served.edit)
     PRICE_SERIES_SLOT.write(
         state,
         {
@@ -1564,6 +1536,28 @@ def _keep_series(state: SessionState, served: Served, block_of: BlockOf) -> None
             state, with_blocks(ORCHESTRATOR_SPECS_SLOT.read(state), {served.spec_id: block})
         )
     record_unit_default(state, series=served.spec_id, link=served.link)
+
+
+def _edit_key(edit: Mapping[str, Any]) -> str:
+    """The JSON of a route 5 edit, its keys sorted, as a held series states it."""
+    return json.dumps(edit, sort_keys=True)
+
+
+def _held_for_edit(state: SessionState, edit: Mapping[str, Any]) -> str | None:
+    """The series the turn holds for `edit`, a route 5 edit (`PRICE_SERIES_KEY`): route
+    5 stores one dataset per definition, so the dataset an earlier post of the same
+    edit answered is its answer. `None` when the turn holds none, or `get_data`
+    refused the one it held (`_drop_series`)."""
+    key = _edit_key(edit)
+    return next(
+        (
+            str(entry["spec_id"])
+            for by_link in PRICE_SERIES_SLOT.read(state).values()
+            for entry in (by_link or {}).values()
+            if entry and entry.get("edit") == key
+        ),
+        None,
+    )
 
 
 def _drop_series(state: SessionState, served: Served) -> None:
@@ -1625,7 +1619,6 @@ async def _serve_series(
     part: str,
     block: Mapping[str, Any],
     unit: UnitChoice,
-    sibling: str | None,
     args: dict[str, Any],
     surface: ToolSurface | None,
     get_data: GetData,
@@ -1637,15 +1630,20 @@ async def _serve_series(
     facets (`_held_series`), else the one `resolve_series` answers, linked
     to the part once it serves or replays a read this turn. A refusal naming
     a stale or unheld series (`RESOLVE_AGAIN`) resolves it again, once."""
-    scope = args.get("scope")
+    scope = gate_scope(args)
     failed: _SeriesFailed | None = None
     for _ in range(2):
-        served = _held_series(state, part, scope, unit, sibling)
+        served = _held_series(state, part, scope, unit)
         if served is None:
             if surface is None:
                 return _SeriesFailed("Search cannot be read here.", fetched=False)
             resolved = await resolve_series(
-                surface, part=part, part_block=block, unit=unit, scope=scope, sibling=sibling
+                surface,
+                part=part,
+                part_block=block,
+                unit=unit,
+                scope=scope,
+                currencies=held_currency_offers(state),
             )
             if isinstance(resolved, Refused):
                 return _SeriesFailed(resolved.reason, retryable=resolved.retryable, fetched=False)
@@ -1737,12 +1735,13 @@ async def serve_part(
     A series answer with no observations is the part's answer, with no
     second `get_data`. Every series that serves is linked to the part, its block kept.
     """
-    scope = args.get("scope")
+    scope = gate_scope(args)
     held = part_unit(state, PartRead(part, block=block, scope=scope), surface)
     # The block the part's key and verdict were read by is the one it is read by.
     block = held.part.block
     identity = held.part.key
     wanted = held.wanted
+    currencies = held_currency_offers(state)
 
     async def by_decision(  # noqa: PLR0911 -- one read per decision source
         decision: Mapping[str, Any],
@@ -1752,7 +1751,11 @@ async def serve_part(
         source = decision.get("source")
         if source == "default_refused":
             entry = (
-                {"unit_served": searched_entry(block, str(decision["reason"]))}
+                {
+                    "unit_served": searched_entry(
+                        block, str(decision["reason"]), currencies=currencies
+                    )
+                }
                 if block
                 and isinstance(wanted, PriceDefault)
                 and decision.get("reason")
@@ -1767,7 +1770,12 @@ async def serve_part(
                 args,
                 block,
                 refusal=unit_refusal(
-                    part, block, None, "the unit decided for it cannot be read", retryable=False
+                    part,
+                    block,
+                    None,
+                    "the unit decided for it cannot be read",
+                    retryable=False,
+                    currencies=currencies,
                 ),
             )
         if _names_unit(scope):
@@ -1784,6 +1792,7 @@ async def serve_part(
                     unit,
                     "a scope that names another unit cannot fetch it in them",
                     retryable=False,
+                    currencies=currencies,
                 ),
             )
         if block and served_unit(block) == unit:
@@ -1795,7 +1804,12 @@ async def serve_part(
                 args,
                 block,
                 refusal=unit_refusal(
-                    part, block, unit, "no block of it is held to read it in them", retryable=False
+                    part,
+                    block,
+                    unit,
+                    "no block of it is held to read it in them",
+                    retryable=False,
+                    currencies=currencies,
                 ),
             )
         attempt = await _serve_series(
@@ -1803,14 +1817,17 @@ async def serve_part(
             part=part,
             block=block,
             unit=unit,
-            sibling=_sibling_for(block, decision, unit),
             args=args,
             surface=surface,
             get_data=get_data,
             answered_earlier=answered_earlier,
             block_of=block_of,
         )
-        entry = {"unit_served": default_entry(block, unit)} if source == "default" else {}
+        entry = (
+            {"unit_served": default_entry(block, unit, currencies=currencies)}
+            if source == "default"
+            else {}
+        )
         if isinstance(attempt, _SeriesFailed):
             if _scope_refusal(attempt):
                 # The series refused the scope, as the part would: the part's
@@ -1820,7 +1837,12 @@ async def serve_part(
                 args,
                 block,
                 refusal=unit_refusal(
-                    part, block, unit, attempt.reason, retryable=attempt.retryable
+                    part,
+                    block,
+                    unit,
+                    attempt.reason,
+                    retryable=attempt.retryable,
+                    currencies=currencies,
                 ),
             )
         return Gated(
@@ -1837,13 +1859,11 @@ async def serve_part(
             )
         assert block, "a read with no block is never open"
         default = verdict.wanted
-        sibling = default.spec_id if default.route == "sibling" else None
         attempt = await _serve_series(
             state,
             part=part,
             block=block,
             unit=default.unit,
-            sibling=sibling,
             args=args,
             surface=surface,
             get_data=get_data,
@@ -1851,7 +1871,7 @@ async def serve_part(
             block_of=block_of,
         )
         if isinstance(attempt, _SeriesFailed):
-            entry = refused_entry(block, default.unit, attempt.reason)
+            entry = refused_entry(block, default.unit, attempt.reason, currencies=currencies)
             written = decided(served_unit(block), source="default_refused", reason=entry["reason"])
             if (kept := decide_price(state, identity, written, part)) != written:
                 return await by_decision(kept)
@@ -1865,12 +1885,12 @@ async def serve_part(
                 answered_earlier=answered_earlier,
                 deadline=deadline,
             )
-        written = decided(default.unit, source="default", sibling=sibling)
+        written = decided(default.unit, source="default")
         if (kept := decide_price(state, identity, written, part)) != written:
             # Another read decided the part while this one read its series:
             # the part is read by the decision held.
             return await by_decision(kept)
-        entry = {"unit_served": default_entry(block, default.unit)}
+        entry = {"unit_served": default_entry(block, default.unit, currencies=currencies)}
         return Gated(
             attempt.args, None, entry, attempt.served, attempt.data, replayed=attempt.replayed
         )

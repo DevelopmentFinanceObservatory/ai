@@ -240,6 +240,10 @@
     "input_id",
     "entity"
   ],
+  "PartyTotalsCopy": [
+    "copy_id",
+    "origin_id"
+  ],
   "RollingCopy": [
     "copy_id",
     "origin_id"
@@ -425,5 +429,10 @@
     "input_schema_hash",
     "output_schema_hash",
     "expected_role_keys"
+  ],
+  "UnitInForce": [
+    "currency",
+    "prices",
+    "base_year"
   ]
 }

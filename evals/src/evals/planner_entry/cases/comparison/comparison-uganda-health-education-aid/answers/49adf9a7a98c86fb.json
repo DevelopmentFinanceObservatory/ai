@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to Uganda from 52 providers for health and population policy, programme, and reproductive health, 1990 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
+      "spec_id": "spec_3ead24565463dc938a80a21667913ab9",
+      "status": "definite"
+    },
+    "text": "spec_3ead24565463dc938a80a21667913ab9: Gross ODA disbursements to Uganda from 52 providers for health and population policy, programme, and reproductive health, 1990 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_69e5f0e17a1279e389eb4d9a3453293e\"}"
+}

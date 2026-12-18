@@ -53,10 +53,23 @@ def build_planner(
 
 
 def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:
-    """The reader of dfo-apis' stated-scope route at `settings.dfo_apis_url`
+    """The reader of dfo-apis' first-party stated-scope route at `settings.dfo_apis_url`
     (`DFO_APIS_URL`). Build it once for the process and close it at shutdown
-    (`ApisStatedScopeReader.aclose`), since it holds a connection pool."""
-    return apis_stated_scope_reader(base_url=settings.dfo_apis_url)
+    (`ApisStatedScopeReader.aclose`), since it holds a connection pool.
+
+    The first-party route needs `DATASETS_FIRST_PARTY_PRINCIPAL`; without it the
+    process refuses to start rather than failing each plan."""
+    principal = settings.datasets_first_party_principal
+    if not principal:
+        raise RuntimeError(
+            "DATASETS_FIRST_PARTY_PRINCIPAL is unset: the planner's first-party "
+            "stated-scope read needs the publish principal"
+        )
+    return apis_stated_scope_reader(
+        base_url=settings.dfo_apis_url,
+        first_party_principal=principal,
+        first_party=True,
+    )
 
 
 def build_place_options_reader(settings: Settings) -> ApisPlaceOptions:

@@ -4,17 +4,20 @@ events."""
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+import httpx2
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.writes import windowed_identity
+from harness.agents.planner.submit.alignment.pins import save_aligned_pin
 from harness.agents.planner.submit.pins import (
     COMBINATION_OPTIONS,
 )
+from harness.db import version_1
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.discovery.log import (
     DiscoveryRecord,
@@ -43,16 +46,22 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     WholeOf,
 )
+from harness.plan.search.answer import block_source, spec_block_view
+from harness.plan.search.dataset_definition import import_definition
 from harness.plan.search.envelope import (
     PROVIDER_ACCOUNT,
     DiscoveryStatus,
 )
+from harness.plan.search.part_reads import asked_rows
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
+    AlignedPin,
     PinSource,
+    dataset_window,
     period_window,
+    requested_window,
 )
 from harness.plan.terms.records import (
     GroupBy,
@@ -63,9 +72,13 @@ from harness.plan.terms.workflow import (
     SelectedSource,
 )
 from harness.plan.texts import PLANNER_ASK
-from harness.turn.slots.units import record_unit_read, record_unit_served
+from harness.turn.slots.units import (
+    record_unit_read,
+    record_unit_served,
+)
 from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
+from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
 
 from .basis_alignment import (
     dac1_multilateral,
@@ -74,6 +87,15 @@ from .basis_alignment import (
     us_2023_block,
 )
 from .decision_drafts import drafts
+from .route5_wholes import (
+    CompilesAmong,
+    Route5Edits,
+    definition_of,
+    described,
+    minted_id,
+    window_copy_id,
+    with_measure,
+)
 from .session_events import (
     model_response,
     one_answer,
@@ -410,7 +432,8 @@ def _over_period(block: dict[str, Any], period: Period) -> str:
     """The spec_id a requirement over `period` pins in place of `block`'s.
 
     A shown block whose identity hashes to its spec_id is on record, so a pin of
-    it moves to its definition over `period` (`harness.agents.planner.submit.chain._window_pins`).
+    it moves to route 5's copy of its dataset over `period`
+    (`harness.agents.planner.submit.chain._window_pins`, served by `route5_wholes`).
     That is the spec_id itself when the definition is over `period` already.
     Computed from the block's own identity, with no call to the code under test,
     so a block production fails to put on record fails the test that expects it
@@ -418,15 +441,19 @@ def _over_period(block: dict[str, Any], period: Period) -> str:
     """
     identity = block["definition"]["identity"]
     assert spec_id_for(canonicalize(identity)) == block["spec_id"], "the block is not on record"
-    spec_id, _ = windowed_identity(identity, period_window(period))
-    return spec_id
+    window = period_window(period)
+    if identity.get("requested_window") == window:
+        return block["spec_id"]
+    return window_copy_id(block, dataset_window(window))
 
 
-def _show_blocks(ctx: _FakeToolContext, *blocks: dict[str, Any]) -> None:
-    """Record each of `blocks` as a settled answer the planner was shown this entry."""
-    PIN_SOURCES_SLOT.write(
-        ctx.state, {block["spec_id"]: PinSource(block=block, settled=True) for block in blocks}
-    )
+def held_window(identity: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The years a copy's `identity` is over, as an identity's `requested_window`: a
+    route 5 copy's `window` read back (`requested_window`), or the `requested_window` a
+    copy built in the harness states."""
+    if "requested_window" in identity:
+        return dict(identity["requested_window"])
+    return requested_window(identity.get("window"))
 
 
 # The requirement ids of the US 2023 plans (`_us_2023`), which no reader text names.
@@ -841,30 +868,6 @@ def _offering_constant() -> dict[str, Any]:
     return block
 
 
-def _prices_candidates(part: str, *, constant_spec_id: str | None = None) -> list[dict[str, str]]:
-    """The candidates of a prices question about `part`, as the `ask` node marks them."""
-    return [
-        {"spec_id": "o1", "label": "current prices", "part": part, "prices": "current"},
-        {
-            "spec_id": constant_spec_id or "o2",
-            "label": "constant prices",
-            "part": part,
-            "prices": "constant",
-        },
-    ]
-
-
-def _prices_ask_events(
-    part: str = _GROSS, *, constant_spec_id: str | None = None, pick: str | None = None
-) -> list[Any]:
-    """The orchestrator's prices question about `part` through the clarify
-    interrupt, and the user's pick of constant prices, or of `pick`."""
-    return [
-        _clarify_ask_event(_prices_candidates(part, constant_spec_id=constant_spec_id)),
-        _clarify_answer_event(_option(pick or constant_spec_id or "o2")),
-    ]
-
-
 _UNIT_OTHER = "spec_" + "f" * 32
 
 
@@ -892,6 +895,25 @@ _UNIT_QUESTION = {
 }
 
 
+def _prices_ask_events(
+    part: str = _GROSS, *, prices: Literal["current", "constant"] = "constant"
+) -> list[Any]:
+    """The `ask` node's unit question about `part` through the clarify interrupt, and
+    the user's answer in `prices`: constant 2023 US dollars, or current US dollars.
+    The turn records no unit served for `part`, so the part takes the answer's prices
+    alone (`harness.agents.planner.call.prices_chosen`)."""
+    question = {**_UNIT_QUESTION, "unit": {**_UNIT_QUESTION["unit"], "parts": [part]}}
+    unit = (
+        {"currency": "USD", "prices": "constant", "base_year": 2023}
+        if prices == "constant"
+        else {"currency": "USD", "prices": "current"}
+    )
+    return [
+        turn_pause("ask", _ASK_PAUSE_ID, {"questions": [question]}),
+        user_answer(_ASK_PAUSE_ID, {"answers": {"q1": {"kind": "unit", **unit}}}),
+    ]
+
+
 _EUR_READ = "spec_" + "8" * 32
 
 
@@ -909,19 +931,25 @@ def _read_in(spec_id: str, unit: dict[str, Any]) -> dict[str, Any]:
 
 
 def _unit_answered(
-    ctx: _FakeToolContext, chose: dict[str, Any], fetched: str, served: dict[str, Any]
+    ctx: _FakeToolContext,
+    chose: dict[str, Any],
+    fetched: str,
+    served: dict[str, Any],
+    *,
+    part: str = _GROSS,
 ) -> None:
-    """The user answered the unit question on the gross part with `chose`, and
-    the `ask` node recorded that the agent fetches `fetched`, served in `served`."""
-    question = {**_UNIT_QUESTION, "unit": {**_UNIT_QUESTION["unit"], "parts": [_GROSS]}}
-    if fetched != _GROSS:
-        record_unit_read(ctx.state, _GROSS, fetched)
+    """The user answered the unit question on `part`, the gross part by default, with
+    `chose`, and the `ask` node recorded that the agent fetches `fetched`, served in
+    `served`."""
+    question = {**_UNIT_QUESTION, "unit": {**_UNIT_QUESTION["unit"], "parts": [part]}}
+    if fetched != part:
+        record_unit_read(ctx.state, part, fetched)
     record_unit_served(
         ctx.state,
-        _GROSS,
+        part,
         fetched,
         UnitChoice.model_validate(served),
-        group=_GROSS,
+        group=part,
         chosen=UnitChoice.model_validate(chose),
     )
     ctx.records = [
@@ -936,3 +964,416 @@ _GROSS_2020 = "spec_" + "6" * 32
 def _show_block(ctx: _FakeToolContext, block: dict[str, Any]) -> None:
     """Record `block` as a settled answer the planner was shown this entry."""
     PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: PinSource(block=block, settled=True)})
+
+
+def import_shown(ctx: _FakeToolContext, edits: Route5Edits) -> dict[str, str]:
+    """Route 5's recorded import of each version 1 dataset shown in `ctx`
+    (`import_definition`), with `edits` serving dfo-apis: the id of the dataset each is
+    imported to, by its version 1 spec_id. Each imported dataset is held in `edits`
+    described as route 4 describes it, from its block."""
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
+    identities = {
+        spec_id: identity
+        for spec_id, source in shown.items()
+        if source.block is not None
+        and isinstance(identity := (source.block.get("definition") or {}).get("identity"), Mapping)
+        and identity.get("identity_version") != 2
+    }
+
+    async def imported() -> list[dict[str, Any] | None]:
+        async with serving_apis(edits.search):
+            return await asyncio.gather(
+                *(import_definition(one, identity) for one, identity in identities.items())
+            )
+
+    links = dict(zip(identities, asyncio.run(imported()), strict=True))
+    datasets: dict[str, str] = {}
+    for spec_id, link in links.items():
+        if link is None:
+            continue
+        dataset = link.get("dataset_id")
+        block = shown[spec_id].block if spec_id in shown else None
+        if isinstance(dataset, str) and block is not None:
+            held = edits.search.datasets[dataset]
+            edits.search.hold(
+                StubDataset(
+                    part={**described(block), "dataset": dict(held.part["dataset"])},
+                    definition=held.definition,
+                )
+            )
+            datasets[spec_id] = dataset
+    return datasets
+
+
+def import_dataset(edits: Route5Edits, block: Mapping[str, Any]) -> str:
+    """Post route 5's import of `block`'s version 1 definition to `edits`, answered from
+    dfo-apis' recorded imports: the id of the dataset it imports to, which `edits` holds."""
+    request = httpx2.Request(
+        "POST", "/v2/datasets", json={"import": block["definition"]["identity"]}
+    )
+    response = asyncio.run(edits.search(request))
+    assert response.status_code in (200, 201), response.json()
+    return str(response.json()["id"])
+
+
+def import_described(edits: Route5Edits, block: Mapping[str, Any]) -> str:
+    """`import_dataset` of `block`, with the dataset it imports to held in `edits`
+    described as route 4 describes it, from `block`: the dataset's id."""
+    dataset = import_dataset(edits, block)
+    held = edits.search.datasets[dataset]
+    edits.search.hold(
+        StubDataset(
+            part={**described(block), "dataset": dict(held.part["dataset"])},
+            definition=held.definition,
+        )
+    )
+    return dataset
+
+
+def hold_described(edits: Route5Edits, block: Mapping[str, Any]) -> str:
+    """Hold the dataset of `block`, a spec block no import is recorded for, in `edits`:
+    the definition route 6 stores for it (`definition_of`) under the id route 5 stores it
+    by (`minted_id`), described as route 4 describes it, from `block`. Returns the
+    dataset's id."""
+    definition = definition_of(block)
+    dataset = minted_id(definition)
+    edits.search.hold(
+        StubDataset(part=described({**block, "spec_id": dataset}), definition=definition)
+    )
+    return dataset
+
+
+def show_described(ctx: _FakeToolContext, edits: Route5Edits, block: Mapping[str, Any]) -> str:
+    """`hold_described` of `block`, shown in `ctx` as a settled `/v2` part: the dataset's id."""
+    dataset = hold_described(edits, block)
+    show_dataset(ctx, edits, dataset)
+    return dataset
+
+
+# Route 5's `set.unit` of constant 2023 US dollars.
+CONSTANT_2023 = {"currency": "USD", "prices": "constant", "base_year": 2023}
+
+
+def show_part(
+    ctx: _FakeToolContext, edits: Route5Edits, block: Mapping[str, Any] = _FRANCE_KENYA
+) -> str:
+    """Show the dataset of `block`, French aid to Kenya by default, in `ctx` as a settled
+    `/v2` part held in `edits` (`import_described`): the dataset's id."""
+    part = import_described(edits, copy.deepcopy(dict(block)))
+    show_dataset(ctx, edits, part)
+    return part
+
+
+def show_constant_part(
+    ctx: _FakeToolContext, edits: Route5Edits, block: Mapping[str, Any] = _FRANCE_KENYA
+) -> tuple[str, str]:
+    """`show_part` of `block`, beside route 5's copy of it in constant 2023 US dollars,
+    also shown: the part's dataset id, and the constant copy's."""
+    part = show_part(ctx, edits, block)
+    return part, show_edit(ctx, edits, part, {"unit": CONSTANT_2023})
+
+
+def show_edit(
+    ctx: _FakeToolContext,
+    edits: Route5Edits,
+    base: str,
+    edit_set: Mapping[str, Any] | None = None,
+    *,
+    options: Sequence[str] = (),
+) -> str:
+    """Post route 5's edit setting `edit_set`, or counting on the scope `options`, on the
+    `/v2` dataset `base` to `edits`, and show the dataset it answers in `ctx` as a
+    settled `/v2` part, held with the definition route 6 stores for it. Returns the
+    dataset's id."""
+    body: dict[str, Any] = {"base": base}
+    if edit_set is not None:
+        body["set"] = dict(edit_set)
+    if options:
+        body["options"] = list(options)
+    request = httpx2.Request("POST", "/v2/datasets", json=body)
+    response = asyncio.run(edits.search(request))
+    assert response.status_code == 201, response.json()
+    dataset = str(response.json()["id"])
+    show_dataset(ctx, edits, dataset)
+    return dataset
+
+
+def compile_edit(
+    ctx: _FakeToolContext, edits: Route5Edits, base: str, options: Sequence[str]
+) -> str:
+    """Post route 5's edit counting the `/v2` dataset `base` on the scope `options` to
+    `edits`, as the planner posts the ready edit a part's alternative carries, and hold
+    the dataset it answers in `ctx` as the pin compiled from `base` on those options
+    (`AlignedPin`), with the route 4 part describing it and the definition route 6
+    stores for it. Returns the dataset's id."""
+    request = httpx2.Request("POST", "/v2/datasets", json={"base": base, "options": list(options)})
+    response = asyncio.run(edits.search(request))
+    assert response.status_code in (200, 201), response.json()
+    dataset = str(response.json()["id"])
+    stored = edits.search.datasets[dataset]
+    part = dict(stored.part)
+    save_aligned_pin(
+        ctx.state,
+        AlignedPin(
+            origin=base,
+            option_ids=tuple(sorted(options)),
+            spec_id=dataset,
+            digest={"spec_block": spec_block_view(part)},
+            definition=dict(stored.definition),
+        ),
+        warnings=(),
+    )
+    return dataset
+
+
+def show_dataset(ctx: _FakeToolContext, edits: Route5Edits, dataset: str) -> None:
+    """Show the `/v2` dataset `dataset` that `edits` holds in `ctx` as a settled `/v2` part,
+    described as route 4 describes it and held with the definition route 6 stores for it."""
+    stored = edits.search.datasets[dataset]
+    part = dict(stored.part)
+    PIN_SOURCES_SLOT.write(
+        ctx.state,
+        {
+            **PIN_SOURCES_SLOT.read(ctx.state),
+            dataset: PinSource(
+                block=spec_block_view(part),
+                answer=part,
+                definition=dict(stored.definition),
+                settled=True,
+            ),
+        },
+    )
+
+
+# The `/v2` public role of each role column a version 1 block names.
+_PUBLIC_ROLES = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
+
+
+def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
+    """The `/v2` part route 4 describes the dataset of `block`, a version 1 spec block,
+    with, under its spec_id (`described`), naming each set total it binds as that set's
+    published total (`total_of`) labelled by the set, as route 4 names a group total, and
+    a source table of the provider's own flows `provider_reported`. A scope option the
+    block states unavailable carries its availability code as its `reason`, and the axes
+    its slots leave open are its `open_axes`, the years and rows its download states its
+    coverage where route 4 states none, and each flow side or place it leaves open
+    with a count of its members an `entity_axes` entry, as the version 1 reader reads
+    them (`harness.db.version_1.readable_source`). A block offering other measures
+    names its measure by its label, as route 4 names a measure it elected among them,
+    and each other measure is a `measure` alternative naming that measure's dataset
+    (`with_measure`, as a compiled part names it); a block offering none names no
+    measure, so its retrieval is named by the planner's words."""
+    part = described(block)
+    resolved = block.get("resolved") or {}
+    read = version_1.readable_source(block)
+    if not part["open_axes"] and read is not None:
+        part["open_axes"] = [
+            {"axis": axis.property, "summable": axis.summable} for axis in read.open_axes
+        ]
+    if not part["entity_axes"] and read is not None:
+        part["entity_axes"] = [
+            {"role": _PUBLIC_ROLES[axis.column], "members": axis.member_count}
+            for axis in read.open_entity_axes or ()
+            if axis.column in _PUBLIC_ROLES and axis.member_count is not None
+        ]
+    download = resolved.get("download") or {}
+    window = download.get("window") or {}
+    coverage = part.get("coverage")
+    if isinstance(coverage, dict) and coverage.get("from") is None and window.get("start_year"):
+        coverage.update(
+            {"from": window["start_year"], "to": window.get("end_year"), "rows": download["rows"]}
+        )
+    totals = {
+        (role, group["total"]): group.get("label")
+        for role, group in (resolved.get("entity_groups") or {}).items()
+        if isinstance(group, Mapping) and isinstance(group.get("total"), str)
+    }
+    provenance = (resolved.get("facets") or {}).get("provenance") or {}
+    reasons = {
+        option["option_id"]: availability["code"]
+        for choice in (resolved.get("scope_choices") or {}).get("choices") or ()
+        for option in choice.get("options") or ()
+        if (availability := option.get("availability") or {}).get("status") == "unavailable"
+        and isinstance(availability.get("code"), str)
+    }
+    for alternative in part["alternatives"]:
+        if alternative.get("relation") == "scope" and alternative.get("id") in reasons:
+            alternative["reason"] = reasons[alternative["id"]]
+    for name in part["names"]:
+        role, _, node = str(name.get("about") or "").partition(":")
+        label = totals.get((role, node))
+        if label is not None:
+            name.update(total_of=node, label=label)
+        if name["kind"] == "source" and provenance.get("account") == PROVIDER_ACCOUNT:
+            name["role"] = "provider_reported"
+    _name_rows(part, block)
+    others = [
+        {
+            "relation": "measure",
+            "label": other["label"],
+            "axis": other["axis"],
+            "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        }
+        for other in resolved.get("alternative_measures") or ()
+        if isinstance(spec_id := (other.get("definition") or {}).get("spec_id"), str)
+    ]
+    part["alternatives"] = [*part["alternatives"], *others]
+    return with_measure(part, block)
+
+
+def _name_rows(part: dict[str, Any], block: Mapping[str, Any]) -> None:
+    """Name, in `part`, the `/v2` part describing `block`, a version 1 spec block, each
+    party the question's words bound (`_bound_refs`) as route 4 names it: the name of
+    the row's first ref is `asked`, labelled by the words, and each further ref is a
+    member of it (`member_of`). A named set `block` reads as its members, stating no
+    total, is the group each member's name is `member_of`, named by its label where
+    no name states its node."""
+    resolved = block.get("resolved") or {}
+    groups = {
+        column: group
+        for column, group in (resolved.get("entity_groups") or {}).items()
+        if isinstance(group, Mapping) and isinstance(group.get("ref"), str)
+    }
+    columns = {entity["ref"]: entity["role"] for entity in resolved.get("entities") or ()}
+    for column, group in groups.items():
+        for node in (group["ref"], *(group.get("members") or ())):
+            columns.setdefault(node, column)
+    names: list[dict[str, Any]] = part["names"]
+
+    def name_of(node: str, label: str, role: str) -> dict[str, Any]:
+        found = next((n for n in names if n.get("node") == node and n["kind"] != "source"), None)
+        if found is None:
+            column = columns.get(node)
+            found = {
+                "kind": _ENTITY_KINDS.get(column or "", "place"),
+                **({"about": f"{column}:{node}"} if column else {}),
+                "node": node,
+                "label": label,
+                "role": role,
+            }
+            names.append(found)
+        return found
+
+    for row in block.get("_bound_refs") or ():
+        node, *members = row["refs"]
+        name_of(node, row["text"], "asked").update(role="asked", label=row["text"])
+        for member in members:
+            name_of(member, member, "served")["member_of"] = node
+    for group in groups.values():
+        if group.get("total") is not None or not group.get("members"):
+            continue
+        for member in group["members"]:
+            if any(n.get("node") == member for n in names):
+                name_of(member, member, "served")["member_of"] = group["ref"]
+        name_of(group["ref"], group.get("label") or group["ref"], "served")
+
+
+# The `/v2` name kind of a party on each role column a version 1 block names.
+_ENTITY_KINDS = {"origin": "provider", "destination": "recipient"}
+
+
+def held_part(block: Mapping[str, Any], *, settled: bool = True) -> PinSource:
+    """`block`, a version 1 spec block, held as the `/v2` part describing its dataset
+    under its spec_id (`block_part`), with the definition route 6 stores for it
+    (`held_definition`), its view keeping the rows the question's words bound
+    (`asked_rows`) for the entity rows the search sent (`sent_rows`) under
+    `_bound_refs`, as `harness.pipeline.answer_digest` writes them. The axes `block`
+    marks as the planner's stay marked."""
+    part = block_part(block)
+    view = spec_block_view(part)
+    if rows := asked_rows(view, sent=sent_rows(block, part)):
+        view["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
+    if PLANNER_AXES_BLOCK_KEY in block:
+        view[PLANNER_AXES_BLOCK_KEY] = block[PLANNER_AXES_BLOCK_KEY]
+    return PinSource(block=view, answer=part, definition=held_definition(block), settled=settled)
+
+
+def sent_rows(block: Mapping[str, Any], part: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The entity rows the search that answered `block`, a version 1 spec block shown
+    as `part` (`block_part`), was asked with: one per row it bound (`_bound_refs`),
+    stating the row's words and role, pinning its first ref, and naming its identity
+    where that is no ref. A recorded block keeping no `_bound_refs` was asked with one
+    row per party or place `part` names as asked, in the words of its label, pinning
+    its node and stating no role."""
+    if "_bound_refs" not in block:
+        return [
+            {"text": name.get("label") or name["node"], "dcid": name["node"]}
+            for name in part["names"]
+            if name.get("role") == "asked" and name.get("node") and name["kind"] != "source"
+        ]
+    return [
+        {
+            "text": row["text"],
+            "role": row.get("role"),
+            "dcid": row["refs"][0],
+            **({"name": row["identity"]} if row.get("identity") not in row["refs"] else {}),
+        }
+        for row in block["_bound_refs"] or ()
+    ]
+
+
+def held_definition(block: Mapping[str, Any]) -> dict[str, Any]:
+    """The definition route 6 stores for the dataset of `block`, a version 1 spec block
+    (`definition_of`): of the identity its scope record compiles to where it states one,
+    else of its own. A block stating no identity is a dataset of its own, its definition
+    naming its spec_id."""
+    compiled = (
+        ((block.get("resolved") or {}).get("scope_choices") or {}).get("compiled") or {}
+    ).get("identity")
+    if isinstance(compiled, Mapping):
+        return definition_of({**block, "definition": {"identity": compiled}})
+    definition = definition_of(block)
+    if not (block.get("definition") or {}).get("identity"):
+        definition["identity"] = block["spec_id"]
+    return definition
+
+
+def held_copy_id(block: Mapping[str, Any], period: Period) -> str:
+    """The pin a requirement over `period` holds in place of `block`, a version 1 spec
+    block shown as a `/v2` part (`held_part`): route 5's copy of its dataset over that
+    period, or its own spec_id where its definition is over that period already."""
+    definition = held_definition(block)
+    window = dataset_window(period_window(period))
+    if definition.get("window") == window:
+        return str(block["spec_id"])
+    return minted_id({**definition, "window": window})
+
+
+def show_parts(ctx: _FakeToolContext, *blocks: Mapping[str, Any]) -> None:
+    """Record each of `blocks`, a version 1 spec block, as a settled `/v2` part the
+    planner was shown this entry (`held_part`), in place of any shown before."""
+    PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held_part(block) for block in blocks})
+
+
+def shown_as_parts(ctx: _FakeToolContext) -> None:
+    """Hold each version 1 spec block `ctx` shows the planner as the `/v2` part describing
+    its dataset (`held_part`), as settled as it was shown."""
+    PIN_SOURCES_SLOT.write(
+        ctx.state,
+        {
+            spec_id: held_part(source.block, settled=source.settled)
+            if source.block is not None and source.answer is None
+            else source
+            for spec_id, source in PIN_SOURCES_SLOT.read(ctx.state).items()
+        },
+    )
+
+
+def held_source(block: Mapping[str, Any]) -> SelectedSource:
+    """The source a plan selects in `block`, a version 1 spec block, read as the `/v2`
+    part describing its dataset with its definition (`held_part`)."""
+    held = held_part(block)
+    assert held.block is not None
+    return block_source(held.block, definition=held.definition)
+
+
+def compiles_among(*blocks: Mapping[str, Any]) -> CompilesAmong:
+    """A `CompilesAmong` over `blocks`, then the DAC1 rows the planner tests read
+    (`_US_TOTAL`, `_US_MULTILATERAL` and `_SUM_BLOCKS`'s spec blocks): route 5's compile
+    of one of them on another's options answers that one's dataset."""
+    return CompilesAmong(
+        *blocks,
+        _US_TOTAL,
+        _US_MULTILATERAL,
+        *(b for b in _SUM_BLOCKS.values() if isinstance(b, dict) and "resolved" in b),
+    )

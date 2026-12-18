@@ -1,0 +1,43 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEOECDHeadlineODA"
+        },
+        "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/FRA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac1AidType": "DAC1AidType1010",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 1960,
+          "kind": "range",
+          "to": 2025
+        }
+      },
+      "id": "spec_88e3dc5eb686df87ef00e8b008b18d9c",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_88e3dc5eb686df87ef00e8b008b18d9c/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_88e3dc5eb686df87ef00e8b008b18d9c {\"body\":null}"
+}

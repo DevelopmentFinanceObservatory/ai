@@ -1,0 +1,159 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "imf-weo"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_936a4a65ffea4b9478a9e84093a5c48e",
+            "id": "spec_936a4a65ffea4b9478a9e84093a5c48e"
+          },
+          "label": "Gross domestic product growth rate",
+          "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2015,
+        "kind": "exact",
+        "rows": 8,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2022
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_30bff833a4adabf705e9668332bf36e2",
+        "id": "spec_30bff833a4adabf705e9668332bf36e2"
+      },
+      "index": 0,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 1,
+        "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
+        "exact": false,
+        "served": 1
+      },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Ghana",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Ghana",
+          "node": "country/GHA",
+          "role": "asked"
+        }
+      ],
+      "question": "GDP",
+      "sentence": "Ghana's GDP, 2015 to 2022. Current US dollars · World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Ghana"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "GDP"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2022"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "question": "GDP",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Ghana's GDP, 2015 to 2022. Current US dollars · World Development Indicators.",
+  "status": "definite"
+}

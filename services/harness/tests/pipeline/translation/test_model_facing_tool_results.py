@@ -6,12 +6,10 @@ the model with one of `harness.pipeline.results`' shapes (`ok`, `problem`,
 `referred`): a flat `outcome` plus named fields.
 
 `harness.pipeline.translation.discovery.discover_source` is where an upstream envelope actually
-arrives and is read by code: `outcome_from_envelope` over the envelope in
+arrives and is read by code: `outcome_from_answer` over the route 4 answer in
 `answer.meta` turns a `search` answer into a `DiscoveryOutcome`, and the tool
 answers the model with `compact_source`'s own field set, one entry per source,
-and with a typed `problem` on a refusal. A `describe` answer never reaches a
-model at all: `fetch_definitions` keeps one `definition` string per source out
-of it.
+and with a typed `problem` on a refusal.
 
 What holds the boundary is that the models' tools are declared from
 Python functions. A tool built from an MCP tool, whose dumped `CallToolResult` would carry
@@ -26,15 +24,9 @@ from typing import Any
 from harness.pipeline.results import Outcome, ProblemCode, ToolProblem, ok, problem, referred
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSurface
-from harness.pipeline.translation.discovery.definitions import apply_definitions, fetch_definitions
-from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
-from harness.pipeline.translation.discovery.log import DiscoveryLog, DiscoveryRecord, save_log
-from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.envelope import DiscoveryStatus
-from harness.plan.state.plan_slots import PLAN_STATE_KEY
-from harness.plan.terms.workflow import SelectedSource
 
 from ...support.pipeline.tool_result_keys import ENVELOPE_KEYS, flat_keys
 
@@ -70,29 +62,6 @@ async def _discover(
     return await build_discover_source(surface=surface)(
         requirement_id=requirement_id, state=context.state
     )
-
-
-def _log_with_known_source(revision: str, ref: str) -> DiscoveryLog:
-    """A log recording one `definite` source naming `ref`, as a `search` answer would.
-
-    Lets a `fetch_definitions` test drive an id the canned `describe`
-    recognises without depending on what the canned `search` resolves.
-    """
-    record = DiscoveryRecord(
-        revision=revision,
-        tool="search",
-        requirement_id=REQUIREMENT_ID,
-        status=DiscoveryStatus.DEFINITE,
-        spec_ids=(SPEC_KENYA,),
-    )
-    source = SelectedSource(
-        spec_id=SPEC_KENYA,
-        sentence="s",
-        has_data=True,
-        served_count=1,
-        identity={"shape": {"kind": "stat_var", "id": ref}},
-    )
-    return DiscoveryLog().with_record(record, (source,))
 
 
 async def test_a_search_envelope_reaches_the_model_only_as_the_typed_shape(
@@ -134,41 +103,6 @@ async def test_a_refused_search_reaches_the_model_as_a_typed_problem(
     # The refusal body is nested in `detail` as data, not merged into the
     # top-level shape, so the model still reads one typed problem.
     assert "structured_content" not in flat_keys(result)
-
-
-async def test_a_describe_envelope_becomes_one_definition_string_and_nothing_else(
-    surface: ParentSurface,
-    draft: DraftFactory,
-    context_holding: ContextHolding,
-) -> None:
-    """`describe`'s `nodes` reach a model only as `SelectedSource.definition`."""
-    context = context_holding(draft())
-    revision = plan_revision(Plan.model_validate_json(context.state[PLAN_STATE_KEY]))
-    requirement = Plan.model_validate_json(context.state[PLAN_STATE_KEY]).requirement(
-        REQUIREMENT_ID
-    )
-    assert isinstance(requirement, DatasetRequirement)
-    log = _log_with_known_source(revision, "DebtServicePaid")
-    source = log.sources[REQUIREMENT_ID][SPEC_KENYA]
-    save_log(context.state, log)
-
-    # The two calls `propose_operations` and `_enrich_candidates` both make:
-    # `fetch_definitions` answers with one pair per source described, and
-    # `apply_definitions` folds those pairs into the session's log.
-    pairs = await fetch_definitions(
-        surface,
-        log,
-        revision=revision,
-        requirement_keys={REQUIREMENT_ID: requirement_revision(requirement)},
-        sources={REQUIREMENT_ID: source},
-    )
-    enriched = await apply_definitions(context.state, pairs)
-
-    # The whole `describe` answer was read down to one `definition` string on
-    # the stored source, whose model-facing projection is `compact_source`.
-    assert enriched.sources[REQUIREMENT_ID][SPEC_KENYA].definition == "d"
-    assert enriched.records[-1].tool == "describe"
-    assert flat_keys(enriched.model_dump(mode="json")) & ENVELOPE_KEYS == set()
 
 
 async def test_a_unavailable_surface_reaches_the_model_as_a_typed_problem(

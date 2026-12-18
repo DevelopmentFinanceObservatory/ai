@@ -22,7 +22,7 @@
       ]
     }
   ],
-  "brief": "Rank the top 10 recipients of United States net bilateral ODA (spec_37a5407f7d8434be976859753597979c, Current US dollars, OECD DAC2a) in 2023. Exclude unallocated/unspecified amounts and recipient aggregates if present so the ranking covers individual recipient countries.",
+  "brief": "Rank the top 10 recipients of United States net bilateral ODA (spec_afe3900e819025b95f0562bde543902e, Current US dollars, OECD DAC2a) in 2023. Exclude unallocated/unspecified amounts and recipient aggregates if present so the ranking covers individual recipient countries.",
   "asks": [
     {
       "by": [
@@ -46,7 +46,7 @@
   "unit_asked": true,
   "period_reduction": "none",
   "reference_payload": {
-    "question": "Rank the top 10 recipients of United States net bilateral ODA (spec_37a5407f7d8434be976859753597979c, Current US dollars, OECD DAC2a) in 2023. Exclude unallocated/unspecified amounts and recipient aggregates if present so the ranking covers individual recipient countries.",
+    "question": "Rank the top 10 recipients of United States net bilateral ODA (spec_afe3900e819025b95f0562bde543902e, Current US dollars, OECD DAC2a) in 2023. Exclude unallocated/unspecified amounts and recipient aggregates if present so the ranking covers individual recipient countries.",
     "answered": [
       {
         "outputs": [
@@ -62,7 +62,7 @@
           "end": 2023,
           "start": 2023
         },
-        "source_spec_id": "spec_37a5407f7d8434be976859753597979c",
+        "source_spec_id": "spec_afe3900e819025b95f0562bde543902e",
         "id": "us_oda_2023",
         "entities": [
           {

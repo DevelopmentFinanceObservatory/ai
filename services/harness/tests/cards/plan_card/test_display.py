@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.planner_entry.recordings import recording_path
 from harness.agents.host.decision_pick import decision_pick
 from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import _card_names
@@ -93,6 +92,7 @@ from harness.plan.model.requirements import (
     Unit,
     WholeOf,
 )
+from harness.plan.search.answer import elected_measure_of, spec_block_view
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -146,8 +146,10 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from pydantic import BaseModel
+from testkit import identity_v2
 from testkit.harness.scripted_plan import scripted_plan
 
+from ...support.agents.route5_wholes import described
 from ...support.cards.plan_display import (
     CRS_TABLES,
     HEALTH_SOURCE_SENTENCE,
@@ -2792,14 +2794,12 @@ def test_a_breakdown_by_sector_reads_on_the_retrieval_the_total_and_the_rank(
 # A source naming health (120) and population (130), which share social
 # infrastructure (100) at the top level.
 _HEALTH_AND_POPULATION: dict[str, Any] = {
-    "identity": {
-        "slots": [
-            {
-                "property": "crsPurpose",
-                "binding": {"state": "set", "refs": ["CRSPurposeCode120", "CRSPurposeCode130"]},
-            }
-        ]
-    },
+    "identity": identity_v2.made(
+        shape={
+            "measure": "amount",
+            "slots": {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}},
+        }
+    ),
     "code_paths": {
         "CRSPurposeCode120": ("CRSPurposeCode100", "CRSPurposeCode120"),
         "CRSPurposeCode130": ("CRSPurposeCode100", "CRSPurposeCode130"),
@@ -3777,6 +3777,16 @@ def test_a_recorded_plan_from_before_searchs_labels_reads_the_labels_search_comp
     )
 
 
+def _v2_view(block: dict[str, Any]) -> dict[str, Any]:
+    """The spec block of the `/v2` part route 4 describes the dataset of `block`, a
+    recorded version 1 spec block, with (`described`), naming the measure its shape
+    label states."""
+    part = described(block)
+    label = block["resolved"]["shape"]["label"]
+    part["names"].append({"kind": "measure", "label": label, "role": "served"})
+    return spec_block_view(part)
+
+
 @pytest.mark.parametrize("derived", [True, False], ids=["whole-answer", "other-answer"])
 def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure(
     decision: DecisionFactory, derived: bool
@@ -3784,9 +3794,9 @@ def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure
     """The bilateral share of US ODA with its total declared the part's whole over
     every provider, under the planner's measure "Total aid to the world", read from
     Search's answer for it (`fixtures/turn/share_wholes_through_search.json`): the whole's
-    labels name what Search states its source fetches, and never that measure, and
-    each side names the provider option its own source counts, so the share never
-    reads as a share of itself. The whole's source reads the same built from any
+    labels name the measure Search states its source serves, and never that measure,
+    and each side names its own source's measure, bilateral ODA or all ODA, so the
+    share never reads as a share of itself. The whole's source reads the same built from any
     answer for its spec_id, which states no derived whole."""
     recorded = _SEARCH_WHOLES["us_bilateral"]
     whole = copy.deepcopy(recorded["whole"])
@@ -3794,22 +3804,19 @@ def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure
         del whole["resolved"]["scope_choices"]["derived"]
     plan = bilateral_share_of_its_provider_whole(
         decision,
-        part=recorded["part"],
-        whole=whole,
+        part=_v2_view(recorded["part"]),
+        whole=_v2_view(whole),
         donor="United States",
         whole_measure="Total aid to the world",
     )
 
     labels = [row["label"] for row in card_rows(plan)]
 
-    part = "official development assistance from United States, bilateral flows only"
-    whole = (
-        "official development assistance from United States, bilateral plus core "
-        "contributions to multilaterals"
-    )
+    part = "net disbursements (bilateral ODA)"
+    whole = "net disbursements (official development assistance)"
     assert labels == [
-        f"Fetch {part}",
-        f"Fetch {whole}",
+        f"Fetch {part} for United States",
+        f"Fetch {whole} for United States",
         f"{part[0].upper()}{part[1:]} as a share of {whole}",
     ]
     assert card_summary(plan) == (
@@ -4795,19 +4802,38 @@ def test_a_revision_not_compiled_names_what_the_card_holds_by_the_cards_names() 
     assert {rid: words.names[rid] for rid in card} == card
 
 
+_MOVED = f"spec_{'e' * 32}"
+_MOVED_PART = {
+    "index": 0,
+    "status": "definite",
+    "dataset": {"id": _MOVED, "href": f"/v2/datasets/{_MOVED}"},
+    "sentence": "Health care aid to Kenya.",
+}
+
+
 @pytest.mark.parametrize(
-    ("concept", "name"),
-    [("health care", "health care"), (None, _RECORDED_SECTOR_LABEL)],
-    ids=["concept_label", "no_concept_label"],
+    ("pinned", "name"),
+    [
+        pytest.param(
+            SelectedSource(spec_id=_MOVED, sentence="", has_data=True, concept_label="health care"),
+            "health care",
+            id="a-stored-source-stating-its-concept",
+        ),
+        pytest.param(
+            source_from_spec_block(spec_block_view(_MOVED_PART)),
+            _RECORDED_SECTOR_LABEL,
+            id="a-v2-part",
+        ),
+    ],
 )
 def test_a_retrieval_a_revision_repins_is_named_by_searchs_answer_for_its_pin(
-    concept: str | None, name: str
+    pinned: SelectedSource, name: str
 ) -> None:
     """A revision, not compiled, that pins the recorded plan's health retrieval
-    to another dataset is named by the concept Search's answer for that pin
-    states, and with none stated by the sector option's label."""
+    to another dataset is named by the concept the pinned source states, and with
+    none stated, as a `/v2` part states none, by the sector option's label."""
     prior = recorded_plan("long")
-    moved = f"spec_{'e' * 32}"
+    moved = _MOVED
     revision = prior.model_copy(
         update={
             "translation": None,
@@ -4818,12 +4844,7 @@ def test_a_retrieval_a_revision_repins_is_named_by_searchs_answer_for_its_pin(
             ],
         }
     )
-    block = {
-        "spec_id": moved,
-        "resolved": {"concept_label": concept} if concept is not None else {},
-    }
-
-    words = plan_words(revision, shown_as=prior, pinned={moved: source_from_spec_block(block)})
+    words = plan_words(revision, shown_as=prior, pinned={moved: pinned})
 
     assert words.names["us_health_aid_raw"] == name
     assert words.names["us_total_aid_raw"] == "official development assistance"
@@ -5241,8 +5262,8 @@ def test_a_switch_of_a_planner_decision_picks_the_option_as_the_plan_states_it()
 def test_a_count_row_offers_only_the_counts_every_source_of_it_offers() -> None:
     """Germany's share of ODA to Ethiopia as admission wrote it, both pins
     counted as gross disbursements beside net. Germany's pin is given the
-    counts the recorded block for health ODA to Kenya offers, gross beside
-    net disbursements and commitments, so the two pins still share one row,
+    counts a `/v2` part for health ODA to Kenya offers, gross beside net
+    disbursements and commitments, so the two pins still share one row,
     which lists Germany's decision. That row offers gross and net only, the
     counts both sources have, under one id that names both decisions."""
     recorded = json.loads(
@@ -5250,8 +5271,23 @@ def test_a_count_row_offers_only_the_counts_every_source_of_it_offers() -> None:
             Path(__file__).parents[2] / "fixtures/recorded_plans/share-germany-of-oda-ethiopia.json"
         ).read_text()
     )
-    (search,) = json.loads(recording_path("share-health-oda-kenya").read_text())["searches"][:1]
-    elected = source_from_spec_block(search["envelope"]["parts"][0]["spec"]).elected_measure
+    elected = elected_measure_of(
+        {
+            "names": [{"kind": "measure", "label": "gross disbursements", "role": "served"}],
+            "alternatives": [
+                {
+                    "relation": "measure",
+                    "axis": "what",
+                    "label": label,
+                    "dataset": {
+                        "id": f"spec_{char * 32}",
+                        "href": f"/v2/datasets/spec_{char * 32}",
+                    },
+                }
+                for char, label in (("1", "net disbursements"), ("2", "commitments"))
+            ],
+        }
+    )
     assert elected is not None
     offered = (elected.label, *(other.label for other in elected.other_counts()))
     assert set(offered) == {"gross disbursements", "net disbursements", "commitments"}

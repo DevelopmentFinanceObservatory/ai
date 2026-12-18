@@ -33,7 +33,7 @@ from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
     PricesAnswers,
     PricesChoice,
-    measure_key,
+    answer_measure_key,
     prices_slot,
     save_absorbed_rows,
 )
@@ -42,6 +42,7 @@ from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.referral import clear_referral
 from harness.plan.model.plan import DecisionPick
 from harness.plan.model.requirements import Unit, UnsupportedOperation
+from harness.plan.search.alternatives import answered_part
 from harness.plan.state.held_plan import decision_pick, keep_found_sources, load_plan, save_plan
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
@@ -57,8 +58,6 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState, Slot
 from harness.plan.texts import PLANNER_ASK
 from harness.turn.slots.asks import resume_answers
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
-from harness.turn.slots.searches import counts_chosen
 from harness.turn.slots.units import ServedUnit, unit_reads, units_served
 
 # The session-state slot holding how many records of the turn's transcript
@@ -174,7 +173,7 @@ def prices_chosen(call: PlannerCall) -> dict[str, PricesChoice]:
     nearest preceding call sharing its `id`, as `elected_spec_ids` pairs
     them. A choice stands until the user answers the same question again,
     a question pricing the same part or another window of its measure
-    (`harness.pipeline.prices.measure_key`): a pick of other prices
+    (`harness.pipeline.prices.answer_measure_key`): a pick of other prices
     replaces it, and any other answer, a skip aside, releases it, so one
     measure holds one choice however many asks priced it.
 
@@ -218,11 +217,11 @@ def prices_answers(call: PlannerCall) -> PricesAnswers:
     question that marks a choice `asked` sets nothing
     (`harness.pipeline.prices.plan_held_choices`)."""
     earlier = earlier_blocks()
-    measures = {
-        spec_id: measure_key(block)
-        for spec_id, source in PIN_SOURCES_SLOT.read(call.state).items()
-        if (block := source.spec_block(spec_id, earlier)) is not None
-    }
+    measures: dict[str, str | None] = {}
+    for spec_id, source in PIN_SOURCES_SLOT.read(call.state).items():
+        part = source.answer or answered_part(source.spec_block(spec_id, earlier))
+        if part is not None:
+            measures[spec_id] = answer_measure_key(part, source.definition)
     reads = unit_reads(call.state)
     served = units_served(call.state)
     since = plan_read(call.state)
@@ -412,25 +411,6 @@ def _priced_answers(
             elif prices is not None:
                 for priced in (part, *reads.get(part, ())):
                     choose(priced, PricesChoice(prices))
-    for question_id, candidates in _question_candidates(args).items():
-        marked = [c for c in candidates or () if isinstance(c, dict) and c.get("part")]
-        answer = answers.get(question_id)
-        if not marked or not isinstance(answer, dict) or not _said(answer):
-            continue
-        part = str(marked[0]["part"])
-        picked = next(
-            (
-                choice
-                for candidate in marked
-                if answer.get("kind") == "option"
-                and candidate.get("spec_id") == answer.get("spec_id")
-                and (choice := PricesChoice.of_candidate(candidate)) is not None
-            ),
-            None,
-        )
-        _release_measure(chosen, part, measures)
-        if picked is not None:
-            choose(part, picked)
 
 
 def _unit_questions(args: dict[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -508,11 +488,7 @@ def elected_spec_ids(call: PlannerCall) -> frozenset[str]:
     hasn't arrived -- contributes nothing: its candidates were offered, not
     elected.
 
-    One response's picks elect the counts they choose, read against the
-    turn's search blocks (`harness.turn.slots.searches.counts_chosen`): a pick
-    of other prices alone chooses no count, and a count picked with other
-    prices elects the listed reading measuring both, the one the `ask`
-    node tells the agent to fetch.
+    One response's picks elect the counts they choose: each reading picked.
 
     The steps walk the turn's transcript once, in order, and pair each
     answer with the call whose offer was seen most recently at that point (the
@@ -524,10 +500,9 @@ def elected_spec_ids(call: PlannerCall) -> frozenset[str]:
     how it holds them). The transcript is read whole, since the ask pauses the
     turn and the answer resumes it in a later segment.
     """
-    specs = ORCHESTRATOR_SPECS_SLOT.read(call.state)
     elected: set[str] = set()
     for args, result in _answered_calls(call):
-        elected |= counts_chosen(_picks(result, _offered_candidates(args)), specs)
+        elected.update(_picks(result, _offered_candidates(args)))
     return frozenset(elected)
 
 

@@ -1,0 +1,336 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-crs"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_5fced80361f33576d16bab2aed6e8a83",
+            "id": "spec_5fced80361f33576d16bab2aed6e8a83"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 94912,
+          "rows_exact": true
+        },
+        {
+          "about": "financial obligation, amount, nominal, commitment",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_dfae7e07aad1d4a0cb57ccf36ebcf367",
+            "id": "spec_dfae7e07aad1d4a0cb57ccf36ebcf367"
+          },
+          "label": "commitments",
+          "relation": "measure",
+          "rows": 82355,
+          "rows_exact": true
+        }
+      ],
+      "alternatives_truncated": false,
+      "assumptions": [
+        {
+          "about": "how:crsPurpose",
+          "code": "expanded_to_children",
+          "value": [
+            {
+              "id": "CRSPurposeCode121",
+              "label": "general health"
+            },
+            {
+              "id": "CRSPurposeCode122",
+              "label": "basic health"
+            },
+            {
+              "id": "CRSPurposeCode123",
+              "label": "noncommunicable disease"
+            },
+            {
+              "id": "CRSPurposeCode12110",
+              "label": "health policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode12181",
+              "label": "medical education and training"
+            },
+            {
+              "id": "CRSPurposeCode12182",
+              "label": "medical research"
+            },
+            {
+              "id": "CRSPurposeCode12191",
+              "label": "medical service"
+            },
+            {
+              "id": "CRSPurposeCode12220",
+              "label": "basic health care"
+            },
+            {
+              "id": "CRSPurposeCode12230",
+              "label": "basic health infrastructure"
+            },
+            {
+              "id": "CRSPurposeCode12240",
+              "label": "basic nutrition"
+            },
+            {
+              "id": "CRSPurposeCode12250",
+              "label": "infectious disease control"
+            },
+            {
+              "id": "CRSPurposeCode12261",
+              "label": "health education"
+            },
+            {
+              "id": "CRSPurposeCode12262",
+              "label": "malaria control"
+            },
+            {
+              "id": "CRSPurposeCode12263",
+              "label": "tuberculosis control"
+            },
+            {
+              "id": "CRSPurposeCode12264",
+              "label": "COVID-19 control"
+            },
+            {
+              "id": "CRSPurposeCode12281",
+              "label": "health personnel development"
+            },
+            {
+              "id": "CRSPurposeCode12310",
+              "label": "general noncommunicable disease control"
+            },
+            {
+              "id": "CRSPurposeCode12320",
+              "label": "tobacco use control"
+            },
+            {
+              "id": "CRSPurposeCode12330",
+              "label": "control of harmful use of alcohol and drugs"
+            },
+            {
+              "id": "CRSPurposeCode12340",
+              "label": "mental health and well-being promotion"
+            },
+            {
+              "id": "CRSPurposeCode12350",
+              "label": "other noncommunicable disease prevention and treatment"
+            },
+            {
+              "id": "CRSPurposeCode12382",
+              "label": "research for noncommunicable disease prevention and control"
+            }
+          ]
+        }
+      ],
+      "dataset": {
+        "href": "/v2/datasets/spec_d6e7f4399c0fd6b88648cfa1c6ea73f7",
+        "id": "spec_d6e7f4399c0fd6b88648cfa1c6ea73f7"
+      },
+      "departures": [
+        {
+          "asked": "population",
+          "code": "measure_not_applied"
+        },
+        {
+          "asked": "OECD Creditor Reporting System (CRS)",
+          "code": "measure_not_applied"
+        }
+      ],
+      "guides": [
+        "oda-crs"
+      ],
+      "index": 0,
+      "members": {
+        "count": 258,
+        "digest": "08f9a23be08b0fa02003c22bc0707f2c9b263a5cfdeeaf09f6342c15a77cf62f",
+        "exact": true,
+        "served": 288
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "170 recipients",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "82 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health",
+          "node": "CRSPurposeCode120",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "asked"
+        }
+      ],
+      "question": "gross ODA disbursements for health and population policies",
+      "refusal": {
+        "action": "fix",
+        "code": "qualifier_not_bound",
+        "detail": "DFO elected 258 readings. \"population\" names a category the search could not apply to this query. The search read only OECD Creditor Reporting System (CRS). No other dataset serves this.",
+        "params": {
+          "elected_count": 258
+        }
+      },
+      "sentence": "Gross ODA disbursements to 170 recipients from 82 providers for health, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "status": "no_data",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "Gross ODA disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "170 recipients"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "82 providers"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "node": "CRSPurposeCode120",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "health"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD Creditor Reporting System (CRS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "no recipient was named; the answer was resolved across the 170 recipients with data.",
+          "severity": "warn"
+        },
+        {
+          "code": "role_scope_defaulted",
+          "detail": "no provider was named; the answer was resolved across every provider with data.",
+          "severity": "warn"
+        },
+        {
+          "code": "skills_not_matchable",
+          "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "Gross ODA disbursements for health and population policies from 2015 to 2024 total for all donors",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "\"population\" names a category the search could not apply to this query. The search read only OECD Creditor Reporting System (CRS).",
+  "status": "no_data"
+}

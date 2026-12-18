@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Tanzania's total population, 1960 to 2025. World Development Indicators.",
+      "spec_id": "spec_9bbfec8a86b931521b3e2e9e53273b13",
+      "status": "definite"
+    },
+    "text": "spec_9bbfec8a86b931521b3e2e9e53273b13: Tanzania's total population, 1960 to 2025. World Development Indicators."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_5a13599319534fcb9c6eadfeb14f2cf0\"}"
+}

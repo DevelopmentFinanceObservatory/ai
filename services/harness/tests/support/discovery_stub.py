@@ -3,14 +3,15 @@
 `test_eval_outcomes.py` runs the translator over the cases of
 `fixtures/plan/harness-translator-v1.evalset.json`. It grades what translation does
 with what discovery finds, not the search backend, so `search` here answers by
-the ask: one debt service source, one population source, one exports source,
-one official development assistance source, two aid candidates, and nothing for
-anything else. A part naming "Congo" bare is answered with the ambiguity
-between its two graph nodes, as the parsed door answers it, and a row
-carrying one of them as its `dcid` resolves to that node under its graph
-label. Every other answer resolves exactly the entities the search part named -- role
-and label as they were sent, `ref` as `country/<code>` -- the way the real
-server resolves what it is asked about, so a plan naming Kenya gets Kenya's
+the ask, with dfo-apis' route 4 answer under `SEARCH_ANSWER_META_KEY` as data-mcp's
+`search` does (`data_mcp.search.answer_route.answer_result`): one debt service
+dataset, one population dataset, one exports dataset, one official development
+assistance dataset, two aid candidates, and nothing for anything else. A part naming
+"Congo" bare is refused `entity_ambiguous`, with one `edit` alternative per graph node
+the word can name, as route 4 refuses it, and a row carrying one of them as its `dcid`
+resolves to that node under its graph label. Every other answer names exactly the
+entities the search part named -- the role column as it was sent, label as sent,
+node as `country/<code>` -- the way the real server resolves what it is asked about, so a plan naming Kenya gets Kenya's
 frame and one naming Kenya and Ghana gets both. Its `describe` answers
 the real tool's output for the graph's node envelope -- built from the
 generated `data_mcp.upstream.graph_wire` models and rendered by the real digest -- for
@@ -23,7 +24,9 @@ cannot change what `describe` will confirm.
 
 `EvalSurface` reads tool schemas from the real data-mcp and analysis-mcp,
 which the capability table is pinned to, and sends discovery calls to the
-canned server. The translator never calls `get_data` or a verb, so no other
+canned server. It serves dfo-apis' route 6 for each dataset the stub can answer
+with (`STORED`), as the process's dfo-apis client from construction until the test
+ends, so discovery reads each dataset's definition as it reads one from dfo-apis. The translator never calls `get_data` or a verb, so no other
 call reaches either side.
 """
 
@@ -33,11 +36,13 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+import httpx2
 from analysis_mcp.server import mcp as analysis_mcp
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.apis.client import LiveApisClient
+from common.materialisation.records.record_lookup import set_record_lookup
 from data_mcp.describe.digest import render_describe_digest
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
-from data_mcp.search.answer import render_answer
+from data_mcp.search.answer_route import answer_result
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream.graph_wire import (
     CountryNode,
@@ -50,9 +55,11 @@ from data_mcp.upstream.graph_wire import (
 )
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
+from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
+from testkit import identity_v2
+from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, described_part
 
 DEBT_SPEC = "spec_" + "d" * 32
 POPULATION_SPEC = "spec_" + "9" * 32
@@ -122,28 +129,60 @@ def _about(entities: list[dict[str, str]]) -> str:
     return " and ".join(entity["label"] for entity in entities) or "all countries"
 
 
-def _spec(
-    spec_id: str,
+# The `/v2` name kind of a party or place on each role column a part sends.
+_NAME_KINDS = {
+    "donor": "provider",
+    "provider": "provider",
+    "origin": "provider",
+    "recipient": "recipient",
+    "destination": "recipient",
+    "debtor": "debtor",
+    "creditor": "creditor",
+}
+
+
+def _part(
+    dataset_id: str,
     sentence: str,
     stat_var: str,
     unit: dict[str, Any] | None,
     entities: list[dict[str, str]],
 ) -> dict[str, Any]:
+    """The `definite` route 4 part describing `dataset_id`, one StatVar `stat_var` serves
+    over `_WINDOW`'s years, naming each of `entities` on the column it was sent with and
+    `unit` where given."""
+    del stat_var  # A route 4 part names its dataset, not the StatVar it reads.
+    names = [
+        {
+            "about": f"{entity['role']}:",
+            "kind": _NAME_KINDS.get(entity["role"], "place"),
+            "label": entity["label"],
+            "node": entity["ref"],
+            "role": "asked",
+        }
+        for entity in entities
+    ]
+    if unit is not None:
+        names.append(
+            {"about": "unit:", "kind": "unit", "label": unit["label"], "node": unit["ref"]}
+            | {"role": "assumed"}
+        )
+    window = _WINDOW["window"]
     return {
-        "spec_id": spec_id,
-        "resolved": {
-            "rendered_sentence": sentence,
-            "confidence": "high",
-            "coverage": _WINDOW,
-            "stat_vars": {"member_count": 1, "member_count_exact": True, "served_count": 1},
-            "entities": entities,
-            "facets": {"unit": unit} if unit else {},
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": dataset_id, "href": f"/v2/datasets/{dataset_id}"},
+        "sentence": sentence,
+        "coverage": {
+            "kind": _WINDOW["kind"],
+            "from": window["start_year"],
+            "to": window["end_year"],
+            "rows": _WINDOW["observation_count"],
         },
-        "definition": {
-            "schema_version": 1,
-            "spec_id": spec_id,
-            "identity": {"shape": {"kind": "stat_var", "id": stat_var}},
-        },
+        "members": {"count": 1, "exact": True, "served": 1},
+        "names": names,
+        "alternatives": [],
+        "warnings": [],
     }
 
 
@@ -163,14 +202,14 @@ _COUNTRY_NAMES = {
 NAMED_IDS = STAT_VARS | {str(_USD["ref"])} | _COUNTRY_NAMES.keys()
 
 
-def _envelope(status: str, **payload: Any) -> dict[str, Any]:
-    """A single-part envelope: one entry in `parts`, carrying its own status."""
-    part = {"status": status, "variable_text": "asked", "warnings": [], **payload}
-    return {"schema_version": 1, "status": status, "parts": [part]}
+def _answer(part: dict[str, Any]) -> dict[str, Any]:
+    """A single-part route 4 answer: `part`, carrying its own status."""
+    return {"status": part["status"], "release": "b" * 64, "parts": [part]}
 
 
-def _no_data(reason: str) -> dict[str, Any]:
-    return _envelope("no_data", no_data={"reason": reason, "category": "unresolved"})
+def _no_data(code: str, detail: str) -> dict[str, Any]:
+    refusal = {"code": code, "action": "fix", "detail": detail}
+    return _answer({"index": 0, "status": "no_data", "names": [], "refusal": refusal})
 
 
 def _bare_congo(entity: Mapping[str, Any]) -> bool:
@@ -178,46 +217,51 @@ def _bare_congo(entity: Mapping[str, Any]) -> bool:
 
 
 def _congo_ambiguous(part: Mapping[str, Any]) -> dict[str, Any]:
-    """The parsed door's answer for a part naming "Congo" bare: one group, whose
-    options pin every bare "Congo" row, since rows sent alike share one identity."""
-    candidates = [{"ref": ref, "label": label, "kind": "country"} for ref, label in _CONGOS.items()]
+    """Route 4's answer for a part naming "Congo" bare: refused `entity_ambiguous`, with
+    one `edit` alternative per graph node the word can name, restating the ask with every
+    bare "Congo" row on that node, since rows sent alike share one identity."""
     sent = list(part.get("entities", []))
-    options = [
+    alternatives = [
         {
-            "mentions": ["Congo"],
-            "label": candidate["label"],
-            "entity_choice": 0,
-            "data_query": {
+            "relation": "edit",
+            "label": label,
+            "ask": {
                 "parts": [
                     {
-                        "variable": part.get("variable"),
+                        "text": part.get("variable"),
                         "entities": [
-                            {**row, "dcid": candidate["ref"]} if _bare_congo(row) else row
+                            {"text": row.get("text"), "role": row.get("role"), "node": ref}
+                            if _bare_congo(row)
+                            else dict(row)
                             for row in sent
                         ],
                     }
                 ]
             },
         }
-        for candidate in candidates
+        for ref, label in _CONGOS.items()
     ]
-    return _envelope(
-        "no_data",
-        no_data={
-            "category": "unresolved",
-            "reason": "entity_ambiguous",
-            "ambiguous_entities": [{"text": "Congo", "candidates": candidates}],
-            "options": options,
-        },
-    )
+    names = [
+        {"kind": _NAME_KINDS.get(str(row.get("role")), "place"), "label": "Congo", "role": "asked"}
+        for row in sent
+        if _bare_congo(row)
+    ]
+    refusal = {
+        "code": "entity_ambiguous",
+        "action": "fix",
+        "detail": '"Congo" matches more than one entity. Be more specific.',
+        "alternatives": alternatives,
+    }
+    return _answer({"index": 0, "status": "no_data", "names": names, "refusal": refusal})
 
 
-def _specs_for(variable: str, entities: list[dict[str, str]]) -> list[dict[str, Any]]:
-    """The spec blocks the ask in `variable` finds, over `entities`; empty for anything else."""
+def _parts_for(variable: str, entities: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """The route 4 parts the ask in `variable` finds, over `entities`; empty for anything
+    else."""
     about = _about(entities)
     if re.search(r"\bofficial development assistance\b", variable):
         return [
-            _spec(
+            _part(
                 ODA_SPEC,
                 f"official development assistance received by {about}",
                 "OdaReceived",
@@ -227,7 +271,7 @@ def _specs_for(variable: str, entities: list[dict[str, str]]) -> list[dict[str, 
         ]
     if re.search(r"\bexports?\b", variable):
         return [
-            _spec(
+            _part(
                 EXPORTS_SPEC,
                 f"exports of goods and services by {about}",
                 "Exports",
@@ -238,14 +282,14 @@ def _specs_for(variable: str, entities: list[dict[str, str]]) -> list[dict[str, 
     # Whole words: "paid" is not "aid".
     if re.search(r"\b(aid|disbursements?)\b", variable):
         return [
-            _spec(
+            _part(
                 AID_SPECS[0],
                 f"gross aid disbursements received by {about} (OECD DAC)",
                 "AidDisbursements",
                 _USD,
                 entities,
             ),
-            _spec(
+            _part(
                 AID_SPECS[1],
                 f"aid received by {about}, all donors (UN)",
                 "AidReceived",
@@ -255,11 +299,11 @@ def _specs_for(variable: str, entities: list[dict[str, str]]) -> list[dict[str, 
         ]
     if _POPULATION.search(variable):
         return [
-            _spec(POPULATION_SPEC, f"total population of {about}", "Population", None, entities)
+            _part(POPULATION_SPEC, f"total population of {about}", "Population", None, entities)
         ]
     if re.search(r"\bdebt\b", variable):
         return [
-            _spec(
+            _part(
                 DEBT_SPEC,
                 f"external debt service paid by {about}, 2010 to 2024",
                 "DebtServicePaid",
@@ -339,22 +383,25 @@ def make_discovery() -> FastMCP:
         unroled = _POPULATION_UNROLED if _POPULATION.search(variable) else _UNROLED
         entities = _resolved_entities(part, unroled=unroled)
         if any(_bare_congo(entity) for entity in part.get("entities", [])):
-            envelope = _congo_ambiguous(part)
+            answer = _congo_ambiguous(part)
         elif entities is None:
-            envelope = _no_data("an entity named is not a country this graph holds")
+            answer = _no_data(
+                "entity_not_resolved", "an entity named is not a country this graph holds"
+            )
         else:
-            specs = _specs_for(variable, entities)
-            if not specs:
-                envelope = _no_data("no series matches the ask")
-            elif len(specs) == 1:
-                envelope = _envelope("definite", spec=specs[0])
+            found = _parts_for(variable, entities)
+            if not found:
+                answer = _no_data("variable_not_resolved", "no series matches the ask")
+            elif len(found) == 1:
+                answer = _answer(found[0])
             else:
-                envelope = _envelope("candidates", candidates={"specs": specs, "truncated": False})
-        return ToolResult(
-            content=f"search: {envelope['status']}",
-            structured_content=render_answer(envelope),
-            meta={SEARCH_ENVELOPE_META_KEY: envelope},
-        )
+                candidates = [
+                    {"dataset": one["dataset"], "sentence": one["sentence"]} for one in found
+                ]
+                answer = _answer(
+                    {"index": 0, "status": "candidates", "names": [], "candidates": candidates}
+                )
+        return answer_result(answer, descriptions={})
 
     @discovery.tool(name="describe")
     async def describe(ids: list[str]) -> ToolResult:
@@ -378,16 +425,54 @@ def make_discovery() -> FastMCP:
     return discovery
 
 
+# The StatVar each dataset the stub answers with reads.
+_STAT_VAR_OF = {
+    DEBT_SPEC: "DebtServicePaid",
+    POPULATION_SPEC: "Population",
+    AID_SPECS[0]: "AidDisbursements",
+    AID_SPECS[1]: "AidReceived",
+    ODA_SPEC: "OdaReceived",
+    EXPORTS_SPEC: "Exports",
+}
+
+
+def _definition(stat_var: str) -> dict[str, Any]:
+    """The definition dfo-apis stores for the dataset reading `stat_var`, over
+    `_WINDOW`'s years."""
+    window = _WINDOW["window"]
+    return identity_v2.made(
+        family=f"provenance/EvalStub@{stat_var}",
+        shape={"measure": stat_var},
+        window={"kind": "range", "from": window["start_year"], "to": window["end_year"]},
+    )
+
+
+# Route 6's answer for each dataset the stub can answer with.
+STORED = tuple(
+    StubDataset(part=described_part(dataset_id, stat_var), definition=_definition(stat_var))
+    for dataset_id, stat_var in _STAT_VAR_OF.items()
+)
+
+
 class EvalSurface:
     """Schemas from the real servers, discovery calls to the canned one.
 
     Each surface gets its own canned server; what `describe` knows is the fixed
-    set of ids the stub can answer with, so it does not vary with case order.
+    set of ids the stub can answer with, so it does not vary with case order. Each
+    also installs route 6 over `STORED` as the process's dfo-apis client, which the
+    root conftest resets after the test.
     """
 
     def __init__(self) -> None:
-        self._schemas = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
-        self._discovery = ParentSurface(servers=(make_discovery(),), executor=vouched_executor)
+        self._schemas = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
+        self._discovery = ParentSurface(servers=(make_discovery(),), executor=child_executor)
+        set_record_lookup(
+            LiveApisClient(
+                base_url="http://apis.test",
+                transport=httpx2.MockTransport(SearchStub(STORED)),
+                max_attempts=1,
+            )
+        )
 
     async def list_tools(self) -> list[ToolSchema]:
         return await self._schemas.list_tools()

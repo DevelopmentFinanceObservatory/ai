@@ -21,7 +21,7 @@ import httpx
 import jsonschema
 import pytest
 import tiktoken
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from evals.planner_entry import (
     attribution,
     entry,
@@ -673,7 +673,7 @@ async def test_a_new_question_hands_back_the_words_of_the_message_the_entry_read
     ("oof", "first"),
     [
         # The spec Search answered the part with: a provider's flows, as the ODA is.
-        ("spec_777360501c3644608f2bea108c761b02", None),
+        ("spec_57e8910f35b96b2c786ce7d1291b9d1c", None),
         # An alternative measure of the part, which the brief shows as no reading.
         ("spec_954d8b34e66d21aedec8737e844a6732", ProblemCode.COMBINATION_UNASKED.value),
     ],
@@ -812,8 +812,8 @@ async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_repo
 
 def _search_answering(window: bool) -> Any:
     """A tools surface over the recording's that answers `search` with the Malawi
-    task's recorded envelope, whose source holds 1960 to 2024, or with a refusal."""
-    envelope = recordings.load_recording(MALAWI)["searches"][0]["envelope"]
+    task's recorded route 4 answer, whose dataset covers 1960 to 2024, or with a refusal."""
+    answer = recordings.load_recording(MALAWI)["searches"][0]["answer"]
 
     class Surface:
         def __init__(self, recorded: Any, recording: Mapping[str, Any]) -> None:
@@ -833,7 +833,7 @@ def _search_answering(window: bool) -> Any:
             self.searched.append(arguments)
             if not window:
                 return ToolCallResult(is_error=True, text="no data")
-            return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+            return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: answer})
 
     return Surface
 
@@ -1540,7 +1540,7 @@ async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> Non
     task_id = "comparison-uganda-health-education-aid"
     task = next(task for task in recordings.load_tasks() if task.id == task_id)
     program = {
-        "reads": [{"id": "health", "spec": "spec_c939f71122b74bcc420f57a2555dda4c"}],
+        "reads": [{"id": "health", "spec": "spec_69e5f0e17a1279e389eb4d9a3453293e"}],
         "steps": [{"id": "total", "op": "aggregate", "of": "health", "ask": [0]}],
     }
     run, _ = await run_minimal([[("plan", program)]], task_id=task_id)

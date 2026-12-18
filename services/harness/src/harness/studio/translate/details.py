@@ -18,7 +18,7 @@ from harness.cards.plan_card.sentence_tables import MAX_SENTENCE_CHARS
 from harness.cards.units.offer import offers_another_unit, row_units, unit_option_id, unit_words
 from harness.graph.nodes.switch import APPLY_CHOICE_STEP_TOOL
 from harness.graph.seeds import SEED_STEP_TOOL
-from harness.pipeline.contracts import HarnessCode, harness_refusal
+from harness.pipeline.contracts import SENTENCE_KEY, HarnessCode, harness_refusal
 from harness.pipeline.execution.artifacts import declared_ranked_before_limit
 from harness.pipeline.execution.statistics import RESULT_RECEIVED
 from harness.plan.model.decisions import Decision
@@ -132,13 +132,12 @@ def _rows_held(tool: str, result: Mapping[str, Any]) -> str | None:
 
 
 def result_detail(tool: str, result: Mapping[str, Any]) -> str | None:
-    """A successful call to `tool`'s `result`: its one-line summary, the
-    period note of a retrieval that carries one, and the rows an analysis
-    result holds. A card's line names its kind and title already
+    """A successful call to `tool`'s `result`: its one-line summary and the rows an
+    analysis result holds. A card's line names its kind and title already
     (`record_label`), so it carries none."""
     if tool == "write_component":
         return None
-    return facts(result.get("summary"), result.get("period_note"), _rows_held(tool, result))
+    return facts(result.get("summary"), _rows_held(tool, result))
 
 
 def _answer_refusal(answer: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -628,7 +627,7 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
         variable = str(part.get("variable") or "a measure")
         status = part.get("status")
         if status == "definite":
-            found.append(str(part.get("resolved") or variable))
+            found.append(str(part.get(SENTENCE_KEY) or variable))
         elif status == "candidates":
             found.append(f"{variable} (more than one reading)")
         elif status == "no_data":
@@ -659,7 +658,7 @@ def search_limits(answer: dict[str, Any]) -> str | None:
             window = part.get("window") or {}
             start, end = window.get("start"), window.get("end")
             if isinstance(start, int) and isinstance(end, int):
-                limits.append(f"{part.get('resolved') or variable}, {year_span(start, end)}")
+                limits.append(f"{part.get(SENTENCE_KEY) or variable}, {year_span(start, end)}")
         elif status == "candidates":
             count = len(part.get("candidates") or [])
             limits.append(f"{variable}: {count} possible readings")

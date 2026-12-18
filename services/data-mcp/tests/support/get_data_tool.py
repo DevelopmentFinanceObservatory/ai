@@ -11,45 +11,17 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.auth import AuthProvider
-from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.frames.register import MaterialisationOutcome
 from data_mcp.get_data import admission as mint_admission
-from data_mcp.get_data import mint
-from data_mcp.get_data.manifest import Manifest
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
 from .upstream_client import Handler, _client
-
-
-def mint_pair(manifest: Manifest) -> FrameRef:
-    """The manifest's own pair, which a frame minted with the default columns is
-    held under. Built unvalidated, since most manifests here carry a short
-    `content_version` like `"cv_1"`."""
-    return FrameRef.model_construct(
-        spec_id=manifest.definition.spec_id, content_version=manifest.content_version
-    )
-
-
-@pytest.fixture(autouse=True)
-def stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stub `materialise_and_register` to a registered outcome under the manifest's own
-    pair. A module imports this for its autouse effect when its manifests carry a
-    `content_version` like `"cv_1"`, which the real function refuses; a test drives the
-    real fetch-parse-register path by calling `monkeypatch.undo()` first."""
-
-    async def _stub(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered", attempts=0, frame_ref=mint_pair(manifest)
-        )
-
-    monkeypatch.setattr(mint, "materialise_and_register", _stub)
 
 
 class _StubStore:
@@ -136,8 +108,8 @@ def _manifest_response(
     }
 
 
-# The graph's node route, which `get_data` reads the labels of the refs its digest names
-# through (`data_mcp.get_data.mint._fetch_labels`).
+# The graph's node route, which a handler answers every dcid not held on
+# (`answering_nodes`).
 NODES_PATH = "/api/graph/nodes"
 
 
@@ -188,6 +160,10 @@ async def _call_get_data(
 
 _BACKGROUND_META = {MINT_ADMISSION_META_KEY: "background"}
 
+# A window override, which asks for a derived dataset and refuses
+# `derived_dataset_unavailable` (`data_mcp.get_data.version_path.derived_asks`).
+_WINDOWED = {"window": {"kind": "range", "start_year": 2020, "end_year": 2024}}
+
 
 @contextmanager
 def _as_the_harness(*, harness: bool = True) -> Iterator[None]:
@@ -201,58 +177,3 @@ def _as_the_harness(*, harness: bool = True) -> Iterator[None]:
 
 
 _SUM_GROUPBY = {"by": ["time_period"], "op": "sum"}
-
-
-def _summed_manifest_response(
-    *,
-    spec_id: str,
-    content_version: str,
-    artifact_digest: str = "sha256:" + "1" * 64,
-    contributing_member_count: int | None = None,
-    stat_var_label: str | None = None,
-) -> dict[str, Any]:
-    """A summed mint's manifest: the groupby rendering, a trace listing two StatVars with
-    rows and one without, and, for a version stored before descriptions
-    (`contributing_member_count` set), apis' `stat_vars_summed` warning."""
-    response = _manifest_response(
-        spec_id=spec_id, content_version=content_version, artifact_digest=artifact_digest
-    )
-    response["trace"] = {
-        "resolved_stat_vars": [
-            {"ref": "dcid:Grants_Primary", "observation_count": 4},
-            {"ref": "dcid:Grants_Secondary", "observation_count": 3},
-            {"ref": "dcid:Grants_Tertiary", "observation_count": 0},
-        ]
-    }
-    response["artifacts"][0]["rendering"] = {
-        "bundle": False,
-        "format": "parquet",
-        "layout": "frame",
-        "groupby": _SUM_GROUPBY,
-    }
-    if contributing_member_count is not None:
-        response["warnings"] = [
-            {
-                "code": "stat_vars_summed",
-                "severity": "info",
-                "message": (
-                    "The series sums observations from more than one StatVar in the requested "
-                    f"family. {contributing_member_count} StatVars were summed into "
-                    f"dcid:{spec_id}."
-                ),
-                "contributing_member_count": contributing_member_count,
-                "stat_var_label": stat_var_label,
-            }
-        ]
-    return response
-
-
-_SECTOR_BREAKDOWN = {"code_system": "crsPurpose", "level": 0}
-
-
-# The `options.groupby` `_SECTOR_BREAKDOWN` mints with.
-_SECTOR_BREAKDOWN_GROUPBY = {
-    "by": ["crsPurpose", "time_period"],
-    "op": "sum",
-    "levels": {"crsPurpose": 0},
-}

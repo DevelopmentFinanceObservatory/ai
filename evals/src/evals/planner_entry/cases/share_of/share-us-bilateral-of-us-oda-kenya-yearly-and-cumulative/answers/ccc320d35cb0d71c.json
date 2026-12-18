@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "United States of America's OECD headline ODA for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1.",
+      "spec_id": "spec_98b0375277930975e4452255e49f0364",
+      "status": "definite"
+    },
+    "text": "spec_98b0375277930975e4452255e49f0364: United States of America's OECD headline ODA for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_6022cd4a95c31a9f0ebde4d159718171\"}"
+}

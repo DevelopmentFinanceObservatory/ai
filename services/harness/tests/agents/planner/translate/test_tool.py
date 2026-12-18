@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -32,7 +32,7 @@ import harness.agents.planner.translate.tool
 import harness.pipeline.translation.discovery.discover_source
 import harness.pipeline.translation.discovery.groups
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.upstream import resolution
 from harness.agents.planner import authored as authored_
@@ -56,7 +56,6 @@ from harness.agents.planner.translate.repairs import (
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card.sentence_tables import refusal_sentence
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
-from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.entities import resolve_group
 from harness.pipeline.results import Outcome, referred
 from harness.pipeline.surface.tool_surface import (
@@ -96,9 +95,11 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     WholeOf,
 )
+from harness.plan.search.alternatives import DatasetWhole
+from harness.plan.search.answer import ANSWER_ENTRY_KEY, outcome_from_answer
 from harness.plan.search.envelope import (
+    DiscoveryOutcome,
     DiscoveryStatus,
-    outcome_from_envelope,
     source_from_spec_block,
 )
 from harness.plan.shapes.roles import pooling_remedy
@@ -128,6 +129,7 @@ from harness.plan.terms.records import (
     Period,
     RankAmong,
     RankDirection,
+    Reduction,
     RelativePeriod,
     RollingWindow,
     SourceNameCandidate,
@@ -135,16 +137,23 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import BoundEntity, SelectedSource
 
 from ....pipeline.translation import conftest as translation_fixtures
-from ....pipeline.translation.conftest import FakeCall, _spec
+from ....pipeline.translation.conftest import FakeCall
 from ....support.agents.planner_translation import (
     GOOD_TRANSLATION,
     SPEC_KENYA,
     SPEC_OTHER,
     SPEC_THIRD,
 )
-from ....support.pipeline.described_nodes import stat_var_node
+from ....support.agents.route5_wholes import (
+    block_open_axes,
+    compiled_answer,
+    described,
+    held_part,
+    through_route5,
+)
 from ....support.pipeline.unreachable_surface import unreachable_surface
 from ....support.plan.split_plan import SPEC_DEBT_HISTORY, split_draft
+from ....support.search_requests import RECORDED_SEARCH_PARTS
 
 DraftFactory = Callable[..., Plan]
 RequirementFactory = Callable[..., DatasetRequirement]
@@ -172,17 +181,92 @@ class _UnreadableSurface(FixtureSurface):
         )
 
 
+def _grouped(block: dict[str, Any]) -> dict[str, Any]:
+    """`block`, a spec block, keeping the `/v2` part route 4 describes its dataset with
+    (`described`, stating the axes its family varies along) under
+    `ANSWER_ENTRY_KEY`, with the member count of each entity axis it
+    leaves open (`block_open_axes`), and naming each set `block` reads as dfo-apis does:
+    the set's node (its `ref`, else its registry id), asked for on its column under the
+    node's name (`_NODE_NAMES`, else the set's label), the name of the set's published
+    total stating `total_of` that node, and each other name on the set's column
+    `member_of` it."""
+    part = described(block)
+    resolved = block.get("resolved") or {}
+    part["entity_axes"] = part["entity_axes"] or [
+        {"role": _PUBLIC_ROLES.get(axis.column, axis.column), "members": axis.member_count}
+        for axis in block_open_axes(resolved)
+        if axis.member_count is not None
+    ]
+    groups = {
+        column: {**group, "node": group.get("ref") or group.get("group_id")}
+        for column, group in (resolved.get("entity_groups") or {}).items()
+        if group.get("ref") or group.get("group_id")
+    }
+    for name in part["names"]:
+        column = str(name.get("about") or "").partition(":")[0]
+        group = groups.get(column)
+        if group is None:
+            continue
+        if name["node"] == group.get("total"):
+            name["total_of"] = group["node"]
+        elif name["node"] != group["node"]:
+            name["member_of"] = group["node"]
+    named = {name.get("node") for name in part["names"]}
+    part["names"].extend(
+        {
+            "kind": _SET_KINDS.get(column, "place"),
+            "about": f"{column}:",
+            "node": group["node"],
+            "label": _NODE_NAMES.get(group["node"]) or group.get("label") or group["node"],
+            "role": "asked",
+        }
+        for column, group in groups.items()
+        if group["node"] not in named
+    )
+    return {**block, ANSWER_ENTRY_KEY: part}
+
+
+# The label dev dfo-apis gives the node of each set the recorded parts read
+# (`services/data-mcp/tests/fixtures-v2`, the `series-france-oda-africa` and
+# `rank-dac-humanitarian-2023` searches): the graph's name of the node, where a spec
+# block labels a set by its published total ("Africa (DAC)") or its registry entry.
+_NODE_NAMES = {
+    "africa": "Africa",
+    "groups/OECD.DAC": "the 32 OECD Development Assistance Committee members",
+}
+
+# The kind of a `/v2` name on each role column of a spec block.
+_SET_KINDS = {"origin": "provider", "destination": "recipient"}
+
+# The public role of each role column of a spec block a `/v2` part's entity axis states.
+_PUBLIC_ROLES = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
+
+
+def _described(block: dict[str, Any], definitions: dict[str, dict[str, Any]]) -> ToolCallResult:
+    """data-mcp's `resolve_definition` answer to `{spec_id}` for the dataset of `block`, a
+    spec block: the route 4 part describing it with its sets named (`_grouped`,
+    `compiled_answer`), with the definition route 6 serves for it held in `definitions`,
+    which `route5_wholes` serves from a surface holding them."""
+    return compiled_answer(_grouped(block), definitions)
+
+
+def _held(block: dict[str, Any]) -> PinSource:
+    """The pin source of `block`'s dataset held as the `/v2` part describing it with its
+    sets named (`_grouped`, `held_part`)."""
+    return held_part(_grouped(block))
+
+
 class _CountingSurface(FixtureSurface):
-    """A `FixtureSurface` that counts each tool it was asked to call, and each list.
+    """A `FixtureSurface` that counts each tool it was asked to call, and each list."""
 
-    Proves `propose_operations`'s `describe` fetch is memoized on a
-    same-revision retry, rather than only checking the result.
-    """
-
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(
+        self, *, definitions: dict[str, dict[str, Any]] | None = None, **kwargs: Any
+    ) -> None:
         super().__init__(**kwargs)
         self.calls: dict[str, int] = {}
         self.listed = 0
+        # The definition route 6 serves for each dataset (`route5_wholes`).
+        self.definitions = definitions if definitions is not None else {}
 
     async def list_tools(self) -> list[ToolSchema]:
         self.listed += 1
@@ -197,23 +281,6 @@ class _CountingSurface(FixtureSurface):
     ) -> ToolCallResult:
         self.calls[op] = self.calls.get(op, 0) + 1
         return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
-
-
-# A source whose identity pins `DebtServicePaid`, the one StatVar `describe` names.
-_PINNED = {"identity": {"shape": {"kind": "stat_var", "id": "DebtServicePaid"}}}
-_DESCRIBE_RESPONSE = ToolCallResult(
-    is_error=False,
-    structured_content={
-        "nodes": [
-            stat_var_node(
-                "DebtServicePaid",
-                label="DebtServicePaid",
-                description="External debt service a country pays to a foreign creditor.",
-                roles=("measure",),
-            )
-        ]
-    },
-)
 
 
 def _core(real_schemas: list[ToolSchema]) -> TranslatorCore:
@@ -252,6 +319,34 @@ def _discovered(
 
 def _stored(context: Any) -> Plan:
     return Plan.model_validate_json(context.state[PLAN_STATE_KEY])
+
+
+def _spec(spec_id: str, sentence: str, **resolved: Any) -> dict[str, Any]:
+    """A spec block in the resolve envelope's shape for the dataset `spec_id`, read as
+    `sentence` over Kenya in US dollars, 2010 to 2024, unless `resolved` states
+    otherwise. The `/v2` part route 4 describes it with, and the definition route 6
+    stores for it, derive from it (`_held`, `_described`)."""
+    fields: dict[str, Any] = {
+        "rendered_sentence": sentence,
+        "confidence": "high",
+        "coverage": {
+            "kind": "exact",
+            "has_data": True,
+            "window": {"start_year": 2010, "end_year": 2024},
+        },
+        "stat_vars": {"member_count": 1, "member_count_exact": True, "served_count": 1},
+        "entities": [{"role": "recipient", "label": "Kenya", "ref": "country/KEN"}],
+        "facets": {"unit": {"basis": "declared_default", "ref": "usd", "label": "US dollars"}},
+    }
+    return {
+        "spec_id": spec_id,
+        "resolved": fields | resolved,
+        "definition": {
+            "schema_version": 1,
+            "spec_id": spec_id,
+            "identity": {"shape": {"kind": "stat_var", "id": "DebtServicePaid"}},
+        },
+    }
 
 
 @pytest.mark.parametrize(
@@ -319,88 +414,6 @@ async def test_propose_operations_compiles_and_moves_the_plan_to_pending_approva
     assert stored.workflow is not None
     assert stored.workflow.sources[0].searched_as == "external debt service paid"
     assert stored.workflow.steps[1].bindings["frame_ref"].from_step == "debt"
-
-
-async def test_a_definite_sources_describe_definition_reaches_the_workflow(
-    real_schemas: list[ToolSchema],
-    draft: DraftFactory,
-    source: SourceFactory,
-    context_holding: ContextHolding,
-) -> None:
-    context = context_holding(draft())
-    _discovered(context, source(**_PINNED), status=DiscoveryStatus.DEFINITE)
-    surface = FixtureSurface(schemas=real_schemas, responses={"describe": _DESCRIBE_RESPONSE})
-    core = build_translator_core(surface=surface)
-
-    result = await core.propose_operations(
-        translation=Translation.model_validate(GOOD_TRANSLATION), state=context.state
-    )
-
-    assert result["outcome"] == "ok", result
-    stored = _stored(context)
-    assert stored.workflow is not None
-    (only_source,) = stored.workflow.sources
-    assert only_source.definition == "External debt service a country pays to a foreign creditor."
-
-
-async def test_a_missing_describe_answer_leaves_the_definition_unset_and_still_compiles(
-    real_schemas: list[ToolSchema],
-    draft: DraftFactory,
-    source: SourceFactory,
-    context_holding: ContextHolding,
-) -> None:
-    # `_core` builds a `FixtureSurface` with no canned "describe" answer, so
-    # the fetch behind `propose_operations` sees `ToolSurfaceUnavailableError`
-    # -- a missing or failed describe must not fail the compile it enriches.
-    context = context_holding(draft())
-    _discovered(context, source(), status=DiscoveryStatus.DEFINITE)
-
-    result = await _core(real_schemas).propose_operations(
-        translation=Translation.model_validate(GOOD_TRANSLATION), state=context.state
-    )
-
-    assert result["outcome"] == "ok", result
-    stored = _stored(context)
-    assert stored.workflow is not None
-    (only_source,) = stored.workflow.sources
-    assert only_source.definition is None
-
-
-async def test_a_same_revision_retry_reads_the_describe_memo(
-    real_schemas: list[ToolSchema],
-    draft: DraftFactory,
-    source: SourceFactory,
-    context_holding: ContextHolding,
-) -> None:
-    # `reduction="mean"` mismatches the plan's own `sum` aggregate, so compile
-    # fails and the plan stays a `DRAFT` -- exactly the `COMPILE_FAILED`
-    # shape a model retries within one revision. The describe fetch runs
-    # before `compile_plan` either way, so it runs on both calls; only the
-    # second call's network hit should be skipped.
-    context = context_holding(draft())
-    _discovered(context, source(**_PINNED), status=DiscoveryStatus.DEFINITE)
-    surface = _CountingSurface(schemas=real_schemas, responses={"describe": _DESCRIBE_RESPONSE})
-    core = build_translator_core(surface=surface)
-    bad_translation = {
-        **GOOD_TRANSLATION,
-        "operations": [
-            GOOD_TRANSLATION["operations"][0],
-            {**GOOD_TRANSLATION["operations"][1], "reduction": "mean"},
-        ],
-    }
-
-    first = await core.propose_operations(
-        translation=Translation.model_validate(bad_translation), state=context.state
-    )
-    assert first["outcome"] != "ok", first
-    assert _stored(context).status == PlanStatus.DRAFT
-
-    second = await core.propose_operations(
-        translation=Translation.model_validate(bad_translation), state=context.state
-    )
-    assert second["outcome"] != "ok", second
-
-    assert surface.calls.get("describe") == 1
 
 
 async def test_propose_operations_refuses_while_a_referral_is_pending(
@@ -1225,7 +1238,7 @@ async def test_translate_names_the_group_a_pin_holds_across_to_and_keeps_the_pin
     block = _AFRICA_BLOCK | {
         "resolved": _AFRICA_BLOCK["resolved"] | {"entity_groups": entity_groups}
     }
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: _held(block)})
     surface = _CountingSurface(schemas=real_schemas)
 
     with caplog.at_level(logging.INFO, logger="harness.pipeline.translation.discovery.groups"):
@@ -1331,12 +1344,12 @@ async def test_a_pin_leaving_open_the_side_its_names_sit_on_is_searched_with_the
             ],
         )
     )
-    PIN_SOURCES_SLOT.write(
-        context.state, {SPEC_OPEN_DONORS: PinSource(block=_OPEN_DONORS_BLOCK, settled=True)}
-    )
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_OPEN_DONORS: _held(_OPEN_DONORS_BLOCK)})
     surface = _SearchRecordingSurface(schemas=real_schemas)
 
-    await build_translate(surface=surface)(FakeCall(context.state))
+    await through_route5(
+        surface, context.state, build_translate(surface=surface)(FakeCall(context.state))
+    )
 
     if not searched:
         assert surface.searched == []
@@ -1382,19 +1395,20 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     block = _AFRICA_BLOCK | {
         "resolved": _AFRICA_BLOCK["resolved"] | {"entity_groups": entity_groups}
     }
-    resolved = ToolCallResult(
-        is_error=False,
-        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [{"status": "definite", "spec": block}]}},
+    definitions: dict[str, dict[str, Any]] = {}
+    surface = _CountingSurface(
+        schemas=real_schemas,
+        responses={"resolve_definition": _described(block, definitions)},
+        definitions=definitions,
     )
-    surface = _CountingSurface(schemas=real_schemas, responses={"resolve_definition": resolved})
 
     translate = build_translate(surface=surface)
-    answer = await translate(FakeCall(context.state))
+    answer = await through_route5(surface, context.state, translate(FakeCall(context.state)))
 
     assert surface.calls["resolve_definition"] == 1
     # Only a translation that reaches a compile lists the surface. The set-aside one
     # goes back before it.
-    assert surface.listed == int(named)
+    assert surface.listed == int(named), answer
     assert ("named_in_place_of_across" in answer) is named
 
     translated = context.state[PLAN_STATE_KEY]
@@ -1402,7 +1416,7 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
         decisions=[pinning_decision(SPEC_AFRICA)],
         evidence_requirements=[pinned, derived_requirement()],
     ).model_dump_json()
-    again = await translate(FakeCall(context.state))
+    again = await through_route5(surface, context.state, translate(FakeCall(context.state)))
 
     assert surface.calls["resolve_definition"] == 1
     assert surface.listed == 2 * int(named)
@@ -1417,6 +1431,68 @@ _NAMED_SETS = json.loads(
 )
 
 
+def _searched(task: str) -> DiscoveryOutcome:
+    """What discovery reads of dev Search's answer to `task`'s search: the `/v2` part
+    describing the dataset it found (`_described`), read as discovery reads it
+    (`outcome_from_answer`) with the part the search sent."""
+    answer = _described(_NAMED_SETS["searches"][task]["spec"], {})
+    return outcome_from_answer(
+        (answer.meta or {})[SEARCH_ANSWER_META_KEY], request=RECORDED_SEARCH_PARTS[task]
+    )
+
+
+def _recorded_task(words: Sequence[str]) -> str | None:
+    """The recorded eval task whose search sent the entity `words`, each matched,
+    case-folded, to the text or name of one of its entity rows in turn; `None` when no
+    recorded search sent them."""
+    asked = [word.casefold() for word in words]
+    for task, part in RECORDED_SEARCH_PARTS.items():
+        rows = part.get("entities", [])
+        if task in _NAMED_SETS["searches"] and len(rows) == len(asked):
+            said = [
+                {str(row[key]).casefold() for key in ("text", "name") if key in row} for row in rows
+            ]
+            if all(word in one for word, one in zip(asked, said, strict=True)):
+                return task
+    return None
+
+
+class _WordsSearchSurface(_SearchRecordingSurface):
+    """A `_SearchRecordingSurface` whose `search` answers as dev Search answered the
+    words it sends: the `/v2` part recorded for a search that sent the same entity words
+    (`_recorded_task`), else a `no_data` part refusing `entity_not_resolved`, Search's
+    answer to words it reads as no node."""
+
+    async def call_tool(
+        self,
+        *,
+        op: str,
+        arguments: dict[str, object],
+        on_progress: ProgressCallback | None = None,
+    ) -> ToolCallResult:
+        if op != "search":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        self.searched.append(arguments.get("parts"))
+        self.calls[op] = self.calls.get(op, 0) + 1
+        parts = arguments.get("parts")
+        (part,) = parts if isinstance(parts, list) else [{}]
+        words = [str(row.get("text")) for row in part.get("entities", [])]
+        task = _recorded_task(words)
+        if task is not None:
+            return _described(_NAMED_SETS["searches"][task]["spec"], self.definitions)
+        refused = {
+            "index": 0,
+            "status": "no_data",
+            "names": [],
+            "alternatives": [],
+            "refusal": {"code": "entity_not_resolved"},
+        }
+        return ToolCallResult(
+            is_error=False,
+            meta={SEARCH_ANSWER_META_KEY: {"release": "a" * 64, "parts": [refused]}},
+        )
+
+
 @pytest.mark.parametrize(
     ("case", "held", "entities", "period", "named", "searched_again"),
     [
@@ -1425,7 +1501,7 @@ _NAMED_SETS = json.loads(
             "log",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-read-as-members",
         ),
@@ -1452,7 +1528,7 @@ _NAMED_SETS = json.loads(
             "log-of-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-rows-a-search-for-this-draft-bound",
         ),
@@ -1461,7 +1537,7 @@ _NAMED_SETS = json.loads(
             "log-rebound-by-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-rows-an-earlier-draft-bound-before-this-draft-searched-again",
         ),
@@ -1470,7 +1546,7 @@ _NAMED_SETS = json.loads(
             "log-rowless-then-rebound-by-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-no-rows-an-earlier-draft-bound",
         ),
@@ -1479,7 +1555,7 @@ _NAMED_SETS = json.loads(
             "log-under-a-rowless-pin",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-read-past-a-later-pin-with-no-rows",
         ),
@@ -1488,7 +1564,7 @@ _NAMED_SETS = json.loads(
             "log-under-a-rowless-resolve",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-a-resolve-with-no-refs-over-rows-this-draft-bound",
         ),
@@ -1497,7 +1573,7 @@ _NAMED_SETS = json.loads(
             "log-of-other-parties",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-rows-binding-other-parties",
         ),
@@ -1506,7 +1582,7 @@ _NAMED_SETS = json.loads(
             "log-of-the-set-then-other-parties",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-rows-binding-it-past-later-rows-binding-other-parties",
         ),
@@ -1515,7 +1591,7 @@ _NAMED_SETS = json.loads(
             "found-by-a-wordless-read",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-block-a-wordless-read-found",
         ),
@@ -1524,7 +1600,7 @@ _NAMED_SETS = json.loads(
             "found-beside-a-search-for-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-block-a-wordless-read-found-beside-a-search-for-this-draft",
         ),
@@ -1533,7 +1609,7 @@ _NAMED_SETS = json.loads(
             "found-then-searched-by-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-block-a-wordless-read-found-kept-past-a-search-for-this-draft",
         ),
@@ -1542,7 +1618,7 @@ _NAMED_SETS = json.loads(
             "found-by-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-the-block-a-search-for-this-draft-found",
         ),
@@ -1616,7 +1692,10 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     binding the requirement's own words are read. A pin whose rows bind no row of
     a set the requirement reads as members is searched again with the
     requirement's own words (`searched_again`); its answer names the set where it
-    binds them."""
+    binds them. Search answers those words as it answered them live
+    (`_WordsSearchSurface`): "DAC countries" as the DAC members over another dataset,
+    and "DAC" and "Africa (DAC)" as no node, so the pin is not found again and the
+    planner is asked to choose (`pinned_source_not_found`, `named` `None`)."""
     recorded = _NAMED_SETS["replies"][case]
     spec_id = recorded["spec_id"]
     pinned = requirement(
@@ -1631,7 +1710,7 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
         evidence_requirements=[pinned, derived_requirement()],
     )
     context = context_holding(plan)
-    searched = outcome_from_envelope({"parts": [_NAMED_SETS["searches"][recorded["task"]]]})
+    searched = _searched(recorded["task"])
     found = recorded["windowed_from"] or spec_id
     if recorded["windowed_from"] is not None:
         WINDOWED_PINS_SLOT.write(
@@ -1745,19 +1824,15 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
             )
             log = log.with_record(pin, rowless)
         save_log(context.state, log)
-    reply = ToolCallResult(
-        is_error=False,
-        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [recorded["reply"]]}},
-    )
-    search = ToolCallResult(
-        is_error=False,
-        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [_NAMED_SETS["searches"][recorded["task"]]]}},
-    )
-    surface = _SearchRecordingSurface(
-        schemas=real_schemas, responses={"resolve_definition": reply, "search": search}
+    definitions: dict[str, dict[str, Any]] = {}
+    reply = _described(recorded["reply"]["spec"], definitions)
+    surface = _WordsSearchSurface(
+        schemas=real_schemas, responses={"resolve_definition": reply}, definitions=definitions
     )
 
-    answer = await build_translate(surface=surface)(FakeCall(context.state))
+    answer = await through_route5(
+        surface, context.state, build_translate(surface=surface)(FakeCall(context.state))
+    )
 
     if searched_again:
         assert surface.calls == {"resolve_definition": 1, "search": 1}
@@ -1768,8 +1843,8 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     else:
         assert surface.calls == {"resolve_definition": 1}
     if named is None:
-        assert answer["outcome"] == Outcome.INVALID_INPUT.value, answer
-        assert answer["kind"] == "requirement_unmeetable", answer
+        assert answer["outcome"] == Outcome.CHOICE_REQUIRED.value, answer
+        assert answer["kind"] == "pinned_source_not_found", answer
         return
     assert answer["outcome"] == Outcome.OK.value, answer
     translated = Plan.model_validate_json(context.state[PLAN_STATE_KEY])
@@ -1809,19 +1884,19 @@ async def test_translate_names_a_set_by_a_wordless_found_block_again_for_the_sam
         evidence_requirements=[pinned, derived_requirement()],
     )
     context = context_holding(plan)
-    searched = outcome_from_envelope({"parts": [_NAMED_SETS["searches"][recorded["task"]]]})
+    searched = _searched(recorded["task"])
     save_found_sources(context.state, {spec_id: searched.blocks[0]})
-    reply = ToolCallResult(
-        is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [recorded["reply"]]}}
+    definitions: dict[str, dict[str, Any]] = {}
+    reply = _described(recorded["reply"]["spec"], definitions)
+    surface = _CountingSurface(
+        schemas=real_schemas, responses={"resolve_definition": reply}, definitions=definitions
     )
-    translate = build_translate(
-        surface=_CountingSurface(schemas=real_schemas, responses={"resolve_definition": reply})
-    )
+    translate = build_translate(surface=surface)
 
-    answer = await translate(FakeCall(context.state))
+    answer = await through_route5(surface, context.state, translate(FakeCall(context.state)))
     assert [record.tool for record in load_log(context.state).records] == ["pin"]
     context.state[PLAN_STATE_KEY] = plan.model_dump_json()
-    again = await translate(FakeCall(context.state))
+    again = await through_route5(surface, context.state, translate(FakeCall(context.state)))
 
     assert answer["outcome"] == Outcome.OK.value, answer
     assert again == answer
@@ -1847,7 +1922,11 @@ def _net_compile(spec: dict[str, Any]) -> dict[str, Any]:
     return compiled
 
 
-@pytest.mark.parametrize("source", [None, "the CRS"], ids=["no-source", "source-stated"])
+@pytest.mark.parametrize(
+    "source",
+    [None, "the CRS"],
+    ids=["no-source", "source-stated"],
+)
 async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched_origin(
     real_schemas: list[ToolSchema],
     draft: DraftFactory,
@@ -1867,14 +1946,14 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     the origin's search confirmed stays confirmed: the pin is honoured with no second
     search."""
     searched = _NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]
-    origin = resolver_digest({"parts": [searched]})["spec_block"]
+    origin = _held(searched["spec"]).block
+    # The rows the origin's search bound for "DAC countries", as its block holds them.
+    origin["_bound_refs"] = _searched("rank-dac-humanitarian-2023").blocks[0]["_bound_refs"]
     net = _net_compile(searched["spec"])
     if source is not None:
         origin["_resolved_sources"] = [{"text": source, "ref": _CRS}]
-    reply = ToolCallResult(
-        is_error=False,
-        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [{"status": "definite", "spec": net}]}},
-    )
+    definitions: dict[str, dict[str, Any]] = {}
+    reply = _described(net, definitions)
     pinned = requirement(
         measure="humanitarian aid",
         entities=[Entity(name="DAC countries", role="donor", members=True)],
@@ -1894,22 +1973,27 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
         context.state, {origin["spec_id"]: PinSource(block=origin, settled=True)}
     )
     compile_surface = _CountingSurface(
-        schemas=real_schemas, responses={"resolve_definition": reply}
+        schemas=real_schemas, responses={"resolve_definition": reply}, definitions=definitions
     )
-    hold = await compile_on_basis(
+    hold = await through_route5(
         compile_surface,
-        Realignment(origin["spec_id"], ("measure_basis:net",), pinned.id, "rank"),
-        state=context.state,
+        context.state,
+        compile_on_basis(
+            compile_surface,
+            Realignment(origin["spec_id"], ("measure_basis:net",), pinned.id, "rank"),
+            state=context.state,
+        ),
     )
     assert hold(context.state) is None
     (compiled,) = aligned_pins(context.state)
     assert compiled.block is not None
-    assert [group.group_id for group in source_from_spec_block(compiled.block).groups] == [
-        "groups/OECD.DAC"
-    ]
-    surface = _CountingSurface(schemas=real_schemas, responses={"resolve_definition": reply})
+    surface = _CountingSurface(
+        schemas=real_schemas, responses={"resolve_definition": reply}, definitions=definitions
+    )
 
-    answer = await build_translate(surface=surface)(FakeCall(context.state))
+    answer = await through_route5(
+        surface, context.state, build_translate(surface=surface)(FakeCall(context.state))
+    )
 
     assert surface.calls == {"resolve_definition": 1}
     assert answer["outcome"] == Outcome.OK.value, answer
@@ -1918,7 +2002,7 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     (read,) = [one for one in translated.workflow.sources if one.spec_id == net["spec_id"]]
     group = resolve_group(pinned.entities[0], read)
     assert group is not None
-    assert (group.ref, group.total, group.group_id) == (None, None, "groups/OECD.DAC")
+    assert (group.ref, group.total, group.group_id) == ("groups/OECD.DAC", None, None)
 
 
 _DAC_2023 = ("rank-dac-humanitarian-2023", Period(start=2023, end=2023))
@@ -1927,7 +2011,11 @@ _DAC_2023 = ("rank-dac-humanitarian-2023", Period(start=2023, end=2023))
 @pytest.mark.parametrize(
     ("task", "entity", "searched_again"),
     [
-        (_DAC_2023, Entity(name="DAC countries", role="donor", members=True), True),
+        pytest.param(
+            _DAC_2023,
+            Entity(name="DAC countries", role="donor", members=True),
+            True,
+        ),
         (_DAC_2023, Entity(name="US", role="donor"), False),
         (
             _DAC_2023,
@@ -1967,7 +2055,7 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     searched = _NAMED_SETS["searches"][name]
     stored = {
         key: value
-        for key, value in resolver_digest({"parts": [searched]})["spec_block"].items()
+        for key, value in _held(searched["spec"]).block.items()
         if key not in {"_bound_refs", "_resolved_sources"}
     }
     pinned = requirement(
@@ -1991,18 +2079,18 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     PIN_SOURCES_SLOT.write(
         context.state, {stored["spec_id"]: PinSource(block=stored, settled=True)}
     )
-    resolved = ToolCallResult(
-        is_error=False,
-        meta={
-            SEARCH_ENVELOPE_META_KEY: {"parts": [{"status": "definite", "spec": searched["spec"]}]}
-        },
-    )
-    reply = ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [searched]}})
+    definitions: dict[str, dict[str, Any]] = {}
+    resolved = _described(searched["spec"], definitions)
+    reply = _described(searched["spec"], definitions)
     surface = _SearchRecordingSurface(
-        schemas=real_schemas, responses={"resolve_definition": resolved, "search": reply}
+        schemas=real_schemas,
+        responses={"resolve_definition": resolved, "search": reply},
+        definitions=definitions,
     )
 
-    answer = await build_translate(surface=surface)(FakeCall(context.state))
+    answer = await through_route5(
+        surface, context.state, build_translate(surface=surface)(FakeCall(context.state))
+    )
 
     if not searched_again:
         assert "search" not in surface.calls
@@ -2016,7 +2104,7 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     (read,) = [one for one in translated.workflow.sources if one.spec_id == stored["spec_id"]]
     group = resolve_group(pinned.entities[0], read)
     assert group is not None
-    assert group.group_id == "groups/OECD.DAC"
+    assert group.ref == "groups/OECD.DAC"
 
 
 async def test_translate_asks_search_once_for_a_pinned_identity_it_cannot_reach(
@@ -2136,7 +2224,7 @@ async def test_a_group_a_shares_numerator_names_is_not_named_on_its_whole(
             ],
         )
     )
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_G7: PinSource(block=_G7_BLOCK, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_G7: _held(_G7_BLOCK)})
 
     found = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 
@@ -2225,8 +2313,8 @@ async def test_a_whole_pinned_to_its_compile_is_never_searched(
     PIN_SOURCES_SLOT.write(
         context.state,
         {
-            SPEC_G7_AFRICA: PinSource(block=_G7_AFRICA_BLOCK, settled=True),
-            SPEC_G7_EVERY_RECIPIENT: PinSource(block=_G7_EVERY_RECIPIENT_BLOCK, settled=True),
+            SPEC_G7_AFRICA: _held(_G7_AFRICA_BLOCK),
+            SPEC_G7_EVERY_RECIPIENT: _held(_G7_EVERY_RECIPIENT_BLOCK),
         },
     )
     surface = _CountingSurface(schemas=real_schemas)
@@ -2256,8 +2344,6 @@ _SPEC_ELSEWHERE = "spec_" + "9" * 32
         ("compiled-from-another-dataset", "share_whole_underivable"),
         ("no-pin", "share_whole_underivable"),
         ("read-off-the-log", "share_whole_underivable"),
-        ("compiled-block-unreadable", "search_refused"),
-        ("unreadable-from-another-dataset", "share_whole_underivable"),
         ("unavailable-from-another-dataset", "share_whole_underivable"),
     ],
 )
@@ -2274,10 +2360,7 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
     pinned to. A compile of another dataset, no pin at all, and a pin known only
     from the discovery log, whose identity carries another search's years, each
     refer the whole back, so the plan is proposed again and the whole compiled
-    from its part. A compile whose block names a class of party this release does
-    not know is refused as the unreadable answer it is, since its part's search
-    answers the same way, unless it was compiled from another dataset, which a
-    compile from its part's may read. A compile of another dataset is referred
+    from its part. A compile of another dataset is referred
     back before any reader of its pin runs, so a reader that cannot reach Search
     has no say."""
     g7 = Entity(name="Group of Seven", role="donor")
@@ -2312,14 +2395,8 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
             ],
         )
     )
-    PIN_SOURCES_SLOT.write(
-        context.state, {SPEC_G7_AFRICA: PinSource(block=_G7_AFRICA_BLOCK, settled=True)}
-    )
-    elsewhere = pinned in {
-        "compiled-from-another-dataset",
-        "unreadable-from-another-dataset",
-        "unavailable-from-another-dataset",
-    }
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_G7_AFRICA: _held(_G7_AFRICA_BLOCK)})
+    elsewhere = pinned in {"compiled-from-another-dataset", "unavailable-from-another-dataset"}
     read: list[str] = []
     if pinned == "unavailable-from-another-dataset":
 
@@ -2351,27 +2428,27 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
     if pinned == "read-off-the-log":
         _discovered(
             context,
-            source_from_spec_block(_G7_EVERY_RECIPIENT_BLOCK),
+            source_from_spec_block(_held(_G7_EVERY_RECIPIENT_BLOCK).block),
             status=DiscoveryStatus.DEFINITE,
             requirement_id=whole.id,
         )
     else:
-        block = json.loads(json.dumps(_G7_EVERY_RECIPIENT_BLOCK))
-        # Search's answer to the `whole` request states the whole it derived.
-        block["resolved"].setdefault("scope_choices", {})["derived"] = {
-            "axis": "recipient",
-            "kind": "published_total",
-        }
-        if pinned in {"compiled-block-unreadable", "unreadable-from-another-dataset"}:
-            block["resolved"]["entity_groups"]["destination"]["whole_of"] = ["sovereign_fund"]
         save_aligned_pin(
             context.state,
             AlignedPin(
                 origin=origin,
                 option_ids=(),
                 spec_id=SPEC_G7_EVERY_RECIPIENT,
-                digest={"spec_block": block},
+                digest={"spec_block": _held(_G7_EVERY_RECIPIENT_BLOCK).block},
                 whole_axis="recipient",
+                # Route 5's statement of the whole it minted.
+                whole=DatasetWhole.of(
+                    {
+                        "axis": "recipient",
+                        "kind": "published_total",
+                        "option": {"id": "recipient:every", "label": "every recipient"},
+                    }
+                ),
             ),
             warnings=(),
         )
@@ -2388,8 +2465,6 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
             "definite",
             SPEC_G7_EVERY_RECIPIENT,
         )
-    elif answered == "search_refused":
-        assert found["code"] == answered
     else:
         assert (found["code"], found["action"]["arguments"]["kind"]) == (
             answered,
@@ -2476,7 +2551,7 @@ async def test_a_rank_over_a_side_a_pin_holds_to_a_group_ranks_its_members(
     block = _DAC_MEMBERS_BLOCK | {
         "resolved": _DAC_MEMBERS_BLOCK["resolved"] | {"entity_groups": entity_groups}
     }
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_DAC_MEMBERS: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_DAC_MEMBERS: _held(block)})
 
     found = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 
@@ -2487,6 +2562,104 @@ async def test_a_rank_over_a_side_a_pin_holds_to_a_group_ranks_its_members(
     assert (ranked.entities, ranked.across, ranked.source_spec_id) == (
         ((members,), (), SPEC_DAC_MEMBERS) if named else ((), ("donor",), SPEC_DAC_MEMBERS)
     )
+
+
+# ODA to Kenya: the `/v2` definition binds the recipient and names no provider role, so
+# it reads the total over every provider.
+SPEC_KENYA_ALL_PROVIDERS = "spec_3cc20820" + "0" * 24
+_KENYA_ALL_PROVIDERS_BLOCK = _spec(
+    SPEC_KENYA_ALL_PROVIDERS,
+    "Gross ODA disbursements to Kenya from 53 providers",
+    coverage={"kind": "exact", "has_data": True, "window": {"start_year": 2020, "end_year": 2024}},
+)
+
+
+@pytest.mark.parametrize(
+    ("reader", "dropped"),
+    [
+        (
+            AggregateRequirement(
+                id="table",
+                input_id="oda",
+                reduction=Reduction.SUM,
+                group_by=(GroupBy.ENTITY, GroupBy.PERIOD),
+            ),
+            True,
+        ),
+        (
+            AggregateRequirement(
+                id="table", input_id="oda", reduction=Reduction.MEAN, group_by=(GroupBy.PERIOD,)
+            ),
+            False,
+        ),
+        (
+            RankRequirement(
+                id="top_donors",
+                input_id="oda",
+                direction=RankDirection.HIGHEST_FIRST,
+                among=RankAmong.POPULATION,
+                axis="donor",
+                reduction=Reduction.SUM,
+                limit=3,
+            ),
+            False,
+        ),
+    ],
+    ids=["summed-per-recipient-and-year", "averaged", "ranked-over-the-side"],
+)
+async def test_a_pin_holding_the_side_across_asks_for_at_its_total_drops_the_word_where_it_is_summed(
+    real_schemas: list[ToolSchema],
+    draft: DraftFactory,
+    pinning_decision: Callable[..., Any],
+    requirement: RequirementFactory,
+    context_holding: ContextHolding,
+    reader: AggregateRequirement | RankRequirement,
+    dropped: bool,
+) -> None:
+    """ODA to Kenya read across every donor and summed per recipient and year is the
+    pin's total over the providers, so `across` drops "donor", the pin stays and is
+    honoured with no search. An average over the donors, or a rank of them, needs each
+    donor's figure, which the total does not hold: the pin is left to be set aside."""
+    context = context_holding(
+        draft(
+            decisions=[pinning_decision(SPEC_KENYA_ALL_PROVIDERS)],
+            evidence_requirements=[
+                requirement(
+                    id="oda",
+                    measure="gross ODA disbursements",
+                    entities=[Entity(name="Kenya", role="recipient")],
+                    period=Period(start=2020, end=2024),
+                    across=("donor",),
+                    source_spec_id=SPEC_KENYA_ALL_PROVIDERS,
+                    unit=None,
+                ),
+                reader.model_copy(update={"decision_ids": ("measure",)}),
+            ],
+        )
+    )
+    held = _held(_KENYA_ALL_PROVIDERS_BLOCK)
+    assert held.definition is not None
+    assert held.definition["identity_version"] == 2
+    assert "provider" not in {
+        *(held.definition.get("roles") or {}),
+        *(held.definition.get("open_roles") or ()),
+    }
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA_ALL_PROVIDERS: held})
+    surface = _CountingSurface(schemas=real_schemas)
+
+    found = await name_pinned_groups(context.state, surface=surface)
+
+    assert found == ((NamedGroup("oda", None, "donor"),) if dropped else ())
+    read = _stored(context).requirement("oda")
+    assert isinstance(read, DatasetRequirement)
+    assert (read.entities, read.across, read.source_spec_id) == (
+        (Entity(name="Kenya", role="recipient"),),
+        () if dropped else ("donor",),
+        SPEC_KENYA_ALL_PROVIDERS,
+    )
+    assert "search" not in surface.calls
+    if dropped:
+        assert load_log(context.state).recorded_source(SPEC_KENYA_ALL_PROVIDERS) is not None
 
 
 SPEC_AFRICA_HISTORY = "spec_fb3cc27e" + "1" * 24
@@ -2553,9 +2726,7 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
         }
     )
     context = context_holding(recorded)
-    PIN_SOURCES_SLOT.write(
-        context.state, {SPEC_AFRICA: PinSource(block=_AFRICA_BLOCK, settled=True)}
-    )
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: _held(_AFRICA_BLOCK)})
     pin_source = harness.pipeline.translation.discovery.discover_source.pin_source
     revisions: list[str] = []
 
@@ -2584,9 +2755,9 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
             pin,
         )
     keys = {"oda": requirement_revision(stored.requirement("oda"))}
-    assert load_log(context.state).definite_source_ids(
-        requirement_keys=keys, pinned={"oda": SPEC_AFRICA}
-    ) == {"oda"}
+    assert list(
+        load_log(context.state).selectable(requirement_keys=keys, pinned={"oda": SPEC_AFRICA})
+    ) == ["oda"]
 
 
 async def test_translate_refers_a_search_never_issued_back_marked_not_issued(

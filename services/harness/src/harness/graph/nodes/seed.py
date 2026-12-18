@@ -18,9 +18,10 @@ from harness.graph.nodes.resume import ResumeRuns
 from harness.graph.nodes.switch import apply_stored_choice
 from harness.graph.seeds import (
     SEED_DROPPED,
+    SEED_DUPLICATE,
     DroppedSeed,
     StaleSeedError,
-    answered_block,
+    answered_source,
     refuse_seed,
     refuse_seed_reference,
     resolve_seed,
@@ -28,9 +29,7 @@ from harness.graph.seeds import (
     seeds_received,
     take_seeds,
 )
-from harness.pipeline.contracts import (
-    resolver_digest,
-)
+from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.stated_scope import StatedScopeReader, start_stated_scope_read
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
@@ -42,6 +41,7 @@ from harness.turn.slots.asks import TurnInput
 from harness.turn.slots.budgets import turn_budgets
 from harness.turn.slots.keys import APPLY_CHOICE_SLOT
 from harness.turn.slots.searches import store_search
+from harness.turn.slots.units import held_part_records
 
 logger = logging.getLogger(__name__)
 
@@ -185,13 +185,19 @@ def seed_node(
 
         The seeds slot (`TurnInput.seeds`) holds them as `seeds_slot` kept
         them. Each seed is taken once (`take_seeds`), and each one taken is
-        resolved again through Search's `dataset_resubmit` door, all at once,
-        through `definition_surface` (`resolve_seed`), so every fact the turn
-        reads of it is Search's current answer, not the browser's block.
+        described by its dataset id, all at once: route 4's part through
+        `definition_surface` and the definition route 6 stores for it
+        (`resolve_seed`), held as a pin's source (`answered_source`). So every
+        fact the turn reads of it is dfo-apis' current answer. A version 1 seed, an
+        older Search page's spec block, is described as the `/v2` dataset route 5
+        imports its identity to, so it keeps the series the user saw; a second seed
+        reading a dataset a kept one reads fails as `SEED_DUPLICATE`.
 
-        The seeds kept are stored as `search` stores a definite part
-        (`store_search`, with origin `seed`), so `fetch`, `plan` and later
-        turns' ledgers read them as they read a search. The output is the
+        The seeds kept are stored as `search` stores the definite parts of a
+        `/v2` answer (`store_search` of their `recorded_answer_digest`, which reads the
+        currencies dfo-apis converts each to and no definition again, with origin
+        `seed`), so `fetch`, `plan` and later turns' ledgers read them as they
+        read a search. The output is the
         hand-back `orchestrate` gives the agent (`seeds_hand_back`): the kept seeds as
         `search` returns its parts, with their operations, and each seed
         left out with why.
@@ -220,9 +226,13 @@ def seed_node(
             return_exceptions=True,
         )
         parts: list[dict[str, Any]] = []
+        definitions: dict[str, dict[str, Any]] = {}
         operations: list[list[dict[str, Any]]] = []
         unreachable: list[DefinitionNotResolvedError] = []
         drops: list[DroppedSeed] = []
+        # The seed each kept dataset came from: a version 1 seed imports to a dataset
+        # another seed may name.
+        kept_at: dict[str, int] = {}
         for item, answer in zip(taken, answers, strict=True):
             # Named by the seed's position: Search gave no name the turn can trust.
             name = f"dataset {item.index + 1} from Search"
@@ -242,9 +252,21 @@ def seed_node(
                 reason = str(answer)
             elif isinstance(answer, BaseException):
                 raise answer
+            elif answer.dataset_id in kept_at:
+                refuse_seed(
+                    record_step,
+                    item.index,
+                    code=SEED_DUPLICATE,
+                    detail=(
+                        f"seed {item.index} reads the dataset seed {kept_at[answer.dataset_id]} "
+                        f"reads ({answer.dataset_id}); a dataset is handed over once, and the "
+                        "first stands"
+                    ),
+                )
+                continue
             else:
                 try:
-                    block = answered_block(item, answer)
+                    source = answered_source(answer)
                 except StaleSeedError as exc:
                     reason = str(exc)
                 except ValidationError as exc:
@@ -253,7 +275,11 @@ def seed_node(
                     )
                     reason = f"Search's answer for it cannot be read ({exc.error_count()} errors)"
                 else:
-                    parts.append({"status": "definite", "spec": block.model_dump(mode="json")})
+                    assert source.answer is not None
+                    kept_at[answer.dataset_id] = item.index
+                    parts.append(source.answer)
+                    if source.definition is not None:
+                        definitions[answer.dataset_id] = source.definition
                     operations.append(
                         [
                             operation.model_dump(mode="json", exclude_none=True)
@@ -277,7 +303,17 @@ def seed_node(
             unreachable=unreachable,
         )
         readings = (
-            store_search(ctx.state, resolver_digest({"parts": parts}), origin="seed")
+            store_search(
+                ctx.state,
+                await recorded_answer_digest(
+                    {"status": "definite", "parts": parts},
+                    skill_descriptions={},
+                    held=held_part_records(ctx.state).model_copy(
+                        update={"definitions": definitions}
+                    ),
+                ),
+                origin="seed",
+            )
             if parts
             else []
         )

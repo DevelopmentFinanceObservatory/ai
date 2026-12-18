@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from types import FunctionType
 from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
@@ -11,13 +12,19 @@ from pydantic import Field
 
 from harness.pipeline.contracts import ResolverError
 from harness.pipeline.surface.context import current_user_message
-from harness.plan.search.scope_choices import PartScope, carried_entries
+from harness.plan.search.alternatives import (
+    HeldScope,
+    PartAlternatives,
+    carried_entries,
+)
+from harness.plan.search.dataset_definition import PartRecords
 from harness.plan.state.slot import SessionState
 from harness.tools.arguments import add_next_steps
 from harness.tools.budgets import service_failed, spend
 from harness.tools.call import OrchestratorCall
 from harness.tools.fetch import asked_roles, open_roles
 from harness.turn.slots.searches import conversation_readings, store_search
+from harness.turn.slots.units import held_part_records
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -51,9 +58,11 @@ def _model_reading(reading: dict[str, Any]) -> dict[str, Any]:
 
 class Resolver(Protocol):
     """Stands in for data-mcp `search`: the search parts -> the search digest
-    (`harness.pipeline.contracts.resolver_digest`).
+    (`harness.pipeline.answer_digest.answer_digest`).
 
-    `context` is the conversation the search is made in (`_search_context`).
+    `context` is the conversation the search is made in (`_search_context`). `held` is
+    what the conversation already holds of the datasets' records
+    (`harness.turn.slots.units.held_part_records`), which the digest does not read again.
     """
 
     async def __call__(
@@ -61,29 +70,31 @@ class Resolver(Protocol):
         *,
         parts: list[dict[str, Any]],
         context: SearchContext | None = None,
+        held: PartRecords | None = None,
     ) -> dict[str, Any]: ...
 
 
 def _search_context(state: SessionState) -> SearchContext:
     """The conversation a parsed search is made in: the user's message for the
-    turn (`current_user_message`) and the entries carried from the scope
-    choices of every earlier search, the earlier turns' readings
+    turn (`current_user_message`) and the entries carried from how every earlier
+    search counted its part, the earlier turns' readings
     (`ORCHESTRATOR_PRIOR_LEDGER_KEY`) and then this turn's
     (`ORCHESTRATOR_SEARCHES_KEY`), oldest first (`carried_entries`), less
     the axes the planner's own words settled on a reading (`planner_axes`).
+
+    A reading of a `/v2` part holds its scope alternatives (`SearchReading.scope_options`).
     """
-    scoped = [reading for reading in conversation_readings(state) if reading.get("scope")]
-    scopes = [PartScope.model_validate(reading["scope"]) for reading in scoped]
-    planner = {
-        scope.compiled.spec_id: reading["planner_axes"]
-        for scope, reading in zip(scopes, scoped, strict=True)
-        if reading.get("planner_axes")
-    }
+    held: list[tuple[str, HeldScope, Collection[str]]] = []
+    for reading in conversation_readings(state):
+        planner = tuple(reading.get("planner_axes") or ())
+        pin = str(reading.get("spec_id") or "")
+        if reading.get("scope_options"):
+            options = PartAlternatives.model_validate(reading["scope_options"])
+            held.append((pin, HeldScope(alternatives=options, settled={}), planner))
     return SearchContext(
         user_message=current_user_message.get() or None,
         carried_entries=[
-            entry.model_dump(mode="json", exclude_none=True)
-            for entry in carried_entries(scopes, planner=planner)
+            entry.model_dump(mode="json", exclude_none=True) for entry in carried_entries(held)
         ],
     )
 
@@ -183,11 +194,11 @@ def build_search(ctx: ToolContext) -> FunctionType:
         window reaches, its `group_readings` when it reads a named group as the
         group's published total, and the window it covers. A definite part
         whose count search chose among others states it as `counted_as`,
-        with other counts under `alternatives` and the same count in other
-        prices under `other_prices`, each with its spec_id and label. A
-        definite part whose prices the user left open over several years
-        lists `open_prices`, the prices the unit question can ask about, the
-        prices search read first. A definite part lists the `source_codes` of the
+        with the other counts it offers under `alternatives`, each with its
+        spec_id and label. A definite part whose prices the user left open
+        over several years lists `open_prices`, the price bases its unit
+        question can ask about, the one search read first; other price bases
+        are units of the same part. A definite part lists the `source_codes` of the
         indicators it found, each with the publisher that issues it when
         search names one. And
         `skills`: background a result calls for, each by id and
@@ -201,6 +212,7 @@ def build_search(ctx: ToolContext) -> FunctionType:
             digest = await resolver(
                 parts=[part.model_dump(exclude_none=True) for part in parts],
                 context=_search_context(call.state),
+                held=held_part_records(call.state),
             )
         except ResolverError as exc:
             # The service's own code and retry mode word the user's line for
@@ -219,7 +231,7 @@ def build_search(ctx: ToolContext) -> FunctionType:
         )
         add_next_steps(readings)
         found: dict[str, Any] = {"parts": [_model_reading(reading) for reading in readings]}
-        # `graph_envelope`'s `skills`: every skill the result names, as
+        # The digest's `skills`: every skill the result names, as
         # `{"id", "description"}`, most specific first.
         skills = digest.get("skills") or []
         if skills:

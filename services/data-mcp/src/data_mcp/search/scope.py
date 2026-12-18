@@ -21,9 +21,11 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 # The parsed door's limits on an entry: the user's message an entry's words
-# are read from, and every id or concept an entry names.
+# are read from, and every id or concept an entry names; and the most carried
+# entries one search sends.
 MAX_USER_MESSAGE_CHARS = 4000
 MAX_ENTRY_ID_CHARS = 200
+MAX_CARRIED_ENTRIES = 16
 
 ScopeAxis = Literal["sector", "region", "measure_basis", "provider"]
 

@@ -1,0 +1,607 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Aggregate": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "aggregate",
+          "title": "Op",
+          "type": "string"
+        },
+        "by": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Level"
+            },
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/$defs/Level"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          ],
+          "title": "By"
+        },
+        "operation": {
+          "enum": [
+            "sum",
+            "mean",
+            "max",
+            "min"
+          ],
+          "title": "Operation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "by"
+      ],
+      "title": "Aggregate",
+      "type": "object"
+    },
+    "CodeSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "in": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "In",
+          "type": "array"
+        }
+      },
+      "required": [
+        "column",
+        "in"
+      ],
+      "title": "CodeSelection",
+      "type": "object"
+    },
+    "Compare": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "compare",
+          "title": "Op",
+          "type": "string"
+        },
+        "of": {
+          "minLength": 1,
+          "title": "Of",
+          "type": "string"
+        },
+        "operation": {
+          "enum": [
+            "difference",
+            "sum"
+          ],
+          "title": "Operation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "of"
+      ],
+      "title": "Compare",
+      "type": "object"
+    },
+    "Comparison": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "comparison": {
+          "enum": [
+            ">",
+            ">=",
+            "<",
+            "<=",
+            "=",
+            "!="
+          ],
+          "title": "Comparison",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "column",
+        "comparison",
+        "value"
+      ],
+      "title": "Comparison",
+      "type": "object"
+    },
+    "Filter": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "filter",
+          "title": "Op",
+          "type": "string"
+        },
+        "where": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Comparison"
+            },
+            {
+              "$ref": "#/$defs/CodeSelection"
+            }
+          ],
+          "title": "Where"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "where"
+      ],
+      "title": "Filter",
+      "type": "object"
+    },
+    "FixedInput": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset": {
+          "pattern": "^spec_[a-f0-9]{32}$",
+          "title": "Dataset",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^cv_[a-f0-9]{32}$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataset",
+        "version"
+      ],
+      "title": "FixedInput",
+      "type": "object"
+    },
+    "Growth": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "growth",
+          "title": "Op",
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/Interval"
+        },
+        "operation": {
+          "enum": [
+            "difference",
+            "relative"
+          ],
+          "title": "Operation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op"
+      ],
+      "title": "Growth",
+      "type": "object"
+    },
+    "Interval": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "anyOf": [
+            {
+              "const": "latest",
+              "type": "string"
+            },
+            {
+              "maximum": 9999,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            }
+          ],
+          "title": "From"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "const": "latest",
+              "type": "string"
+            },
+            {
+              "maximum": 9999,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            }
+          ],
+          "title": "To"
+        }
+      },
+      "title": "Interval",
+      "type": "object"
+    },
+    "Join": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "join",
+          "title": "Op",
+          "type": "string"
+        },
+        "of": {
+          "minLength": 1,
+          "title": "Of",
+          "type": "string"
+        },
+        "by": {
+          "minLength": 1,
+          "title": "By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "of",
+        "by"
+      ],
+      "title": "Join",
+      "type": "object"
+    },
+    "Last": {
+      "additionalProperties": false,
+      "properties": {
+        "last": {
+          "minimum": 1,
+          "title": "Last",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "last"
+      ],
+      "title": "Last",
+      "type": "object"
+    },
+    "Latest": {
+      "additionalProperties": false,
+      "properties": {
+        "latest": {
+          "maximum": 0,
+          "title": "Latest",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "latest"
+      ],
+      "title": "Latest",
+      "type": "object"
+    },
+    "Level": {
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "minLength": 1,
+          "title": "Role",
+          "type": "string"
+        },
+        "level": {
+          "minimum": 0,
+          "title": "Level",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "role",
+        "level"
+      ],
+      "title": "Level",
+      "type": "object"
+    },
+    "Rank": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "rank",
+          "title": "Op",
+          "type": "string"
+        },
+        "by": {
+          "const": "value",
+          "title": "By",
+          "type": "string"
+        },
+        "order": {
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "title": "Order",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "const": "latest",
+              "type": "string"
+            },
+            {
+              "maximum": 9999,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            },
+            {
+              "$ref": "#/$defs/Last"
+            }
+          ],
+          "title": "Period"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "by"
+      ],
+      "title": "Rank",
+      "type": "object"
+    },
+    "Share": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "title": "As",
+          "type": "string"
+        },
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "op": {
+          "const": "share",
+          "title": "Op",
+          "type": "string"
+        },
+        "of": {
+          "minLength": 1,
+          "title": "Of",
+          "type": "string"
+        },
+        "by": {
+          "minLength": 1,
+          "title": "By",
+          "type": "string"
+        },
+        "operation": {
+          "enum": [
+            "share",
+            "quotient"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "match": {
+          "enum": [
+            "keyed",
+            "pooled"
+          ],
+          "title": "Match",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as",
+        "input",
+        "op",
+        "of"
+      ],
+      "title": "Share",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "identity_version": {
+      "const": 2,
+      "title": "Identity Version",
+      "type": "integer"
+    },
+    "inputs": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "pattern": "^spec_[a-f0-9]{32}$",
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/FixedInput"
+          }
+        ]
+      },
+      "maxProperties": 8,
+      "minProperties": 1,
+      "propertyNames": {
+        "minLength": 1
+      },
+      "title": "Inputs",
+      "type": "object"
+    },
+    "steps": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "aggregate": "#/$defs/Aggregate",
+            "compare": "#/$defs/Compare",
+            "filter": "#/$defs/Filter",
+            "growth": "#/$defs/Growth",
+            "join": "#/$defs/Join",
+            "rank": "#/$defs/Rank",
+            "share": "#/$defs/Share"
+          },
+          "propertyName": "op"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/Rank"
+          },
+          {
+            "$ref": "#/$defs/Aggregate"
+          },
+          {
+            "$ref": "#/$defs/Share"
+          },
+          {
+            "$ref": "#/$defs/Growth"
+          },
+          {
+            "$ref": "#/$defs/Compare"
+          },
+          {
+            "$ref": "#/$defs/Join"
+          },
+          {
+            "$ref": "#/$defs/Filter"
+          }
+        ]
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
+    }
+  },
+  "required": [
+    "identity_version",
+    "inputs",
+    "steps"
+  ],
+  "title": "DerivedDefinition",
+  "type": "object"
+}

@@ -55,7 +55,7 @@
       ]
     }
   ],
-  "brief": "Compute the share of ODA received by Kenya that goes to health in 2024 (latest year with data), using OECD CRS gross ODA disbursements to Kenya for health and population policy, programme, and reproductive health (spec_b0aaab8a459bac00041b9681016cdbdc) divided by total gross ODA disbursements to Kenya across all providers in the CRS (spec_63d84d844b9f651d876054cee5c629da).",
+  "brief": "Compute the share of ODA received by Kenya that goes to health in 2024 (latest year with data), using OECD CRS gross ODA disbursements to Kenya for health and population policy, programme, and reproductive health (spec_17281b51ed6e48cf7a393689c4f0b24e) divided by total gross ODA disbursements to Kenya across all providers in the CRS (spec_eac70d40df6f0234ec853f0faa70bddb).",
   "asks": [
     {
       "over": [
@@ -86,7 +86,7 @@
           "donor"
         ],
         "kind": "dataset",
-        "source_spec_id": "spec_b0aaab8a459bac00041b9681016cdbdc",
+        "source_spec_id": "spec_17281b51ed6e48cf7a393689c4f0b24e",
         "id": "health_oda_kenya",
         "measure": "Gross ODA disbursements for health and population policy, programme, and reproductive health",
         "entities": [
@@ -129,7 +129,7 @@
         ],
         "kind": "dataset",
         "frequency": "annual",
-        "source_spec_id": "spec_63d84d844b9f651d876054cee5c629da"
+        "source_spec_id": "spec_eac70d40df6f0234ec853f0faa70bddb"
       },
       {
         "kind": "aggregate",
@@ -161,6 +161,6 @@
       }
     ],
     "decisions": [],
-    "question": "Compute the share of ODA received by Kenya that goes to health in 2024 (latest year with data), using OECD CRS gross ODA disbursements to Kenya for health and population policy, programme, and reproductive health (spec_b0aaab8a459bac00041b9681016cdbdc) divided by total gross ODA disbursements to Kenya across all providers in the CRS (spec_63d84d844b9f651d876054cee5c629da)."
+    "question": "Compute the share of ODA received by Kenya that goes to health in 2024 (latest year with data), using OECD CRS gross ODA disbursements to Kenya for health and population policy, programme, and reproductive health (spec_17281b51ed6e48cf7a393689c4f0b24e) divided by total gross ODA disbursements to Kenya across all providers in the CRS (spec_eac70d40df6f0234ec853f0faa70bddb)."
   }
 }

@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Nigeria's total population, 1960 to 2025. World Development Indicators.",
+      "spec_id": "spec_615d0a699e2d1c2b51493121173e68ba",
+      "status": "definite"
+    },
+    "text": "spec_615d0a699e2d1c2b51493121173e68ba: Nigeria's total population, 1960 to 2025. World Development Indicators."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_5655333bda1d27b2cb3b924d53091391\"}"
+}

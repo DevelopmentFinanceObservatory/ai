@@ -43,7 +43,7 @@ from ..runner_record.bounded_summaries import CASES, call
 from ..support.digest_facts import facts
 from ..support.engine_summaries import served_summary
 from ..support.paired_frames import MANY, WIDE, donor_bodies, paired_bodies
-from ..support.runner_replay import REPLIES_PATH
+from ..support.runner_replay import recorded_replies
 
 SUMMARIES_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "bounded_summaries.json"
 
@@ -92,7 +92,7 @@ _SUMMARIES = _Summaries()
 # Every summary dfo-apis' runner answered the recorded tool calls with.
 _RECORDED: dict[str, Any] = {
     key: reply["body"]["summary"]
-    for key, reply in json.loads(REPLIES_PATH.read_text()).items()
+    for key, reply in recorded_replies().items()
     if isinstance(reply.get("body"), dict) and isinstance(reply["body"].get("summary"), dict)
 }
 

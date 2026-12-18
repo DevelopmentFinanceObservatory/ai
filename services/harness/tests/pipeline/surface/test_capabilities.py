@@ -15,10 +15,11 @@ import math
 import pytest
 from analysis_mcp.opspec.types import AGGREGATIONS
 from analysis_mcp.server import mcp as analysis_mcp
-from data_mcp.definitions.resolve_tool import RESUBMIT_CALL_BUDGET_S, RESUBMIT_READ_TIMEOUT_S
+from data_mcp.definitions.resolve_tool import RESOLVE_CALL_BUDGET_S, RESOLVE_READ_TIMEOUT_S
 from data_mcp.search.tool import SEARCH_CALL_BUDGET_S
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
+from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.capabilities import (
     CAPABILITIES,
     EXCLUDED_TOOLS,
@@ -31,7 +32,6 @@ from harness.pipeline.surface.capabilities import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, schema_hash
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.terms.operations import OperationKind
 from harness.plan.terms.records import Reduction
 from harness.plan.terms.workflow import ToolId
@@ -40,7 +40,7 @@ from pydantic import ValidationError
 
 
 async def _live_schemas() -> dict[str, ToolSchema]:
-    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
     return {schema.name: schema for schema in await surface.list_tools()}
 
 
@@ -76,7 +76,7 @@ async def test_the_vouched_surface_lists_the_schemas_the_rows_pin() -> None:
     # the child lists, and the analysis verbs, `get_data`, `resolve_anchor` and
     # `resolve_definition` hash to their rows.
     vouched = await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
     by_name = {schema.name: schema for schema in vouched}
     rows = {c.tool.name: c for c in CAPABILITIES}
@@ -135,6 +135,7 @@ def test_discovery_tools_implement_no_operation() -> None:
         "search",
         "describe",
         "resolve_definition",
+        "read_version_types",
     }
     assert all(c.implements == () for c in discovery)
 
@@ -314,6 +315,7 @@ def test_call_timeouts_returns_exactly_the_rows_that_state_one() -> None:
         ToolId(server="data-mcp", name="search"): 60.0,
         ToolId(server="data-mcp", name="describe"): 30.0,
         ToolId(server="data-mcp", name="resolve_definition"): 110.0,
+        ToolId(server="data-mcp", name="read_version_types"): 180.0,
         ToolId(server="data-mcp", name="get_data"): 180.0,
     }
 
@@ -322,8 +324,8 @@ def test_call_timeouts_returns_exactly_the_rows_that_state_one() -> None:
 # in apis `src/search/engine/config.py`.
 DFO_APIS_SEARCH_DEADLINE_S = 45.0
 
-# The apis service's deadline for a resubmit whose member walk enters the full subject read.
-DFO_APIS_RESUBMIT_DEADLINE_S = 90.0
+# The apis service's deadline for a describe whose member walk enters the full subject read.
+DFO_APIS_DESCRIBE_DEADLINE_S = 90.0
 
 
 def test_search_timeouts_are_ordered_dfo_apis_then_data_mcp_then_harness() -> None:
@@ -340,16 +342,16 @@ def test_search_timeouts_are_ordered_dfo_apis_then_data_mcp_then_harness() -> No
     assert DFO_APIS_SEARCH_DEADLINE_S < data_mcp_read_s < SEARCH_CALL_BUDGET_S < harness_call_s
 
 
-def test_resubmit_timeouts_are_ordered_dfo_apis_then_data_mcp_then_harness() -> None:
-    """A resubmit whose member walk reads the whole subject set runs up to the apis service's
-    90 s resubmit deadline; data-mcp's read and budget and the harness's
-    `resolve_definition` timeout each outlast the layer below."""
+def test_resolve_timeouts_are_ordered_dfo_apis_then_data_mcp_then_harness() -> None:
+    """A describe whose member walk reads the whole subject set runs up to the apis service's
+    90 s deadline; data-mcp's read and budget and the harness's `resolve_definition`
+    timeout each outlast the layer below."""
     harness_call_s = call_timeouts()[ToolId(server="data-mcp", name="resolve_definition")]
 
     assert (
-        DFO_APIS_RESUBMIT_DEADLINE_S
-        < RESUBMIT_READ_TIMEOUT_S
-        < RESUBMIT_CALL_BUDGET_S
+        DFO_APIS_DESCRIBE_DEADLINE_S
+        < RESOLVE_READ_TIMEOUT_S
+        < RESOLVE_CALL_BUDGET_S
         < harness_call_s
     )
 

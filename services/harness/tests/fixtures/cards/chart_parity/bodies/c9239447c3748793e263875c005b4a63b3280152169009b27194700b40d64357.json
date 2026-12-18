@@ -1,0 +1,1403 @@
+{
+  "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01M9Z1T9XHRRQXD8WXGXNM99B2, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01M9Z1T9XHRRQXD8WXGXNM99B2.",
+  "catalog_version": "2026.12.5",
+  "changed": [],
+  "component_id": "cmp_01M9Z1T9XHRRQXD8WXGXNM99B2",
+  "composition_id": null,
+  "composition_revision": null,
+  "fact_summary": {
+    "change": null,
+    "changed": [],
+    "defaults": [],
+    "order": {
+      "detail": null,
+      "direction": "descending",
+      "period": "2021"
+    },
+    "series": [
+      {
+        "coordinates": {
+          "measurementMethod": "OECDRegionalStatistics",
+          "observationAbout": "nuts/CH013",
+          "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+          "stat_var": "dcid:LifeExpectancy_Person",
+          "unit": "Year"
+        },
+        "first_value": "78.1",
+        "id": "s_3852d5b8c2074928",
+        "label": "Gen\u00e8ve",
+        "last_value": "84.8",
+        "point_count": 33
+      },
+      {
+        "coordinates": {
+          "measurementMethod": "OECDRegionalStatistics",
+          "observationAbout": "nuts/CH070",
+          "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+          "stat_var": "dcid:LifeExpectancy_Person",
+          "unit": "Year"
+        },
+        "first_value": "80.4",
+        "id": "s_5968280b8646ded0",
+        "label": "Ticino",
+        "last_value": "84.8",
+        "point_count": 26
+      },
+      {
+        "coordinates": {
+          "measurementMethod": "OECDRegionalStatistics",
+          "observationAbout": "nuts/ES415",
+          "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+          "stat_var": "dcid:LifeExpectancy_Person",
+          "unit": "Year"
+        },
+        "first_value": "78.6",
+        "id": "s_1076cc35449c151f",
+        "label": "nuts/ES415",
+        "last_value": "85.4",
+        "point_count": 33
+      },
+      {
+        "coordinates": {
+          "measurementMethod": "OECDRegionalStatistics",
+          "observationAbout": "nuts/CH032",
+          "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+          "stat_var": "dcid:LifeExpectancy_Person",
+          "unit": "Year"
+        },
+        "first_value": "80.1",
+        "id": "s_53c986e73a3cff8e",
+        "label": "Basel-Landschaft",
+        "last_value": "84.7",
+        "point_count": 26
+      },
+      {
+        "coordinates": {
+          "measurementMethod": "OECDRegionalStatistics",
+          "observationAbout": "nuts/ES300",
+          "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+          "stat_var": "dcid:LifeExpectancy_Person",
+          "unit": "Year"
+        },
+        "first_value": "77.6",
+        "id": "s_ab3e3edf3b6e39d0",
+        "label": "nuts/ES300",
+        "last_value": "85.4",
+        "point_count": 33
+      },
+      {
+        "coordinates": {
+          "measurementMethod": "OECDRegionalStatistics",
+          "observationAbout": "nuts/ES412",
+          "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+          "stat_var": "dcid:LifeExpectancy_Person",
+          "unit": "Year"
+        },
+        "first_value": "77.8",
+        "id": "s_ab33445edea44d6a",
+        "label": "nuts/ES412",
+        "last_value": "84.2",
+        "point_count": 33
+      },
+      {
+        "coordinates": {
+          "measurementMethod": "OECDRegionalStatistics",
+          "observationAbout": "nuts/CH064",
+          "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+          "stat_var": "dcid:LifeExpectancy_Person",
+          "unit": "Year"
+        },
+        "first_value": "77.7",
+        "id": "s_25655b3c0b471955",
+        "label": "Obwalden",
+        "last_value": "84.2",
+        "point_count": 26
+      },
+      {
+        "coordinates": {
+          "measurementMethod": "OECDRegionalStatistics",
+          "observationAbout": "nuts/ES211",
+          "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+          "stat_var": "dcid:LifeExpectancy_Person",
+          "unit": "Year"
+        },
+        "first_value": "77.9",
+        "id": "s_34008bcb2d0d9f3a",
+        "label": "nuts/ES211",
+        "last_value": "85.1",
+        "point_count": 33
+      }
+    ],
+    "series_cut": 0,
+    "source_refs": null,
+    "unit": "Year",
+    "window": {
+      "end": "2024",
+      "start": "1990"
+    }
+  },
+  "latest_periods": null,
+  "period_end": "2024",
+  "period_grain": "year",
+  "period_mode": "rolling",
+  "period_start": "1990",
+  "resolved_payload": {
+    "catalog_version": "2026.12.5",
+    "component": {
+      "series": [
+        {
+          "id": "s_3852d5b8c2074928",
+          "label": "Gen\u00e8ve",
+          "points": [
+            {
+              "period": "1990",
+              "status": "missing"
+            },
+            {
+              "period": "1991",
+              "value": 78.1
+            },
+            {
+              "period": "1992",
+              "value": 78.4
+            },
+            {
+              "period": "1993",
+              "value": 78.5
+            },
+            {
+              "period": "1994",
+              "value": 78.9
+            },
+            {
+              "period": "1995",
+              "value": 79
+            },
+            {
+              "period": "1996",
+              "value": 79.4
+            },
+            {
+              "period": "1997",
+              "value": 79.8
+            },
+            {
+              "period": "1998",
+              "value": 79.9
+            },
+            {
+              "period": "1999",
+              "value": 80.3
+            },
+            {
+              "period": "2000",
+              "value": 80.3
+            },
+            {
+              "period": "2001",
+              "value": 80.9
+            },
+            {
+              "period": "2002",
+              "value": 80.9
+            },
+            {
+              "period": "2003",
+              "value": 80.9
+            },
+            {
+              "period": "2004",
+              "value": 81.6
+            },
+            {
+              "period": "2005",
+              "value": 81.8
+            },
+            {
+              "period": "2006",
+              "value": 81.8
+            },
+            {
+              "period": "2007",
+              "value": 82.1
+            },
+            {
+              "period": "2008",
+              "value": 82.4
+            },
+            {
+              "period": "2009",
+              "value": 82.4
+            },
+            {
+              "period": "2010",
+              "value": 82.9
+            },
+            {
+              "period": "2011",
+              "value": 83.3
+            },
+            {
+              "period": "2012",
+              "value": 83.2
+            },
+            {
+              "period": "2013",
+              "value": 83.2
+            },
+            {
+              "period": "2014",
+              "value": 83.9
+            },
+            {
+              "period": "2015",
+              "value": 83.4
+            },
+            {
+              "period": "2016",
+              "value": 84.2
+            },
+            {
+              "period": "2017",
+              "value": 83.9
+            },
+            {
+              "period": "2018",
+              "value": 84.2
+            },
+            {
+              "period": "2019",
+              "value": 84.6
+            },
+            {
+              "period": "2020",
+              "value": 82.8
+            },
+            {
+              "period": "2021",
+              "value": 84.8
+            },
+            {
+              "period": "2022",
+              "value": 84
+            },
+            {
+              "period": "2023",
+              "value": 84.8
+            },
+            {
+              "period": "2024",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+          "unit": "Year"
+        },
+        {
+          "id": "s_5968280b8646ded0",
+          "label": "Ticino",
+          "points": [
+            {
+              "period": "1990",
+              "status": "missing"
+            },
+            {
+              "period": "1991",
+              "status": "missing"
+            },
+            {
+              "period": "1992",
+              "status": "missing"
+            },
+            {
+              "period": "1993",
+              "status": "missing"
+            },
+            {
+              "period": "1994",
+              "status": "missing"
+            },
+            {
+              "period": "1995",
+              "status": "missing"
+            },
+            {
+              "period": "1996",
+              "status": "missing"
+            },
+            {
+              "period": "1997",
+              "status": "missing"
+            },
+            {
+              "period": "1998",
+              "value": 80.4
+            },
+            {
+              "period": "1999",
+              "value": 80.7
+            },
+            {
+              "period": "2000",
+              "value": 80.9
+            },
+            {
+              "period": "2001",
+              "value": 81
+            },
+            {
+              "period": "2002",
+              "value": 81.2
+            },
+            {
+              "period": "2003",
+              "value": 81.6
+            },
+            {
+              "period": "2004",
+              "value": 82.2
+            },
+            {
+              "period": "2005",
+              "value": 82.1
+            },
+            {
+              "period": "2006",
+              "value": 82.4
+            },
+            {
+              "period": "2007",
+              "value": 82.7
+            },
+            {
+              "period": "2008",
+              "value": 83.3
+            },
+            {
+              "period": "2009",
+              "value": 83.1
+            },
+            {
+              "period": "2010",
+              "value": 82.9
+            },
+            {
+              "period": "2011",
+              "value": 83.5
+            },
+            {
+              "period": "2012",
+              "value": 83.4
+            },
+            {
+              "period": "2013",
+              "value": 83.5
+            },
+            {
+              "period": "2014",
+              "value": 84
+            },
+            {
+              "period": "2015",
+              "value": 83.4
+            },
+            {
+              "period": "2016",
+              "value": 84.4
+            },
+            {
+              "period": "2017",
+              "value": 84.1
+            },
+            {
+              "period": "2018",
+              "value": 84.7
+            },
+            {
+              "period": "2019",
+              "value": 84.6
+            },
+            {
+              "period": "2020",
+              "value": 82.8
+            },
+            {
+              "period": "2021",
+              "value": 84.8
+            },
+            {
+              "period": "2022",
+              "value": 84.2
+            },
+            {
+              "period": "2023",
+              "value": 84.8
+            },
+            {
+              "period": "2024",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+          "unit": "Year"
+        },
+        {
+          "id": "s_1076cc35449c151f",
+          "label": "nuts/ES415",
+          "points": [
+            {
+              "period": "1990",
+              "status": "missing"
+            },
+            {
+              "period": "1991",
+              "value": 78.6
+            },
+            {
+              "period": "1992",
+              "value": 79.33
+            },
+            {
+              "period": "1993",
+              "value": 79.09
+            },
+            {
+              "period": "1994",
+              "value": 80
+            },
+            {
+              "period": "1995",
+              "value": 79.9
+            },
+            {
+              "period": "1996",
+              "value": 79.68
+            },
+            {
+              "period": "1997",
+              "value": 80.08
+            },
+            {
+              "period": "1998",
+              "value": 79.99
+            },
+            {
+              "period": "1999",
+              "value": 80.22
+            },
+            {
+              "period": "2000",
+              "value": 80.94
+            },
+            {
+              "period": "2001",
+              "value": 81.42
+            },
+            {
+              "period": "2002",
+              "value": 80.85
+            },
+            {
+              "period": "2003",
+              "value": 80.85
+            },
+            {
+              "period": "2004",
+              "value": 82.48
+            },
+            {
+              "period": "2005",
+              "value": 82.24
+            },
+            {
+              "period": "2006",
+              "value": 82.75
+            },
+            {
+              "period": "2007",
+              "value": 82.6
+            },
+            {
+              "period": "2008",
+              "value": 82.79
+            },
+            {
+              "period": "2009",
+              "value": 82.96
+            },
+            {
+              "period": "2010",
+              "value": 83.68
+            },
+            {
+              "period": "2011",
+              "value": 83.94
+            },
+            {
+              "period": "2012",
+              "value": 83.77
+            },
+            {
+              "period": "2013",
+              "value": 84.31
+            },
+            {
+              "period": "2014",
+              "value": 84.58
+            },
+            {
+              "period": "2015",
+              "value": 84.58
+            },
+            {
+              "period": "2016",
+              "value": 84.47
+            },
+            {
+              "period": "2017",
+              "value": 84.41
+            },
+            {
+              "period": "2018",
+              "value": 84.68
+            },
+            {
+              "period": "2019",
+              "value": 84.69
+            },
+            {
+              "period": "2020",
+              "value": 82.53
+            },
+            {
+              "period": "2021",
+              "value": 84.73
+            },
+            {
+              "period": "2022",
+              "value": 84.12
+            },
+            {
+              "period": "2023",
+              "value": 85.4
+            },
+            {
+              "period": "2024",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+          "unit": "Year"
+        },
+        {
+          "id": "s_53c986e73a3cff8e",
+          "label": "Basel-Landschaft",
+          "points": [
+            {
+              "period": "1990",
+              "status": "missing"
+            },
+            {
+              "period": "1991",
+              "status": "missing"
+            },
+            {
+              "period": "1992",
+              "status": "missing"
+            },
+            {
+              "period": "1993",
+              "status": "missing"
+            },
+            {
+              "period": "1994",
+              "status": "missing"
+            },
+            {
+              "period": "1995",
+              "status": "missing"
+            },
+            {
+              "period": "1996",
+              "status": "missing"
+            },
+            {
+              "period": "1997",
+              "status": "missing"
+            },
+            {
+              "period": "1998",
+              "value": 80.1
+            },
+            {
+              "period": "1999",
+              "value": 80.2
+            },
+            {
+              "period": "2000",
+              "value": 81.1
+            },
+            {
+              "period": "2001",
+              "value": 81.1
+            },
+            {
+              "period": "2002",
+              "value": 81.4
+            },
+            {
+              "period": "2003",
+              "value": 81.4
+            },
+            {
+              "period": "2004",
+              "value": 82.2
+            },
+            {
+              "period": "2005",
+              "value": 81.5
+            },
+            {
+              "period": "2006",
+              "value": 83
+            },
+            {
+              "period": "2007",
+              "value": 82.7
+            },
+            {
+              "period": "2008",
+              "value": 82.8
+            },
+            {
+              "period": "2009",
+              "value": 82.5
+            },
+            {
+              "period": "2010",
+              "value": 82.8
+            },
+            {
+              "period": "2011",
+              "value": 83
+            },
+            {
+              "period": "2012",
+              "value": 83.2
+            },
+            {
+              "period": "2013",
+              "value": 83
+            },
+            {
+              "period": "2014",
+              "value": 83.8
+            },
+            {
+              "period": "2015",
+              "value": 83
+            },
+            {
+              "period": "2016",
+              "value": 83.6
+            },
+            {
+              "period": "2017",
+              "value": 83.8
+            },
+            {
+              "period": "2018",
+              "value": 84.1
+            },
+            {
+              "period": "2019",
+              "value": 84.4
+            },
+            {
+              "period": "2020",
+              "value": 83.9
+            },
+            {
+              "period": "2021",
+              "value": 84.6
+            },
+            {
+              "period": "2022",
+              "value": 84.2
+            },
+            {
+              "period": "2023",
+              "value": 84.7
+            },
+            {
+              "period": "2024",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+          "unit": "Year"
+        },
+        {
+          "id": "s_ab3e3edf3b6e39d0",
+          "label": "nuts/ES300",
+          "points": [
+            {
+              "period": "1990",
+              "status": "missing"
+            },
+            {
+              "period": "1991",
+              "value": 77.6
+            },
+            {
+              "period": "1992",
+              "value": 78.1
+            },
+            {
+              "period": "1993",
+              "value": 78.32
+            },
+            {
+              "period": "1994",
+              "value": 78.8
+            },
+            {
+              "period": "1995",
+              "value": 78.81
+            },
+            {
+              "period": "1996",
+              "value": 79.18
+            },
+            {
+              "period": "1997",
+              "value": 79.97
+            },
+            {
+              "period": "1998",
+              "value": 79.93
+            },
+            {
+              "period": "1999",
+              "value": 80.19
+            },
+            {
+              "period": "2000",
+              "value": 80.36
+            },
+            {
+              "period": "2001",
+              "value": 80.58
+            },
+            {
+              "period": "2002",
+              "value": 80.81
+            },
+            {
+              "period": "2003",
+              "value": 80.63
+            },
+            {
+              "period": "2004",
+              "value": 81.24
+            },
+            {
+              "period": "2005",
+              "value": 81.5
+            },
+            {
+              "period": "2006",
+              "value": 82.06
+            },
+            {
+              "period": "2007",
+              "value": 82.08
+            },
+            {
+              "period": "2008",
+              "value": 82.58
+            },
+            {
+              "period": "2009",
+              "value": 82.93
+            },
+            {
+              "period": "2010",
+              "value": 83.39
+            },
+            {
+              "period": "2011",
+              "value": 83.63
+            },
+            {
+              "period": "2012",
+              "value": 83.64
+            },
+            {
+              "period": "2013",
+              "value": 84.13
+            },
+            {
+              "period": "2014",
+              "value": 84.2
+            },
+            {
+              "period": "2015",
+              "value": 83.97
+            },
+            {
+              "period": "2016",
+              "value": 84.5
+            },
+            {
+              "period": "2017",
+              "value": 84.48
+            },
+            {
+              "period": "2018",
+              "value": 84.73
+            },
+            {
+              "period": "2019",
+              "value": 84.93
+            },
+            {
+              "period": "2020",
+              "value": 82.27
+            },
+            {
+              "period": "2021",
+              "value": 84.56
+            },
+            {
+              "period": "2022",
+              "value": 84.76
+            },
+            {
+              "period": "2023",
+              "value": 85.39
+            },
+            {
+              "period": "2024",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+          "unit": "Year"
+        },
+        {
+          "id": "s_ab33445edea44d6a",
+          "label": "nuts/ES412",
+          "points": [
+            {
+              "period": "1990",
+              "status": "missing"
+            },
+            {
+              "period": "1991",
+              "value": 77.79
+            },
+            {
+              "period": "1992",
+              "value": 78.7
+            },
+            {
+              "period": "1993",
+              "value": 78.73
+            },
+            {
+              "period": "1994",
+              "value": 79.18
+            },
+            {
+              "period": "1995",
+              "value": 79.25
+            },
+            {
+              "period": "1996",
+              "value": 79.61
+            },
+            {
+              "period": "1997",
+              "value": 79.54
+            },
+            {
+              "period": "1998",
+              "value": 79.79
+            },
+            {
+              "period": "1999",
+              "value": 80.26
+            },
+            {
+              "period": "2000",
+              "value": 80.47
+            },
+            {
+              "period": "2001",
+              "value": 81.4
+            },
+            {
+              "period": "2002",
+              "value": 80.88
+            },
+            {
+              "period": "2003",
+              "value": 80.91
+            },
+            {
+              "period": "2004",
+              "value": 81.95
+            },
+            {
+              "period": "2005",
+              "value": 80.81
+            },
+            {
+              "period": "2006",
+              "value": 82.15
+            },
+            {
+              "period": "2007",
+              "value": 82.09
+            },
+            {
+              "period": "2008",
+              "value": 82.09
+            },
+            {
+              "period": "2009",
+              "value": 82.34
+            },
+            {
+              "period": "2010",
+              "value": 83.17
+            },
+            {
+              "period": "2011",
+              "value": 82.96
+            },
+            {
+              "period": "2012",
+              "value": 82.89
+            },
+            {
+              "period": "2013",
+              "value": 83.57
+            },
+            {
+              "period": "2014",
+              "value": 83.6
+            },
+            {
+              "period": "2015",
+              "value": 84.22
+            },
+            {
+              "period": "2016",
+              "value": 84.09
+            },
+            {
+              "period": "2017",
+              "value": 83.82
+            },
+            {
+              "period": "2018",
+              "value": 84.08
+            },
+            {
+              "period": "2019",
+              "value": 84.52
+            },
+            {
+              "period": "2020",
+              "value": 83.18
+            },
+            {
+              "period": "2021",
+              "value": 84.55
+            },
+            {
+              "period": "2022",
+              "value": 83.87
+            },
+            {
+              "period": "2023",
+              "value": 84.23
+            },
+            {
+              "period": "2024",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+          "unit": "Year"
+        },
+        {
+          "id": "s_25655b3c0b471955",
+          "label": "Obwalden",
+          "points": [
+            {
+              "period": "1990",
+              "status": "missing"
+            },
+            {
+              "period": "1991",
+              "status": "missing"
+            },
+            {
+              "period": "1992",
+              "status": "missing"
+            },
+            {
+              "period": "1993",
+              "status": "missing"
+            },
+            {
+              "period": "1994",
+              "status": "missing"
+            },
+            {
+              "period": "1995",
+              "status": "missing"
+            },
+            {
+              "period": "1996",
+              "status": "missing"
+            },
+            {
+              "period": "1997",
+              "status": "missing"
+            },
+            {
+              "period": "1998",
+              "value": 77.7
+            },
+            {
+              "period": "1999",
+              "value": 80.2
+            },
+            {
+              "period": "2000",
+              "value": 80.2
+            },
+            {
+              "period": "2001",
+              "value": 81
+            },
+            {
+              "period": "2002",
+              "value": 81.2
+            },
+            {
+              "period": "2003",
+              "value": 80.3
+            },
+            {
+              "period": "2004",
+              "value": 81.4
+            },
+            {
+              "period": "2005",
+              "value": 80.3
+            },
+            {
+              "period": "2006",
+              "value": 82.8
+            },
+            {
+              "period": "2007",
+              "value": 79.9
+            },
+            {
+              "period": "2008",
+              "value": 81.1
+            },
+            {
+              "period": "2009",
+              "value": 82.3
+            },
+            {
+              "period": "2010",
+              "value": 84
+            },
+            {
+              "period": "2011",
+              "value": 83.6
+            },
+            {
+              "period": "2012",
+              "value": 82.9
+            },
+            {
+              "period": "2013",
+              "value": 82.5
+            },
+            {
+              "period": "2014",
+              "value": 84.2
+            },
+            {
+              "period": "2015",
+              "value": 83.9
+            },
+            {
+              "period": "2016",
+              "value": 84.4
+            },
+            {
+              "period": "2017",
+              "value": 84.2
+            },
+            {
+              "period": "2018",
+              "value": 84.6
+            },
+            {
+              "period": "2019",
+              "value": 84.3
+            },
+            {
+              "period": "2020",
+              "value": 82.3
+            },
+            {
+              "period": "2021",
+              "value": 84.5
+            },
+            {
+              "period": "2022",
+              "value": 83.8
+            },
+            {
+              "period": "2023",
+              "value": 84.2
+            },
+            {
+              "period": "2024",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+          "unit": "Year"
+        },
+        {
+          "id": "s_34008bcb2d0d9f3a",
+          "label": "nuts/ES211",
+          "points": [
+            {
+              "period": "1990",
+              "status": "missing"
+            },
+            {
+              "period": "1991",
+              "value": 77.93
+            },
+            {
+              "period": "1992",
+              "value": 79
+            },
+            {
+              "period": "1993",
+              "value": 79
+            },
+            {
+              "period": "1994",
+              "value": 79.3
+            },
+            {
+              "period": "1995",
+              "value": 79
+            },
+            {
+              "period": "1996",
+              "value": 79.22
+            },
+            {
+              "period": "1997",
+              "value": 79.88
+            },
+            {
+              "period": "1998",
+              "value": 79.88
+            },
+            {
+              "period": "1999",
+              "value": 79.87
+            },
+            {
+              "period": "2000",
+              "value": 80.15
+            },
+            {
+              "period": "2001",
+              "value": 80.6
+            },
+            {
+              "period": "2002",
+              "value": 81.44
+            },
+            {
+              "period": "2003",
+              "value": 81.22
+            },
+            {
+              "period": "2004",
+              "value": 81.78
+            },
+            {
+              "period": "2005",
+              "value": 80.85
+            },
+            {
+              "period": "2006",
+              "value": 82.2
+            },
+            {
+              "period": "2007",
+              "value": 81.92
+            },
+            {
+              "period": "2008",
+              "value": 82.55
+            },
+            {
+              "period": "2009",
+              "value": 82.35
+            },
+            {
+              "period": "2010",
+              "value": 83.19
+            },
+            {
+              "period": "2011",
+              "value": 83.04
+            },
+            {
+              "period": "2012",
+              "value": 83.53
+            },
+            {
+              "period": "2013",
+              "value": 83.36
+            },
+            {
+              "period": "2014",
+              "value": 84.38
+            },
+            {
+              "period": "2015",
+              "value": 83.49
+            },
+            {
+              "period": "2016",
+              "value": 84.18
+            },
+            {
+              "period": "2017",
+              "value": 83.89
+            },
+            {
+              "period": "2018",
+              "value": 84.32
+            },
+            {
+              "period": "2019",
+              "value": 84.76
+            },
+            {
+              "period": "2020",
+              "value": 83.59
+            },
+            {
+              "period": "2021",
+              "value": 84.31
+            },
+            {
+              "period": "2022",
+              "value": 84.13
+            },
+            {
+              "period": "2023",
+              "value": 85.07
+            },
+            {
+              "period": "2024",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+          "unit": "Year"
+        }
+      ],
+      "title": {
+        "authorship": "model",
+        "text": "Aid by donor"
+      },
+      "type": "line_chart",
+      "x_axis": {
+        "window": {
+          "end": "2024",
+          "start": "1990"
+        }
+      },
+      "y_axis": {
+        "label": "Life Expectancy",
+        "range": {
+          "max": null,
+          "min": null
+        },
+        "scale": "linear"
+      }
+    },
+    "component_id": "cmp_01M9Z1T9XHRRQXD8WXGXNM99B2",
+    "provenance": {
+      "citation": "OECD Regional Demography Statistics Life Expectancy (2026), via the Development Finance Observatory",
+      "execution_ref": null,
+      "freshness": {
+        "data_through": "2024",
+        "last_refreshed": null,
+        "next_expected": null,
+        "partial_period": false
+      },
+      "generated_at": "2026-12-16T09:09:29.774213Z",
+      "inputs": [
+        {
+          "content_version": "cv_68c9c196d7e43cf2f61fe1fe0df78348",
+          "spec_id": "spec_999860e798252a3368e08288150a61bc"
+        }
+      ],
+      "refreshed_from": null,
+      "sources": [
+        {
+          "data_commons": {
+            "id": "base",
+            "name": "Data Commons by Google"
+          },
+          "id": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+          "licence": "PublicDomain",
+          "name": "OECD Regional Demography Statistics Life Expectancy",
+          "ref": "dc/base/OECDRegionalDemography_LifeExpectancy",
+          "retrieved": "2026-12-16",
+          "source": {
+            "id": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+            "name": "Organisation for Economic Co-operation and Development (OECD)"
+          },
+          "url": "https://data-explorer.oecd.org/vis?df[ds]=DisseminateFinalDMZ&df[id]=DSD_REG_DEMO%40DF_LIFE_EXP&df[ag]=OECD.CFE.EDS&df[vs]=2.0&dq=A.......&pd=%2C&to[TIME_PERIOD]=false&vw=tb"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "withheld_by_registry",
+          "detail": "A series came back empty because every facet for it sits under a provenance the origin registry does not admit; the warning names those provenances. No observations were served for 3 entities, where 2 withheld provenances hold data. Not served: Mexico City, Colima, State of Mexico. Withheld series: Life Expectancy. Withheld sources: 2 sources (dc/base/MexicoCensus_Health, Mexico Census).",
+          "kind": "coverage_gap"
+        }
+      ]
+    },
+    "revision": 1,
+    "schema_version": 1
+  },
+  "retention": null,
+  "revision": 1,
+  "write_token": "cmw_recorded"
+}

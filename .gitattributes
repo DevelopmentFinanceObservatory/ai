@@ -1,3 +1,5 @@
 # Recorded data-mcp answers the planner entry eval replays; GitHub folds their diffs.
 evals/src/evals/planner_entry/cases/*/*/recording.json linguist-generated=true
 evals/src/evals/planner_entry/cases/*/*/answers/** linguist-generated=true
+# Chart parity reply bodies, named by the SHA-256 of their bytes: stored byte for byte.
+services/harness/tests/fixtures/cards/chart_parity/bodies/** -text

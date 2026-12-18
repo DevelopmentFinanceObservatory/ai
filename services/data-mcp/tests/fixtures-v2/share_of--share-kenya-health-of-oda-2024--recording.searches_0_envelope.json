@@ -1,0 +1,686 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-crs"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b0aaab8a459bac00041b9681016cdbdc",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b0aaab8a459bac00041b9681016cdbdc",
+            "set": {
+              "unit": {
+                "currency": "KES",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Kenyan shillings",
+          "params": {
+            "unit": {
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_b0aaab8a459bac00041b9681016cdbdc",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "KES",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Kenyan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "sector",
+          "id": "sector:120+130",
+          "label": "health incl. population and reproductive health (CRS 120 + 130)",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "sector",
+          "edit": {
+            "base": "spec_b0aaab8a459bac00041b9681016cdbdc",
+            "options": [
+              "sector:120"
+            ]
+          },
+          "id": "sector:120",
+          "label": "health, CRS 120 alone",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "sector",
+          "edit": {
+            "base": "spec_b0aaab8a459bac00041b9681016cdbdc",
+            "options": [
+              "sector:130"
+            ]
+          },
+          "id": "sector:130",
+          "label": "population policy, programme, and reproductive health, CRS 130 alone",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "measure_basis",
+          "id": "measure_basis:gross",
+          "label": "gross disbursements, current USD",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_b0aaab8a459bac00041b9681016cdbdc",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
+          "label": "net disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_b0aaab8a459bac00041b9681016cdbdc",
+            "options": [
+              "measure_basis:grant_equivalent"
+            ]
+          },
+          "id": "measure_basis:grant_equivalent",
+          "label": "grant equivalents, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "edit": {
+            "base": "spec_b0aaab8a459bac00041b9681016cdbdc",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
+          "label": "commitments, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "provider",
+          "id": "provider:bilateral",
+          "label": "bilateral flows only",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "provider",
+          "id": "provider:inclusive",
+          "label": "bilateral plus imputed multilateral",
+          "params": {
+            "why": "all_providers"
+          },
+          "reason": "provider_not_offered",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "reason": "role_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2b",
+          "node": "provenance/OECDDAC2B",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "caveats": [
+            "overlapping_reporters"
+          ],
+          "label": "IATI",
+          "node": "dataset/InternationalAidTransparencyInitiative",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "assumptions": [
+        {
+          "about": "origin:",
+          "code": "open_role",
+          "detail": "every provider"
+        },
+        {
+          "about": "how:crsPurpose",
+          "code": "expanded_to_children",
+          "value": [
+            {
+              "id": "CRSPurposeCode121",
+              "label": "general health"
+            },
+            {
+              "id": "CRSPurposeCode122",
+              "label": "basic health"
+            },
+            {
+              "id": "CRSPurposeCode123",
+              "label": "noncommunicable disease"
+            },
+            {
+              "id": "CRSPurposeCode12110",
+              "label": "health policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode12181",
+              "label": "medical education and training"
+            },
+            {
+              "id": "CRSPurposeCode12182",
+              "label": "medical research"
+            },
+            {
+              "id": "CRSPurposeCode12191",
+              "label": "medical service"
+            },
+            {
+              "id": "CRSPurposeCode12196",
+              "label": "health statistics and data"
+            },
+            {
+              "id": "CRSPurposeCode12220",
+              "label": "basic health care"
+            },
+            {
+              "id": "CRSPurposeCode12230",
+              "label": "basic health infrastructure"
+            },
+            {
+              "id": "CRSPurposeCode12240",
+              "label": "basic nutrition"
+            },
+            {
+              "id": "CRSPurposeCode12250",
+              "label": "infectious disease control"
+            },
+            {
+              "id": "CRSPurposeCode12261",
+              "label": "health education"
+            },
+            {
+              "id": "CRSPurposeCode12262",
+              "label": "malaria control"
+            },
+            {
+              "id": "CRSPurposeCode12263",
+              "label": "tuberculosis control"
+            },
+            {
+              "id": "CRSPurposeCode12264",
+              "label": "COVID-19 control"
+            },
+            {
+              "id": "CRSPurposeCode12281",
+              "label": "health personnel development"
+            },
+            {
+              "id": "CRSPurposeCode12310",
+              "label": "general noncommunicable disease control"
+            },
+            {
+              "id": "CRSPurposeCode12320",
+              "label": "tobacco use control"
+            },
+            {
+              "id": "CRSPurposeCode12330",
+              "label": "control of harmful use of alcohol and drugs"
+            },
+            {
+              "id": "CRSPurposeCode12340",
+              "label": "mental health and well-being promotion"
+            },
+            {
+              "id": "CRSPurposeCode12350",
+              "label": "other noncommunicable disease prevention and treatment"
+            },
+            {
+              "id": "CRSPurposeCode12382",
+              "label": "research for noncommunicable disease prevention and control"
+            },
+            {
+              "id": "CRSPurposeCode13010",
+              "label": "population policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode13020",
+              "label": "reproductive health care"
+            },
+            {
+              "id": "CRSPurposeCode13030",
+              "label": "family planning"
+            },
+            {
+              "id": "CRSPurposeCode13040",
+              "label": "sexually transmitted disease control"
+            },
+            {
+              "id": "CRSPurposeCode13081",
+              "label": "personnel development for population and reproductive health"
+            },
+            {
+              "id": "CRSPurposeCode13096",
+              "label": "population statistics and data"
+            }
+          ]
+        }
+      ],
+      "coverage": {
+        "from": 2024,
+        "gaps_known": true,
+        "held_back": [
+          "2025 (partial)",
+          "1992 to 2023 (latest year of 675 series)"
+        ],
+        "held_back_runs": [
+          {
+            "end_year": 2025,
+            "partial": true,
+            "served": false,
+            "source": "provenance/OECDCreditorReportingSystem",
+            "start_year": 2025
+          }
+        ],
+        "kind": "exact",
+        "places": 36,
+        "rows": 252,
+        "rows_exact": true,
+        "series": 252,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_b0aaab8a459bac00041b9681016cdbdc",
+        "id": "spec_b0aaab8a459bac00041b9681016cdbdc"
+      },
+      "entity_axes": [
+        {
+          "members": 36,
+          "role": "provider"
+        }
+      ],
+      "guides": [
+        "oda-crs"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 162,
+        "digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
+        "exact": true,
+        "served": 377
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "36 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health and population policy, programme, and reproductive health",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
+      "open_axes": [
+        {
+          "axis": "crsTypeOfFinance",
+          "distinct": 4,
+          "summable": true,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 138,
+              "value": "CRSTypeOfFinance110"
+            },
+            {
+              "count": 18,
+              "value": "CRSTypeOfFinance421"
+            },
+            {
+              "count": 4,
+              "value": "CRSTypeOfFinance210"
+            },
+            {
+              "count": 2,
+              "value": "CRSTypeOfFinance510"
+            }
+          ]
+        },
+        {
+          "axis": "crsCooperationModality",
+          "distinct": 13,
+          "summable": true,
+          "unstated": 22,
+          "values": [
+            {
+              "count": 40,
+              "value": "CRSCooperationModalityC01"
+            },
+            {
+              "count": 22,
+              "value": "CRSCooperationModalityD02"
+            },
+            {
+              "count": 20,
+              "value": "CRSCooperationModalityB01"
+            },
+            {
+              "count": 18,
+              "value": "CRSCooperationModalityB03"
+            },
+            {
+              "count": 16,
+              "value": "CRSCooperationModalityD01"
+            },
+            {
+              "count": 6,
+              "value": "CRSCooperationModalityE01"
+            },
+            {
+              "count": 5,
+              "value": "CRSCooperationModalityB032"
+            },
+            {
+              "count": 4,
+              "value": "CRSCooperationModalityG01"
+            },
+            {
+              "count": 3,
+              "value": "CRSCooperationModalityB04"
+            },
+            {
+              "count": 2,
+              "value": "CRSCooperationModalityB033"
+            }
+          ]
+        }
+      ],
+      "question": "ODA for health",
+      "sentence": "Gross ODA disbursements to Kenya from 36 providers for health and population policy, programme, and reproductive health in 2024. Latest year with data · Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every provider.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Gross ODA disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/KEN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "36 providers"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "health and population policy, programme, and reproductive health"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "in 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " Latest year with data · "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD Creditor Reporting System (CRS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every provider."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        },
+        {
+          "code": "role_scope_defaulted",
+          "detail": "No provider was named, so the answer covers every provider with data.",
+          "params": {
+            "axis": "origin"
+          },
+          "severity": "warn"
+        },
+        {
+          "code": "loose_match",
+          "params": {
+            "label": "gross disbursements"
+          },
+          "severity": "info"
+        }
+      ]
+    }
+  ],
+  "question": "ODA for health",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Gross ODA disbursements to Kenya from 36 providers for health and population policy, programme, and reproductive health in 2024. Latest year with data · Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every provider.",
+  "status": "definite",
+  "warnings": [
+    {
+      "code": "artifact_pair_stale",
+      "detail": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+      "severity": "warn"
+    }
+  ]
+}

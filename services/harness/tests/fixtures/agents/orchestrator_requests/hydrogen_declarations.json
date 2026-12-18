@@ -297,11 +297,163 @@
           "title": "Breakdown",
           "type": "object"
         },
-        "FetchScope": {
+        "ClearPath": {
+          "pattern": "^(roles|open_roles|facets)\\.[A-Za-z0-9_]+$",
+          "type": "string"
+        },
+        "EditWindow": {
           "additionalProperties": false,
-          "description": "Replaces searched entities, window or facets.",
+          "description": "The years, e.g. {\"kind\": \"range\", \"from\": 2015}.",
           "properties": {
-            "entities": {
+            "kind": {
+              "enum": [
+                "all",
+                "latest",
+                "range"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "from": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "From"
+            },
+            "to": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "To"
+            },
+            "include": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "partial",
+                      "projected"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Held-back years: partial, projected.",
+              "title": "Include"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "EditWindow",
+          "type": "object"
+        },
+        "FetchEdit": {
+          "additionalProperties": false,
+          "description": "Reads a copy with other places, years or facets.",
+          "properties": {
+            "set": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FetchSet"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Replaces named roles and facets; keeps the rest."
+            },
+            "clear": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/ClearPath"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Paths to unstate, e.g. roles.provider.",
+              "title": "Clear"
+            }
+          },
+          "title": "FetchEdit",
+          "type": "object"
+        },
+        "FetchFacets": {
+          "additionalProperties": false,
+          "description": "Axis -> node id, e.g. {\"provenance\": \"...\"}.",
+          "properties": {
+            "provenance": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Source node.",
+              "title": "Provenance"
+            },
+            "measurement_method": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Method node.",
+              "title": "Measurement Method"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Unit node.",
+              "title": "Unit"
+            }
+          },
+          "title": "FetchFacets",
+          "type": "object"
+        },
+        "FetchSet": {
+          "additionalProperties": false,
+          "description": "Replaces named roles and facets; keeps the rest.",
+          "properties": {
+            "roles": {
               "anyOf": [
                 {
                   "additionalProperties": {
@@ -317,39 +469,51 @@
                 }
               ],
               "default": null,
-              "description": "Role -> names, e.g. {\"recipient\": [\"Togo\"]}.",
-              "title": "Entities"
+              "description": "Node ids, e.g. {\"recipient\": [\"country/GHA\"]}.",
+              "title": "Roles"
+            },
+            "open_roles": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Roles listed member by member.",
+              "title": "Open Roles"
             },
             "window": {
               "anyOf": [
                 {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/$defs/EditWindow"
                 },
                 {
                   "type": "null"
                 }
               ],
               "default": null,
-              "description": "e.g. {\"kind\": \"range\", \"start_year\": 2015}.",
-              "title": "Window"
+              "description": "The years, e.g. {\"kind\": \"range\", \"from\": 2015}."
             },
             "facets": {
               "anyOf": [
                 {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/$defs/FetchFacets"
                 },
                 {
                   "type": "null"
                 }
               ],
               "default": null,
-              "description": "Axis -> {\"ref\": \"...\"}, e.g. provenance.",
-              "title": "Facets"
+              "description": "Axis -> node id, e.g. {\"provenance\": \"...\"}."
             }
           },
-          "title": "FetchScope",
+          "title": "FetchSet",
           "type": "object"
         }
       },
@@ -358,10 +522,10 @@
           "title": "Spec Id",
           "type": "string"
         },
-        "scope": {
+        "edit": {
           "anyOf": [
             {
-              "$ref": "#/$defs/FetchScope"
+              "$ref": "#/$defs/FetchEdit"
             },
             {
               "type": "null"

@@ -126,7 +126,7 @@ class ReferralKind(StrEnum):
     PINNED_SOURCE_NOT_FOUND = "pinned_source_not_found"
     ASK_NOT_UNDERSTOOD = "ask_not_understood"
     # A `search` that timed out or that data-mcp refused outright (a
-    # transport failure, or an envelope `outcome_from_envelope` could not
+    # transport failure, or an answer `outcome_from_answer` could not
     # read) -- a fact about the data service right now, not about the
     # requirement's own content, so it is never `requirement_unmeetable`:
     # nothing about the requirement needs to change for a retry to work.

@@ -54,8 +54,8 @@ from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.reading.figures import printed, unit_reading
 from common.reading.lists import joined
 from common.reading.waits import wait_words
-from dfo_analysis_engine.place_type import PLACE_ROLE, UNTYPED, levels_of, type_column
-from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
+from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE, UNTYPED, levels_of, type_column
+from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
 
 from harness.cards.charts.revise import pointer_root
 from harness.public_mcp.catalogue import (
@@ -262,10 +262,23 @@ _DATA_MESSAGES: dict[str, str | Row] = {
     "licence_not_redistributable": (
         "A licence behind this frame forbids redistribution, so no file is served."
     ),
+    "derived_dataset_unavailable": (
+        "{name} asked for a sum, a breakdown, a cut of totals or a changed scope, which "
+        "needs a derived dataset this deployment cannot build yet. Call get_data with the "
+        "spec_id alone to read the dataset as stored."
+    ),
 }
 
 _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
+    "derived_dataset_unavailable": Row(
+        template=(
+            "A dataset or frame passed to {name} is a stored dataset version, and this "
+            "deployment cannot compute steps over one yet. Read its values with get_data "
+            "or describe."
+        ),
+        data=("spec_id", "content_version"),
+    ),
     **_common(
         "service_unavailable",
         "timeout",

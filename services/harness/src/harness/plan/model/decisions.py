@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from common.canonical import canonical_digest
 from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, model_validator
 
 from harness.plan.model.requirements import (
@@ -241,7 +241,7 @@ class ScopeOptionState(StrictModel):
 
 
 class DecisionScope(StrictModel):
-    """The scope choice a scope decision states (`harness.plan.search.scope_choices.ScopeChoice`).
+    """The scope choice a scope decision states (`harness.plan.search.alternatives.AxisAlternatives`).
 
     `choice_id` names the choice and `axis` the axis it settles. `options`
     holds one state per `Decision.options` label, in the same order.
@@ -560,8 +560,8 @@ def settle_decisions(
     `Decision` with no `fixes`.
 
     A field the citing requirements disagree on is dropped because its
-    readers (`harness.cards.records.text.periods`, `harness.graph.answer._reading_set_by`) only
-    describe the plan and fall back to their default wording.
+    reader (`harness.cards.records.text.periods`) only describes the plan and falls
+    back to its default wording.
 
     Args:
         drafts: The decisions as `propose_plan` took them.

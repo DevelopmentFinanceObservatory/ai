@@ -3,19 +3,18 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, BeforeValidator, Field
 
 from harness.cards.units.offer import unit_offer
-from harness.cards.units.prices import PricesForm
-from harness.pipeline.prices import measure_key
+from harness.cards.units.price_decisions import part_key
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.state.slot import SessionState
 from harness.settings import StudioHistory
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
-from harness.turn.slots.units import open_parts, prices_forms
+from harness.turn.slots.units import definitions_on_record, held_currency_offers, open_parts
 from harness.wire.units import UnitOffer
 
 
@@ -147,28 +146,13 @@ class PendingPlan(BaseModel):
     asks_across_years: list[int] = []
 
 
-def prices_question(
-    question: AskQuestion,
-    parts: Mapping[str, list[dict[str, Any]]],
-    forms: Mapping[str, PricesForm],
-) -> AskQuestion:
-    """`question` with the answers code gives it when it asks the unit of a part of
-    `parts` (`AskQuestion.unit_of`): none for a part asked in the "unit" form
-    (`forms`), whose answer is a unit, and the part's `open_prices` entries, each
-    naming its spec_id but the reading's own, for one asked in the "options" form."""
-    part = question.unit_of
-    entries = parts.get(part) if part is not None else None
-    if part is None or entries is None:
+def prices_question(question: AskQuestion, parts: Collection[str]) -> AskQuestion:
+    """`question` with no options when it asks the unit of one of `parts`, the
+    readings whose prices are open (`AskQuestion.unit_of`): its answer is a unit,
+    which code offers (`unit_asks`)."""
+    if question.unit_of is None or question.unit_of not in parts:
         return question
-    if forms.get(part) == "unit":
-        return question.model_copy(update={"options": []})
-    return question.model_copy(
-        update={
-            "options": [
-                AskOption(label=entry["label"], spec_id=entry.get("spec_id")) for entry in entries
-            ]
-        }
-    )
+    return question.model_copy(update={"options": []})
 
 
 class UnitAsk(NamedTuple):
@@ -183,20 +167,26 @@ def unit_asks(questions: Sequence[AskQuestion], state: SessionState) -> list[Uni
     """For each of `questions`, the reach of a unit question, `None` for any other
     question or for one whose parts share no unit both bases serve.
 
-    A unit question is one whose `unit_of` part is asked in the "unit" form
-    (`prices_forms`). It covers that part and every other part asked in that
-    form measuring the same thing (equal `harness.pipeline.prices.measure_key`),
+    A unit question is one whose `unit_of` part's prices are open
+    (`harness.turn.slots.units.open_parts`). It covers that part and every other
+    part whose prices are open measuring the same thing (equal `harness.cards.units.price_decisions.part_key`),
     and offers what all of them convert into
     (`harness.cards.units.offer.unit_offer`), starting on the prices the
     question prefers (`AskQuestion.prices`).
     """
-    forms = prices_forms(state)
+    parts_open = open_parts(state)
     specs = ORCHESTRATOR_SPECS_SLOT.read(state)
-    measures = {part: measure_key(specs[part]) for part in forms if part in specs}
+    currencies = held_currency_offers(state)
+    definitions = definitions_on_record(state)
+    measures = {
+        part: part_key(part, block=specs[part], definition_of=definitions)
+        for part in parts_open
+        if part in specs
+    }
     asks: list[UnitAsk | None] = []
     for question in questions:
         part = question.unit_of
-        if part is None or forms.get(part) != "unit" or part not in specs:
+        if part is None or part not in parts_open or part not in specs:
             asks.append(None)
             continue
         key = measures.get(part)
@@ -204,86 +194,34 @@ def unit_asks(questions: Sequence[AskQuestion], state: SessionState) -> list[Uni
             part,
             *(
                 other
-                for other, form in forms.items()
+                for other in parts_open
                 if other != part
-                and form == "unit"
                 and other in specs
                 and key is not None
                 and measures.get(other) == key
             ),
         )
-        offer = unit_offer([specs[p] for p in parts], prefer=question.prices)
+        offer = unit_offer([specs[p] for p in parts], currencies=currencies, prefer=question.prices)
         asks.append(UnitAsk(parts, offer) if offer is not None else None)
     return asks
 
 
-def priced_options(
-    questions: list[AskQuestion], state: SessionState
-) -> list[dict[int, PricedOption]]:
-    """For each of `questions`, the place of each option offering prices, with
-    the part it prices and the prices: each option of a question pricing a
-    part (`AskQuestion.unit_of`) that is one of the part's `open_prices`
-    entries (`open_parts`), matched by spec_id, else by label among the
-    entries carrying none. A question pricing no part has none."""
-    parts = open_parts(state)
-    priced: list[dict[int, PricedOption]] = []
-    for question in questions:
-        entries = parts.get(question.unit_of) if question.unit_of is not None else None
-        marks: dict[int, PricedOption] = {}
-        for index, option in enumerate(question.options):
-            entry = next(
-                (
-                    entry
-                    for entry in entries or ()
-                    if entry.get("spec_id") == option.spec_id
-                    and (option.spec_id is not None or entry["label"] == option.label)
-                ),
-                None,
-            )
-            if entry is not None and question.unit_of is not None:
-                marks[index] = PricedOption(question.unit_of, entry["prices"])
-        priced.append(marks)
-    return priced
-
-
-class PricedOption(NamedTuple):
-    """The prices an `ask_user` option offers, as code reads them off the turn's
-    search results (`priced_options`): `part`, the
-    spec_id of the reading whose `open_prices` the option is one of, and
-    `prices`, `current` or `constant`."""
-
-    part: str
-    prices: Literal["current", "constant"]
-
-
-def ask_candidates(
-    options: list[AskOption], priced: Mapping[int, PricedOption] | None = None
-) -> list[dict[str, str]]:
+def ask_candidates(options: list[AskOption]) -> list[dict[str, str]]:
     """One question's options as the clarify interrupt's candidates: a count
     under its own spec_id, so a pick returns it, and any other answer under
-    `o{n}`, its place in the question's list. An option of `priced`, by
-    place, carries its `part` and `prices`, which the planner reads off the
-    answered interrupt (`harness.agents.planner.call.prices_chosen`)."""
-    priced = priced or {}
+    `o{n}`, its place in the question's list."""
     return [
-        {
-            "spec_id": option.spec_id or f"o{index + 1}",
-            "label": option.label,
-            **(priced[index]._asdict() if index in priced else {}),
-        }
+        {"spec_id": option.spec_id or f"o{index + 1}", "label": option.label}
         for index, option in enumerate(options)
     ]
 
 
 def ask_questions(
-    questions: list[AskQuestion],
-    priced: Sequence[Mapping[int, PricedOption]] = (),
-    units: Sequence[UnitAsk | None] = (),
+    questions: list[AskQuestion], units: Sequence[UnitAsk | None] = ()
 ) -> list[dict[str, Any]]:
     """`PendingAsk.questions` as the clarify interrupt's payload entries: each
     under `q{n}`, its place in the call, with its candidates (`ask_candidates`),
-    each question's priced options read from `priced` by place, and
-    `multi_select` when the user may tick several. A unit
+    and `multi_select` when the user may tick several. A unit
     question of `units`, by place, carries `unit`: the spec_ids it covers
     (`parts`) and its `offer` as `harness.wire.units.UnitOffer` JSON."""
     entries = []
@@ -291,9 +229,7 @@ def ask_questions(
         entry: dict[str, Any] = {
             "id": f"q{index + 1}",
             "question": question.question,
-            "candidates": ask_candidates(
-                question.options, priced[index] if index < len(priced) else None
-            ),
+            "candidates": ask_candidates(question.options),
         }
         if question.multi_select:
             entry["multi_select"] = True

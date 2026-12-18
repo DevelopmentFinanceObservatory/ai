@@ -24,7 +24,8 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from dfo_analysis_engine.place_type import PLACE_ROLE
+from common.apis.identity_view import identity_window
+from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 from harness.pipeline.evidence.entities import (
     binds_unnamed,
@@ -36,7 +37,12 @@ from harness.pipeline.evidence.entities import (
 from harness.plan.model.plan import keeps_one_level, retrieved_period, states_period_threshold
 from harness.plan.model.requirements import DatasetRequirement, Entity, EvidenceRequirement
 from harness.plan.model.text import anchored_over
-from harness.plan.search.families import bound_codes, cuts_party_totals, stat_var_count
+from harness.plan.search.families import (
+    UnreadSlotBindingError,
+    bound_codes,
+    cuts_party_totals,
+    stat_var_count,
+)
 from harness.plan.shapes.roles import (
     SEVERAL,
     anchor_misses,
@@ -110,11 +116,15 @@ def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
     children: health alone reads level 2, its subsectors. A code the graph
     holds nothing below (`SelectedSource.leaf_codes`) keeps its own level.
     A level the plan states deeper than the floor is kept.
-    `None` when a named code has no path recorded, so the level cannot be
+    `None` when a named code has no path recorded, or the source's definition binds a
+    slot in a form no reader reads (`UnreadSlotBindingError`), so the level cannot be
     known.
     """
     prop = BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]
-    codes = bound_codes(source, prop)
+    try:
+        codes = bound_codes(source, prop)
+    except UnreadSlotBindingError:
+        return None
     if not codes:
         return breakdown.level
     paths = [path for code in codes if (path := source.code_paths.get(code))]
@@ -330,7 +340,7 @@ def retrieved_with_a_fixed_end(
     its period has a fixed end, or its approved source's identity states an end year in
     its `requested_window`, as Search may answer "since 2015" with one. A rolling step over
     it is `harness.pipeline.compilation.compile`'s `ROLLING_NEEDS_OPEN_PERIOD`."""
-    window = ((source.identity if source is not None else None) or {}).get("requested_window")
+    window = identity_window((source.identity if source is not None else None) or {})
     closed = isinstance(window, dict) and window.get("end_year") is not None
     return closed or not requirement.period_end_open
 

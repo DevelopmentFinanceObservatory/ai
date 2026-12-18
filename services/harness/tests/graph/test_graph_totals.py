@@ -1,14 +1,12 @@
-"""Tests for what `harness.graph` says about a summed family of StatVars.
+"""Tests for what `harness.graph` says about the frames an answer carries.
 
 `_carried_retrievals` picks the retrievals whose StatVars a terminal frame
-carries, which the card counts its indicators from. `_stat_var_totals`
-writes the sentence `plan_done` hands the agent for each summed family an
-answer frame carries, and `_dropped_key_sentences` the one for each step
-under an answer frame that left keys out.
+carries, which the card counts its indicators from, and `answer_notes`
+states how an answer's figures were computed: the named sets a retrieval
+reads, the entities and years it left out, and each step under an answer
+frame that left keys out (`_dropped_key_sentences`).
 
-The plans are compiled by `compile_plan` against the real tool schemas, over
-the spec blocks recorded from dev apis in
-`tests/fixtures/turn/family_spec_blocks.json` where a test quotes a user question.
+The plans are compiled by `compile_plan` against the real tool schemas.
 Each `get_data` result declares the role keys and coverage dimensions the
 live frame declares: a CRS frame keys on `financingProvider` (origin axis) and
 `financingRecipient` (destination axis), whatever roles the source resolves.
@@ -17,17 +15,15 @@ live frame declares: a CRS frame keys on `financingProvider` (origin axis) and
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
-from common.reading.period_note import period_note
 from data_mcp.server import mcp as data_mcp
+from harness.agents.host.surface import child_executor
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.graph.answer import (
     _carried_parts,
@@ -35,7 +31,6 @@ from harness.graph.answer import (
     _dropped_key_sentences,
     _group_column,
     _short_series_sentences,
-    _stat_var_totals,
     answer_notes,
     link_evidence_to_terminal_frames,
 )
@@ -50,15 +45,12 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, ToolSurface
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import (
     Decision,
-    DecisionDraft,
     DecisionFixes,
     PlanStatus,
     ResolvedBy,
-    settle_decisions,
 )
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import (
@@ -67,7 +59,6 @@ from harness.plan.model.requirements import (
     DatasetRequirement,
     Entity,
     EvidenceRequirement,
-    FilterRequirement,
     JoinRequirement,
     QuotientRequirement,
     RankRequirement,
@@ -75,11 +66,9 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     SumOfRequirement,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
-    FilterOperation,
     JoinOperation,
     Operation,
     QuotientOfOperation,
@@ -96,7 +85,6 @@ from harness.plan.terms.records import (
     EvidenceIssueCode,
     GroupBy,
     Period,
-    PeriodThreshold,
     RankAmong,
     RankDirection,
     Reduction,
@@ -115,12 +103,11 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from harness.studio.translate.recording import RecordingSurface
+from testkit import identity_v2
 
+from ..support.pipeline.version_results import version_facts, version_result
 from ..support.plan.split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan
 
-_BLOCKS: dict[str, Any] = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "turn" / "family_spec_blocks.json").read_text()
-)
 CRS = "OECD Creditor Reporting System (CRS)"
 CRS_ROLE_KEYS = ("financingProvider", "financingRecipient")
 CRS_DIMENSIONS = (
@@ -128,7 +115,6 @@ CRS_DIMENSIONS = (
     {"label": "financingRecipient", "count": 157, "axis": "destination"},
     {"label": "years", "count": 27},
 )
-REGIONAL = " They include regional and unallocated flows as well as flows to individual countries."
 _WHAT = Decision(
     slot="measure",
     description="Which measure answers the question.",
@@ -143,13 +129,9 @@ _WHAT = Decision(
 async def schemas() -> dict[str, ToolSchema]:
     """The real servers' tool schemas, which the capability table is pinned to."""
     tools = await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
     return {tool.name: tool for tool in tools}
-
-
-def _recorded(name: str) -> SelectedSource:
-    return source_from_spec_block(_BLOCKS[name]["parts"][0]["spec"])
 
 
 def _family(spec_char: str, label: str) -> SelectedSource:
@@ -356,164 +338,6 @@ def _run(
     return _Surface(manifests), outcome
 
 
-def _germany_bilateral_oda(
-    schemas: Mapping[str, ToolSchema],
-    *,
-    then: str = "aggregate",
-    reduction: Reduction = Reduction.SUM,
-    **dataset_fields: Any,
-) -> Plan:
-    """ "Chart Germany's bilateral ODA since 2000" over the recorded source,
-    which resolves Germany alone, so the compiler predicts the retrieval's
-    role keys as `("origin",)`. `then` is the step the answer reads: the
-    yearly `reduction` across recipients, or a filter keeping each recipient."""
-    source = _recorded("germany_bilateral_oda")
-    decisions = dataset_fields.pop("decisions", (_WHAT,))
-    oda = _dataset(
-        "oda",
-        [Entity(name="Germany", role="donor")],
-        Period(start=2000, end=2026),
-        **dataset_fields,
-    )
-    retrieve = RetrieveOperation(id="oda_op", requirement_id="oda", spec_id=source.spec_id)
-    if then == "aggregate":
-        total, total_op = _yearly_total("oda", "oda_op", reduction=reduction)
-        return _compiled(
-            schemas,
-            [oda, total],
-            [retrieve, total_op],
-            terminal=["yearly_total"],
-            discovered={"oda": source},
-            decisions=decisions,
-        )
-    from_2005 = FilterRequirement(
-        id="from_2005",
-        decision_ids=["measure"],
-        input_id="oda",
-        predicates=(PeriodThreshold(op="gte", year=2005),),
-    )
-    return _compiled(
-        schemas,
-        [oda, from_2005],
-        [
-            retrieve,
-            FilterOperation(
-                id="from_2005_op",
-                requirement_id="from_2005",
-                input="oda_op",
-                predicates=(PeriodThreshold(op="gte", year=2005),),
-            ),
-        ],
-        terminal=["from_2005_op"],
-        discovered={"oda": source},
-        decisions=decisions,
-        answer_mode=AnswerMode.SERIES,
-    )
-
-
-def _by_default(count: str, name: str = CRS) -> str:
-    return f'By default, the figures for "{name}" are the sum of {count} indicators.'
-
-
-@pytest.mark.parametrize(
-    ("reduction", "regional"),
-    [
-        (Reduction.SUM, REGIONAL),
-        (
-            Reduction.MEAN,
-            " They are computed from regional and unallocated flows as well as flows to "
-            "individual countries.",
-        ),
-    ],
-    ids=["summed", "averaged"],
-)
-async def test_germany_s_bilateral_oda_totalled_each_year_includes_regional_flows(
-    schemas: dict[str, ToolSchema], reduction: Reduction, regional: str
-) -> None:
-    plan = _germany_bilateral_oda(schemas, reduction=reduction)
-    assert plan.workflow is not None
-    (retrieval,) = (step for step in plan.workflow.steps if step.id == "oda_op")
-    # The compiler predicts only the role Germany resolves under; the frame
-    # declares both, and the yearly total keeps neither.
-    assert retrieval.expected_role_keys == ("origin",)
-    assert retrieval.args["stat_vars"] == "sum"
-
-    surface, outcome = _run(plan, summed={"oda_op": 1554}, role_keys={"yearly_total": ()})
-
-    assert _stat_var_totals(surface, outcome, plan=plan) == [_by_default("1,554") + regional]
-
-
-async def test_a_filter_keeping_each_recipient_states_the_family_count_alone(
-    schemas: dict[str, ToolSchema],
-) -> None:
-    plan = _germany_bilateral_oda(schemas, then="filter")
-
-    surface, outcome = _run(plan, summed={"oda_op": 74}, role_keys={"from_2005_op": CRS_ROLE_KEYS})
-
-    assert _stat_var_totals(surface, outcome, plan=plan) == [_by_default("74")]
-
-
-async def test_germany_s_oda_to_kenya_names_its_recipient_and_states_no_regional_flows(
-    schemas: dict[str, ToolSchema],
-) -> None:
-    source = _recorded("germany_oda_to_kenya")
-    oda = _dataset(
-        "oda",
-        [Entity(name="Germany", role="donor"), Entity(name="Kenya", role="recipient")],
-        Period(start=2000, end=2024),
-    )
-    total, total_op = _yearly_total("oda", "oda_op")
-    plan = _compiled(
-        schemas,
-        [oda, total],
-        [RetrieveOperation(id="oda_op", requirement_id="oda", spec_id=source.spec_id), total_op],
-        terminal=["yearly_total"],
-        discovered={"oda": source},
-    )
-
-    surface, outcome = _run(plan, summed={"oda_op": 12}, role_keys={"yearly_total": ()})
-
-    assert _stat_var_totals(surface, outcome, plan=plan) == [_by_default("12")]
-
-
-async def test_a_reading_the_user_settled_says_so_and_the_planners_own_says_nothing(
-    schemas: dict[str, ToolSchema],
-) -> None:
-    """The user's decision is built as `propose_plan` builds it: the draft
-    names `stat_vars` and its value comes off the requirement citing it."""
-    draft = DecisionDraft(
-        slot="reading",
-        description="Read the aid family summed or as separate series",
-        options=["sum", "separate"],
-        chosen="sum",
-        resolved_by=ResolvedBy.USER,
-        rationale="The user asked for one total",
-        fixes=("stat_vars",),
-    )
-    citing = _dataset(
-        "oda",
-        [Entity(name="Germany", role="donor")],
-        Period(start=2000, end=2026),
-        decision_ids=["measure", "reading"],
-        stat_vars=StatVarReading.SUM,
-    )
-    (settled,) = settle_decisions([draft], [citing])
-    user_plan = _germany_bilateral_oda(
-        schemas,
-        decision_ids=["measure", "reading"],
-        stat_vars=StatVarReading.SUM,
-        decisions=(_WHAT, settled),
-    )
-    planner_plan = _germany_bilateral_oda(schemas, stat_vars=StatVarReading.SUM)
-
-    for plan, expected in (
-        (user_plan, f'As you asked, the figures for "{CRS}" are the sum of 74 indicators.'),
-        (planner_plan, f'The figures for "{CRS}" are the sum of 74 indicators.'),
-    ):
-        surface, outcome = _run(plan, summed={"oda_op": 74}, role_keys={"yearly_total": ()})
-        assert _stat_var_totals(surface, outcome, plan=plan) == [expected + REGIONAL]
-
-
 def _two_sided(
     schemas: Mapping[str, ToolSchema], kind: str, left: SelectedSource, right: SelectedSource
 ) -> Plan:
@@ -581,82 +405,6 @@ def _two_sided(
         terminal=["combined"],
         discovered={"left": left, "right": right},
     )
-
-
-KENYA_ROLE_KEYS = ("financingRecipient",)
-KENYA_DIMENSIONS = ({"label": "financingRecipient", "count": 1, "axis": "destination"},)
-
-
-@pytest.mark.parametrize("kind", ["join", "share_of", "compare"])
-async def test_two_summed_families_on_both_sides_get_one_sentence_each_naming_its_family(
-    schemas: dict[str, ToolSchema], kind: str
-) -> None:
-    """A join, a share and a compare carry both sides' StatVars, so each
-    summed side's family gets its own sentence."""
-    plan = _two_sided(schemas, kind, _family("a", "Grants"), _family("b", "Loans"))
-
-    surface, outcome = _run(
-        plan,
-        summed={"left_op": 3, "right_op": 5},
-        labels={"left_op": "Grants to Kenya", "right_op": "Loans to Kenya"},
-        role_keys={"combined": KENYA_ROLE_KEYS},
-        retrieval_role_keys=KENYA_ROLE_KEYS,
-    )
-
-    assert _stat_var_totals(surface, outcome, plan=plan) == [
-        _by_default("3", "Grants to Kenya"),
-        _by_default("5", "Loans to Kenya"),
-    ]
-
-
-async def test_two_retrievals_of_one_spec_each_state_their_own_reading(
-    schemas: dict[str, ToolSchema],
-) -> None:
-    """One family read twice, once by the rule and once as the plan asked:
-    each retrieval's sentence names who set its own reading."""
-    family = _family("a", "Grants")
-    by_rule = _kenya("by_rule", "grants")
-    by_plan = _dataset(
-        "by_plan",
-        [Entity(name="Kenya", role="recipient")],
-        Period(start=2015, end=2024),
-        measure="grants",
-        stat_vars=StatVarReading.SUM,
-    )
-    plan = _compiled(
-        schemas,
-        [by_rule, by_plan],
-        [
-            RetrieveOperation(id="by_rule_op", requirement_id="by_rule", spec_id=family.spec_id),
-            RetrieveOperation(id="by_plan_op", requirement_id="by_plan", spec_id=family.spec_id),
-        ],
-        terminal=["by_rule_op", "by_plan_op"],
-        discovered={"by_rule": family, "by_plan": family},
-        answer_mode=AnswerMode.SERIES,
-    )
-
-    surface, outcome = _run(
-        plan,
-        summed={"by_rule_op": 3, "by_plan_op": 3},
-        role_keys={},
-        retrieval_role_keys=KENYA_ROLE_KEYS,
-    )
-
-    # Steps run in canonical order, `by_plan_op` first.
-    assert _stat_var_totals(surface, outcome, plan=plan) == [
-        f'The figures for "{CRS}" are the sum of 3 indicators.',
-        _by_default("3"),
-    ]
-
-
-async def test_a_retrieval_that_summed_nothing_states_nothing(
-    schemas: dict[str, ToolSchema],
-) -> None:
-    plan = _germany_bilateral_oda(schemas)
-    surface, outcome = _run(plan, summed={}, role_keys={"yearly_total": ()})
-
-    assert _stat_var_totals(surface, outcome, plan=plan) == []
-    assert _stat_var_totals(None, outcome, plan=plan) == []
 
 
 _G7_MEMBERS = (("country/FRA", "France"), ("country/JPN", "Japan"))
@@ -1080,7 +828,7 @@ async def test_a_paired_step_that_left_members_out_states_each_side(
     value twice."""
 
     def pinned(spec_char: str, stat_var: str) -> SelectedSource:
-        identity = {"shape": {"kind": "stat_var", "id": stat_var}}
+        identity = identity_v2.made(shape={"variable": stat_var})
         return _single(spec_char, stat_var).model_copy(update={"identity": identity})
 
     plan = _two_sided(schemas, kind, pinned("a", "Grants"), pinned("b", "Loans"))
@@ -1104,17 +852,16 @@ async def test_a_rank_over_a_quotient_that_left_keys_out_still_says_so(
     schemas: dict[str, ToolSchema],
 ) -> None:
     """The rank's frame is the answer and the quotient under it lost two of
-    its keys: the sentence travels with the family totals and is confined to
-    the terminals it sits under."""
+    its keys: the sentence reaches the answer's notes and is confined to the
+    terminals it sits under."""
     plan = _aid_per_head(schemas, ranked=True)
-    surface, outcome = _run(plan, summed={"aid_op": 3}, role_keys={})
+    surface, outcome = _run(plan, summed={}, role_keys={})
     outcome = _with_dropped_keys(outcome, per_head=2)
 
     notes = answer_notes(surface, outcome, plan=plan)
 
-    assert len(notes) == 2
-    assert notes[:-1] == _stat_var_totals(surface, outcome, plan=plan)
-    assert "2 recipient entries" in notes[-1]
+    assert len(notes) == 1
+    assert "2 recipient entries" in notes[0]
     assert answer_notes(surface, outcome, plan=plan, terminals=["ranked_op"]) == notes
     assert answer_notes(surface, outcome, plan=plan, terminals=[]) == []
 
@@ -1573,140 +1320,6 @@ async def test_a_closed_period_holds_a_series_to_its_stated_end(
     assert _short_series_sentences(outcome, plan=plan) == ["Uganda's series ends in 2023."]
 
 
-async def test_a_rank_states_the_period_note_of_the_retrieval_under_it(
-    schemas: dict[str, ToolSchema],
-) -> None:
-    """The rank's frame is an analysis output with no manifest of its own.
-    The note comes from the manifest of each retrieval that feeds it, once
-    per distinct sentence, and is confined to the terminals it sits under.
-    The captured manifest states no noun for its dimensions, so the note
-    counts members."""
-    plan = _aid_per_head(schemas, ranked=True)
-    surface, outcome = _run(plan, summed={}, role_keys={})
-    coverage = json.loads(
-        (
-            Path(__file__).parents[1] / "fixtures" / "studio" / "mint_manifest_recent_years.json"
-        ).read_text()
-    )["coverage"]
-    assert answer_notes(surface, outcome, plan=plan) == []
-    for manifest in surface.manifests.values():
-        manifest["coverage"] = coverage
-
-    notes = answer_notes(surface, outcome, plan=plan)
-
-    assert len(surface.manifests) == 2
-    assert notes == [period_note(coverage)]
-    assert all(stated in notes[0] for stated in ("2024", "8 members", "2025", "2 members"))
-    assert answer_notes(surface, outcome, plan=plan, terminals=["ranked_op"]) == notes
-    assert answer_notes(surface, outcome, plan=plan, terminals=[]) == []
-
-
-_CRS_PARTIAL_2024 = {
-    "kind": "partial",
-    "source": "dfo/crs",
-    "source_name": "OECD CRS",
-    "start_year": 2024,
-    "end_year": 2024,
-    "reported_share": {"basis": "value", "share": 0.001, "against": 2023},
-}
-
-
-async def test_a_served_partial_year_is_noted_once_in_place_of_the_series_ending_before_it(
-    schemas: dict[str, ToolSchema],
-) -> None:
-    """`aid` reads 2015-2024 and its retrieval holds 2024 partly reported.
-    Uganda's series ends in 2023, the year before, which the partial note
-    explains. Kenya's ends in 2021, which it does not. Rwanda's runs 2018 to
-    2023, so its end is explained and its late start is not."""
-    plan = _aid_per_head(schemas, ranked=True)
-    surface, outcome = _run(plan, summed={}, role_keys={})
-    for manifest in surface.manifests.values():
-        manifest["coverage"]["held_back"] = [{**_CRS_PARTIAL_2024, "served": True}]
-        manifest["incomplete_after"] = [
-            {
-                "provenance": "dfo/crs",
-                "stat_vars": ["dcid:Aid"],
-                "source": "dfo/crs",
-                "status": "partial",
-                "partial_period": "2024",
-                "reported_share": {"basis": "value", "share": 0.001, "against": 2023},
-            }
-        ]
-    outcome = _with_gaps(
-        outcome,
-        "aid_op",
-        _short("Uganda", reach=(2015, 2023)),
-        _short("Kenya", reach=(2015, 2021)),
-        _short("Rwanda", reach=(2018, 2023)),
-        window=_ASKED,
-    )
-
-    assert answer_notes(surface, outcome, plan=plan) == [
-        "Kenya's series ends in 2021 and Rwanda's series starts in 2018.",
-        "held: 2024 partial, 0.1% of 2023 value reported, served",
-    ]
-
-
-async def test_a_partial_run_one_retrieval_drew_and_another_left_out_is_noted_once_as_drawn(
-    schemas: dict[str, ToolSchema],
-) -> None:
-    """One retrieval reads 2024 and is served the partly reported year. The
-    other reads to 2023 and reaches it left out. The answer notes state the
-    run once, as drawn, as the card does."""
-    plan = _aid_per_head(schemas, ranked=True)
-    surface, outcome = _run(plan, summed={}, role_keys={})
-    drew, left_out = surface.manifests.values()
-    drew["coverage"]["held_back"] = [{**_CRS_PARTIAL_2024, "served": True}]
-    left_out["coverage"]["window"] = {"kind": "range", "start_year": 2015, "end_year": 2023}
-    left_out["coverage"]["held_back"] = [_CRS_PARTIAL_2024]
-
-    assert answer_notes(surface, outcome, plan=plan) == [
-        "held: 2024 partial, 0.1% of 2023 value reported, served"
-    ]
-
-
-async def test_an_ask_about_the_future_over_no_projections_hands_the_model_no_note(
-    schemas: dict[str, ToolSchema],
-) -> None:
-    """A plan carrying a projection ask, which may be an earlier turn's, over
-    manifests stating no projected run hands the model no "no projections"
-    note. The reply's closing line says it, on a turn whose own words asked."""
-    plan = _aid_per_head(schemas, ranked=True)
-    surface, outcome = _run(plan, summed={}, role_keys={})
-    for manifest in surface.manifests.values():
-        manifest["definition"]["identity"]["requested_window"] = {
-            "kind": "range",
-            "start_year": 2010,
-            "end_year": 2015,
-        }
-    asked = plan.model_copy(update={"projection_asked": True})
-
-    assert answer_notes(surface, outcome, plan=asked) == []
-
-
-async def test_held_back_projections_are_noted_and_an_ask_over_them_says_no_more(
-    schemas: dict[str, ToolSchema],
-) -> None:
-    plan = _aid_per_head(schemas, ranked=True)
-    surface, outcome = _run(plan, summed={}, role_keys={})
-    asked = plan.model_copy(update={"projection_asked": True})
-    for manifest in surface.manifests.values():
-        manifest["coverage"]["held_back"] = [
-            {
-                "kind": "projected",
-                "source": "dfo/ids",
-                "source_name": "World Bank IDS",
-                "start_year": 2026,
-                "end_year": 2030,
-            }
-        ]
-
-    stated = ["held: 2026-2030 projected (World Bank IDS), left out"]
-    assert answer_notes(surface, outcome, plan=plan) == stated
-    assert answer_notes(surface, outcome, plan=asked) == stated
-    assert answer_notes(surface, outcome, plan=asked, terminals=[]) == []
-
-
 def _step(step_id: str, tool: str, *, frame_bindings: dict[str, str] | None = None) -> WorkflowStep:
     return WorkflowStep(
         id=step_id,
@@ -1753,13 +1366,16 @@ def test_a_join_sum_or_compare_carries_both_sides() -> None:
     assert carried("compared") == {"left", "right"}
     assert carried("yearly") == {"left", "right"}
     assert carried("right") == {"right"}
-    assert _carried_parts(
-        "yearly",
-        steps_by_id=steps,
-        retrieval_step_ids=frozenset({"left", "right"}),
-        records={},
-        memo={},
-    ) == ({}, frozenset({"compared"}))
+    assert (
+        _carried_parts(
+            "yearly",
+            steps_by_id=steps,
+            retrieval_step_ids=frozenset({"left", "right"}),
+            records={},
+            memo={},
+        )
+        == {}
+    )
 
 
 def test_a_quotient_and_a_share_carry_both_sides() -> None:
@@ -1789,68 +1405,6 @@ def test_a_quotient_and_a_share_carry_both_sides() -> None:
     assert carried("shared") == {"left", "right"}
 
 
-_ODA_FAMILY = tuple(f"ODA_{index}" for index in range(12))
-
-
-@pytest.mark.parametrize(
-    ("left", "right", "terminal", "counted"),
-    [
-        # A twelve-member family summed by its retrieval, plus a singleton.
-        ((_ODA_FAMILY, 12), (("Imputed_ODA",), None), "summed", 13),
-        # A verb over the sum, and a compare whose left side is the sum.
-        ((_ODA_FAMILY, 12), (("Imputed_ODA",), None), "yearly", 13),
-        ((_ODA_FAMILY, 12), (("Imputed_ODA",), None), "compared", 13),
-        # A sum of two slices of the family's one frame.
-        ((_ODA_FAMILY, 12), (("Imputed_ODA",), None), "one_frame", 12),
-        # One StatVar retrieved for two places and summed.
-        ((("ODA",), None), (("ODA",), None), "summed", 1),
-        ((("ODA",), None), (("ODA",), None), "yearly", 1),
-        # A quotient of the family over a singleton, a verb over it, and a
-        # quotient of two slices of the family's one frame.
-        ((_ODA_FAMILY, 12), (("Population",), None), "divided", 13),
-        ((_ODA_FAMILY, 12), (("Population",), None), "divided_yearly", 13),
-        ((_ODA_FAMILY, 12), (("Population",), None), "one_frame_divided", 12),
-        # A share of the family in a singleton.
-        ((_ODA_FAMILY, 12), (("GDP",), None), "shared", 13),
-    ],
-)
-def test_a_card_over_a_sum_counts_the_distinct_stat_vars_under_both_sides(
-    left: tuple[tuple[str, ...], int | None],
-    right: tuple[tuple[str, ...], int | None],
-    terminal: str,
-    counted: int,
-) -> None:
-    """A sum or a quotient declares one StatVar of its own; the card counts
-    the distinct StatVars under its two sides, read from each retrieval's
-    trace."""
-    workflow_steps = (
-        _step("left", "get_data"),
-        _step("right", "get_data"),
-        _step("summed", "sum_of", frame_bindings={"frame_ref": "left", "right_frame_ref": "right"}),
-        _step("yearly", "aggregate", frame_bindings={"frame_ref": "summed"}),
-        _step(
-            "compared",
-            "compare",
-            frame_bindings={"frame_ref": "summed", "right_frame_ref": "right"},
-        ),
-        _step("one_frame", "sum_of", frame_bindings={"frame_ref": "left"}),
-        _step(
-            "divided",
-            "quotient_of",
-            frame_bindings={"frame_ref": "left", "denominator_frame_ref": "right"},
-        ),
-        _step("divided_yearly", "aggregate", frame_bindings={"frame_ref": "divided"}),
-        _step("one_frame_divided", "quotient_of", frame_bindings={"frame_ref": "left"}),
-        _step(
-            "shared",
-            "share_of",
-            frame_bindings={"frame_ref": "left", "denominator_frame_ref": "right"},
-        ),
-    )
-
-    assert _linked_count(workflow_steps, left=left, right=right, terminal=terminal) == counted
-
-
 # The version dfo-apis renders for an implied sum of the left retrieval's StatVars, which
 # an analysis answer's `stat_vars_summed` names in place of the version the call read
 # (dfo-apis' local-stack smoke script, `check_summed`).
@@ -1868,8 +1422,10 @@ _ANCHOR_SUMMED = _LEFT_SUMMED.model_copy(update={"content_version": "cv_" + "6" 
         # The aggregate's call also read an anchor root of the dataset summed over
         # twelve. The reads disagree, so neither is matched.
         ("anchored", 1, 1),
-        # The sum beside the right retrieval's one StatVar.
-        ("added_beside", 2, 3),
+        # The sum beside the right retrieval's one StatVar. A version result names
+        # none of the StatVars under the sum, so nothing shows the right retrieval's
+        # StatVar is not one of them: the count keeps the larger of the two.
+        ("added_beside", 2, 2),
         # The sum joined to the retrieval kept unsummed by a filter, which dfo-apis
         # reads without summing: the frame carries A and B as retrieved beside the
         # sum's ref, so the retrieval counts as retrieved.
@@ -1920,8 +1476,6 @@ def test_a_card_counts_a_retrieval_an_analysis_call_summed_where_its_sum_reaches
     assert (
         _linked_count(
             workflow_steps,
-            left=(("A", "B"), None),
-            right=(("X",), None),
             terminal=terminal,
             declared=declared,
             # Every call that reads the retrieval under a step other than a filter
@@ -1941,44 +1495,39 @@ def test_a_card_counts_a_retrieval_an_analysis_call_summed_where_its_sum_reaches
 def _linked_count(
     workflow_steps: Sequence[WorkflowStep],
     *,
-    left: tuple[tuple[str, ...], int | None],
-    right: tuple[tuple[str, ...], int | None],
     terminal: str,
     declared: int = 1,
     reads: Mapping[str, tuple[SummedRead, ...]] | None = None,
 ) -> int | None:
     """The StatVars the card over `terminal` counts once its frame is linked.
-    The retrievals `left` and `right` each list their StatVars and the count
-    they summed, every step's frame declares one StatVar but `terminal`'s,
-    which declares `declared`, and each step in `reads` states the roots its
-    call read summed."""
+    The retrievals `left` and `right` each read a version of two StatVars and one,
+    every step's frame declares one StatVar but `terminal`'s, which declares
+    `declared`, and each step in `reads` states the roots its call read summed."""
     sources = {
         step_id: SelectedSource(
             spec_id="spec_" + spec_char * 32,
             sentence="Aid to Kenya",
             has_data=True,
-            served_count=len(stat_vars),
+            served_count=count,
         )
-        for step_id, spec_char, (stat_vars, _) in (("left", "a", left), ("right", "b", right))
+        for step_id, spec_char, count in (("left", "a", 2), ("right", "b", 1))
     }
     frames = {
         **{step_id: _retrieved(source.spec_id, step_id) for step_id, source in sources.items()},
         **{step.id: _frame(step.id) for step in workflow_steps[2:]},
     }
     store = ProvenanceStore()
-    for step_id, (stat_vars, summed) in (("left", left), ("right", right)):
+    for step_id, source in sources.items():
         store.put(
             conversation=current_conversation_id.get(),
             spec_id=frames[step_id].spec_id,
             content_version=frames[step_id].content_version,
-            manifest={
-                "trace": {
-                    "resolved_stat_vars": [
-                        {"ref": ref, "observation_count": 5} for ref in stat_vars
-                    ]
-                },
-                "summed_stat_var_count": summed,
-            },
+            manifest=version_result(
+                version_facts(
+                    dataset=frames[step_id].spec_id, version=frames[step_id].content_version
+                ),
+                stat_var_count=source.served_count or 1,
+            ),
         )
     outcome = Accepted(
         revision="r",

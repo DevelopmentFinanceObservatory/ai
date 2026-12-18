@@ -28,6 +28,7 @@ from common.materialisation.records.record_verdict import frame_verdict
 from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode
 from common.service.caller import (
@@ -1371,43 +1372,6 @@ class _UnwritableMintRecords(InMemoryMaterialisationStore):
 _NEWEST_REF = FrameRef(spec_id=_ROOT_REF.spec_id, content_version="cv_" + "9" * 32)
 
 
-async def test_the_pair_a_bare_read_names_gets_a_mint_record_of_the_default_rendering(
-    materialisation_store: InMemoryMaterialisationStore,
-) -> None:
-    body = {**_NEWEST_REF.model_dump(), "dimensions": {}}
-    _requests, handler = _counting_handler(httpx2.Response(200, json=body))
-
-    async with _assembler(handler) as assembler:
-        await assembler.get_frame_view(frame_ref={"spec_id": _NEWEST_REF.spec_id})
-
-    answer = await frame_verdict(
-        _NEWEST_REF.spec_id, _NEWEST_REF.content_version, logger=logging.getLogger("caller")
-    )
-    assert answer.stated is not None
-    assert answer.stated.default_rows
-
-
-async def test_the_pair_a_bare_create_draws_gets_a_mint_record_of_the_default_rendering(
-    materialisation_store: InMemoryMaterialisationStore,
-) -> None:
-    envelope = {**ENVELOPE, "provenance": {"inputs": [_NEWEST_REF.model_dump()]}}
-    _requests, handler = _counting_handler(
-        httpx2.Response(201, json={**WRITE_BODY, "resolved_payload": envelope})
-    )
-
-    async with _assembler(handler) as assembler:
-        await assembler.create_component(
-            intent={**INTENT, "frame_ref": {"spec_id": _NEWEST_REF.spec_id}},
-            caller=Caller.EXTERNAL,
-        )
-
-    answer = await frame_verdict(
-        _NEWEST_REF.spec_id, _NEWEST_REF.content_version, logger=logging.getLogger("caller")
-    )
-    assert answer.stated is not None
-    assert answer.stated.default_rows
-
-
 async def test_a_bare_read_keeps_its_view_when_its_record_cannot_be_written() -> None:
     set_store(_UnwritableMintRecords())
     body = {**_NEWEST_REF.model_dump(), "dimensions": {}}
@@ -1915,50 +1879,157 @@ def _lookup_unreachable(request: httpx2.Request) -> httpx2.Response:
     raise httpx2.ConnectError("refused", request=request)
 
 
-@pytest.mark.usefixtures("materialisation_store")
+def _v2_trace(ref: FrameRef, *, version: str | None) -> MaterialisationTrace:
+    """The trace `get_data` stores with a frame it read from the `/v2` version `version`
+    of `ref`'s dataset (`data_mcp.get_data.version_path`), which it keeps no mint record
+    of."""
+    return MaterialisationTrace(
+        upstream_trace={},
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        dataset_content_version=version,
+        v2_version=True,
+    )
+
+
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
 @pytest.mark.parametrize(
-    ("answer", "error", "retry"),
+    ("trace", "sent"),
     [
-        (
-            _lookup_problem(410, "snapshot_revoked"),
-            "frame_unavailable",
-            RetryMode.CORRECT_AND_RETRY,
+        pytest.param(
+            _v2_trace(_DERIVED_REF, version=_DERIVED_REF.content_version),
+            _DERIVED_REF,
+            id="canonical frame goes as given",
         ),
-        (
-            _lookup_problem(410, "artifact_expired"),
-            "frame_unavailable",
-            RetryMode.CORRECT_AND_RETRY,
-        ),
-        (_lookup_unreachable, "transient_unavailable", RetryMode.RETRY_AFTER_DELAY),
     ],
-    ids=["revoked", "file-gone", "unreachable"],
 )
-async def test_a_spec_pair_dfo_apis_cannot_name_refuses_before_the_platform(
-    call: str, answer: Callable[[httpx2.Request], httpx2.Response], error: str, retry: RetryMode
+async def test_a_spec_pair_with_no_record_goes_as_its_stored_version_asking_dfo_apis_nothing(
+    materialisation_store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    call: str,
+    trace: MaterialisationTrace | None,
+    sent: FrameRef,
 ) -> None:
-    """The store holds no record of the frame and dfo-apis' rendering name route says no
-    pair can be sent for it, so the call refuses as that answer says, with no platform
-    call: a retry mends an unread name, and the platform would refuse the frame's own
-    pair as one it never held."""
-    _lookup_answering(answer)
-    requests, handler = _counting_handler(httpx2.Response(404, content=_VERSION_LOST))
-    ref = _DERIVED_REF.model_dump()
+    """A `spec_` pair the store keeps no mint record of was read from a `/v2` version,
+    which the frame store's trace names as the frame's own pair, so the platform is sent
+    that pair and dfo-apis' version 1 rendering name route is never asked."""
+
+    async def held_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        return trace
+
+    monkeypatch.setattr(materialisation_store, "get_trace", held_trace)
+    asked = _lookup_answering(_lookup_unreachable)
     try:
-        async with _assembler(handler) as assembler:
-            if call == "get_frame_view":
-                reply = await assembler.get_frame_view(frame_ref=ref, rebuild_lost_frames=True)
-            else:
-                reply = await assembler.create_component(
-                    intent={**INTENT, "frame_ref": ref},
-                    caller=Caller.EXTERNAL,
-                    rebuild_lost_frames=True,
-                )
+        on_the_wire = await _frame_ref_on_the_wire(call, _DERIVED_REF)
     finally:
         set_record_lookup(None)
 
+    assert (on_the_wire, asked) == (sent.model_dump(), [])
+
+
+def _v2_lookup(version: httpx2.Response) -> Callable[[httpx2.Request], httpx2.Response]:
+    """A lookup whose `/v2` version route answers `version` and whose version 1
+    renderings route names nothing."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/v2/"):
+            return version
+        return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
+
+    return answer
+
+
+_V2_VERSION_PATH = f"/v2/datasets/{_DERIVED_REF.spec_id}/versions/{_DERIVED_REF.content_version}"
+_RENDERINGS_PATH = f"/api/datasets/{_DERIVED_REF.spec_id}/renderings/{_DERIVED_REF.content_version}"
+
+
+@pytest.mark.usefixtures("materialisation_store")
+@pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
+@pytest.mark.parametrize(
+    ("version", "sent", "paths"),
+    [
+        pytest.param(
+            httpx2.Response(
+                200,
+                json={"id": _ROOT_REF.content_version, "dataset": _ROOT_REF.spec_id},
+            ),
+            _ROOT_REF,
+            [_V2_VERSION_PATH],
+            id="v2 version goes as itself",
+        ),
+        pytest.param(
+            httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404}),
+            _DERIVED_REF,
+            [_V2_VERSION_PATH, _RENDERINGS_PATH],
+            id="no v2 version asks the version 1 name",
+        ),
+    ],
+)
+async def test_a_spec_pair_the_store_lost_is_asked_of_the_v2_version_route_first(
+    call: str, version: httpx2.Response, sent: FrameRef, paths: list[str]
+) -> None:
+    """A `spec_` pair the store holds nothing for is read on dfo-apis' `/v2` version
+    route first. A version it serves goes as that version's pair, and no version 1
+    route is asked. Any other pair is asked of the version 1 rendering name route."""
+    asked = _lookup_answering(_v2_lookup(version))
+    try:
+        on_the_wire = await _frame_ref_on_the_wire(call, _DERIVED_REF)
+    finally:
+        set_record_lookup(None)
+
+    assert on_the_wire == sent.model_dump()
+    assert asked[: len(paths)] == paths
+
+
+@pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
+async def test_a_place_types_rendering_of_a_version_goes_as_the_version(
+    materialisation_store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    call: str,
+) -> None:
+    """A frame `get_data` read with `place_types` is a rendering of its `/v2` version,
+    which the trace names under another pair. It holds the version's rows, so the
+    platform is sent the version's pair, the pair it holds the canonical frame under."""
+
+    async def held_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        return _v2_trace(_DERIVED_REF, version=_ROOT_REF.content_version)
+
+    monkeypatch.setattr(materialisation_store, "get_trace", held_trace)
+    asked = _lookup_answering(_lookup_unreachable)
+    try:
+        on_the_wire = await _frame_ref_on_the_wire(call, _DERIVED_REF)
+    finally:
+        set_record_lookup(None)
+
+    assert (on_the_wire, asked) == (_ROOT_REF.model_dump(), [])
+
+
+@pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
+async def test_a_spec_pair_whose_frame_read_fails_refuses_retryably_unsent(
+    materialisation_store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    call: str,
+) -> None:
+    """A store that failed the read of a frame with no record may serve it on a retry,
+    so the call refuses retryably rather than send a pair the platform may not hold."""
+
+    async def failing_get_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        raise OSError("storage unreachable")
+
+    monkeypatch.setattr(materialisation_store, "get_trace", failing_get_trace)
+    requests, handler = _counting_handler(httpx2.Response(200, json=WRITE_BODY))
+    ref = _DERIVED_REF.model_dump()
+
+    async with _assembler(handler) as assembler:
+        if call == "get_frame_view":
+            reply = await assembler.get_frame_view(frame_ref=ref)
+        else:
+            reply = await assembler.create_component(
+                intent={"frame_ref": ref}, caller=Caller.EXTERNAL
+            )
+
     assert isinstance(reply, Refusal)
-    assert (reply.error, reply.retry) == (error, retry)
+    assert (reply.error, reply.retry) == ("transient_unavailable", RetryMode.RETRY_AFTER_DELAY)
     assert requests == []
 
 
@@ -1985,10 +2056,11 @@ async def test_a_revise_sends_its_patch_frame_ref_as_given_with_no_lookup() -> N
 
 @pytest.mark.usefixtures("materialisation_store")
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
-async def test_a_lost_spec_pair_asks_dfo_apis_for_its_name_once(call: str) -> None:
+async def test_a_lost_spec_pair_with_no_record_asks_dfo_apis_for_its_name(call: str) -> None:
     """The pair goes to the platform as given, which refuses it as lost, and the rebuild
-    reads the lookup the send made: the refresh route is asked for the pair, refuses it,
-    and the frame refuses as one whose rendering no record states."""
+    reads the verdict the send read. dfo-apis serves no `/v2` version and names no frame
+    under the pair, the refresh route is asked for the pair and refuses it, and the
+    frame refuses as one whose rendering no record states."""
     asked = _lookup_answering(_lookup_problem(404, "snapshot_not_found"))
     try:
         reply, requests = await _lost_spec_reply(call)
@@ -2003,9 +2075,7 @@ async def test_a_lost_spec_pair_asks_dfo_apis_for_its_name_once(call: str) -> No
     )
     # The send the platform refuses and the refresh route's call.
     assert requests == 2
-    assert asked == [
-        f"/api/datasets/{_DERIVED_REF.spec_id}/renderings/{_DERIVED_REF.content_version}"
-    ]
+    assert set(asked) == {_V2_VERSION_PATH, _RENDERINGS_PATH}
 
 
 @pytest.mark.usefixtures("materialisation_store")
@@ -2616,3 +2686,115 @@ async def test_request_raises_platform_transport_error_when_every_attempt_fails(
                 "/api/presentation/release",
                 route="/api/presentation/release",
             )
+
+
+def _serving_as_v2(ref: FrameRef) -> Callable[[httpx2.Request], httpx2.Response]:
+    """A record lookup whose `/v2` version route serves `ref` as a `/v2` version and
+    knows no other pair, and whose version 1 renderings route names nothing."""
+    path = f"/v2/datasets/{ref.spec_id}/versions/{ref.content_version}"
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == path:
+            return httpx2.Response(200, json={"id": ref.content_version, "dataset": ref.spec_id})
+        if request.url.path.startswith("/v2/"):
+            return httpx2.Response(404, json={"code": "not_found", "action": "stop"})
+        return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
+
+    return answer
+
+
+async def _bare_record_written(
+    store: InMemoryMaterialisationStore,
+    lookup: Callable[[httpx2.Request], httpx2.Response] | None,
+    call: Callable[[], Awaitable[object]],
+) -> bool:
+    """Whether `call`, run with `lookup` installed where given, left the store a mint
+    record of the default rendering under `_NEWEST_REF`."""
+    if lookup is not None:
+        _lookup_answering(lookup)
+    try:
+        await call()
+    finally:
+        set_record_lookup(None)
+    record = await store.get_mint_record(_NEWEST_REF)
+    if record is None:
+        return False
+    answer = await frame_verdict(
+        _NEWEST_REF.spec_id, _NEWEST_REF.content_version, logger=logging.getLogger("caller")
+    )
+    assert answer.stated is not None
+    return answer.stated.default_rows
+
+
+# A bare id's pair gets the record a default `get_data` writes, unless it is a `/v2`
+# version or the version read fails (`common.materialisation.rendering.record_bare_read`).
+_BARE_LOOKUPS = [
+    pytest.param(None, True, id="v1-pair"),
+    pytest.param(_serving_as_v2(_NEWEST_REF), False, id="v2-version"),
+    pytest.param(_lookup_unreachable, False, id="version-unread"),
+]
+
+
+@pytest.mark.parametrize(("lookup", "written"), _BARE_LOOKUPS)
+async def test_the_pair_a_bare_read_names_gets_a_mint_record_of_the_default_rendering(
+    materialisation_store: InMemoryMaterialisationStore,
+    lookup: Callable[[httpx2.Request], httpx2.Response] | None,
+    written: bool,
+) -> None:
+    body = {**_NEWEST_REF.model_dump(), "dimensions": {}}
+    _requests, handler = _counting_handler(httpx2.Response(200, json=body))
+
+    async def read() -> None:
+        async with _assembler(handler) as assembler:
+            await assembler.get_frame_view(frame_ref={"spec_id": _NEWEST_REF.spec_id})
+
+    assert await _bare_record_written(materialisation_store, lookup, read) is written
+
+
+@pytest.mark.parametrize(("lookup", "written"), _BARE_LOOKUPS)
+async def test_the_pair_a_bare_create_draws_gets_a_mint_record_of_the_default_rendering(
+    materialisation_store: InMemoryMaterialisationStore,
+    lookup: Callable[[httpx2.Request], httpx2.Response] | None,
+    written: bool,
+) -> None:
+    envelope = {**ENVELOPE, "provenance": {"inputs": [_NEWEST_REF.model_dump()]}}
+    _requests, handler = _counting_handler(
+        httpx2.Response(201, json={**WRITE_BODY, "resolved_payload": envelope})
+    )
+
+    async def create() -> None:
+        async with _assembler(handler) as assembler:
+            await assembler.create_component(
+                intent={**INTENT, "frame_ref": {"spec_id": _NEWEST_REF.spec_id}},
+                caller=Caller.EXTERNAL,
+            )
+
+    assert await _bare_record_written(materialisation_store, lookup, create) is written
+
+
+@pytest.mark.parametrize(("lookup", "written"), _BARE_LOOKUPS)
+async def test_the_pair_a_lost_spec_frame_is_read_at_gets_a_mint_record_of_the_default_rendering(
+    materialisation_store: InMemoryMaterialisationStore,
+    lookup: Callable[[httpx2.Request], httpx2.Response] | None,
+    written: bool,
+) -> None:
+    """With `rebuild_lost_frames`, a lost `spec_` pair read at its Spec's newest version
+    records that version's pair as a bare read does. The lost pair's own stored record
+    decides its read with no dfo-apis call, so only the newest pair's version read
+    decides whether it gets a record: a `/v2` pair never does."""
+    await materialisation_store.put_mint_record(
+        MintRecord(frame=_DERIVED_REF, dataset=_DERIVED_REF, options={})
+    )
+    body = {**_NEWEST_REF.model_dump(), "dimensions": {}}
+    _requests, handler = _sequence_handler(
+        httpx2.Response(404, content=_VERSION_LOST), httpx2.Response(200, json=body)
+    )
+
+    async def rebuild() -> None:
+        async with _assembler(handler) as assembler:
+            view = await assembler.get_frame_view(
+                frame_ref=_DERIVED_REF.model_dump(), rebuild_lost_frames=True
+            )
+        assert not isinstance(view, Refusal)
+
+    assert await _bare_record_written(materialisation_store, lookup, rebuild) is written

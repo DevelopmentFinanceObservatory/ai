@@ -1,4 +1,4 @@
-"""Record dev's replies for `cards/charts/test_intent_parity.py` into `fixtures/cards/chart_parity_replies.json`.
+"""Record dev's replies for `cards/charts/test_intent_parity.py` into `fixtures/cards/chart_parity/`.
 
     gcloud run services proxy dfo-dev-apis --project dev-fin-observatory \\
         --region northamerica-northeast1 --port 8083
@@ -6,14 +6,17 @@
 
 The parity tests run serially with `CHART_PARITY_RECORD=1`, so each request with no
 recorded reply goes to dev's dfo-apis through the proxy and its reply joins the fixture
-(`chart_parity_platform`). `--fresh` empties the fixture first, so every reply is dev's
+(`chart_parity_platform`). `--fresh` deletes the fixture first, so every reply is dev's
 of today; without it only the requests the fixture lacks are sent.
+`CHART_PARITY_APIS_URL` records from another dfo-apis origin, such as a local dfo-apis on
+a free port.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -21,19 +24,19 @@ from pathlib import Path
 
 _TESTS = Path(__file__).resolve().parents[2]
 _WORKSPACE = _TESTS.parents[2]
-_FIXTURE = _TESTS / "fixtures" / "cards" / "chart_parity_replies.json"
-_DEV_APIS = "http://localhost:8083"
+_FIXTURE = _TESTS / "fixtures" / "cards" / "chart_parity"
+_DEV_APIS = os.environ.get("CHART_PARITY_APIS_URL", "http://localhost:8083").rstrip("/")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--fresh", action="store_true", help="empty the fixture first")
+    parser.add_argument("--fresh", action="store_true", help="delete the fixture first")
     args = parser.parse_args()
     with urllib.request.urlopen(f"{_DEV_APIS}/docs", timeout=10) as answer:
         if answer.status != 200:
             raise SystemExit(f"dev's apis does not answer at {_DEV_APIS}")
     if args.fresh:
-        _FIXTURE.unlink(missing_ok=True)
+        shutil.rmtree(_FIXTURE, ignore_errors=True)
     env = {**os.environ, "CHART_PARITY_RECORD": "1"}
     test = _TESTS / "cards" / "charts" / "test_intent_parity.py"
     return subprocess.run(

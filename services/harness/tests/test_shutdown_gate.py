@@ -10,7 +10,6 @@ asserts the entry's closed answer, an empty record, and no call to a client.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from collections import OrderedDict
@@ -19,21 +18,10 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, cast
 
-import httpx2
-import pyarrow as pa
 import pytest
 from analysis_mcp.runner.derived import runner_holder
-from common.service.call_limit import CallDeadline
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
-from data_mcp.frames import series_statistics
-from data_mcp.frames.series_statistics import _TableKey, fetch_series_statistics_table
-from data_mcp.get_data import mint
-from data_mcp.get_data.ledger import HeldMint, MintLedger
-from data_mcp.get_data.manifest import ArtifactEntry
-from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
-from fastmcp.tools import ToolResult
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import CardWithheld, RollingCards, WindowUnread
 from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailableError
@@ -162,21 +150,16 @@ async def _parked() -> Any:
     await asyncio.Event().wait()
 
 
-def _kept_parked() -> asyncio.Task[Any]:
-    return LIFECYCLE.keep(asyncio.create_task(_parked()))
-
-
 async def _place_read(scene: _Scene) -> None:
     reader = ApisPlaceOptions(base_url="http://apis.test", client=scene.no_calls("apis"))
-    identity = {"spec_id": "spec_a"}
-    key = (json.dumps(identity, sort_keys=True, default=str), "destination")
+    key = ("spec_a", "recipient")
     reader._kept[key] = (time.monotonic() + 600, ((("country/UGA", "Uganda"),), False))
     reader._running.start(key, _parked)
     scene.record(reader)
     scene.shut()
 
     with pytest.raises(PlacesUnavailableError) as raised:
-        await reader(identity=identity, role="destination")
+        await reader(dataset_id="spec_a", role="destination")
 
     assert type(raised.value) is PlacesUnavailableError
 
@@ -257,142 +240,6 @@ async def _live_refresh(scene: _Scene) -> None:
     )
 
 
-async def _statistics_read(scene: _Scene) -> None:
-    digest = "sha256:" + "3" * 64
-    table = pa.table({"stat_var": ["dcid:VarA"]})
-    tables = series_statistics._TABLES
-    scene.monkeypatch.setattr(
-        tables,
-        "_tables",
-        OrderedDict({_TableKey(digest, 1, None): (table, table.get_total_buffer_size())}),
-    )
-    tables._flights.start(cast("Any", "in flight"), _parked)
-    scene.record(tables)
-    scene.shut()
-
-    def no_get(_request: httpx2.Request) -> httpx2.Response:
-        scene.calls.append("statistics GET")
-        raise AssertionError("the statistics GET was sent after the gate shut")
-
-    with pytest.raises(TimeoutError):
-        await fetch_series_statistics_table(
-            subject_id="spec_a",
-            content_version="ocv_a",
-            artifact=ArtifactEntry.model_construct(artifact_digest=digest, bytes=10),
-            expected_series=1,
-            continuing=None,
-            transport=httpx2.MockTransport(no_get),
-        )
-
-
-_MINT_BODY = {"input": {"spec_id": "spec_a"}}
-_MINT_KEY = json.dumps(_MINT_BODY, sort_keys=True)
-
-
-def _open_post() -> mint._OpenPost:
-    return mint._OpenPost(
-        task=_kept_parked(),
-        written=mint._WrittenOut(on_sent=None, held=None, clock=time.monotonic),
-        held=None,
-        started_at=time.monotonic(),
-        waits_out_sync_mint=True,
-    )
-
-
-def _posts(scene: _Scene, post: mint._OpenPost) -> _Recording:
-    posts = scene.recording({(True, _MINT_KEY): post, (False, _MINT_KEY): post})
-    scene.monkeypatch.setattr(mint, "_open_mint_posts", posts)
-    return posts
-
-
-def _post_mint(scene: _Scene) -> Awaitable[Any]:
-    return mint._post_mint(
-        scene.no_calls("upstream"),
-        _MINT_BODY,
-        spec_id="spec_a",
-        settings=scene.no_calls("settings"),
-        deadline=CallDeadline.after(60.0),
-    )
-
-
-def _assert_not_sent(result: object) -> None:
-    assert isinstance(result, ToolResult), result
-    refusal = result.structured_content or {}
-    assert refusal["code"] == "service_unavailable"
-    assert refusal["retry_mode"] == "retry_after_delay"
-    assert "elapsed_s" not in refusal["fix"]
-
-
-async def _mint_post(scene: _Scene) -> None:
-    held = _open_post()
-    _posts(scene, held)
-    scene.shut()
-
-    call = LIFECYCLE.keep(asyncio.ensure_future(_post_mint(scene)))
-    while not (call.done() or held.waiting):
-        await asyncio.sleep(0)
-
-    assert held.waiting == 0
-    _assert_not_sent(await call)
-
-
-async def _mint_post_second_pass(scene: _Scene) -> None:
-    """A call joined to a POST that ends unwritten under the drain, while another POST
-    of the request stays open, joins neither again."""
-    joined, other = _open_post(), _open_post()
-    posts = _posts(scene, joined)
-    call = LIFECYCLE.keep(asyncio.ensure_future(_post_mint(scene)))
-    while joined.waiting == 0:
-        await asyncio.sleep(0)
-    posts.update({(True, _MINT_KEY): other, (False, _MINT_KEY): other})
-    scene.shut()
-
-    joined.task.cancel()
-    while not (call.done() or other.waiting):
-        await asyncio.sleep(0)
-
-    assert other.waiting == 0
-    _assert_not_sent(await call)
-
-
-async def _mint_post_after_slot(scene: _Scene) -> None:
-    """An outside call queued for the ledger's only slot, whose gate shuts while it
-    waits, stops waiting when the slot frees, takes no slot and registers no POST."""
-    ledger = MintLedger()
-    holder = HeldMint(request_key="holder", started_at=0.0, answer_by=1e12, expires_at=1e12)
-    ledger._held.append(holder)
-    scene.monkeypatch.setattr(mint, "_mint_ledger", ledger)
-    scene.monkeypatch.setattr(mint, "_open_mint_posts", scene.recording({}))
-    with use_call_budget(EXTERNAL_CALL_BUDGET):
-        call = LIFECYCLE.keep(
-            asyncio.ensure_future(
-                mint._post_mint(
-                    scene.no_calls("upstream"),
-                    _MINT_BODY,
-                    spec_id="spec_a",
-                    settings=DataMcpSettings(),
-                    deadline=CallDeadline.after(42.0),
-                )
-            )
-        )
-    while not ledger._queue:
-        await asyncio.sleep(0)
-    scene.shut()
-
-    ledger.release(holder)
-
-    _assert_not_sent(await call)
-    assert ledger._held == []
-
-
-async def _background_mint(scene: _Scene) -> None:
-    scene.shut()
-
-    result = await mint.posted_in_background(scene.no_calls("mint"), spec_id="spec_a")
-
-    _assert_not_sent(result)
-
-
 async def _early_mint_offer(scene: _Scene) -> None:
     early = EarlyMints(send=scene.no_calls("get_data"), max_concurrent=4, settle_s=3.0)
     scene.record(early)
@@ -453,11 +300,6 @@ async def _flight(scene: _Scene) -> None:
         _rolling_check,
         _kept_window,
         _live_refresh,
-        _statistics_read,
-        _mint_post,
-        _mint_post_second_pass,
-        _mint_post_after_slot,
-        _background_mint,
         _early_mint_offer,
         _label_read,
         _flight,

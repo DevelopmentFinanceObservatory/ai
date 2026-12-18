@@ -56,6 +56,7 @@ from harness.pipeline.execution.classify import (
 from harness.pipeline.execution.outcomes import RefusalKind
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.referral import ReferralKind
+from harness.pipeline.window_copy import INVALID_ROLE_REF
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.terms.records import EvidenceIssueCode
 from harness.tools.build import TOOL_NAMES
@@ -298,6 +299,8 @@ _FAILURE_SOURCES: tuple[Collection[str], ...] = (
     ErrorCode,
     ExecutorCode,
     HarnessCode,
+    # The code `get_data` relays from route 5 for a place it cannot resolve.
+    {INVALID_ROLE_REF},
     METHOD_CHOICE_CODES,
     REDISCOVERY_CODES,
     TRANSIENT_CODES,

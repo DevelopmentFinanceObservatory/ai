@@ -21,7 +21,7 @@ from common.reading.figures import (
     unit_reading,
 )
 from common.reading.lists import joined
-from dfo_analysis_engine.artifact import Exclusion, Time
+from dfo_analysis_engine.run.artifact import Exclusion, Time
 from dfo_client_contract.analysis_summary import NAMED_CAP
 
 from analysis_mcp.digest.shared import (

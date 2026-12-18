@@ -6,14 +6,14 @@ import contextlib
 import json
 import logging
 from collections.abc import Iterable, Iterator, Mapping
-from typing import NamedTuple, cast
+from typing import NamedTuple
 
 import pyarrow as pa
 import pyarrow.compute as pc
 from common.apis.dcid import bare_dcid, is_dcid
+from common.apis.identity_view import engine_view
 from common.reading.breakdown_labels import Cell
-from data_mcp.frames.series_statistics import continuing_method, series_index
-from data_mcp.get_data.manifest import Manifest
+from data_mcp.frames.series_statistics import series_index
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel, unit_codes
 from dfo_frame_grammar.grammar import DEFLATION_BASES
 from pydantic import JsonValue, ValidationError
@@ -28,6 +28,7 @@ from harness.pipeline.evidence.units import (
     read_unit,
     unit_wording,
 )
+from harness.pipeline.surface.retrieved import Retrieved
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.model.text import truncate
 from harness.plan.terms.records import (
@@ -68,7 +69,7 @@ def evidence_from_source(source: SelectedSource) -> RetrievalEvidence:
         bound_refs=source.bound_refs,
         unit_ref=source.unit_ref,
         unit_label=source.unit_label,
-        stated_unit=_stated(requested_unit(source.identity)),
+        stated_unit=_stated(source_stated_unit(source)),
         provenance_ref=source.provenance_ref,
         provenance_label=source.provenance_label,
         resolved_sources=source.resolved_sources,
@@ -77,13 +78,26 @@ def evidence_from_source(source: SelectedSource) -> RetrievalEvidence:
     )
 
 
+def source_stated_unit(source: SelectedSource) -> Unit | None:
+    """The whole unit `source` states it is served in: the unit in force its `/v2` part
+    states (`SelectedSource.unit_in_force`), else the unit its definition binds by
+    request (`requested_unit`). The definition is read only where the part leaves the
+    unit unstated: a part with no other unit lists no unit option, a part whose served
+    currency or price basis it does not state names none on its active one, and an entry
+    a part offers states none. `None` where neither states a unit."""
+    if source.unit_in_force is not None:
+        return Unit.model_validate(source.unit_in_force.model_dump())
+    return requested_unit(source.identity)
+
+
 def _stated(unit: Unit | None) -> StatedUnit | None:
     """`unit` as a `StatedUnit` that names no deflation basis."""
     return None if unit is None else StatedUnit.model_validate(unit.model_dump())
 
 
 def requested_unit(identity: Mapping[str, JsonValue] | None) -> Unit | None:
-    """The unit a definition binds by request (`facets.unit.request`), which its frame is
+    """The unit a definition binds by request (`facets.unit.request`, or `unit` in an
+    identity version 2 definition), which its frame is
     converted to on fetch.
 
     A request states a currency, a price basis and a base year. Whose prices
@@ -91,62 +105,52 @@ def requested_unit(identity: Mapping[str, JsonValue] | None) -> Unit | None:
     converted frame's unit cells state (`StatedUnit.deflation_basis`). `None`
     when the definition binds no unit by request, or binds one that is not a
     single `Unit`, such as a currency named by entity role, which resolves per
-    row.
+    row. An identity version 2 definition states it as its `unit`.
     """
-    facets = (identity or {}).get("facets")
-    unit = facets.get("unit") if isinstance(facets, dict) else None
-    if not isinstance(unit, dict) or "request" not in unit:
+    facets = engine_view(identity or {}).get("facets")
+    unit = facets.get("unit") if isinstance(facets, Mapping) else None
+    request = unit.get("request") if isinstance(unit, Mapping) else None
+    if not isinstance(request, dict):
         return None
     try:
-        return Unit.model_validate(unit["request"])
+        return Unit.model_validate(request)
     except ValidationError:
         return None
 
 
-def evidence_from_manifest(
-    manifest: Manifest, *, series_stats: pa.Table | None = None
+def evidence_from_retrieved(
+    retrieved: Retrieved, *, series_stats: pa.Table | None = None
 ) -> RetrievalEvidence:
-    """The evidence a `get_data` manifest gives about what was retrieved.
+    """The evidence a `get_data` version result gives about what was retrieved.
 
-    `series_stats` is the manifest's own statistics artifact, already fetched
-    by the caller (`harness.pipeline.execution.run`, through
-    `data_mcp.frames.series_statistics.fetch_series_statistics_table`) -- per-series figures live in
-    a Parquet artifact rather than on the manifest, so this function does no I/O of
-    its own and reads whatever the caller resolved. Entities and the unit come
-    from it, the window from the earliest first and latest last period
-    across it, each read over the columns and their distinct values rather
-    than series by series; `None` (the manifest carries no statistics artifact
-    and names no series count, an old record) or a table with no rows
-    (`series_count == 0`) leaves those unknown, and the checks that read `series` treat both the same as
-    unavailable, per `series_issues`. Provenance comes from
-    `citation.sources`: one source's `ref`/`label`, several joined with
-    `"; "`. `axis_by_column` comes from `coverage.dimensions`, each label with
-    its flow axis. An empty identity is recorded as none held, so it compares as an
-    approved source that held none does. `resolved_stat_vars` comes from
-    `trace.resolved_stat_vars` -- upstream's own record of every StatVar the
-    spec resolved to at mint time -- read separately from `series_stats`
-    since a stat_var the spec resolved to but that carried no observations
-    for the entities and years asked is still part of the binding, not
-    absent from it.
+    `series_stats` is the per-series statistics of the frame the retrieval read,
+    already read by the caller (`harness.pipeline.execution.records.FetchSeriesStats`),
+    so this function does no I/O of its own. Entities and the unit come from it, the
+    window from the earliest first and latest last period across it, each read over the
+    columns and their distinct values rather than series by series; `None` or a table
+    with no rows leaves those unknown, and the checks that read `series` treat both the
+    same as unavailable, per `series_issues`.
+
+    The dataset is `version.dataset`, which the drift check compares with the approved
+    dataset id. A `/v2` dataset id names its definition, so the result states no
+    identity, and none is compared. Provenance is the version's sources
+    (`version.trace.sources`), their node ids joined with `"; "`, labelled by the
+    sources its citation names. `axis_by_column` comes from `version.dimensions`, each
+    name with its flow axis.
     """
+    version = retrieved.version
     read = _series_units(series_stats) if series_stats is not None else _SeriesUnits()
-    _log_unreadable_units(manifest.definition.spec_id, read)
-    # The manifest is the record of what was retrieved, so a unit that could not
+    _log_unreadable_units(version.dataset, read)
+    # The version is the record of what was retrieved, so a unit that could not
     # be read leaves the unit unknown even beside readable ones.
     unit = next(iter(read.units)) if len(read.units) == 1 and not read.unreadable else None
-    sources = manifest.citation.sources
     return RetrievalEvidence(
         origin="manifest",
-        spec_id=manifest.definition.spec_id,
-        has_data=manifest.coverage.rows > 0,
+        spec_id=version.dataset,
+        has_data=version.coverage.rows > 0,
         stat_vars=_series_stat_vars(series_stats) if series_stats is not None else (),
-        resolved_stat_vars=_resolved_stat_vars(manifest.trace),
-        family_member_digest=_family_member_digest(manifest.trace),
-        family_member_count=_family_member_count(manifest.trace),
         entities=_series_entities(series_stats) if series_stats is not None else (),
-        axis_by_column={
-            dimension.label: dimension.axis for dimension in manifest.coverage.dimensions
-        },
+        axis_by_column=retrieved.axis_by_column,
         unit_ref=unit if isinstance(unit, str) else None,
         stated_unit=unit if isinstance(unit, StatedUnit) else None,
         unreadable_unit=(
@@ -159,16 +163,13 @@ def evidence_from_manifest(
             else ()
         ),
         mixed_deflation=read.mixed_deflation and unit is not None,
-        provenance_ref="; ".join(one.ref for one in sources) or None,
-        provenance_label="; ".join(one.label for one in sources) or None,
+        provenance_ref="; ".join(one.source for one in version.trace.sources) or None,
+        provenance_label=retrieved.citation_text or None,
         window=_window_of(series_stats),
-        rows=manifest.coverage.rows,
+        rows=version.coverage.rows,
         series=None
         if series_stats is None
-        else series_stats.append_column(
-            "series", series_index(series_stats, continuing=continuing_method(manifest))
-        ),
-        identity=cast(dict[str, JsonValue], dict(manifest.definition.identity)) or None,
+        else series_stats.append_column("series", series_index(series_stats, continuing=None)),
     )
 
 
@@ -358,40 +359,7 @@ def series_issues(
     return issues
 
 
-# --- Manifest: reading a `get_data` result into evidence ----------------------
-
-
-def _resolved_stat_vars(trace: Mapping[str, object]) -> tuple[str, ...] | None:
-    """The dcids `trace.resolved_stat_vars` binds this spec to, or `None` when the key is absent.
-
-    Upstream states this is every StatVar behind the spec, independent of
-    which series actually carried observations, so it is read here as a
-    binding and never conflated with `statistics`' coverage. A manifest
-    minted before the field existed, or a trace that otherwise carries no
-    such key, comes back `None` -- unverified, not an empty binding.
-    """
-    raw = trace.get("resolved_stat_vars")
-    if not isinstance(raw, list):
-        return None
-    return tuple(
-        bare_dcid(str(ref))
-        for entry in raw
-        if isinstance(entry, Mapping) and (ref := entry.get("ref")) is not None
-    )
-
-
-def _family_member_digest(trace: Mapping[str, object]) -> str | None:
-    """`trace.family_member_digest`, or `None` when the trace states none."""
-    digest = trace.get("family_member_digest")
-    return digest if isinstance(digest, str) and digest else None
-
-
-def _family_member_count(trace: Mapping[str, object]) -> int | None:
-    """`trace.family_member_count`, or `None` when the trace states no whole number."""
-    count = trace.get("family_member_count")
-    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-        return None
-    return count
+# --- Version results: reading a `get_data` result into evidence ------------
 
 
 def _facet_unit(value: object) -> str | StatedUnit | None:

@@ -202,9 +202,14 @@ class ApisStatedScopeReader:
     since, so a process reading an apis without the route logs it once."""
 
     def __init__(
-        self, client: LiveApisClient, *, clock: Callable[[], float] = time.monotonic
+        self,
+        client: LiveApisClient,
+        *,
+        first_party: bool = False,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._client = client
+        self._first_party = first_party
         self._clock = clock
         self._served: bool | None = None
         self._served_expires = float("-inf")
@@ -213,7 +218,9 @@ class ApisStatedScopeReader:
     async def __call__(self, texts: Sequence[str]) -> Sequence[TextReading]:
         """Search's readings of `texts`, in order."""
         try:
-            readings = await self._client.read_stated_scopes(texts=texts)
+            readings = await self._client.read_stated_scopes(
+                texts=texts, first_party=self._first_party
+            )
         except LiveApisError as exc:
             if exc.status != _NOT_SERVED_STATUS or await self._route_served():
                 raise
@@ -263,16 +270,24 @@ _READ_TIMEOUT_S = 10.0
 _READ_ATTEMPTS = 2
 
 
-def apis_stated_scope_reader(*, base_url: str) -> ApisStatedScopeReader:
+def apis_stated_scope_reader(
+    *, base_url: str, first_party_principal: str | None = None, first_party: bool = False
+) -> ApisStatedScopeReader:
     """The reader of dfo-apis at `base_url` (`DFO_APIS_URL`), with the Cloud Run ID
-    token `common.apis.auth.apis_auth_provider` mints."""
+    token `common.apis.auth.apis_auth_provider` mints.
+
+    With `first_party`, it reads through apis' `stated-scope-read` route and sends
+    `first_party_principal` (the datasets principal); a call with that principal
+    unset raises `LiveApisNotConfigured`."""
     return ApisStatedScopeReader(
         LiveApisClient(
             base_url=base_url,
+            datasets_principal=first_party_principal,
             auth=apis_auth_provider(base_url=base_url),
             read_timeout_s=_READ_TIMEOUT_S,
             max_attempts=_READ_ATTEMPTS,
-        )
+        ),
+        first_party=first_party,
     )
 
 

@@ -35,7 +35,7 @@ from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from data_mcp.frames.parse import frame_from_parquet_bytes
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar import canonical_frame_bytes
 from dfo_frame_grammar.grammar import UnitRequest
 from fastmcp import Client
@@ -110,7 +110,7 @@ async def store() -> AsyncIterator[InMemoryMaterialisationStore]:
 
 async def _register(store: InMemoryMaterialisationStore, artifact: bytes) -> dict[str, str]:
     """Decode `artifact` through data-mcp's own reader and hold it the way
-    `materialise_and_register` does, under a frame reference its rows name."""
+    `register_canonical` does, under a frame reference its rows name."""
     frame = frame_from_parquet_bytes(artifact)
     token = hashlib.sha256(canonical_frame_bytes(frame)).hexdigest()[:32]
     ref = FrameRef(spec_id=f"spec_{token}", content_version=f"cv_{token}")

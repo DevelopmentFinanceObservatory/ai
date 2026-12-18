@@ -1,10 +1,11 @@
 """A search answer that left out a scope choice its words state, and the question it
 puts to the user.
 
-Search answers a search in the planner's words with a part whose scope choices it
-records (`harness.plan.search.scope_choices.PartScope`). An entry those words state that Search
-did not apply, where the part counts another option on that axis, changes what the
-part counts (`harness.plan.search.scope_choices.measure_changing_drops`). Discovery
+Search answers a search in the planner's words with a part stating how it counted it:
+its `/v2` alternatives and departures
+(`harness.plan.search.alternatives.stated_drops`). An option those words state that
+Search did not apply, where the part counts another option on that axis, changes what the
+part counts (`stated_drop_answer`). Discovery
 (`harness.pipeline.translation.discovery`) and admission
 (`harness.agents.planner.submit.alignment.derivations.aligned_bases`, over a search
 `harness.agents.planner.reads.source_reads.pin_by_search` held) refuse such an answer as
@@ -46,11 +47,10 @@ from harness.plan.model.requirements import (
     Unit,
     inputs_of,
 )
+from harness.plan.search.alternatives import answered_part, held_scope, stated_drops
 from harness.plan.search.scope_choices import (
     PROVIDER_OPTION_LABELS,
     StatedDrop,
-    measure_changing_drops,
-    part_scope,
 )
 from harness.plan.state.slot import (
     SessionState,
@@ -261,25 +261,39 @@ class StatedDropAnswer(NamedTuple):
 
 
 def stated_drop_answer(
-    spec_id: str, block: Mapping[str, Any] | None, *, accepted: Collection[DropKey] = ()
+    spec_id: str,
+    block: Mapping[str, Any] | None,
+    *,
+    answer: Mapping[str, Any] | None = None,
+    accepted: Collection[DropKey] = (),
 ) -> StatedDropAnswer | None:
-    """The stated choices `block`, the definite spec block of `spec_id` a search in the
-    planner's words answered, left out in a way that changes what it counts
-    (`harness.plan.search.scope_choices.measure_changing_drops`), less the drops the user
-    `accepted`; `None` where none is left.
+    """The stated choices the definite part of `spec_id` a search in the planner's
+    words answered left out in a way that changes what it counts, less the drops the
+    user `accepted`; `None` where none is left.
+
+    The part is `answer`, a `/v2` part, or the one `block`, its spec block, keeps
+    (`answered_part`), whose `stated_choice_not_applied` departures state the drops
+    (`harness.plan.search.alternatives.stated_drops`); a block keeping no part states
+    none. `labels`
+    holds each rule-axis option's label on the part
+    (`harness.plan.search.alternatives.held_scope`).
 
     The words are the requirement's own: neither discovery nor
     `harness.agents.planner.reads.source_reads.pin_by_search` sends the conversation's context, so each
-    stated entry is stated by the search's own words. A block whose scope choices this
-    release cannot read states none.
+    stated entry is stated by the search's own words.
     """
-    scope = part_scope(spec_id, block)
-    if scope is None:
+    part = answer or answered_part(block)
+    if part is None:
         return None
-    drops = tuple(drop for drop in measure_changing_drops(scope) if drop_key(drop) not in accepted)
+    drops = tuple(drop for drop in stated_drops(part) if drop_key(drop) not in accepted)
     if not drops:
         return None
-    labels = {option.option_id: option.label for c in scope.choices for option in c.options}
+    held = held_scope(spec_id, block, answer=part)
+    labels = {
+        option.id: option.label
+        for axis in (held.alternatives.axes if held is not None else ())
+        for option in axis.options
+    }
     return StatedDropAnswer(spec_id=spec_id, drops=drops, labels=labels)
 
 

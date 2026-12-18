@@ -1,0 +1,2229 @@
+{
+  "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01M9Z1T524T9QQP0G49ZYCFE01, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01M9Z1T524T9QQP0G49ZYCFE01.",
+  "catalog_version": "2026.12.5",
+  "changed": [],
+  "component_id": "cmp_01M9Z1T524T9QQP0G49ZYCFE01",
+  "composition_id": null,
+  "composition_revision": null,
+  "fact_summary": {
+    "change": null,
+    "changed": [],
+    "defaults": [],
+    "order": {
+      "detail": null,
+      "direction": "descending",
+      "period": "2024"
+    },
+    "series": [
+      {
+        "coordinates": {
+          "financingProvider": "country/USA",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "4.45e+09",
+        "id": "s_20de031b37e8ada9",
+        "label": "United States of America",
+        "last_value": "6.52e+10",
+        "point_count": 59
+      },
+      {
+        "coordinates": {
+          "financingProvider": "EuropeanUnionInstitutions",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "9.32e+07",
+        "id": "s_f9fa37941eab0e56",
+        "label": "European Union institutions",
+        "last_value": "4.23e+10",
+        "point_count": 55
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/DEU",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "5.74e+08",
+        "id": "s_73d413d1d40f3ff8",
+        "label": "Germany",
+        "last_value": "3.79e+10",
+        "point_count": 59
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/FRA",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "1.04e+09",
+        "id": "s_6251c1ffbf8c9fc3",
+        "label": "France",
+        "last_value": "1.85e+10",
+        "point_count": 59
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/JPN",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "3.61e+08",
+        "id": "s_3518101ae18b468d",
+        "label": "Japan",
+        "last_value": "1.78e+10",
+        "point_count": 59
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/GBR",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "5.04e+08",
+        "id": "s_178a3da9fbd33771",
+        "label": "United Kingdom",
+        "last_value": "1.62e+10",
+        "point_count": 59
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/TWN",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "1.36e+08",
+        "id": "s_a7e1d3b6a67642e5",
+        "label": "Taiwan",
+        "last_value": "1.04e+10",
+        "point_count": 4
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/SAU",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "5.15e+09",
+        "id": "s_bfab043dec31382e",
+        "label": "Saudi Arabia",
+        "last_value": "8.29e+09",
+        "point_count": 31
+      }
+    ],
+    "series_cut": 0,
+    "source_refs": null,
+    "unit": "US Dollar",
+    "window": {
+      "end": "2025",
+      "start": "1965"
+    }
+  },
+  "latest_periods": null,
+  "period_end": "2025",
+  "period_grain": "year",
+  "period_mode": "rolling",
+  "period_start": "1965",
+  "resolved_payload": {
+    "catalog_version": "2026.12.5",
+    "component": {
+      "series": [
+        {
+          "id": "s_20de031b37e8ada9",
+          "label": "United States of America",
+          "points": [
+            {
+              "period": "1965",
+              "status": "missing"
+            },
+            {
+              "period": "1966",
+              "value": 4451000000
+            },
+            {
+              "period": "1967",
+              "value": 4546500000
+            },
+            {
+              "period": "1968",
+              "value": 3961400000
+            },
+            {
+              "period": "1969",
+              "value": 3292880000
+            },
+            {
+              "period": "1970",
+              "value": 3342300000
+            },
+            {
+              "period": "1971",
+              "value": 3911850000
+            },
+            {
+              "period": "1972",
+              "value": 4532780000
+            },
+            {
+              "period": "1973",
+              "value": 4396060000
+            },
+            {
+              "period": "1974",
+              "value": 3647530000
+            },
+            {
+              "period": "1975",
+              "value": 4327020000
+            },
+            {
+              "period": "1976",
+              "value": 7063830000
+            },
+            {
+              "period": "1977",
+              "value": 6295740000
+            },
+            {
+              "period": "1978",
+              "value": 6938640000
+            },
+            {
+              "period": "1979",
+              "value": 7178940000
+            },
+            {
+              "period": "1980",
+              "value": 6464310000
+            },
+            {
+              "period": "1981",
+              "value": 7201210000
+            },
+            {
+              "period": "1982",
+              "value": 8231910000
+            },
+            {
+              "period": "1983",
+              "value": 9463930000
+            },
+            {
+              "period": "1984",
+              "value": 10477110000
+            },
+            {
+              "period": "1985",
+              "value": 10279800000
+            },
+            {
+              "period": "1986",
+              "value": 10753190000
+            },
+            {
+              "period": "1987",
+              "value": 9365270000
+            },
+            {
+              "period": "1988",
+              "value": 11175660000
+            },
+            {
+              "period": "1989",
+              "value": 8807700000
+            },
+            {
+              "period": "1990",
+              "value": 23419490000
+            },
+            {
+              "period": "1991",
+              "value": 18261390000
+            },
+            {
+              "period": "1992",
+              "value": 12772790000
+            },
+            {
+              "period": "1993",
+              "value": 12427730000
+            },
+            {
+              "period": "1994",
+              "value": 11089020000
+            },
+            {
+              "period": "1995",
+              "value": 9358000000
+            },
+            {
+              "period": "1996",
+              "value": 10505290000
+            },
+            {
+              "period": "1997",
+              "value": 8259580000
+            },
+            {
+              "period": "1998",
+              "value": 9900830000
+            },
+            {
+              "period": "1999",
+              "value": 12458870000
+            },
+            {
+              "period": "2000",
+              "value": 12609250000
+            },
+            {
+              "period": "2001",
+              "value": 12875700000
+            },
+            {
+              "period": "2002",
+              "value": 14856610000
+            },
+            {
+              "period": "2003",
+              "value": 22520560000
+            },
+            {
+              "period": "2004",
+              "value": 26991150000
+            },
+            {
+              "period": "2005",
+              "value": 30109400000
+            },
+            {
+              "period": "2006",
+              "value": 26678160000
+            },
+            {
+              "period": "2007",
+              "value": 27639000000
+            },
+            {
+              "period": "2008",
+              "value": 34264910000
+            },
+            {
+              "period": "2009",
+              "value": 33438350000
+            },
+            {
+              "period": "2010",
+              "value": 33131700000
+            },
+            {
+              "period": "2011",
+              "value": 33168380000
+            },
+            {
+              "period": "2012",
+              "value": 30080530000
+            },
+            {
+              "period": "2013",
+              "value": 32771440000
+            },
+            {
+              "period": "2014",
+              "value": 33962000000
+            },
+            {
+              "period": "2015",
+              "value": 34409550000
+            },
+            {
+              "period": "2016",
+              "value": 36998020000
+            },
+            {
+              "period": "2017",
+              "value": 35853260000
+            },
+            {
+              "period": "2018",
+              "value": 35142140000
+            },
+            {
+              "period": "2019",
+              "value": 35520230000
+            },
+            {
+              "period": "2020",
+              "value": 40200190000
+            },
+            {
+              "period": "2021",
+              "value": 52716820000
+            },
+            {
+              "period": "2022",
+              "value": 62817120000
+            },
+            {
+              "period": "2023",
+              "value": 62799990000
+            },
+            {
+              "period": "2024",
+              "value": 65174030000
+            },
+            {
+              "period": "2025",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_f9fa37941eab0e56",
+          "label": "European Union institutions",
+          "points": [
+            {
+              "period": "1965",
+              "status": "missing"
+            },
+            {
+              "period": "1966",
+              "status": "missing"
+            },
+            {
+              "period": "1967",
+              "status": "missing"
+            },
+            {
+              "period": "1968",
+              "status": "missing"
+            },
+            {
+              "period": "1969",
+              "status": "missing"
+            },
+            {
+              "period": "1970",
+              "value": 93200000
+            },
+            {
+              "period": "1971",
+              "value": 266200000
+            },
+            {
+              "period": "1972",
+              "value": 289900000
+            },
+            {
+              "period": "1973",
+              "value": 543200000
+            },
+            {
+              "period": "1974",
+              "value": 750500000
+            },
+            {
+              "period": "1975",
+              "value": 486800000
+            },
+            {
+              "period": "1976",
+              "value": 790510000
+            },
+            {
+              "period": "1977",
+              "value": 1064720000
+            },
+            {
+              "period": "1978",
+              "value": 1148950000
+            },
+            {
+              "period": "1979",
+              "value": 1786960000
+            },
+            {
+              "period": "1980",
+              "value": 1818060000
+            },
+            {
+              "period": "1981",
+              "value": 1696880000
+            },
+            {
+              "period": "1982",
+              "value": 2007200000
+            },
+            {
+              "period": "1983",
+              "value": 1669950000
+            },
+            {
+              "period": "1984",
+              "value": 1704350000
+            },
+            {
+              "period": "1985",
+              "value": 1333520000
+            },
+            {
+              "period": "1986",
+              "value": 2284210000
+            },
+            {
+              "period": "1987",
+              "value": 4176200000
+            },
+            {
+              "period": "1988",
+              "value": 4784890000
+            },
+            {
+              "period": "1989",
+              "value": 3366270000
+            },
+            {
+              "period": "1990",
+              "value": 2980710000
+            },
+            {
+              "period": "1991",
+              "value": 4548210000
+            },
+            {
+              "period": "1992",
+              "value": 6198790000
+            },
+            {
+              "period": "1993",
+              "value": 5850790000
+            },
+            {
+              "period": "1994",
+              "value": 7244410000
+            },
+            {
+              "period": "1995",
+              "value": 7642390000
+            },
+            {
+              "period": "1996",
+              "value": 7740890000
+            },
+            {
+              "period": "1997",
+              "value": 6078460000
+            },
+            {
+              "period": "1998",
+              "value": 7886820000
+            },
+            {
+              "period": "1999",
+              "value": 7609620000
+            },
+            {
+              "period": "2000",
+              "value": 8371360000
+            },
+            {
+              "period": "2001",
+              "value": 5815980000
+            },
+            {
+              "period": "2002",
+              "value": 6165720000
+            },
+            {
+              "period": "2003",
+              "value": 9651310000
+            },
+            {
+              "period": "2004",
+              "value": 9649030000
+            },
+            {
+              "period": "2005",
+              "value": 12022530000
+            },
+            {
+              "period": "2006",
+              "value": 13070410000
+            },
+            {
+              "period": "2007",
+              "value": 13747660000
+            },
+            {
+              "period": "2008",
+              "value": 17307150000
+            },
+            {
+              "period": "2009",
+              "value": 16320760000
+            },
+            {
+              "period": "2010",
+              "value": 14106060000
+            },
+            {
+              "period": "2011",
+              "value": 20498120000
+            },
+            {
+              "period": "2012",
+              "value": 24876730000
+            },
+            {
+              "period": "2013",
+              "value": 25098480000
+            },
+            {
+              "period": "2014",
+              "value": 18536600000
+            },
+            {
+              "period": "2015",
+              "value": 20206400000
+            },
+            {
+              "period": "2016",
+              "value": 23282700000
+            },
+            {
+              "period": "2017",
+              "value": 23293910000
+            },
+            {
+              "period": "2018",
+              "value": 23188540000
+            },
+            {
+              "period": "2019",
+              "value": 20307040000
+            },
+            {
+              "period": "2020",
+              "value": 26946970000
+            },
+            {
+              "period": "2021",
+              "value": 25304760000
+            },
+            {
+              "period": "2022",
+              "value": 32859120000
+            },
+            {
+              "period": "2023",
+              "value": 42358770000
+            },
+            {
+              "period": "2024",
+              "value": 42341080000
+            },
+            {
+              "period": "2025",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_73d413d1d40f3ff8",
+          "label": "Germany",
+          "points": [
+            {
+              "period": "1965",
+              "status": "missing"
+            },
+            {
+              "period": "1966",
+              "value": 573800000
+            },
+            {
+              "period": "1967",
+              "value": 618600000
+            },
+            {
+              "period": "1968",
+              "value": 607400000
+            },
+            {
+              "period": "1969",
+              "value": 642060000
+            },
+            {
+              "period": "1970",
+              "value": 809900000
+            },
+            {
+              "period": "1971",
+              "value": 950690000
+            },
+            {
+              "period": "1972",
+              "value": 1126480000
+            },
+            {
+              "period": "1973",
+              "value": 1605640000
+            },
+            {
+              "period": "1974",
+              "value": 2404180000
+            },
+            {
+              "period": "1975",
+              "value": 2171260000
+            },
+            {
+              "period": "1976",
+              "value": 2238240000
+            },
+            {
+              "period": "1977",
+              "value": 2562360000
+            },
+            {
+              "period": "1978",
+              "value": 3388560000
+            },
+            {
+              "period": "1979",
+              "value": 5203800000
+            },
+            {
+              "period": "1980",
+              "value": 6277770000
+            },
+            {
+              "period": "1981",
+              "value": 4648520000
+            },
+            {
+              "period": "1982",
+              "value": 3700790000
+            },
+            {
+              "period": "1983",
+              "value": 3233620000
+            },
+            {
+              "period": "1984",
+              "value": 3833970000
+            },
+            {
+              "period": "1985",
+              "value": 3552290000
+            },
+            {
+              "period": "1986",
+              "value": 4767230000
+            },
+            {
+              "period": "1987",
+              "value": 5696930000
+            },
+            {
+              "period": "1988",
+              "value": 6717750000
+            },
+            {
+              "period": "1989",
+              "value": 6132510000
+            },
+            {
+              "period": "1990",
+              "value": 7905970000
+            },
+            {
+              "period": "1991",
+              "value": 8566380000
+            },
+            {
+              "period": "1992",
+              "value": 9410440000
+            },
+            {
+              "period": "1993",
+              "value": 8523160000
+            },
+            {
+              "period": "1994",
+              "value": 9250300000
+            },
+            {
+              "period": "1995",
+              "value": 11476290000
+            },
+            {
+              "period": "1996",
+              "value": 10747000000
+            },
+            {
+              "period": "1997",
+              "value": 7884020000
+            },
+            {
+              "period": "1998",
+              "value": 7251570000
+            },
+            {
+              "period": "1999",
+              "value": 7284410000
+            },
+            {
+              "period": "2000",
+              "value": 5719470000
+            },
+            {
+              "period": "2001",
+              "value": 6178010000
+            },
+            {
+              "period": "2002",
+              "value": 7134580000
+            },
+            {
+              "period": "2003",
+              "value": 8567380000
+            },
+            {
+              "period": "2004",
+              "value": 9335430000
+            },
+            {
+              "period": "2005",
+              "value": 12521300000
+            },
+            {
+              "period": "2006",
+              "value": 13230130000
+            },
+            {
+              "period": "2007",
+              "value": 14272730000
+            },
+            {
+              "period": "2008",
+              "value": 18053480000
+            },
+            {
+              "period": "2009",
+              "value": 16490490000
+            },
+            {
+              "period": "2010",
+              "value": 16518980000
+            },
+            {
+              "period": "2011",
+              "value": 19686890000
+            },
+            {
+              "period": "2012",
+              "value": 16539670000
+            },
+            {
+              "period": "2013",
+              "value": 20049690000
+            },
+            {
+              "period": "2014",
+              "value": 24873250000
+            },
+            {
+              "period": "2015",
+              "value": 21264280000
+            },
+            {
+              "period": "2016",
+              "value": 28655790000
+            },
+            {
+              "period": "2017",
+              "value": 30312080000
+            },
+            {
+              "period": "2018",
+              "value": 32275530000
+            },
+            {
+              "period": "2019",
+              "value": 30868080000
+            },
+            {
+              "period": "2020",
+              "value": 35811310000
+            },
+            {
+              "period": "2021",
+              "value": 39816580000
+            },
+            {
+              "period": "2022",
+              "value": 41474380000
+            },
+            {
+              "period": "2023",
+              "value": 47141450000
+            },
+            {
+              "period": "2024",
+              "value": 37921050000
+            },
+            {
+              "period": "2025",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_6251c1ffbf8c9fc3",
+          "label": "France",
+          "points": [
+            {
+              "period": "1965",
+              "status": "missing"
+            },
+            {
+              "period": "1966",
+              "value": 1044700000
+            },
+            {
+              "period": "1967",
+              "value": 1133600000
+            },
+            {
+              "period": "1968",
+              "value": 1354700000
+            },
+            {
+              "period": "1969",
+              "value": 1238900000
+            },
+            {
+              "period": "1970",
+              "value": 1293000000
+            },
+            {
+              "period": "1971",
+              "value": 1309760000
+            },
+            {
+              "period": "1972",
+              "value": 1802800000
+            },
+            {
+              "period": "1973",
+              "value": 1790740000
+            },
+            {
+              "period": "1974",
+              "value": 2152580000
+            },
+            {
+              "period": "1975",
+              "value": 2696120000
+            },
+            {
+              "period": "1976",
+              "value": 2577150000
+            },
+            {
+              "period": "1977",
+              "value": 2820600000
+            },
+            {
+              "period": "1978",
+              "value": 3503100000
+            },
+            {
+              "period": "1979",
+              "value": 4493120000
+            },
+            {
+              "period": "1980",
+              "value": 3558500000
+            },
+            {
+              "period": "1981",
+              "value": 3493350000
+            },
+            {
+              "period": "1982",
+              "value": 3617030000
+            },
+            {
+              "period": "1983",
+              "value": 3530390000
+            },
+            {
+              "period": "1984",
+              "value": 3905600000
+            },
+            {
+              "period": "1985",
+              "value": 3670330000
+            },
+            {
+              "period": "1986",
+              "value": 5088450000
+            },
+            {
+              "period": "1987",
+              "value": 5577660000
+            },
+            {
+              "period": "1988",
+              "value": 6348890000
+            },
+            {
+              "period": "1989",
+              "value": 6825230000
+            },
+            {
+              "period": "1990",
+              "value": 7511460000
+            },
+            {
+              "period": "1991",
+              "value": 7741640000
+            },
+            {
+              "period": "1992",
+              "value": 8043440000
+            },
+            {
+              "period": "1993",
+              "value": 7207400000
+            },
+            {
+              "period": "1994",
+              "value": 9542800000
+            },
+            {
+              "period": "1995",
+              "value": 8816760000
+            },
+            {
+              "period": "1996",
+              "value": 7422060000
+            },
+            {
+              "period": "1997",
+              "value": 7140920000
+            },
+            {
+              "period": "1998",
+              "value": 7204970000
+            },
+            {
+              "period": "1999",
+              "value": 6527800000
+            },
+            {
+              "period": "2000",
+              "value": 4688120000
+            },
+            {
+              "period": "2001",
+              "value": 4831830000
+            },
+            {
+              "period": "2002",
+              "value": 6751450000
+            },
+            {
+              "period": "2003",
+              "value": 10150990000
+            },
+            {
+              "period": "2004",
+              "value": 9863730000
+            },
+            {
+              "period": "2005",
+              "value": 12130800000
+            },
+            {
+              "period": "2006",
+              "value": 15025600000
+            },
+            {
+              "period": "2007",
+              "value": 11871790000
+            },
+            {
+              "period": "2008",
+              "value": 16013960000
+            },
+            {
+              "period": "2009",
+              "value": 14558450000
+            },
+            {
+              "period": "2010",
+              "value": 15707830000
+            },
+            {
+              "period": "2011",
+              "value": 14470380000
+            },
+            {
+              "period": "2012",
+              "value": 16074120000
+            },
+            {
+              "period": "2013",
+              "value": 12654070000
+            },
+            {
+              "period": "2014",
+              "value": 14920980000
+            },
+            {
+              "period": "2015",
+              "value": 12978230000
+            },
+            {
+              "period": "2016",
+              "value": 12370600000
+            },
+            {
+              "period": "2017",
+              "value": 16718730000
+            },
+            {
+              "period": "2018",
+              "value": 14683280000
+            },
+            {
+              "period": "2019",
+              "value": 18346690000
+            },
+            {
+              "period": "2020",
+              "value": 24910450000
+            },
+            {
+              "period": "2021",
+              "value": 21696570000
+            },
+            {
+              "period": "2022",
+              "value": 23775070000
+            },
+            {
+              "period": "2023",
+              "value": 19330390000
+            },
+            {
+              "period": "2024",
+              "value": 18505990000
+            },
+            {
+              "period": "2025",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_3518101ae18b468d",
+          "label": "Japan",
+          "points": [
+            {
+              "period": "1965",
+              "status": "missing"
+            },
+            {
+              "period": "1966",
+              "value": 361100000
+            },
+            {
+              "period": "1967",
+              "value": 455800000
+            },
+            {
+              "period": "1968",
+              "value": 341700000
+            },
+            {
+              "period": "1969",
+              "value": 564300000
+            },
+            {
+              "period": "1970",
+              "value": 592900000
+            },
+            {
+              "period": "1971",
+              "value": 876830000
+            },
+            {
+              "period": "1972",
+              "value": 1018700000
+            },
+            {
+              "period": "1973",
+              "value": 1364540000
+            },
+            {
+              "period": "1974",
+              "value": 1920660000
+            },
+            {
+              "period": "1975",
+              "value": 1636660000
+            },
+            {
+              "period": "1976",
+              "value": 1476980000
+            },
+            {
+              "period": "1977",
+              "value": 2602030000
+            },
+            {
+              "period": "1978",
+              "value": 3236490000
+            },
+            {
+              "period": "1979",
+              "value": 3674240000
+            },
+            {
+              "period": "1980",
+              "value": 4435100000
+            },
+            {
+              "period": "1981",
+              "value": 4524230000
+            },
+            {
+              "period": "1982",
+              "value": 4397620000
+            },
+            {
+              "period": "1983",
+              "value": 5385780000
+            },
+            {
+              "period": "1984",
+              "value": 5268080000
+            },
+            {
+              "period": "1985",
+              "value": 5356710000
+            },
+            {
+              "period": "1986",
+              "value": 6161490000
+            },
+            {
+              "period": "1987",
+              "value": 9739090000
+            },
+            {
+              "period": "1988",
+              "value": 13747310000
+            },
+            {
+              "period": "1989",
+              "value": 10229420000
+            },
+            {
+              "period": "1990",
+              "value": 12071560000
+            },
+            {
+              "period": "1991",
+              "value": 15877770000
+            },
+            {
+              "period": "1992",
+              "value": 14500520000
+            },
+            {
+              "period": "1993",
+              "value": 18237710000
+            },
+            {
+              "period": "1994",
+              "value": 17704540000
+            },
+            {
+              "period": "1995",
+              "value": 22022880000
+            },
+            {
+              "period": "1996",
+              "value": 17702440000
+            },
+            {
+              "period": "1997",
+              "value": 16977660000
+            },
+            {
+              "period": "1998",
+              "value": 15235260000
+            },
+            {
+              "period": "1999",
+              "value": 16315940000
+            },
+            {
+              "period": "2000",
+              "value": 17112590000
+            },
+            {
+              "period": "2001",
+              "value": 14186280000
+            },
+            {
+              "period": "2002",
+              "value": 10711280000
+            },
+            {
+              "period": "2003",
+              "value": 17567910000
+            },
+            {
+              "period": "2004",
+              "value": 15530850000
+            },
+            {
+              "period": "2005",
+              "value": 19435470000
+            },
+            {
+              "period": "2006",
+              "value": 17293080000
+            },
+            {
+              "period": "2007",
+              "value": 14426550000
+            },
+            {
+              "period": "2008",
+              "value": 20779410000
+            },
+            {
+              "period": "2009",
+              "value": 18209010000
+            },
+            {
+              "period": "2010",
+              "value": 21824360000
+            },
+            {
+              "period": "2011",
+              "value": 20096120000
+            },
+            {
+              "period": "2012",
+              "value": 21509710000
+            },
+            {
+              "period": "2013",
+              "value": 24547700000
+            },
+            {
+              "period": "2014",
+              "value": 21506040000
+            },
+            {
+              "period": "2015",
+              "value": 22050290000
+            },
+            {
+              "period": "2016",
+              "value": 23806930000
+            },
+            {
+              "period": "2017",
+              "value": 23067480000
+            },
+            {
+              "period": "2018",
+              "value": 25242570000
+            },
+            {
+              "period": "2019",
+              "value": 17808590000
+            },
+            {
+              "period": "2020",
+              "value": 24738230000
+            },
+            {
+              "period": "2021",
+              "value": 19550240000
+            },
+            {
+              "period": "2022",
+              "value": 21241430000
+            },
+            {
+              "period": "2023",
+              "value": 31787790000
+            },
+            {
+              "period": "2024",
+              "value": 17792400000
+            },
+            {
+              "period": "2025",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_178a3da9fbd33771",
+          "label": "United Kingdom",
+          "points": [
+            {
+              "period": "1965",
+              "status": "missing"
+            },
+            {
+              "period": "1966",
+              "value": 504140000
+            },
+            {
+              "period": "1967",
+              "value": 591510000
+            },
+            {
+              "period": "1968",
+              "value": 579520000
+            },
+            {
+              "period": "1969",
+              "value": 487510000
+            },
+            {
+              "period": "1970",
+              "value": 525730000
+            },
+            {
+              "period": "1971",
+              "value": 713770000
+            },
+            {
+              "period": "1972",
+              "value": 900230000
+            },
+            {
+              "period": "1973",
+              "value": 758240000
+            },
+            {
+              "period": "1974",
+              "value": 1087710000
+            },
+            {
+              "period": "1975",
+              "value": 1332120000
+            },
+            {
+              "period": "1976",
+              "value": 1148410000
+            },
+            {
+              "period": "1977",
+              "value": 1055400000
+            },
+            {
+              "period": "1978",
+              "value": 2261090000
+            },
+            {
+              "period": "1979",
+              "value": 2479310000
+            },
+            {
+              "period": "1980",
+              "value": 2449100000
+            },
+            {
+              "period": "1981",
+              "value": 1953840000
+            },
+            {
+              "period": "1982",
+              "value": 2007570000
+            },
+            {
+              "period": "1983",
+              "value": 1647190000
+            },
+            {
+              "period": "1984",
+              "value": 1678900000
+            },
+            {
+              "period": "1985",
+              "value": 1396510000
+            },
+            {
+              "period": "1986",
+              "value": 1943510000
+            },
+            {
+              "period": "1987",
+              "value": 2612570000
+            },
+            {
+              "period": "1988",
+              "value": 2947650000
+            },
+            {
+              "period": "1989",
+              "value": 2946540000
+            },
+            {
+              "period": "1990",
+              "value": 3446990000
+            },
+            {
+              "period": "1991",
+              "value": 3991400000
+            },
+            {
+              "period": "1992",
+              "value": 3214390000
+            },
+            {
+              "period": "1993",
+              "value": 3159400000
+            },
+            {
+              "period": "1994",
+              "value": 3310970000
+            },
+            {
+              "period": "1995",
+              "value": 3191930000
+            },
+            {
+              "period": "1996",
+              "value": 3311420000
+            },
+            {
+              "period": "1997",
+              "value": 3519380000
+            },
+            {
+              "period": "1998",
+              "value": 4227890000
+            },
+            {
+              "period": "1999",
+              "value": 3433780000
+            },
+            {
+              "period": "2000",
+              "value": 4551550000
+            },
+            {
+              "period": "2001",
+              "value": 4726680000
+            },
+            {
+              "period": "2002",
+              "value": 5072990000
+            },
+            {
+              "period": "2003",
+              "value": 6491200000
+            },
+            {
+              "period": "2004",
+              "value": 8205580000
+            },
+            {
+              "period": "2005",
+              "value": 11161630000
+            },
+            {
+              "period": "2006",
+              "value": 13075160000
+            },
+            {
+              "period": "2007",
+              "value": 11626280000
+            },
+            {
+              "period": "2008",
+              "value": 11976550000
+            },
+            {
+              "period": "2009",
+              "value": 15087570000
+            },
+            {
+              "period": "2010",
+              "value": 9278160000
+            },
+            {
+              "period": "2011",
+              "value": 7428770000
+            },
+            {
+              "period": "2012",
+              "value": 9715310000
+            },
+            {
+              "period": "2013",
+              "value": 10531080000
+            },
+            {
+              "period": "2014",
+              "value": 12050300000
+            },
+            {
+              "period": "2015",
+              "value": 13373460000
+            },
+            {
+              "period": "2016",
+              "value": 11138800000
+            },
+            {
+              "period": "2017",
+              "value": 12457870000
+            },
+            {
+              "period": "2018",
+              "value": 8992830000
+            },
+            {
+              "period": "2019",
+              "value": 17099500000
+            },
+            {
+              "period": "2020",
+              "value": 11365040000
+            },
+            {
+              "period": "2021",
+              "value": 7476780000
+            },
+            {
+              "period": "2022",
+              "value": 7216840000
+            },
+            {
+              "period": "2023",
+              "value": 15436360000
+            },
+            {
+              "period": "2024",
+              "value": 16245340000
+            },
+            {
+              "period": "2025",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_a7e1d3b6a67642e5",
+          "label": "Taiwan",
+          "points": [
+            {
+              "period": "1965",
+              "status": "missing"
+            },
+            {
+              "period": "1966",
+              "status": "missing"
+            },
+            {
+              "period": "1967",
+              "status": "missing"
+            },
+            {
+              "period": "1968",
+              "status": "missing"
+            },
+            {
+              "period": "1969",
+              "status": "missing"
+            },
+            {
+              "period": "1970",
+              "status": "missing"
+            },
+            {
+              "period": "1971",
+              "status": "missing"
+            },
+            {
+              "period": "1972",
+              "status": "missing"
+            },
+            {
+              "period": "1973",
+              "status": "missing"
+            },
+            {
+              "period": "1974",
+              "status": "missing"
+            },
+            {
+              "period": "1975",
+              "status": "missing"
+            },
+            {
+              "period": "1976",
+              "status": "missing"
+            },
+            {
+              "period": "1977",
+              "status": "missing"
+            },
+            {
+              "period": "1978",
+              "status": "missing"
+            },
+            {
+              "period": "1979",
+              "status": "missing"
+            },
+            {
+              "period": "1980",
+              "status": "missing"
+            },
+            {
+              "period": "1981",
+              "status": "missing"
+            },
+            {
+              "period": "1982",
+              "status": "missing"
+            },
+            {
+              "period": "1983",
+              "status": "missing"
+            },
+            {
+              "period": "1984",
+              "status": "missing"
+            },
+            {
+              "period": "1985",
+              "status": "missing"
+            },
+            {
+              "period": "1986",
+              "status": "missing"
+            },
+            {
+              "period": "1987",
+              "status": "missing"
+            },
+            {
+              "period": "1988",
+              "status": "missing"
+            },
+            {
+              "period": "1989",
+              "status": "missing"
+            },
+            {
+              "period": "1990",
+              "status": "missing"
+            },
+            {
+              "period": "1991",
+              "status": "missing"
+            },
+            {
+              "period": "1992",
+              "status": "missing"
+            },
+            {
+              "period": "1993",
+              "status": "missing"
+            },
+            {
+              "period": "1994",
+              "status": "missing"
+            },
+            {
+              "period": "1995",
+              "status": "missing"
+            },
+            {
+              "period": "1996",
+              "status": "missing"
+            },
+            {
+              "period": "1997",
+              "status": "missing"
+            },
+            {
+              "period": "1998",
+              "status": "missing"
+            },
+            {
+              "period": "1999",
+              "status": "missing"
+            },
+            {
+              "period": "2000",
+              "status": "missing"
+            },
+            {
+              "period": "2001",
+              "status": "missing"
+            },
+            {
+              "period": "2002",
+              "status": "missing"
+            },
+            {
+              "period": "2003",
+              "status": "missing"
+            },
+            {
+              "period": "2004",
+              "status": "missing"
+            },
+            {
+              "period": "2005",
+              "status": "missing"
+            },
+            {
+              "period": "2006",
+              "status": "missing"
+            },
+            {
+              "period": "2007",
+              "status": "missing"
+            },
+            {
+              "period": "2008",
+              "status": "missing"
+            },
+            {
+              "period": "2009",
+              "status": "missing"
+            },
+            {
+              "period": "2010",
+              "status": "missing"
+            },
+            {
+              "period": "2011",
+              "status": "missing"
+            },
+            {
+              "period": "2012",
+              "status": "missing"
+            },
+            {
+              "period": "2013",
+              "status": "missing"
+            },
+            {
+              "period": "2014",
+              "status": "missing"
+            },
+            {
+              "period": "2015",
+              "status": "missing"
+            },
+            {
+              "period": "2016",
+              "status": "missing"
+            },
+            {
+              "period": "2017",
+              "status": "missing"
+            },
+            {
+              "period": "2018",
+              "status": "missing"
+            },
+            {
+              "period": "2019",
+              "status": "missing"
+            },
+            {
+              "period": "2020",
+              "value": 136000000
+            },
+            {
+              "period": "2021",
+              "value": 55000000
+            },
+            {
+              "period": "2022",
+              "status": "missing"
+            },
+            {
+              "period": "2023",
+              "value": 468760000
+            },
+            {
+              "period": "2024",
+              "value": 10427626348
+            },
+            {
+              "period": "2025",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_bfab043dec31382e",
+          "label": "Saudi Arabia",
+          "points": [
+            {
+              "period": "1965",
+              "status": "missing"
+            },
+            {
+              "period": "1966",
+              "status": "missing"
+            },
+            {
+              "period": "1967",
+              "status": "missing"
+            },
+            {
+              "period": "1968",
+              "status": "missing"
+            },
+            {
+              "period": "1969",
+              "status": "missing"
+            },
+            {
+              "period": "1970",
+              "status": "missing"
+            },
+            {
+              "period": "1971",
+              "status": "missing"
+            },
+            {
+              "period": "1972",
+              "status": "missing"
+            },
+            {
+              "period": "1973",
+              "status": "missing"
+            },
+            {
+              "period": "1974",
+              "status": "missing"
+            },
+            {
+              "period": "1975",
+              "status": "missing"
+            },
+            {
+              "period": "1976",
+              "status": "missing"
+            },
+            {
+              "period": "1977",
+              "status": "missing"
+            },
+            {
+              "period": "1978",
+              "status": "missing"
+            },
+            {
+              "period": "1979",
+              "status": "missing"
+            },
+            {
+              "period": "1980",
+              "value": 5149360000
+            },
+            {
+              "period": "1981",
+              "value": 5575540000
+            },
+            {
+              "period": "1982",
+              "value": 3362660000
+            },
+            {
+              "period": "1983",
+              "value": 3440540000
+            },
+            {
+              "period": "1984",
+              "value": 3747700000
+            },
+            {
+              "period": "1985",
+              "value": 2724350000
+            },
+            {
+              "period": "1986",
+              "value": 3919500000
+            },
+            {
+              "period": "1987",
+              "value": 3173510000
+            },
+            {
+              "period": "1988",
+              "value": 2139200000
+            },
+            {
+              "period": "1989",
+              "value": 1391270000
+            },
+            {
+              "period": "1990",
+              "value": 4575200000
+            },
+            {
+              "period": "1991",
+              "value": 1862020000
+            },
+            {
+              "period": "1992",
+              "value": 966940000
+            },
+            {
+              "period": "1993",
+              "value": 695590000
+            },
+            {
+              "period": "1994",
+              "value": 613240000
+            },
+            {
+              "period": "1995",
+              "value": 116060000
+            },
+            {
+              "period": "1996",
+              "value": 56930000
+            },
+            {
+              "period": "1997",
+              "value": 18800000
+            },
+            {
+              "period": "1998",
+              "value": 51870000
+            },
+            {
+              "period": "1999",
+              "value": 338860000
+            },
+            {
+              "period": "2000",
+              "value": 504320000
+            },
+            {
+              "period": "2001",
+              "status": "missing"
+            },
+            {
+              "period": "2002",
+              "status": "missing"
+            },
+            {
+              "period": "2003",
+              "status": "missing"
+            },
+            {
+              "period": "2004",
+              "status": "missing"
+            },
+            {
+              "period": "2005",
+              "status": "missing"
+            },
+            {
+              "period": "2006",
+              "status": "missing"
+            },
+            {
+              "period": "2007",
+              "status": "missing"
+            },
+            {
+              "period": "2008",
+              "status": "missing"
+            },
+            {
+              "period": "2009",
+              "status": "missing"
+            },
+            {
+              "period": "2010",
+              "status": "missing"
+            },
+            {
+              "period": "2011",
+              "status": "missing"
+            },
+            {
+              "period": "2012",
+              "status": "missing"
+            },
+            {
+              "period": "2013",
+              "status": "missing"
+            },
+            {
+              "period": "2014",
+              "status": "missing"
+            },
+            {
+              "period": "2015",
+              "value": 1916970000
+            },
+            {
+              "period": "2016",
+              "value": 2267550000
+            },
+            {
+              "period": "2017",
+              "value": 946440000
+            },
+            {
+              "period": "2018",
+              "value": 759600000
+            },
+            {
+              "period": "2019",
+              "value": 2460990000
+            },
+            {
+              "period": "2020",
+              "value": 1470840000
+            },
+            {
+              "period": "2021",
+              "value": 6321640000
+            },
+            {
+              "period": "2022",
+              "value": 6448621100
+            },
+            {
+              "period": "2023",
+              "value": 7307440556
+            },
+            {
+              "period": "2024",
+              "value": 8292546974
+            },
+            {
+              "period": "2025",
+              "status": "missing"
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        }
+      ],
+      "title": {
+        "authorship": "model",
+        "text": "Aid by donor"
+      },
+      "type": "line_chart",
+      "x_axis": {
+        "window": {
+          "end": "2025",
+          "start": "1965"
+        }
+      },
+      "y_axis": {
+        "label": "Official development assistance (commitments)",
+        "range": {
+          "max": null,
+          "min": null
+        },
+        "scale": "linear"
+      }
+    },
+    "component_id": "cmp_01M9Z1T524T9QQP0G49ZYCFE01",
+    "provenance": {
+      "citation": "OECD DAC1 (2026), via the Development Finance Observatory",
+      "execution_ref": null,
+      "freshness": {
+        "data_through": "2025",
+        "last_refreshed": null,
+        "next_expected": null,
+        "partial_period": false
+      },
+      "generated_at": "2026-12-16T09:09:24.698798Z",
+      "inputs": [
+        {
+          "content_version": "cv_41cdd30a264a376793335132a3427595",
+          "spec_id": "spec_5f1973deba513a335a36788de1c166ae"
+        }
+      ],
+      "refreshed_from": null,
+      "sources": [
+        {
+          "data_commons": {
+            "id": "dfo",
+            "name": "Development Finance Observatory"
+          },
+          "id": "src_provenance_oecddac1_476593f5",
+          "licence": "OECD Terms and Conditions",
+          "name": "OECD DAC1",
+          "ref": "provenance/OECDDAC1",
+          "retrieved": "2026-12-16",
+          "source": {
+            "id": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+            "name": "Organisation for Economic Co-operation and Development (OECD)"
+          },
+          "url": "https://data-explorer.oecd.org/vis?fs[0]=Topic,0%7CDevelopment%23DEV%23&fs[1]=Topic,1%7CDevelopment%23DEV%23%7COfficial%20Development%20Assistance%20%28ODA%29%23DEV_ODA%23&pg=0&fc=Topic&snb=23&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC1%40DF_DAC1&df[ag]=OECD.DCD.FSD&df[vs]=1.7&dq=._Z.....&pd=,&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0"
+        }
+      ],
+      "warnings": []
+    },
+    "revision": 1,
+    "schema_version": 1
+  },
+  "retention": null,
+  "revision": 1,
+  "write_token": "cmw_recorded"
+}

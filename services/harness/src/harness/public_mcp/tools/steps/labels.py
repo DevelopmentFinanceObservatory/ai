@@ -106,7 +106,7 @@ type ReadLabels = Callable[[Sequence[tuple[str, str]], str], Awaitable[Mapping[s
 
 # The most values of one column whose labels are read. The largest category column in
 # the recorded replies is `observationAbout` at 1,917 places
-# (`tests/fixtures/cards/chart_parity_replies.json`); providers reach 143 there and the
+# (`tests/fixtures/cards/chart_parity/`); providers reach 143 there and the
 # CRS purpose codes number about 300. A column past this refuses with no read.
 MAX_LABELLED_VALUES = 5_000
 # How many node batches one label read keeps in flight at once.

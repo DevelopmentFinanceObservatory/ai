@@ -8,13 +8,11 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from analysis_mcp.server import mcp as analysis_mcp
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.server import mcp as data_mcp
+from harness.agents.host.surface import child_executor
 from harness.pipeline.results import Outcome
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entity
@@ -22,7 +20,6 @@ from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     PIN_SOURCES_SLOT,
-    PinSource,
 )
 from harness.plan.terms.records import Period, Reduction
 
@@ -38,6 +35,7 @@ from .planner_agent import (
     _reduced,
 )
 from .planner_tools import call_planner_tool, planner_tools
+from .route5_wholes import compiled_answer, held_part
 
 
 def _stated_gross() -> dict[str, Any]:
@@ -72,39 +70,41 @@ def _left_on_net() -> dict[str, Any]:
 
 
 class _Compiles:
-    """A tool surface whose `resolve_definition` answers `block` to a resubmit of the
-    part `base` names on the options `option_ids`, as dev Search answered that post,
-    recording each call's arguments in `calls`. With `translates` it lists the tools
-    data-mcp and analysis-mcp serve, which the translator compiles against; otherwise
-    it lists none.
+    """A tool surface whose `resolve_definition` answers a compile of the pin `origin`
+    on the options `option_ids` (route 5's `{base, options}`) with the route 4 part
+    describing `block`, the dataset dev Search answered that post with, and holds its
+    stored definition in `definitions` (`compiled_answer`), recording each call's
+    arguments in `calls`. With `translates` it lists the tools data-mcp and
+    analysis-mcp serve, which the translator compiles against; otherwise it lists
+    none.
 
-    A call with no `scope_entries` is a plan's windowed copy of a pin read back: it
-    posts the copy's identity under the spec_id it hashes to, and dev Search answers
-    with the block of the pin it copies (`copies`, by copy spec_id) under that identity.
-    Search refuses every other call.
+    A call posting no options describes a dataset as it stands: one of `copies`, the
+    blocks of the pins a plan's copies were read from, by the copy's spec_id, is
+    described as its block under that spec_id. Search refuses every other call.
     """
 
     def __init__(
         self,
         block: Mapping[str, Any],
         *,
-        base: Mapping[str, Any],
+        origin: str,
         option_ids: list[str],
         copies: Mapping[str, Mapping[str, Any]] | None = None,
         translates: bool = False,
     ) -> None:
         self._block = block
-        self._base = base
+        self._origin = origin
         self._option_ids = option_ids
         self._copies = copies or {}
         self._translates = translates
         self.calls: list[Mapping[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
 
     async def list_tools(self) -> list[Any]:
         if not self._translates:
             return []
         return await ParentSurface(
-            servers=(data_mcp, analysis_mcp), executor=vouched_executor
+            servers=(data_mcp, analysis_mcp), executor=child_executor
         ).list_tools()
 
     async def call_tool(
@@ -114,47 +114,59 @@ class _Compiles:
         if op != "resolve_definition":
             return ToolCallResult(is_error=True, structured_content={"code": "refused"})
         self.calls.append(arguments)
-        if not arguments.get("scope_entries"):
-            return self._copy(arguments)
-        assert arguments["spec_id"] == self._base["spec_id"]
-        assert arguments["identity"] == self._base["identity"]
-        assert [e["option_id"] for e in arguments["scope_entries"]][-1:] == self._option_ids
-        part = {"status": "definite", "spec": json.loads(json.dumps(self._block))}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        if not arguments.get("scope_options"):
+            return self._described(arguments)
+        assert arguments["spec_id"] == self._origin
+        assert list(arguments["scope_options"])[-1:] == self._option_ids
+        return compiled_answer(
+            json.loads(json.dumps(self._block)),
+            self.definitions,
+            options=arguments["scope_options"],
+        )
 
-    def _copy(self, arguments: Mapping[str, Any]) -> ToolCallResult:
-        """The part of the pin `arguments` posts a copy of, with the posted identity."""
-        spec_id, identity = arguments["spec_id"], arguments["identity"]
-        hashed = spec_id_for(canonicalize(identity))
+    def _described(self, arguments: Mapping[str, Any]) -> ToolCallResult:
+        """The route 4 part describing the copy `arguments` names, as it stands."""
+        spec_id = arguments["spec_id"]
         source = self._copies.get(spec_id)
-        if hashed != spec_id or source is None:
+        if source is None or set(arguments) != {"spec_id"}:
             return ToolCallResult(is_error=True, structured_content={"code": "refused"})
-        spec = json.loads(json.dumps(source))
-        spec["spec_id"] = spec_id
-        spec["definition"]["identity"] = identity
-        part = {"status": "definite", "spec": spec}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return compiled_answer(
+            {**json.loads(json.dumps(source)), "spec_id": spec_id}, self.definitions
+        )
 
 
 def _gross_compiles() -> _Compiles:
     """`_GROSS` answering a resubmit of its part on gross disbursements."""
-    scope = _GROSS["resolved"]["scope_choices"]
-    return _Compiles(_GROSS, base=scope["base"], option_ids=["measure_basis:gross"])
+    return _Compiles(_GROSS, origin=_NET, option_ids=["measure_basis:gross"])
 
 
-async def _gross_compared_with_net_average(
-    ctx: _FakeToolContext, decision: DecisionFactory
-) -> Plan:
+def _multilateral_compiles(
+    copies: Mapping[str, Mapping[str, Any]] | None = None, *, translates: bool = False
+) -> _Compiles:
+    """`_US_MULTILATERAL` answering a resubmit of `_US_TOTAL`'s part on the
+    multilateral row: spec_ids are canonical over the identity, so the compile is
+    US multilateral ODA's own spec_id. `copies` are the windowed copies of pins it
+    answers a read of, and `translates` lets the translator compile against the tools
+    (`_Compiles`)."""
+    return _Compiles(
+        _US_MULTILATERAL,
+        origin=_US_TOTAL["spec_id"],
+        option_ids=["provider:multilateral"],
+        copies=copies,
+        translates=translates,
+    )
+
+
+async def gross_and_net_average_parts(ctx: _FakeToolContext, decision: DecisionFactory) -> Plan:
     """Propose US total ODA in 2023, its total stated gross, compared with its average
-    left on net, both on one DAC1 part. The sides differ by their operation, a sum
-    against a mean, so the net input is aligned on gross, which Search compiles to
-    the spec_id of the user's gross pin. Returns the plan on record."""
+    left on net, both on one DAC1 dataset held as settled `/v2` parts (`held_part`), as
+    a search holds them. The sides differ by their operation, a sum against a mean, so
+    the net input is aligned on gross through the ready edit its part lists, which
+    `_gross_compiles` answers with the dataset of the user's gross pin. Returns the
+    plan on record."""
     PIN_SOURCES_SLOT.write(
         ctx.state,
-        {
-            _GROSS["spec_id"]: PinSource(block=_GROSS, settled=True),
-            _NET: PinSource(block=_left_on_net(), settled=True),
-        },
+        {_GROSS["spec_id"]: held_part(_GROSS), _NET: held_part(_left_on_net())},
     )
     question = "How does US gross ODA in 2023 compare with its average?"
     ctx.state[ASKS_STATE_KEY] = [question]
@@ -190,21 +202,3 @@ async def _gross_compared_with_net_average(
     plan = load_plan(ctx.state)
     assert plan is not None
     return plan
-
-
-def _multilateral_compiles(
-    copies: Mapping[str, Mapping[str, Any]] | None = None, *, translates: bool = False
-) -> _Compiles:
-    """`_US_MULTILATERAL` answering a resubmit of `_US_TOTAL`'s part on the
-    multilateral row: spec_ids are canonical over the identity, so the compile is
-    US multilateral ODA's own spec_id. `copies` are the windowed copies of pins it
-    answers a read of, and `translates` lets the translator compile against the tools
-    (`_Compiles`)."""
-    scope = _US_TOTAL["resolved"]["scope_choices"]
-    return _Compiles(
-        _US_MULTILATERAL,
-        base=scope["base"],
-        option_ids=["provider:multilateral"],
-        copies=copies,
-        translates=translates,
-    )

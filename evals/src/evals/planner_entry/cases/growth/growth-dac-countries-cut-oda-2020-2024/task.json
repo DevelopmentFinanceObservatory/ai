@@ -73,9 +73,9 @@
           "base_year": 2024,
           "currency": "USD"
         },
-        "source_spec_id": "spec_e0c7e0bbaad5b532eb9e4a8c2908647a",
+        "source_spec_id": "spec_e12952a78614dc5dda12ab70d80f2d8d",
         "decision_ids": [
-          "user_unit_spec_39ff59ba9b750a2c641856a8c3dd3037"
+          "user_unit_spec_9a65a2ae2b7d1bace1d3902f4c5a4159"
         ]
       },
       {
@@ -133,7 +133,7 @@
           "current prices",
           "constant prices"
         ],
-        "slot": "user_unit_spec_39ff59ba9b750a2c641856a8c3dd3037",
+        "slot": "user_unit_spec_9a65a2ae2b7d1bace1d3902f4c5a4159",
         "description": "Price basis and currency for ODA flows"
       }
     ]

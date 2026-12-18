@@ -33,9 +33,21 @@ class Audience(StrEnum):
     REQUEST = "request"
 
 
-# `search`'s upstream resolve envelope, after its definitions were registered
-# (`data_mcp.search.result`). The public parent renders its digest again from it.
-SEARCH_ENVELOPE_META_KEY = "org.one.dfo/search_envelope"
+# `search`'s `/v2` answer (`data_mcp.search.result`). The public parent renders its
+# digest again from it.
+SEARCH_ANSWER_META_KEY = "org.one.dfo/search_answer"
+
+# The description of each guide `search`'s `/v2` answer names, as the Skills API list
+# serves it, beside `SEARCH_ANSWER_META_KEY` when it names one with a description
+# (`data_mcp.search.answer_route.answer_result`). The public parent renders the digest
+# again from the two.
+SEARCH_SKILL_DESCRIPTIONS_META_KEY = "org.one.dfo/search_skill_descriptions"
+
+# Per part of `search`'s `/v2` request, whether its `time` named a closed range of years,
+# beside `SEARCH_ANSWER_META_KEY`: the digest names the served years of a part that did not
+# (`data_mcp.search.answer_route.years_asked`). The public parent renders the digest
+# again with it.
+SEARCH_YEARS_ASKED_META_KEY = "org.one.dfo/search_years_asked"
 
 # The conversation a caller searches in (`data_mcp.search.tool.SearchContext`), sent on
 # the request.
@@ -121,7 +133,9 @@ DIGEST_LIST_LINES_META_KEY = "org.one.dfo/digest_list_lines"
 
 DECLARED: Mapping[str, Audience] = MappingProxyType(
     {
-        SEARCH_ENVELOPE_META_KEY: Audience.HARNESS,
+        SEARCH_ANSWER_META_KEY: Audience.HARNESS,
+        SEARCH_SKILL_DESCRIPTIONS_META_KEY: Audience.HARNESS,
+        SEARCH_YEARS_ASKED_META_KEY: Audience.HARNESS,
         SEARCH_CONTEXT_META_KEY: Audience.REQUEST,
         MINT_ADMISSION_META_KEY: Audience.REQUEST,
         RESOLVED_PAYLOAD_META_KEY: Audience.HARNESS,

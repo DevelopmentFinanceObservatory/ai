@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to Kenya from 86 providers, 1973 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+      "spec_id": "spec_9a04bf2dd22709afafb5aa2e588cce4f",
+      "status": "definite"
+    },
+    "text": "spec_9a04bf2dd22709afafb5aa2e588cce4f: Gross ODA disbursements to Kenya from 86 providers, 1973 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS)."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_eac70d40df6f0234ec853f0faa70bddb\"}"
+}

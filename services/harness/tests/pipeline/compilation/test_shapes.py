@@ -23,7 +23,6 @@ from harness.plan.model.requirements import (
     Entity,
     EvidenceRequirement,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest
 from harness.plan.shapes.rules import one_figure_remedy
 from harness.plan.terms.operations import (
@@ -54,6 +53,8 @@ from harness.plan.terms.records import (
     RollingWindow,
 )
 from harness.plan.terms.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
+
+from ...support.pipeline.converted_blocks import converted_source
 
 SPEC_KENYA = "spec_" + "a" * 32
 SPEC_OTHER = "spec_" + "b" * 32
@@ -187,7 +188,7 @@ def test_retrieve_wraps_the_across_party_with_the_open_place_axis_column(
     place_scope_block: dict[str, Any],
 ) -> None:
     req = requirement(measure="health spending per person", entities=[], across=("country",))
-    src = source_from_spec_block(place_scope_block)
+    src = converted_source(place_scope_block)
 
     shapes, issues = _resolve(
         _retrieve(spec_id=src.spec_id),
@@ -1391,7 +1392,7 @@ def test_a_rank_over_the_open_place_axis_is_refused_until_a_filter_keeps_one_lev
     # `observationAbout` open, and a retrieval naming no place holds every
     # level of place on it.
     req = requirement(measure="health spending per person", entities=[], across=("country",))
-    src = source_from_spec_block(place_scope_block)
+    src = converted_source(place_scope_block)
     fetch = _retrieve(spec_id=src.spec_id)
     countries = FilterOperation(
         id="countries",

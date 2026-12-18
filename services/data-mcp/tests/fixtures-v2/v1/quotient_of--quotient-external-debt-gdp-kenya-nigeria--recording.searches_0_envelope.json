@@ -1,0 +1,516 @@
+{
+  "diagnostics": {
+    "engine_build": "a6d8b2b706e3debb2e21c2d31f62cc3786253d07",
+    "llm_usage": {
+      "cached_tokens": 0,
+      "input_tokens": 0,
+      "output_tokens": 0
+    },
+    "timed_out": false,
+    "timing_ms": {
+      "by_step": {
+        "coverage": 0,
+        "response_cache_layer2": 1
+      },
+      "total": 1
+    },
+    "trace_id": "9744c7e38f1846a98f827da01f96e917",
+    "warnings": []
+  },
+  "kind": "resolution",
+  "parts": [
+    {
+      "assumptions": [],
+      "departures": [],
+      "no_data": {
+        "ambiguous_entities": [],
+        "ambiguous_sources": [],
+        "category": "absent",
+        "elected_count": 1,
+        "entity_terms": [],
+        "flagged_match": {
+          "definition": {
+            "identity": {
+              "entities": {
+                "observationAbout": [
+                  "country/KEN",
+                  "country/NGA"
+                ]
+              },
+              "identity_version": "spec1",
+              "requested_window": {
+                "kind": "all"
+              },
+              "shape": {
+                "kind": "statvar_schema",
+                "measured_property": "amount",
+                "measurement_denominator": {
+                  "ref": "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
+                },
+                "population_type": "Stock",
+                "stat_type": "measuredValue"
+              },
+              "slots": []
+            },
+            "schema_version": 1,
+            "spec_id": "spec_ebf3befc3c17909a85b77c0d5c60568e"
+          },
+          "resolved": {
+            "available_at_place": true,
+            "confidence": "medium",
+            "coverage": {
+              "dimensions": [
+                {
+                  "count": 2,
+                  "label": "countries"
+                },
+                {
+                  "count": 30,
+                  "label": "observations"
+                },
+                {
+                  "count": 1,
+                  "label": "variables"
+                }
+              ],
+              "evidence": "facet_metadata",
+              "has_data": true,
+              "kind": "exact",
+              "observation_count": 55
+            },
+            "download": {
+              "licence": {
+                "label": "Creative Commons Attribution License"
+              },
+              "rows": 55,
+              "rows_exact": true,
+              "series": 2,
+              "window": {
+                "end_year": 2025,
+                "start_year": 1993
+              }
+            },
+            "entities": [
+              {
+                "entity_type": "Country",
+                "label": "Kenya",
+                "ref": "country/KEN",
+                "role": "observationAbout"
+              },
+              {
+                "entity_type": "Country",
+                "label": "Nigeria",
+                "ref": "country/NGA",
+                "role": "observationAbout"
+              }
+            ],
+            "entity_options": [],
+            "facet_options": [],
+            "facets": {
+              "provenance": {
+                "basis": "fallback",
+                "data_commons": {
+                  "id": "base",
+                  "label": "Data Commons by Google"
+                },
+                "documentation": "/api/graph/documentation/dc/base/WorldDevelopmentIndicators",
+                "label": "World Development Indicators",
+                "ref": "dc/base/WorldDevelopmentIndicators",
+                "source": {
+                  "label": "World Bank",
+                  "ref": "dc/s/WorldBank"
+                }
+              },
+              "unit": {
+                "basis": "fallback",
+                "label": "Percent",
+                "ref": "Percent"
+              }
+            },
+            "inapplicable_slots": [],
+            "measure_axis_values": [],
+            "measure_label_axes": [],
+            "rendered_sentence": "Stock value as a percentage of nominal GDP in Kenya and Nigeria, 1993 to 2025. World Development Indicators.",
+            "sentence_plan": [
+              {
+                "axis": "what",
+                "entity_refs": [],
+                "kind": "slot",
+                "segment": "heading",
+                "states": [],
+                "text": "Stock value as a percentage of nominal GDP"
+              },
+              {
+                "entity_refs": [],
+                "kind": "text",
+                "segment": "heading",
+                "states": [],
+                "text": " in "
+              },
+              {
+                "axis": "where",
+                "binding_ref": "where:",
+                "entity_refs": [],
+                "kind": "slot",
+                "segment": "heading",
+                "states": [
+                  "where:"
+                ],
+                "text": "Kenya and Nigeria"
+              },
+              {
+                "entity_refs": [],
+                "kind": "text",
+                "segment": "heading",
+                "states": [],
+                "text": ", "
+              },
+              {
+                "axis": "when",
+                "binding_ref": "when:",
+                "entity_refs": [],
+                "kind": "slot",
+                "segment": "heading",
+                "states": [
+                  "when:"
+                ],
+                "text": "1993 to 2025"
+              },
+              {
+                "entity_refs": [],
+                "kind": "text",
+                "segment": "heading",
+                "states": [],
+                "text": "."
+              },
+              {
+                "entity_refs": [],
+                "kind": "text",
+                "segment": "byline",
+                "states": [],
+                "text": " "
+              },
+              {
+                "axis": "source",
+                "entity_refs": [],
+                "kind": "slot",
+                "segment": "byline",
+                "states": [
+                  "source:"
+                ],
+                "text": "World Development Indicators"
+              },
+              {
+                "entity_refs": [],
+                "kind": "text",
+                "segment": "byline",
+                "states": [],
+                "text": "."
+              }
+            ],
+            "shape": {
+              "data_commons": [
+                {
+                  "id": "base",
+                  "label": "Data Commons by Google"
+                }
+              ],
+              "label": "Stock Value as a Percentage of Nominal GDP",
+              "measured_property": {
+                "label": "amount",
+                "ref": "amount"
+              },
+              "measurement_denominator": {
+                "label": "Nominal gross domestic product",
+                "ref": "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
+              },
+              "measurement_denominator_unresolved": false,
+              "member_count": 1,
+              "member_digest": "a4109616b41e7c7e79dbc962c98e972d362e16ef0350b4ece8d7444a3ba75460",
+              "population_type": {
+                "label": "Stock",
+                "ref": "Stock"
+              },
+              "refine_supported": true,
+              "shape_id": "stock_amount_measuredvalue_per_amount_economicactivity_grossdomesticproduction_nominal",
+              "slot_keys": [
+                {
+                  "axis": "where",
+                  "label": "place"
+                },
+                {
+                  "axis": "when",
+                  "label": "time window"
+                },
+                {
+                  "axis": "source",
+                  "label": "data source"
+                }
+              ],
+              "stat_type": {
+                "label": "measuredValue",
+                "ref": "measuredValue"
+              },
+              "upstream": {
+                "data_commons": {
+                  "id": "base",
+                  "label": "Data Commons by Google"
+                },
+                "source": {
+                  "label": "World Bank",
+                  "ref": "dc/s/WorldBank"
+                }
+              }
+            },
+            "skills": [],
+            "slot_options": [],
+            "slots": [
+              {
+                "binding": {
+                  "kind": "set",
+                  "values": [
+                    {
+                      "ref": {
+                        "label": "Kenya",
+                        "ref": "country/KEN"
+                      },
+                      "value_kind": "entity"
+                    },
+                    {
+                      "ref": {
+                        "label": "Nigeria",
+                        "ref": "country/NGA"
+                      },
+                      "value_kind": "entity"
+                    }
+                  ]
+                },
+                "key": {
+                  "axis": "where",
+                  "label": "place"
+                },
+                "summable": false
+              },
+              {
+                "binding": {
+                  "kind": "unbound"
+                },
+                "key": {
+                  "axis": "when",
+                  "label": "time window"
+                },
+                "summable": false
+              },
+              {
+                "binding": {
+                  "kind": "unbound"
+                },
+                "key": {
+                  "axis": "source",
+                  "label": "data source"
+                },
+                "summable": false
+              }
+            ],
+            "stat_vars": {
+              "data_date_range": {
+                "end": "2025",
+                "start": "1993"
+              },
+              "member_count": 1,
+              "member_count_exact": false,
+              "served_count": 1
+            },
+            "trace": {
+              "capability_version": "cap_94e25737d859392c",
+              "default_reading": {
+                "applied": true,
+                "removed_stat_vars": []
+              },
+              "query_qualifiers": [
+                {
+                  "disposition": "no_vocabulary",
+                  "end": 13,
+                  "evidence": "uncovered",
+                  "named": [],
+                  "selected": [],
+                  "start": 0,
+                  "text": "external debt"
+                }
+              ],
+              "resolved_entities": [
+                {
+                  "label": "Kenya",
+                  "ref": "country/KEN"
+                },
+                {
+                  "label": "Nigeria",
+                  "ref": "country/NGA"
+                }
+              ],
+              "resolved_sources": [
+                {
+                  "data_commons": {
+                    "id": "base",
+                    "label": "Data Commons by Google"
+                  },
+                  "documentation": "/api/graph/documentation/dc/base/WorldDevelopmentIndicators",
+                  "label": "World Development Indicators",
+                  "ref": "dc/base/WorldDevelopmentIndicators",
+                  "source": {
+                    "label": "World Bank",
+                    "ref": "dc/s/WorldBank"
+                  }
+                }
+              ],
+              "slot_filters": [
+                {
+                  "binding_kind": "set",
+                  "key": {
+                    "axis": "where",
+                    "label": "place"
+                  },
+                  "provenance": "binder",
+                  "refs": [
+                    {
+                      "label": "Kenya",
+                      "ref": "country/KEN"
+                    },
+                    {
+                      "label": "Nigeria",
+                      "ref": "country/NGA"
+                    }
+                  ]
+                },
+                {
+                  "binding_kind": "unbound",
+                  "key": {
+                    "axis": "when",
+                    "label": "time window"
+                  },
+                  "provenance": "binder",
+                  "refs": []
+                },
+                {
+                  "binding_kind": "unbound",
+                  "key": {
+                    "axis": "source",
+                    "label": "data source"
+                  },
+                  "provenance": "binder",
+                  "refs": []
+                }
+              ]
+            },
+            "unresolved_slots": []
+          },
+          "spec_id": "spec_ebf3befc3c17909a85b77c0d5c60568e"
+        },
+        "message": "\"external debt\" is not a distinction this data records. Try the question without it.",
+        "options": [],
+        "reason": "qualifier_not_bound",
+        "source_terms": [],
+        "unbound_qualifiers": [
+          {
+            "disposition": "no_vocabulary",
+            "end": 13,
+            "evidence": "uncovered",
+            "named": [],
+            "selected": [],
+            "start": 0,
+            "text": "external debt"
+          }
+        ]
+      },
+      "operations": [],
+      "rendered_sentence": "\"external debt\" is not a distinction this data records. Try the question without it.",
+      "restatement": {
+        "entities": [
+          {
+            "text": "Kenya"
+          },
+          {
+            "text": "Nigeria"
+          }
+        ],
+        "operations": [],
+        "sources": [],
+        "variable_text": "external debt as a share of GDP"
+      },
+      "sentence_plan": [
+        {
+          "entity_refs": [],
+          "kind": "text",
+          "segment": "heading",
+          "states": [],
+          "text": "\"external debt\" is not a distinction this data records. Try the question without it."
+        }
+      ],
+      "status": "no_data",
+      "timing_ms": {
+        "by_step": {
+          "answer": 80,
+          "bind": 227,
+          "materialise": 1,
+          "options": 0,
+          "phase_bind": 13,
+          "phase_check_entities": 0,
+          "phase_derive_shapes": 0,
+          "phase_facet_requests": 0,
+          "phase_materialise": 0,
+          "phase_outcome": 1,
+          "phase_place_bindings": 89,
+          "phase_prune_and_rank": 0,
+          "phase_resolve_places": 0,
+          "phase_settle": 9,
+          "recall": 423,
+          "shape": 366,
+          "shape_admission": 0,
+          "shape_arcs": 2,
+          "shape_groups": 6,
+          "shape_labels": 0,
+          "shape_probe": 176,
+          "shape_probe_coverage": 61
+        },
+        "total": 1209
+      },
+      "variable_text": "external debt as a share of GDP",
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        },
+        {
+          "code": "time_window_defaulted",
+          "message": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        },
+        {
+          "code": "skills_not_matchable",
+          "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "query_echo": {
+    "entry_path": "parsed",
+    "extract_skipped": true,
+    "raw_query": "Show Kenya's and Nigeria's external debt as a share of GDP over time"
+  },
+  "rendered_sentence": "\"external debt\" is not a distinction this data records. Try the question without it.",
+  "schema_version": 1,
+  "sentence_plan": [
+    {
+      "entity_refs": [],
+      "kind": "text",
+      "part_index": 0,
+      "segment": "heading",
+      "states": [],
+      "text": "\"external debt\" is not a distinction this data records. Try the question without it."
+    }
+  ],
+  "skills": {},
+  "status": "no_data"
+}

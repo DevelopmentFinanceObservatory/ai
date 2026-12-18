@@ -59,6 +59,18 @@ def _rows(rule: Rule, *codes: str) -> dict[str, Rule]:
 
 WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
     {
+        # The v2 answer's own warnings: a match on a weak retrieval score, and a
+        # series that sums, splices, leaves out or converts its members, each of
+        # which changes what the number means.
+        **_rows(
+            _MODEL,
+            "loose_match",
+            "sums_components",
+            "splices_components",
+            "members_left_out",
+            "group_total_differs",
+            "unit_per_series",
+        ),
         # Partial coverage, defaulted scope, or an answer to another question
         # than the one asked: each changes what the answer means.
         **_rows(
@@ -94,9 +106,6 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "deflator_projected",
             "withheld_by_registry",
             "un_system_unavailable",
-            # dfo-ai's own: a file rendered after a failed graph read
-            # (`data_mcp.get_data.mint.INCOMPLETE_METADATA_WARNING`).
-            "metadata_incomplete",
         ),
         # Caller input the model can fix, and the reason a part refused, which
         # is the only statement of why.

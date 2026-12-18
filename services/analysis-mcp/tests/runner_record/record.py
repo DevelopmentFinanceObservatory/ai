@@ -11,13 +11,14 @@ sync it from its root with
 and export `SEARCH_GRAPH_BASE=https://graph.offline.invalid`, which dfo-apis'
 search config needs to import.
 
-The fixture and the scratch dir's requests are emptied first, so every reply is
-recorded from dfo-apis afresh. Each round runs the analysis-mcp tests with
+Each run starts with empty staged replies. Tests may use the committed
+examples for their own setup, but no replay uses them as recorded answers.
+The fixture is replaced only after a successful final round. Use a distinct
+`--fixture` output when recording a subset of the tests. Each round runs the analysis-mcp tests with
 `RUNNER_RECORD` set, so each request with no recorded answer is written with the
 frames its roots name (`runner_replay`). The round's new requests join the accumulated ones in the
 scratch dir, `answer.py` answers every one of them in the dfo-apis checkout, and
-the answers replace `fixtures/runner_replies.json`, under `recorded_with`: the
-checkout's commit and the spec-kit commit its lock pins. A request that needs the
+the answers are staged with the checkout's revision and selected-code setting. A request that needs the
 answer to an earlier one, such as a call on the frame a call returned, is first
 sent in a later round, so rounds run until one sends no new request.
 
@@ -35,11 +36,17 @@ import argparse
 import json
 import os
 import subprocess
-import tomllib
+import sys
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+if __package__:
+    from .pins import engine_pin
+else:
+    from pins import engine_pin
 
 _TESTS = Path(__file__).resolve().parents[1]
 _WORKSPACE = _TESTS.parents[2]
@@ -60,10 +67,8 @@ class _Suite:
     workers: int
 
 
-def _revisions(apis: Path) -> dict[str, str]:
-    """The dfo-apis commit `apis` is checked out at, and the spec-kit commit its
-    lock pins. A tree with uncommitted changes is refused: its answers would be
-    recorded under a commit that does not give them."""
+def _revisions(apis: Path) -> dict[str, object]:
+    """Return the clean dfo-apis revision that supplies both engine and contract."""
     if subprocess.run(
         ["git", "status", "--porcelain", "--untracked-files=no"],
         cwd=apis,
@@ -75,28 +80,34 @@ def _revisions(apis: Path) -> dict[str, str]:
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=apis, check=True, capture_output=True, text=True
     ).stdout.strip()
-    lock = tomllib.loads((apis / "uv.lock").read_text())
-    spec_kit = next(p for p in lock["package"] if p["name"] == "dfo-spec-kit")
-    return {"dfo_apis": commit, "dfo_spec_kit": spec_kit["source"]["git"].rpartition("#")[2]}
+    expected = engine_pin()
+    if commit != expected:
+        raise SystemExit(f"{apis} is at {commit}, expected {expected}")
+    return {"dfo_apis": commit, "sum_selected_codes": False}
 
 
-def _write(fixture: Path, revisions: Mapping[str, str], answers: Mapping[str, Any]) -> None:
+def _write(fixture: Path, revisions: Mapping[str, object], answers: Mapping[str, Any]) -> None:
     replies = {_RECORDED_WITH: dict(revisions), **dict(sorted(answers.items()))}
-    fixture.write_text(json.dumps(replies, indent=2) + "\n")
+    with tempfile.NamedTemporaryFile(dir=fixture.parent, delete=False) as file:
+        temporary = Path(file.name)
+    try:
+        temporary.write_text(json.dumps(replies, indent=2) + "\n")
+        temporary.replace(fixture)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
-def _round(apis: Path, scratch: Path, suite: _Suite, revisions: Mapping[str, str]) -> int:
+def _round(apis: Path, scratch: Path, suite: _Suite, revisions: Mapping[str, object]) -> int:
     """One round; the number of requests it added."""
     recorded = scratch / "record.json"
     for stale in scratch.glob("record.json*"):
         stale.unlink()
-    workers = ["--with", "pytest-xdist"] if suite.workers else []
     spread = ["-n", str(suite.workers)] if suite.workers else []
-    subprocess.run(
+    staged = scratch / "replies.json"
+    result = subprocess.run(
         [
             "uv",
             "run",
-            *workers,
             "--package",
             suite.package,
             "pytest",
@@ -108,7 +119,13 @@ def _round(apis: Path, scratch: Path, suite: _Suite, revisions: Mapping[str, str
         ],
         cwd=_WORKSPACE,
         # pytest-xdist workers must collect parameters in one order.
-        env={**os.environ, "RUNNER_RECORD": str(recorded), "PYTHONHASHSEED": "0"},
+        env={
+            **os.environ,
+            "RUNNER_RECORD": str(recorded),
+            "RUNNER_STAGED_REPLIES": str(staged),
+            "RUNNER_RECORD_PACKAGE": suite.package,
+            "PYTHONHASHSEED": "0",
+        },
         check=False,
         capture_output=True,
     )
@@ -119,21 +136,31 @@ def _round(apis: Path, scratch: Path, suite: _Suite, revisions: Mapping[str, str
     accumulated = json.loads(accumulated_path.read_text()) if accumulated_path.exists() else {}
     number = 1 + max((entry["round"] for entry in accumulated.values()), default=0)
     new = {key: entry for key, entry in written.items() if key not in accumulated}
+    # Unrecorded requests make tests fail until the next round. Collection,
+    # usage and internal errors can never be repaired by adding answers.
+    if result.returncode not in (0, 1) or (result.returncode and not new):
+        sys.stderr.buffer.write(result.stdout + result.stderr)
+        raise SystemExit(f"pytest exited {result.returncode}. Keeping the previous fixture.")
     if not new:
+        if not accumulated:
+            raise SystemExit("No requests recorded. Keeping the previous fixture.")
+        answers = json.loads(staged.read_text())
+        answers.pop(_RECORDED_WITH)
+        if answers.keys() != accumulated.keys():
+            raise SystemExit("Incomplete runner replies. Keeping the previous fixture.")
+        _write(suite.fixture, revisions, answers)
         return 0
     for entry in new.values():
         entry["round"] = number
     accumulated.update(new)
     accumulated_path.write_text(json.dumps(accumulated))
-    replies = scratch / "replies.json"
     subprocess.run(
-        ["uv", "run", "python", str(_ANSWER), str(accumulated_path), str(replies)],
+        ["uv", "run", "--no-sync", "python", str(_ANSWER), str(accumulated_path), str(staged)],
         cwd=apis,
         env={**os.environ, "PYTHONPATH": "."},
         check=True,
     )
-    answers = json.loads(replies.read_text())
-    _write(suite.fixture, revisions, answers)
+    _write(staged, revisions, json.loads(staged.read_text()))
     return len(new)
 
 
@@ -155,13 +182,24 @@ def main() -> None:
         tests=tuple(args.tests),
         workers=args.workers,
     )
+    if suite.fixture.parent == scratch and (
+        suite.fixture.name in {"requests.json", "replies.json"}
+        or suite.fixture.name.startswith("record.json")
+    ):
+        parser.error("--fixture overlaps the recorder's scratch files")
     revisions = _revisions(apis)
+    subprocess.run(
+        ["uv", "run", "--no-sync", "python", str(_ANSWER.with_name("check_renderings.py"))],
+        cwd=apis,
+        env={**os.environ, "PYTHONPATH": "."},
+        check=True,
+    )
     scratch.mkdir(parents=True, exist_ok=True)
     # Every reply is recorded afresh: a request an old reply answers would be sent
     # with no new answer, and keep a reply dfo-apis no longer gives.
     for stale in ("requests.json", "replies.json"):
         (scratch / stale).unlink(missing_ok=True)
-    _write(suite.fixture, revisions, {})
+    _write(scratch / "replies.json", revisions, {})
     for number in range(1, _MAX_ROUNDS + 1):
         added = _round(apis, scratch, suite, revisions)
         print(f"round {number}: {added} new request(s)")

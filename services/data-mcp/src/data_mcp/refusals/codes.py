@@ -38,6 +38,7 @@ class ToolErrorCode(StrEnum):
     LICENCE_NOT_REDISTRIBUTABLE = "licence_not_redistributable"
     FRAME_UNAVAILABLE = "frame_unavailable"
     RENDERING_NOT_RECORDED = "rendering_not_recorded"
+    DERIVED_DATASET_UNAVAILABLE = "derived_dataset_unavailable"
 
 
 # Locked table: two upstream `retryable: false` codes land on different modes
@@ -75,6 +76,9 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     # then retries with the frame_ref that fetch returns.
     ToolErrorCode.FRAME_UNAVAILABLE: RetryMode.REFRESH_THEN_RETRY,
     ToolErrorCode.RENDERING_NOT_RECORDED: RetryMode.CORRECT_AND_RETRY,
+    # The same call refuses the same way; a different call (the stored dataset, or a
+    # dataset that holds what was asked) is the caller's to choose.
+    ToolErrorCode.DERIVED_DATASET_UNAVAILABLE: RetryMode.DO_NOT_RETRY,
 }
 if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
     # A plain `raise` rather than `assert` — `python -O` strips asserts, and
@@ -86,17 +90,14 @@ if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
 # and the public schema hides it (`server.PUBLIC_SHAPES`).
 TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "search": ("parts",),
-    "get_data": ("spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"),
+    "get_data": ("spec_id", "scope", "stat_vars", "breakdown", "goal"),
     "describe": ("ids",),
     "get_skill": ("skill_id", "path", "offset", "digest"),
     "sources": ("ref",),
     "export_data": ("frame_ref", "format", "bundle"),
-    "resolve_definition": ("spec_id", "identity", "entity_groups", "scope_entries", "whole"),
+    "resolve_definition": ("spec_id", "scope_options", "set", "clear"),
+    "read_version_types": ("frame_ref",),
 }
-
-# Five keeps `entity_ambiguous` payloads bounded without starving the model
-# of real choices.
-ENTITY_CANDIDATE_CAP = 5
 
 # The ceilings `over_ceiling`'s `fix.ceiling_kind` can name, each by the unit
 # its `count` and `cap` measure. `_UPSTREAM_CEILING_KINDS` maps apis' own

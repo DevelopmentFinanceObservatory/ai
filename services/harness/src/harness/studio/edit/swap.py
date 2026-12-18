@@ -80,7 +80,7 @@ async def edit_events(
     write_deadline_s: float,
 ) -> AsyncGenerator[EditEvent]:
     """The Edit Card route's events: no resolve, no plan. A recreated card
-    offers its places where `places` says Search's places door is on, and
+    offers its places where `places` says the places read (route 7) is on, and
     `write_deadline_s` is the deadline of each write the edit makes
     (`Settings.mcp_call_timeout_s`).
 

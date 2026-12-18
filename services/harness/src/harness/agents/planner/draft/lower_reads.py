@@ -132,6 +132,8 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
     # and a draft states none.
     if (unit := state.readings.units.get(str(step.spec)) or reading.unit) is not None:
         body["unit"] = dict(unit)
+        if str(step.spec) not in state.readings.units:
+            state.read_units.add(step.id)
     if (option := _stated_option(state, step, reading)) is not None:
         body["scope_options"] = [option]
     _finish_read(

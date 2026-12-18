@@ -20,13 +20,13 @@ One refresh (`LiveRefresh._refresh`):
    (`_listed_stamp`), which is the stamp of the replay's kind file and of the mint
    record the replay keeps. The route is read once per dataset in a refresh
    (`LiveRefresh._listed_stamps`). The card is `current` when every root's dataset
-   pair stands and each root's identity (`dfo_analysis_engine.recipe.root_identity`: the pair,
+   pair stands and each root's identity (`dfo_analysis_engine.spec.recipe.root_identity`: the pair,
    and the stamp a kind root is named under) is the one its mint record holds. A
    replay mints each root with its recorded options, so a root recorded without
    kinds mints none.
 4. Computes the replay key of the recipe on the roots' current identities and the
    execution identity apis' capabilities document names for its analysis runner
-   (`dfo_analysis_engine.recipe.replay_key`,
+   (`dfo_analysis_engine.spec.recipe.replay_key`,
    `harness.cards.rolling.recipe_replay.runner_execution_identity`) and asks apis for the frame
    stored under it. An apis that names no identity gets no lookup, and the card is replayed. A hit
    is rendered without replaying, so a card replays once for each change of a root's pair or stamp:
@@ -91,8 +91,8 @@ from common.telemetry.tracing import (
     use_request_span,
     work_span,
 )
-from data_mcp.get_data.mint import RootMint
-from dfo_analysis_engine.recipe import replay_key, root_identity
+from data_mcp.get_data.version_path import RootRead
+from dfo_analysis_engine.spec.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
@@ -455,16 +455,16 @@ class _RootCheck:
 
     def identity(self) -> dict[str, str]:
         """The root's identity on the dataset pair the refresh answered
-        (`dfo_analysis_engine.recipe.root_identity`). Not for a `Pending` answer."""
+        (`dfo_analysis_engine.spec.recipe.root_identity`). Not for a `Pending` answer."""
         assert not isinstance(self.result, models.Pending)
         return root_identity(self.result.frame.as_json(), enrichment_stamp=self.stamp)
 
 
 def _kinds_from_record(record: MintRecord) -> bool:
-    """Whether a replay mints `record`'s root with party kinds. A replay mints it with
-    the recorded options (`data_mcp.get_data.mint.mint_recorded_root`), so its recorded
-    columns decide, and a recorded stamp says yes: only a mint that asked for kinds
-    keeps one (`recorded_stamp`)."""
+    """Whether a replay reads `record`'s root with party kinds. A replay reads it with
+    the places' types its recorded columns name
+    (`data_mcp.get_data.version_path.read_recorded_root`), so those columns decide, and a recorded stamp says yes: only a mint that asked for kinds
+    keeps one."""
     return record.enrichment_stamp is not None or requests_kinds(
         record.options.get("columns") or ()
     )
@@ -809,7 +809,7 @@ class LiveRefresh:
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]] | None = None,
-        minted: Sequence[RootMint | None] = (),
+        minted: Sequence[RootRead | None] = (),
     ) -> Replayed | Pending | Refused:
         """Replay `recipe` with this refresh's clients, for `surface`
         (`harness.cards.rolling.recipe_replay.replay_recipe`).

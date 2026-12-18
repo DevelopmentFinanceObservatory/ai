@@ -1,0 +1,47 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEDAC2aBilateralAndImputedMultilateral"
+        },
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "open_roles": [
+          "recipient"
+        ],
+        "party_totals": "left_out",
+        "roles": {
+          "provider": [
+            "GroupOfSeven"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 1975,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_9ad9795719ef3bb50896be009cc2e139",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_9ad9795719ef3bb50896be009cc2e139/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_9ad9795719ef3bb50896be009cc2e139 {\"body\":null}"
+}

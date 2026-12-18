@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Total population in Kenya, Tanzania, and Uganda, 1960 to 2025. World Development Indicators.",
+      "spec_id": "spec_d82fd84b750eeaababebe55a2129a0d5",
+      "status": "definite"
+    },
+    "text": "spec_d82fd84b750eeaababebe55a2129a0d5: Total population in Kenya, Tanzania, and Uganda, 1960 to 2025. World Development Indicators."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_0252a43cd1558d56e5dbeca4ca83a896\"}"
+}

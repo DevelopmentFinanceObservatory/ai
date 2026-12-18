@@ -21,7 +21,6 @@ from typing import Any
 
 import pytest
 from common.mcp.refusal import render_validation_errors_without_input
-from data_mcp.frames.series_statistics import find_statistics_artifact
 from data_mcp.get_data.manifest import (
     ARTIFACT_URI_TEMPLATE,
     Manifest,
@@ -172,9 +171,6 @@ def test_series_count_present_on_a_definition_manifest_survives() -> None:
     stripped = strip_manifest(_DEFINITION_MANIFEST)
 
     assert stripped.series_count == 1
-    artifact = find_statistics_artifact(stripped)
-    assert artifact is not None
-    assert artifact.rendering == {"statistics": "series"}
 
 
 def test_a_coverage_dimension_carries_its_flow_axis_and_noun_when_dfo_apis_states_them() -> None:

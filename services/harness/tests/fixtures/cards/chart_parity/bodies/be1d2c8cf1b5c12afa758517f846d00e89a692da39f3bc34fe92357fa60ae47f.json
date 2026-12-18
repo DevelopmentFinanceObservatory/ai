@@ -1,0 +1,563 @@
+{
+  "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01M9Z1SZM2GGH22GQJ2FATPB4M, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01M9Z1SZM2GGH22GQJ2FATPB4M.",
+  "catalog_version": "2026.12.5",
+  "changed": [],
+  "component_id": "cmp_01M9Z1SZM2GGH22GQJ2FATPB4M",
+  "composition_id": null,
+  "composition_revision": null,
+  "fact_summary": {
+    "change": null,
+    "changed": [],
+    "defaults": [],
+    "order": {
+      "detail": null,
+      "direction": "descending",
+      "period": "2024"
+    },
+    "series": [
+      {
+        "coordinates": {
+          "financingProvider": "InternationalDevelopmentAssociation",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "8.46e+08",
+        "id": "s_d45223fe9346346a",
+        "label": "International Development Association",
+        "last_value": "8.46e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/USA",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "8.16e+08",
+        "id": "s_5009f73eeb295e4e",
+        "label": "United States of America",
+        "last_value": "8.16e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "InternationalMonetaryFund",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "3.93e+08",
+        "id": "s_1dd61e6801262f33",
+        "label": "International Monetary Fund",
+        "last_value": "3.93e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "GlobalFund",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "1.56e+08",
+        "id": "s_f3ff97c3c3292793",
+        "label": "Global Fund",
+        "last_value": "1.56e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/DEU",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "1.25e+08",
+        "id": "s_74cb18b06a1f53c7",
+        "label": "Germany",
+        "last_value": "1.25e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "EuropeanUnionInstitutions",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "1.06e+08",
+        "id": "s_c37b1b648fcd342f",
+        "label": "European Union institutions",
+        "last_value": "1.06e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/GBR",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "9.44e+07",
+        "id": "s_fc7a1a1af029295f",
+        "label": "United Kingdom",
+        "last_value": "9.44e+07",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "Gavi",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "7.8e+07",
+        "id": "s_7c336259eee57b99",
+        "label": "Gavi, the Vaccine Alliance",
+        "last_value": "7.8e+07",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/SWE",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "5.42e+07",
+        "id": "s_dda225598baba128",
+        "label": "Sweden",
+        "last_value": "5.42e+07",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/DNK",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "5.29e+07",
+        "id": "s_96c32f2ca067138a",
+        "label": "Denmark",
+        "last_value": "5.29e+07",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/CAN",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "4.76e+07",
+        "id": "s_8e99c587fdc6b704",
+        "label": "Canada",
+        "last_value": "4.76e+07",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/KOR",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "4.34e+07",
+        "id": "s_b793e9e62877eb8c",
+        "label": "South Korea",
+        "last_value": "4.34e+07",
+        "point_count": 1
+      }
+    ],
+    "series_cut": 12,
+    "source_refs": null,
+    "unit": "US Dollar",
+    "window": null
+  },
+  "latest_periods": null,
+  "period_end": "2024",
+  "period_grain": "year",
+  "period_mode": "fixed",
+  "period_start": "2024",
+  "resolved_payload": {
+    "catalog_version": "2026.12.5",
+    "component": {
+      "category_axis": {
+        "category_dimension": "financingProvider",
+        "mode": "entity",
+        "period": "2024"
+      },
+      "series": [
+        {
+          "id": "s_d45223fe9346346a",
+          "label": "International Development Association",
+          "points": [
+            {
+              "period": "2024",
+              "value": 845510430
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_5009f73eeb295e4e",
+          "label": "United States of America",
+          "points": [
+            {
+              "period": "2024",
+              "value": 816432677
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_1dd61e6801262f33",
+          "label": "International Monetary Fund",
+          "points": [
+            {
+              "period": "2024",
+              "value": 393216514
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_f3ff97c3c3292793",
+          "label": "Global Fund",
+          "points": [
+            {
+              "period": "2024",
+              "value": 155740345
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_74cb18b06a1f53c7",
+          "label": "Germany",
+          "points": [
+            {
+              "period": "2024",
+              "value": 125435420
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_c37b1b648fcd342f",
+          "label": "European Union institutions",
+          "points": [
+            {
+              "period": "2024",
+              "value": 105919295
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_fc7a1a1af029295f",
+          "label": "United Kingdom",
+          "points": [
+            {
+              "period": "2024",
+              "value": 94393367
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_7c336259eee57b99",
+          "label": "Gavi, the Vaccine Alliance",
+          "points": [
+            {
+              "period": "2024",
+              "value": 77983589
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_dda225598baba128",
+          "label": "Sweden",
+          "points": [
+            {
+              "period": "2024",
+              "value": 54212182
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_96c32f2ca067138a",
+          "label": "Denmark",
+          "points": [
+            {
+              "period": "2024",
+              "value": 52907842
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_8e99c587fdc6b704",
+          "label": "Canada",
+          "points": [
+            {
+              "period": "2024",
+              "value": 47560020
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_b793e9e62877eb8c",
+          "label": "South Korea",
+          "points": [
+            {
+              "period": "2024",
+              "value": 43354091
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_d608499124840199",
+          "label": "International Fund for Agricultural Development",
+          "points": [
+            {
+              "period": "2024",
+              "value": 26402000
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_dd0022ff525903ea",
+          "label": "United Nations Environment Programme",
+          "points": [
+            {
+              "period": "2024",
+              "value": 26289615
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_a6db2c20dd1588c4",
+          "label": "Japan",
+          "points": [
+            {
+              "period": "2024",
+              "value": 23899196
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_f1547146db804fbf",
+          "label": "France",
+          "points": [
+            {
+              "period": "2024",
+              "value": 18955229
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_83f5f0d7435f16fc",
+          "label": "Finland",
+          "points": [
+            {
+              "period": "2024",
+              "value": 17967391
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_edad7b90410b58c9",
+          "label": "Netherlands",
+          "points": [
+            {
+              "period": "2024",
+              "value": 13974334
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_87f10030a4387c7b",
+          "label": "Italy",
+          "points": [
+            {
+              "period": "2024",
+              "value": 13681606
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_f78003412bce2a8c",
+          "label": "United Nations Children's Fund",
+          "points": [
+            {
+              "period": "2024",
+              "value": 12908000
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_a472a45336d6b998",
+          "label": "Norway",
+          "points": [
+            {
+              "period": "2024",
+              "value": 11973449
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_08d96cc9f3ac3c1f",
+          "label": "World Food Programme",
+          "points": [
+            {
+              "period": "2024",
+              "value": 11795160
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_c0c89def9a2c11d6",
+          "label": "Office of the United Nations High Commissioner for Refugees",
+          "points": [
+            {
+              "period": "2024",
+              "value": 10292400
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_850e47f6ea02e9fb",
+          "label": "Switzerland",
+          "points": [
+            {
+              "period": "2024",
+              "value": 9803297
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        }
+      ],
+      "title": {
+        "authorship": "model",
+        "text": "Aid by donor (24 largest of 74 in 2024)"
+      },
+      "type": "bar_chart",
+      "value_axis": {
+        "label": "Official development assistance (net disbursements)",
+        "range": {
+          "max": null,
+          "min": null
+        },
+        "scale": "linear"
+      }
+    },
+    "component_id": "cmp_01M9Z1SZM2GGH22GQJ2FATPB4M",
+    "provenance": {
+      "citation": "provenance/ONEDAC2aBilateral (2026), via the Development Finance Observatory",
+      "execution_ref": null,
+      "freshness": {
+        "data_through": "2024",
+        "last_refreshed": null,
+        "next_expected": null,
+        "partial_period": false
+      },
+      "generated_at": "2026-12-16T09:09:19.117893Z",
+      "inputs": [
+        {
+          "content_version": "cv_ab22ec2f031120bb0e364310b6c2a730",
+          "spec_id": "spec_8c851d498d3e806d71b21abb3f785f47"
+        }
+      ],
+      "refreshed_from": null,
+      "sources": [
+        {
+          "id": "src_provenance_onedac2abilateral_c7d1299e",
+          "licence": "Not stated",
+          "name": "provenance/ONEDAC2aBilateral",
+          "ref": "provenance/ONEDAC2aBilateral",
+          "retrieved": "2026-12-16",
+          "url": ""
+        }
+      ],
+      "warnings": [
+        {
+          "code": "official_donors_read",
+          "detail": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+          "kind": "coverage_gap"
+        }
+      ]
+    },
+    "revision": 1,
+    "schema_version": 1
+  },
+  "retention": null,
+  "revision": 1,
+  "write_token": "cmw_recorded"
+}

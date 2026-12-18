@@ -90,7 +90,7 @@ class ProblemCode(StrEnum):
     ASK_NOT_UNDERSTOOD = "ask_not_understood"
     # Search answered a search in the planner's words with a part that left out a scope
     # choice those words state, so the answer counts another option than they ask for
-    # (`harness.plan.search.scope_choices.measure_changing_drops`; `harness.pipeline.translation.discovery.discover_source`,
+    # (`harness.plan.search.alternatives.stated_drops`; `harness.pipeline.translation.discovery.discover_source`,
     # `harness.agents.planner.submit.alignment.derivations.aligned_bases`).
     STATED_CHOICE_NOT_APPLIED = "stated_choice_not_applied"
     SOURCE_NOT_OFFERED = "source_not_offered"
@@ -134,6 +134,16 @@ class ProblemCode(StrEnum):
     # no scope choices, so its scope is read before the plan records
     # (`harness.agents.planner.submit.alignment.derivations.aligned_bases`).
     SCOPE_UNREAD = "scope_unread"
+    # A requirement pins a `/v2` dataset over other years than its own, and dfo-apis
+    # has not yet stored the dataset's copy over those years, so it is asked for before
+    # the plan records (`harness.agents.planner.submit.chain._window_pins`).
+    WINDOW_UNMINTED = "window_unminted"
+    # A rank, an aggregate, a share or a quotient reads across the parties of a `/v2`
+    # dataset whose definition keeps the group totals of its open party roles, and
+    # dfo-apis refused, or could not answer, the copy that leaves them out, so no plan
+    # reading those totals as parties is admitted
+    # (`harness.agents.planner.submit.chain._window_pins`).
+    PARTY_TOTALS_KEPT = "party_totals_kept"
     # A whole the planner declared (`harness.plan.model.requirements.DatasetRequirement.whole_of`)
     # cannot be compiled from its part's own dataset with the axis left open
     # (`harness.agents.planner.submit.alignment.bases.share_whole_underivable`).
