@@ -68,7 +68,7 @@ def test_defaults_the_inherited_port_and_its_own_model() -> None:
     settings = Settings()
 
     assert settings.port == 8080
-    assert settings.model_name == "gemini-4-hydrogen"
+    assert settings.model_name == "gemini-helium"
 
 
 @pytest.mark.parametrize(

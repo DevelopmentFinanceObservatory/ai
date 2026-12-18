@@ -257,7 +257,7 @@ class Settings(BaseServiceSettings):
     # The model the orchestrator and the Edit Card call run on. It overrides
     # `common.service.settings.BaseServiceSettings.model_name`, which the MCP services
     # carry unused.
-    model_name: str = "gemini-4-hydrogen"
+    model_name: str = "gemini-helium"
     database_url: str | None = None
     # Presence selects the Cloud SQL Connector path over `database_url`'s
     # plain-URL path (see the class docstring). `project:region:instance`.
