@@ -18634,7 +18634,7 @@ async def test_first_year_reads_name_each_read_propose_plan_can_still_make(
     )
 
     assert proposed["outcome"] == Outcome.OK.value, proposed
-    assert before == [_AID_2020_2024]
+    assert before == [(_AID_2020_2024_SPEC, _AID_2020_2024)]
     assert reads.calls == [{"spec_id": _AID_EVERY_YEAR_ID, "identity": _AID_EVERY_YEAR}]
     assert first_year_reads(ctx.state) == []
 
