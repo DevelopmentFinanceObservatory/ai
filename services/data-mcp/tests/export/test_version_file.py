@@ -180,7 +180,11 @@ async def test_a_frame_read_from_a_version_exports_the_link_to_its_stored_file(
     assert result.meta is not None
     assert result.meta[EXPORT_META_KEY]["link"]["uri"] == url
     digest = text_of(result)
-    assert frame_line(**exported) in digest
+    assert frame_line(**frame) in digest
+    assert ("Dataset version:" in digest) == (frame != exported)
+    if frame != exported:
+        assert f"content_version={VERSION}" in digest.split("Dataset version:")[1]
+        assert frame_line(**exported) not in digest
 
 
 async def test_a_version_pair_the_store_does_not_hold_exports_that_version(

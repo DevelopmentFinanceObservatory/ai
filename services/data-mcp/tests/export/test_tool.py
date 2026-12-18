@@ -90,3 +90,11 @@ async def test_a_pair_no_version_holds_refuses_frame_not_held_after_reads_alone(
     assert [(r.method, r.url.path) for r in requests] == [
         ("GET", f"/v2/datasets/{FETCHED['spec_id']}/versions/{FETCHED['content_version']}")
     ]
+
+
+async def test_the_public_schema_requires_both_ids_of_the_frame() -> None:
+    async with Client(mcp) as client:
+        (tool,) = [t for t in await client.list_tools() if t.name == "download_data"]
+
+    frame_ref = tool.input_schema["properties"]["frame_ref"]
+    assert frame_ref["required"] == ["spec_id", "content_version"]

@@ -35,9 +35,7 @@ from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStore
 from data_mcp.definitions.resolve_tool import resolve_definition
 from data_mcp.describe.tool import describe
-from data_mcp.export.artifact_resource import serve_artifact
 from data_mcp.export.tool import download_data
-from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
 from data_mcp.get_data.version_types_tool import read_version_types
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
@@ -230,22 +228,6 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
         },
     ),
 }
-
-# A templated resource, not a tool -- it surfaces only via
-# `resources/templates/list` discovery, not `resources/list`, so the harness's
-# MCP client cannot reach it (see `export/artifact_resource.py`'s module docstring). A
-# raw MCP client that already has the URI, from a `get_data` result's resource
-# link, can still read it.
-mcp.resource(
-    ARTIFACT_URI_TEMPLATE,
-    name="artifact",
-    mime_type="application/json",
-    description=(
-        "Read this to obtain the download URL for one artifact. The URL does not "
-        "expire: a GET on it answers 302 to a download link that lasts a few minutes, "
-        "so follow redirects and fetch the bytes when you need them."
-    ),
-)(serve_artifact)
 
 # Every skill file as a `skill://` resource (`skills/resources.py`). The
 # Skills over MCP extension that reads through the same client is registered

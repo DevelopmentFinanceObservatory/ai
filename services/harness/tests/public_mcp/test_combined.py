@@ -73,13 +73,11 @@ from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.service.caller import supplied_caller
 from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
-from common.telemetry.uri_redaction import UriRedactingExporter
 from data_mcp import server as data_server
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
-from data_mcp.export import artifact_resource
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
 from data_mcp.refusals import codes as refusals_codes
@@ -270,8 +268,12 @@ async def test_the_combined_server_lists_its_tools_and_the_direct_mounts_templat
     assert any(tool.output_schema is not None for tool in direct_tools)
     assert [tool.output_schema for tool in combined_tools] == [None] * len(combined_tools)
     assert combined_templates == direct_templates
+    [download] = [tool for tool in combined_tools if tool.name == "download_data"]
+    assert download.input_schema["properties"]["frame_ref"]["required"] == [
+        "spec_id",
+        "content_version",
+    ]
     assert [template.uri_template for template in combined_templates] == [
-        "dfo://artifact/{subject_id}/{content_version}/{artifact_digest}",
         "skill://{skill_id}/{path*}",
         "ui://presentation-mcp/renderer-{version}.html",
     ]
@@ -2337,47 +2339,6 @@ async def test_a_tool_that_raises_refuses_with_no_trace_id_and_none_of_its_text(
     _assert_logged_under(caplog, _KNOWN_TRACE_ID)
 
 
-async def test_a_resource_read_that_raises_fails_with_no_trace_id_and_none_of_its_text(
-    logging_configured: None,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    """An unexpected exception inside the artifact resource fails with fixed
-    text, logged by data-mcp with its trace id, while the resource's
-    own refusals, written for the caller, pass through unchanged."""
-
-    def unreachable() -> UpstreamClient:
-        raise RuntimeError(_SECRET_FAILURE)
-
-    monkeypatch.setattr(artifact_resource, "get_client", unreachable)
-    monkeypatch.setattr(refusal_module, "current_trace_id", lambda: _KNOWN_TRACE_ID)
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with (
-        running_lifespan(app),
-        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
-    ):
-        with (
-            caplog.at_level(logging.ERROR, logger="data_mcp.export.artifact_resource"),
-            pytest.raises(MCPError) as raised,
-        ):
-            await client.read_resource(_ARTIFACT_URI)
-        with pytest.raises(MCPError) as refused:
-            await client.read_resource(_ARTIFACT_URI.replace("/cv_1/", "/not-a-content-version/"))
-
-    message = str(raised.value)
-    assert message == "internal_error: " + internal_error_message(subject="Reading this resource")
-    assert _KNOWN_TRACE_ID not in message
-    _assert_no_secret(message)
-    _assert_logged_under(caplog, _KNOWN_TRACE_ID, logger="data_mcp.export.artifact_resource")
-    assert str(refused.value).startswith(
-        "request_invalid: content_version 'not-a-content-version' does not look like a cv_ id"
-    )
-
-
 def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None:
     """data-mcp, analysis-mcp and the combined server render a refusal through one
     helper, so one set of fields gives one text: the message alone, the envelope left
@@ -2507,7 +2468,7 @@ STALL_LIMIT_S = 2.0
 # fails to stop it fails the test instead of hanging it.
 _CLIENT_TIMEOUT_S = 10
 
-_ARTIFACT_URI = f"dfo://artifact/spec_{'5' * 32}/cv_1/sha256:{'1' * 64}"
+_SKILL_URI = "skill://oda-dac1/SKILL.md"
 # A spec the definition store does not hold, whose stored version a public `get_data`
 # requests by its id.
 _UNSTORED_IDENTITY = {
@@ -2658,14 +2619,14 @@ async def test_a_stalled_resource_read_is_stopped_at_the_limit(
         Client(mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S) as client,
     ):
         with pytest.raises(MCPError) as raised:
-            await client.read_resource(_ARTIFACT_URI)
+            await client.read_resource(_SKILL_URI)
 
     assert str(raised.value) == (
         f"service_unavailable: reading this resource did not finish within the {STALL_LIMIT_S:g} seconds "
         "this server allows a request, so it was stopped. Read it again after 5 seconds."
     )
-    assert stalled_upstream.received == [f"/api/datasets/spec_{'5' * 32}/cv_1"]
-    assert stalled_upstream.cancelled == [f"/api/datasets/spec_{'5' * 32}/cv_1"]
+    assert stalled_upstream.received == ["/api/skills/oda-dac1/resources/SKILL.md"]
+    assert stalled_upstream.cancelled == ["/api/skills/oda-dac1/resources/SKILL.md"]
 
 
 class _JumpingClock:
@@ -3040,7 +3001,7 @@ async def test_a_resource_read_over_the_in_flight_cap_fails_at_once(
         await until(lambda: _PROBE_STARTED == ["hold"])
         started = time.monotonic()
         with pytest.raises(MCPError) as refused:
-            await client.read_resource(_ARTIFACT_URI)
+            await client.read_resource(_SKILL_URI)
         refused_after = time.monotonic() - started
         await held
 
@@ -3556,7 +3517,12 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
                 with pytest.raises(MCPError):
                     await client.read_resource(artifact)
 
-    messages = [r.getMessage() for r in caplog.records if r.name == "harness.combined_mcp"]
+    messages = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "harness.combined_mcp"
+        and r.getMessage().startswith(("combined mcp call", "combined mcp initialize"))
+    ]
     views = "declared" if apps_host else "undeclared"
     mime_types = json.dumps([UI_MIME_TYPE]) if apps_host else "None"
     declared = f'client={json.dumps(name[:128])} client_version="2.5.0" views={views} ' + (
@@ -3575,7 +3541,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
         f"caller=ip:test {call_host} {user_agent}",
         f"combined mcp call resource outcome=ok revision={revision} caller=ip:test {call_host} "
         f"uri={json.dumps(server.renderer_page_uri())} {user_agent}",
-        f"combined mcp call resource outcome=ArtifactRefusalError revision={revision} caller=ip:test "
+        f"combined mcp call resource outcome=ResourceError revision={revision} caller=ip:test "
         f'{call_host} uri="dfo://artifact" {user_agent}',
     ]
     # Each call record also carries the message's keys as structured fields, text
@@ -3596,7 +3562,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
     assert [{k: v for k, v in fields.items() if k != "trace_id"} for fields in call_fields] == [
         {"tool": "write_component", "outcome": "not_found", **common},
         {"outcome": "ok", "uri": server.renderer_page_uri(), **common},
-        {"outcome": "ArtifactRefusalError", "uri": "dfo://artifact", **common},
+        {"outcome": "ResourceError", "uri": "dfo://artifact", **common},
     ]
     assert all(re.fullmatch(r"[0-9a-f]{32}", fields["trace_id"]) for fields in call_fields)
     # dfo-analytics' staging model of the MCP calls (`mcp_line`) reads these lines
@@ -3741,46 +3707,6 @@ async def test_a_malformed_resource_uri_is_logged_and_the_read_fails_as_usual(
     assert "pw" not in line
 
 
-# A servable artifact, and one whose snapshot apis refuses.
-_SERVED_PATH = f"spec_{'6' * 32}/cv_served/sha256:{'6' * 64}"
-_REFUSED_PATH = f"spec_{'6' * 32}/cv_refused/sha256:{'7' * 64}"
-
-
-def _snapshot(request: httpx2.Request) -> httpx2.Response:
-    """apis' snapshot route: `cv_served` lists the served artifact
-    under its stable link, and any other content version is not found."""
-    subject_id, content_version, digest = _SERVED_PATH.split("/")
-    if not request.url.path.endswith(f"/{content_version}"):
-        return httpx2.Response(
-            404,
-            json={"code": "snapshot_not_found", "title": "refused", "retryable": False},
-            headers={"content-type": "application/problem+json"},
-        )
-    return httpx2.Response(
-        200,
-        json={
-            "schema_version": 1,
-            "definition": {"schema_version": 1, "spec_id": subject_id, "identity": {}},
-            "content_version": content_version,
-            "coverage": {"rows": 1, "dimensions": []},
-            "citation": {"text": "OECD", "sources": [{"ref": "OECD", "label": "OECD"}]},
-            "trace": {},
-            "warnings": [],
-            "artifacts": [
-                {
-                    "artifact_digest": digest,
-                    "rendering": {"bundle": False, "format": "parquet", "layout": "frame"},
-                    "bytes": 100,
-                    "media_type": "application/octet-stream",
-                    "created_at": "2026-08-11T00:00:00+00:00",
-                    "tier": "working",
-                    "url": f"/api/datasets/{subject_id}/{content_version}/files/{digest}",
-                }
-            ],
-        },
-    )
-
-
 class _Records(logging.Handler):
     """Keeps every record a logger emits, whatever its propagation."""
 
@@ -3809,130 +3735,6 @@ def every_record() -> Iterator[list[logging.LogRecord]]:
         for logger, level in zip(loggers, levels, strict=True):
             logger.removeHandler(handler)
             logger.setLevel(level)
-
-
-async def _read_artifacts(app: Any, *, mode: str, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Read the served artifact, the refused one, and one whose read raises,
-    through the combined server, and return the text of each failure."""
-    transport = StreamableHttpTransport(
-        url=f"http://testserver{COMBINED}",
-        auth=TOKEN,
-        httpx_client_factory=cast(
-            McpHttpClientFactory,
-            lambda **kwargs: httpx2.AsyncClient(
-                transport=httpx2.ASGITransport(app=app), base_url="http://testserver", **kwargs
-            ),
-        ),
-    )
-
-    def unreachable() -> UpstreamClient:
-        raise RuntimeError(_SECRET_FAILURE)
-
-    failures: list[str] = []
-    async with Client(transport, mode=mode) as client:
-        await client.read_resource(f"dfo://artifact/{_SERVED_PATH}")
-        with pytest.raises(MCPError) as refused:
-            await client.read_resource(f"dfo://artifact/{_REFUSED_PATH}")
-        failures.append(str(refused.value))
-        monkeypatch.setattr(artifact_resource, "get_client", unreachable)
-        with pytest.raises(MCPError) as raised:
-            await client.read_resource(f"dfo://artifact/{_SERVED_PATH}")
-        failures.append(str(raised.value))
-    return failures
-
-
-@pytest.fixture
-def snapshot_upstream() -> Iterator[None]:
-    """data-mcp's upstream client, answering the snapshot route through `_snapshot`."""
-    client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(_snapshot))
-    )
-    try:
-        yield
-    finally:
-        client_holder.set_client(None)
-
-
-def _holds_an_artifact_path(text: str) -> bool:
-    return any(
-        part in text
-        for path in (_SERVED_PATH, _REFUSED_PATH)
-        for part in (path, path.rsplit("/", 1)[1], path.rsplit(":", 1)[1])
-    )
-
-
-@REVISIONS
-async def test_an_artifact_uri_reaches_no_log_record_or_failure_text(
-    mode: str,
-    revision: str,
-    logging_configured: None,
-    every_record: list[logging.LogRecord],
-    snapshot_upstream: None,
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    pg_database_url: str,
-) -> None:
-    """A `dfo://artifact` URI is a bearer credential. fastmcp logs a failed
-    read's whole URI with its traceback, from its own logger, in both the
-    mounted data-mcp server and the combined server. Both lines stay at DEBUG,
-    data-mcp logs each failure without the URI, and no record at INFO or above,
-    nor any failure text, holds an artifact's path."""
-    del revision
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with running_lifespan(app):
-        failures = await _read_artifacts(app, mode=mode, monkeypatch=monkeypatch)
-
-    assert failures[0].startswith("snapshot_not_found: ")
-    assert failures[1].startswith("internal_error: Reading this resource failed")
-    fastmcp_lines = [r for r in every_record if r.getMessage().startswith("Error reading resource")]
-    assert len(fastmcp_lines) == 4
-    assert {r.levelno for r in fastmcp_lines} == {logging.DEBUG}
-    assert all(_holds_an_artifact_path(r.getMessage()) for r in fastmcp_lines)
-    [refused, raised] = [r for r in every_record if r.name == "data_mcp.export.artifact_resource"]
-    assert refused.levelno == logging.WARNING
-    assert refused.getMessage().startswith("artifact read refused code=snapshot_not_found ")
-    assert raised.levelno == logging.ERROR
-    assert raised.exc_info is not None
-    assert _SECRET_FAILURE in str(raised.exc_info[1])
-    formatter = logging.Formatter()
-    for record in every_record:
-        if record.levelno < logging.INFO:
-            continue
-        logged = record.getMessage()
-        if record.exc_info:
-            logged += formatter.formatException(record.exc_info)
-        assert not _holds_an_artifact_path(logged), record.name
-    assert not any(_holds_an_artifact_path(failure) for failure in failures)
-
-
-async def test_an_artifact_uri_reaches_no_exported_span(
-    exported_spans: InMemorySpanExporter,
-    snapshot_upstream: None,
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    pg_database_url: str,
-) -> None:
-    """fastmcp names a read's whole URI on its spans; `UriRedactingExporter`,
-    which the OTLP backend exports through, cuts each to `dfo://artifact`."""
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with running_lifespan(app):
-        await _read_artifacts(app, mode="2026-07-28", monkeypatch=monkeypatch)
-
-    recorded = exported_spans.get_finished_spans()
-    assert any(_holds_an_artifact_path(span.to_json()) for span in recorded)
-    exported = InMemorySpanExporter()
-    UriRedactingExporter(exported).export(recorded)
-    spans = exported.get_finished_spans()
-    assert len(spans) == len(recorded)
-    assert not any(_holds_an_artifact_path(span.to_json()) for span in spans)
-    uris = {
-        span.attributes["mcp.resource.uri"]
-        for span in spans
-        if span.attributes and "mcp.resource.uri" in span.attributes
-    }
-    assert uris == {"dfo://artifact"}
 
 
 def _timing_bodies(app: ASGIApp, sent: list[tuple[float, bytes]]) -> ASGIApp:

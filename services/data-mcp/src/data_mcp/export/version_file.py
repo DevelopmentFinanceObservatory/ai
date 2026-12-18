@@ -175,14 +175,21 @@ def _digest(
     *,
     facts: Mapping[str, Any],
     version: FrameRef,
+    named: Mapping[str, str],
     file_key: str,
     file_name: str,
     entry: Mapping[str, Any],
     url: str,
 ) -> str:
     """The digest: the file with its shape and size, its link and how long it opens,
-    the version the file holds (`frame_line`), the sources and their licences, and the
-    columns the file holds."""
+    the frame as the caller passed it (`frame_line`), the dataset version the file
+    holds when that is another pair, the sources and their licences, and the columns the
+    file holds.
+
+    A frame `get_data` read with extra columns is a rendering of a version and has a
+    `content_version` of its own, so the version's id differs from the frame's. The
+    frame line keeps the caller's pair, which a later call passes back, and the version
+    is named under its own label."""
     coverage = facts.get("coverage")
     rows = _int(coverage.get("rows")) if isinstance(coverage, Mapping) else None
     size = _int(entry.get("bytes"))
@@ -203,7 +210,13 @@ def _digest(
         f"File: {file_name}{f' ({shape})' if shape else ''}",
         f"Link: {url} ({_retention(facts)})",
     ]
-    lines.append(frame_line(spec_id=version.spec_id, content_version=version.content_version))
+    lines.append(frame_line(spec_id=named["spec_id"], content_version=named["content_version"]))
+    if dict(named) != version.model_dump():
+        lines.append(
+            f"Dataset version: spec_id={version.spec_id}, "
+            f"content_version={version.content_version} (the version this file holds; "
+            "the frame is a rendering of it)"
+        )
     if (source := version_path.source_line(facts)) is not None:
         lines.append(source)
     licences = _licences(facts)
@@ -288,7 +301,13 @@ def _result(
         "exported_frame_ref": exported,
     }
     text = _digest(
-        facts=facts, version=version, file_key=file_key, file_name=file_name, entry=entry, url=url
+        facts=facts,
+        version=version,
+        named=named,
+        file_key=file_key,
+        file_name=file_name,
+        entry=entry,
+        url=url,
     )
     return ToolResult(
         content=[TextContent(type="text", text=text)],

@@ -42,8 +42,8 @@ class Settings(FrameServiceSettings):
     surfaces happens at the path level in `client.py`, not here.
 
     `dfo_site_origin` is the website's public origin, scheme and host only, read
-    from `DFO_SITE_ORIGIN`. The artifact links this service hands to models and
-    MCP clients (`artifact_resource._link_document`) sit on it: the website
+    from `DFO_SITE_ORIGIN`. The download links this service hands to models and
+    MCP clients (`export/version_file.py`) sit on it: the website
     proxies `/api/datasets/*` to dfo-apis with its own ID token, so a link there
     works for anyone who can reach the site, where dfo-apis itself answers only
     callers holding an ID token. This service's own fetches of those links stay

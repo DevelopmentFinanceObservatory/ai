@@ -66,7 +66,6 @@ A foreground call that asks for the dataset as stored reads its latest version t
 Returns a `ToolResult` with the following items.
 
 - Text content with a digest of retrieved series, coverage details, and the frame reference pair `{spec_id, content_version}`. The coverage line states the requested window beside the served one when they differ, and a coverage-scope warning renders before the frame reference and the statistics. A recognised unit code (the SDG price-basis family, or this deployment's own currency and constant-price refs) reads in plain words beside its code, for example `SDG_CU_USD_M` as "current prices, US dollars, millions". A frame whose `stat_var` column holds the family ref `dcid:<spec_id>` summed its family: the acknowledgement line names the family, by the version description's title, else by the cited sources, and says its StatVars were summed into one total series per provider, recipient, or entity, read from the role columns in `coverage.dimensions`. Each statistics block for the `dcid:<spec_id>` series is headed as the family's summed total. The result's `summed_stat_var_count` counts the trace's StatVars with rows, and `summed_stat_var_label` is the description's title, or `null`. The result's `entity_labels` maps each place dcid the call's `scope.entities` resolved to its name, empty for a call that resolved none; the harness labels a card's places by it. A stored version's `stat_vars_summed` warning renders outside the five-warning budget.
-- Resource links pointing to artifact resources for download URLs.
 - Structured content containing the stripped manifest model, with the frame reference beside it as `frame_ref`. The manifest's own `{spec_id, content_version}` names apis' materialisation, which its artifacts are read under. A frame read with `place_types` is held under a `content_version` of its own (see Frame materialisation), so callers take the frame reference from `frame_ref`.
 
 A mint over the coverage ceiling refuses `over_ceiling`, whose `fix.ceiling_kind` says whether narrowing `scope` can help. A `rows`, `bytes` or `requests` ceiling narrows with `scope`. A `member_cardinality` or `candidate_window` ceiling is fixed by the spec_id and calls for a narrower `search` instead, which `fix.remedy` tells the end user. A `candidate_window` ceiling is a family too broad for the mint to enumerate unaided, and its message gives the narrower `search`. A refusal that names no kind data-mcp maps states no `fix.ceiling_kind`. A stored definition that cannot be rebuilt because it binds an entity role the source no longer declares refuses `request_invalid`, names those roles in `fix.roles`, and offers a retry with them left out of `scope.entities` or a fresh `search`. A `stat_vars` `"sum"` mint over StatVars apis cannot add into one total refuses `rollup_not_summable` (`do_not_retry`). Its `fix.axes` names each axis the sum failed on, and its `fix.remedy` is a sentence for the end user. A mint over a definition whose StatVars the graph defines inconsistently refuses `member_not_resolvable` (`do_not_retry`): `fix.members` names each unresolved StatVar, or the spec_id when the identity as a whole did not resolve, and `fix.remedy` tells the end user the dataset holds indicators the platform cannot confirm.
@@ -190,28 +189,6 @@ Returns a `ToolResult` whose structured content is `{"spec_id": ..., "status": .
 
 ## Exposed resources
 
-### dfo://artifact/{subject_id}/{content_version}/{artifact_digest}
-
-The artifact resource provides the stable download URL for a generated dataset artifact. It is a URI template, listed by `resources/templates/list` and absent from `resources/list`.
-
-The URL does not expire: a GET on it answers 302 to a URL signed for at most five minutes, so a client follows redirects. A `410` (`artifact_expired`, `snapshot_revoked`) means the artifact is gone.
-
-#### Parameters
-
-- `subject_id`: The specification identifier.
-- `content_version`: The content version token.
-- `artifact_digest`: The SHA-256 digest of the artifact payload.
-
-#### Return format
-
-Returns a JSON document with the following fields.
-
-- `url`: The absolute download URL, the artifact's root-relative link resolved against `DFO_APIS_URL`.
-- `media_type`: MIME type of the artifact.
-- `bytes`: Integer byte size of the artifact.
-- `rendering`: Dictionary describing artifact format and layout.
-- `tier`: Storage tier of the artifact.
-
 ### skill://{skill_id}/...
 
 `data_mcp.skills.resources.SkillsProvider` serves every skill file as a resource, in the layout FastMCP's skill client helpers read. It reads apis' Skills API through `data_mcp.skills.client` at read time.
@@ -286,7 +263,7 @@ Settings load from environment variables using `data_mcp.settings.Settings`.
 | `MAX_FRAME_ROWS`                     | `250000`                | Maximum row count accepted during frame materialisation                    |
 | `ARTIFACT_FETCH_BUDGET_S`            | `60.0`                  | Wall-clock budget for artifact retrieval                                   |
 | `GET_DATA_DEADLINE_S`                | `165.0`                 | Wall-clock deadline for a `get_data` call under `DIRECT_CALL_BUDGET`       |
-| `DFO_SITE_ORIGIN`                    | `None`                  | Public site origin for artifact and export links; required on Cloud Run    |
+| `DFO_SITE_ORIGIN`                    | `None`                  | Public site origin for download links; required on Cloud Run               |
 | `DFO_CALLER_PRINCIPAL`               | `None`                  | Secret sent beside an `ip:`, `user:` or `conversation:` caller to dfo-apis |
 | `PORT`                               | `8080`                  | Port for the streamable HTTP transport                                     |
 

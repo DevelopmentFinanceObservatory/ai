@@ -19,7 +19,7 @@ version exported (`EXPORT_META_KEY`), which reach the host through the public pa
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from common.service.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
@@ -38,11 +38,16 @@ from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 _READ_DEADLINE_S = EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S
 
 
-@with_config(ConfigDict(extra="forbid"))
+def _require_both(schema: dict[str, Any]) -> None:
+    schema["required"] = ["spec_id", "content_version"]
+
+
+@with_config(ConfigDict(extra="forbid", json_schema_extra=_require_both))
 class ExportFrameRef(TypedDict):
-    """The frame whose file to link: the `{spec_id, content_version}` pair. A missing
-    `content_version` refuses `frame_ref_incomplete` with a message saying where the
-    pair comes from."""
+    """The frame whose file to link: the `{spec_id, content_version}` pair. The schema
+    requires both. Validation still takes a bare `spec_id`, which the tool refuses
+    `frame_ref_incomplete` with a message saying where the pair comes from, so a client
+    that ignores the schema gets that answer and not a validation error."""
 
     spec_id: str
     content_version: NotRequired[str]
