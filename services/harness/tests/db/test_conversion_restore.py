@@ -497,19 +497,23 @@ async def test_a_conversion_with_refusals_keeps_its_before_image_at_any_age(
     pg_engine: AsyncEngine, clock: StoreClock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A conversation whose conversion refused a dataset holds that dataset's blocks
-    in its before-image alone: the run counts it and exits 1, `--drop-backup` keeps
-    it however old, and a restore still puts it back."""
+    in its before-image alone: the run, dry or applied, names it on a line of its own
+    and exits 0, `--drop-backup` keeps it however old, and a restore still puts it
+    back."""
     refused = await _seed(pg_engine, "conv-refused")
     clean = await _seed(pg_engine, "conv-clean")
     before = await _rows(pg_engine, refused)
-    status, summary, _ = await _run(
-        pg_engine,
-        RewriteMode.APPLY,
-        new_key=_new,
-        convert=_refuses_a_dataset,
-        conversations=[refused],
-    )
-    assert (status, summary["converted"], summary["converted_with_refusals"]) == (1, 1, 1)
+    for mode in (RewriteMode.DRY_RUN, RewriteMode.APPLY):
+        status, summary, lines = await _run(
+            pg_engine, mode, new_key=_new, convert=_refuses_a_dataset, conversations=[refused]
+        )
+        assert (status, summary["converted"], summary["converted_with_refusals"]) == (0, 1, 1)
+        assert lines[-1] == {
+            "event": "price_key_rewrite_refusals",
+            "mode": mode.value,
+            "converted_with_refusals": 1,
+            "conversations": [refused],
+        }
     status, summary, _ = await _run(
         pg_engine,
         RewriteMode.APPLY,
@@ -540,6 +544,76 @@ async def test_a_conversion_with_refusals_keeps_its_before_image_at_any_age(
         clean: "no_backup",
     }
     assert await _rows(pg_engine, refused) == before
+
+
+def _release_sql(pk: int) -> list[str]:
+    """The statements deploy/README.md gives to release conversation `pk`'s
+    refusal hold, as written there."""
+    readme = Path(harness.__file__).parents[4] / "deploy" / "README.md"
+    (block,) = re.findall(
+        r"```sql\n(.*?)```",
+        readme.read_text().split("and then releases that conversation")[1][:3000],
+        re.S,
+    )
+    statements = [one.strip() for one in block.split(";") if one.strip()]
+    assert statements[0] == "BEGIN" and statements[-1] == "COMMIT"
+    return [one.replace("PK", str(pk)) for one in statements[1:-1]]
+
+
+async def test_a_refusal_inside_its_window_is_counted_and_its_release_waits(
+    pg_engine: AsyncEngine, clock: StoreClock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A conversation converted with a refusal minutes ago is inside its seven days:
+    its line gives the window's end and the stderr count includes it, and the
+    README's release deletes nothing until the window has passed."""
+    pk = await _seed(pg_engine, "conv-fresh-refusal")
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_refuses_a_dataset
+    )
+    assert status == 0
+    async with pg_engine.connect() as conn:
+        taken = await conn.scalar(
+            text(f"SELECT max(taken_at) FROM {plan_rewrite.BACKUP_TABLE} WHERE conversation = :pk"),
+            {"pk": pk},
+        )
+
+    capsys.readouterr()
+    status, (line, _) = await _drop_backup(pg_engine)
+
+    assert status == 1
+    assert (line["reason"], line["in_window"], line["window_ends_at"], line["droppable_at"]) == (
+        "conversion_refusals",
+        True,
+        (taken + timedelta(days=7)).isoformat(),
+        None,
+    )
+    assert "1 converted within 7 days" in capsys.readouterr().err
+    for days, released in ((None, False), (8, True)):
+        if days is not None:
+            await _converted_days_ago(pg_engine, pk, days)
+        async with pg_engine.begin() as conn:
+            for statement in _release_sql(pk):
+                await conn.execute(text(statement))
+        assert await _imaged(pg_engine) == (set() if released else {pk})
+
+
+async def test_drop_backup_reads_the_holds_when_a_record_table_is_missing(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    """With `plan_rewrite_backup` present and another record table gone,
+    `--drop-backup` creates that table again and still keeps a fresh conversion."""
+    pk = await _seed(pg_engine, "conv-no-maps")
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_refuses_a_dataset
+    )
+    assert status == 0
+    async with pg_engine.begin() as conn:
+        await conn.execute(text(f"DROP TABLE {plan_rewrite.MAP_TABLE}"))
+
+    status, (line, _) = await _drop_backup(pg_engine)
+
+    assert (status, line["conversation"], line["reason"]) == (1, pk, "conversion_refusals")
+    assert await _imaged(pg_engine) == {pk}
 
 
 async def _stubs_a_reading(values: StoredValues) -> Conversion:
@@ -590,48 +664,65 @@ async def test_a_refusal_by_the_load_or_on_record_holds_the_before_image(
     assert plan_rewrite.HISTORY_STUBS == HISTORY_STUBS_KEY
 
 
-@pytest.mark.parametrize("granted", [True, False], ids=["waits", "times-out"])
+_LATE_RECORD: Final = (
+    f"INSERT INTO {plan_rewrite.CONVERSATIONS_TABLE} (rewrite_id, conversation, targets) "
+    "VALUES ('late', :pk, 'v2_conversion')"
+)
+_LATE_IMAGE: Final = (
+    f"INSERT INTO {plan_rewrite.BACKUP_TABLE} (rewrite_id, conversation, table_name, row) "
+    "VALUES ('late', :pk, 'conversations', CAST('{}' AS json))"
+)
+
+
+@pytest.mark.parametrize("case", ["waits", "times-out", "between-inserts", "deadlock"])
 async def test_drop_backup_holds_a_conversion_that_commits_while_it_decides(
-    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch, granted: bool
+    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    """A conversion writing the record tables while `--drop-backup` runs holds them:
-    the drop waits, and once the conversion commits it reads it and keeps the
-    before-images; past `DROP_LOCK_TIMEOUT_S` it changes nothing and exits 3."""
+    """A conversion writing the record tables while `--drop-backup` runs holds them.
+    The drop waits, and once the conversion commits it reads it and keeps the
+    before-images, also when it starts between the conversion's record and its
+    before-image, since it locks the tables in the writers' order. Past
+    `DROP_LOCK_TIMEOUT_S`, or chosen as a deadlock's victim by a writer taking them
+    out of order, it changes nothing and exits 3."""
     pk = await _seed(pg_engine, "conv-racing")
     status, _, _ = await _run(
         pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
     )
     assert status == 0
     await _converted_days_ago(pg_engine, pk, 30)
-    if not granted:
+    if case == "times-out":
         monkeypatch.setattr(plan_rewrite, "DROP_LOCK_TIMEOUT_S", 0.2)
 
     async with pg_engine.connect() as writer:
-        # A conversion of the same conversation, its before-image fresh, not yet committed.
-        await writer.execute(
-            text(
-                f"INSERT INTO {plan_rewrite.CONVERSATIONS_TABLE} "
-                "(rewrite_id, conversation, targets) VALUES ('late', :pk, 'v2_conversion')"
-            ),
-            {"pk": pk},
+        # A conversion of the same conversation, its before-image fresh, not yet
+        # committed. The deadlock's writer takes the tables out of order and waits
+        # longer than the drop before it checks for a deadlock, so the drop is the
+        # victim.
+        first, second = (
+            (_LATE_IMAGE, _LATE_RECORD)
+            if case == "deadlock"
+            else (
+                _LATE_RECORD,
+                _LATE_IMAGE,
+            )
         )
-        await writer.execute(
-            text(
-                f"INSERT INTO {plan_rewrite.BACKUP_TABLE} (rewrite_id, conversation, table_name, row) "
-                "VALUES ('late', :pk, 'conversations', CAST('{}' AS json))"
-            ),
-            {"pk": pk},
-        )
+        if case == "deadlock":
+            await writer.execute(text("SET deadlock_timeout = '10s'"))
+        await writer.execute(text(first), {"pk": pk})
+        if case in {"waits", "times-out"}:
+            await writer.execute(text(second), {"pk": pk})
         drop = asyncio.create_task(_drop_backup(pg_engine))
-        await asyncio.sleep(0.5 if granted else 1.0)
-        if granted:
-            assert not drop.done()
+        await asyncio.sleep(0.5 if case != "times-out" else 1.0)
+        if case in {"between-inserts", "deadlock"}:
+            await asyncio.wait_for(writer.execute(text(second), {"pk": pk}), timeout=15)
+        if case != "times-out":
+            assert case == "deadlock" or not drop.done()
             await writer.commit()
-        status, lines = await asyncio.wait_for(drop, timeout=10)
-        if not granted:
+        status, lines = await asyncio.wait_for(drop, timeout=15)
+        if case == "times-out":
             await writer.rollback()
 
-    if granted:
+    if case in {"waits", "between-inserts"}:
         line, summary = lines
         assert (status, line["conversation"], line["reason"]) == (1, pk, "rollback_window")
         assert summary["remainder"] == {"rollback_window": [pk]}

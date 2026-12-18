@@ -1837,15 +1837,16 @@ ROLLBACK_WINDOW_DAYS: Final = 7
 # The key a converted turn record keeps its history stubs under, one per reading of
 # a dataset dfo-apis refused (`harness.turn.conversation.store.convert.HISTORY_STUBS_KEY`).
 HISTORY_STUBS: Final = "history_stubs"
-# How long `--drop-backup` waits for the record tables' lock before it gives up as
-# `busy`, so a writer stuck mid-transaction cannot hold it for ever.
+# How long `--drop-backup` waits for each record table's lock before it gives up as
+# `busy`, so a writer stuck mid-transaction cannot hold it for ever. PostgreSQL bounds
+# each of the three locks apart, so the wait can reach three times this.
 DROP_LOCK_TIMEOUT_S: Final = 10.0
 # The conversations whose before-images `--drop-backup` keeps: each whose latest
 # conversion's before-image was taken within `ROLLBACK_WINDOW_DAYS` ($3) of the
 # database's clock, or, at any age, whose conversion was recorded with refusals ($2)
 # or whose turn records hold a history stub, as a conversion recorded before the
 # refusals' own targets existed leaves; with its public id, its latest conversion's
-# time, and whether it holds a refusal.
+# time, whether it holds a refusal, and whether that time is inside the window.
 _HELD: Final = (
     "SELECT * FROM ("
     "SELECT c.conversation, v.conversation_id, max(b.taken_at) AS converted_at, "
@@ -1856,8 +1857,9 @@ _HELD: Final = (
     "ON c.rewrite_id = b.rewrite_id AND c.conversation = b.conversation "
     "LEFT JOIN conversations v ON v.id = c.conversation "
     "WHERE b.table_name = 'conversations' AND c.targets IN ($1, $2) "
-    "GROUP BY c.conversation, v.conversation_id) held "
-    "WHERE with_refusals OR converted_at > now() - make_interval(days => $3) "
+    "GROUP BY c.conversation, v.conversation_id) held, "
+    "LATERAL (SELECT converted_at > now() - make_interval(days => $3) AS in_window) w "
+    "WHERE with_refusals OR in_window "
     "ORDER BY conversation"
 )
 
@@ -1885,14 +1887,14 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
                 f"SET LOCAL lock_timeout = {round(DROP_LOCK_TIMEOUT_S * 1000)}",
                 timeout=MIGRATION_CALL_TIMEOUT_S,
             )
-            present = await conn.fetchval(
-                "SELECT bool_and(to_regclass(name) IS NOT NULL) FROM unnest($1::text[]) name",
-                list(tables),
-            )
+            # With no before-image table there is nothing to keep. With it, a
+            # missing record table is created again, so the holds are read.
+            present = await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", BACKUP_TABLE)
             if present:
+                await ensure_tables(conn)
                 await conn.execute(
                     f"LOCK TABLE {', '.join(tables)} IN SHARE ROW EXCLUSIVE MODE",
-                    timeout=DROP_LOCK_TIMEOUT_S + MIGRATION_CALL_TIMEOUT_S,
+                    timeout=len(tables) * DROP_LOCK_TIMEOUT_S + MIGRATION_CALL_TIMEOUT_S,
                 )
             if unconverted := await conn.fetchval(_UNCONVERTED):
                 # A load converting one of them records its rows in these tables
@@ -1933,7 +1935,8 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
     except (asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError):
         print(
             "plan_rewrite: --drop-backup busy: another transaction holds the record tables "
-            f"(no lock within {DROP_LOCK_TIMEOUT_S:g} s, or a deadlock); nothing changed, "
+            f"(no lock within {DROP_LOCK_TIMEOUT_S:g} s per table, or a deadlock); nothing "
+            "changed, "
             "run it again",
             file=sys.stderr,
         )
@@ -1942,7 +1945,8 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
     for record in held:
         reason = Reason.CONVERSION_REFUSALS if record["with_refusals"] else Reason.ROLLBACK_WINDOW
         shared.summary.remainder[reason].append(record["conversation"])
-        droppable = None if record["with_refusals"] else record["converted_at"] + window
+        window_ends = record["converted_at"] + window
+        droppable = None if record["with_refusals"] else window_ends
         _report(
             shared.out,
             {
@@ -1953,23 +1957,26 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
                     public_id=record["conversation_id"],
                 ),
                 "converted_at": record["converted_at"].isoformat(),
+                "window_ends_at": window_ends.isoformat(),
+                "in_window": record["in_window"],
                 "droppable_at": None if droppable is None else droppable.isoformat(),
             },
         )
-    in_window = [record for record in held if not record["with_refusals"]]
+    in_window = [record for record in held if record["in_window"]]
+    refused = sum(1 for record in held if record["with_refusals"])
     earliest = min((record["converted_at"] for record in in_window), default=None)
     windowed = (
         f"{len(in_window)} converted within {ROLLBACK_WINDOW_DAYS} days, the first "
-        f"droppable at {(earliest + window).isoformat()}"
+        f"window ending at {(earliest + window).isoformat()}"
         if earliest is not None
         else f"none converted within {ROLLBACK_WINDOW_DAYS} days"
     )
     print(
         f"plan_rewrite: --drop-backup kept the before-images of {len(held)} conversations "
-        f"and dropped those of {dropped}: {windowed}; {len(held) - len(in_window)} hold a "
-        "dataset their conversion refused, kept with no end date until an operator has "
-        "exported each refused dataset or accepted its loss and released the "
-        'conversation (deploy/README.md, "Plan rewrite job")',
+        f"and dropped those of {dropped}: {windowed}; {refused} hold a dataset their "
+        "conversion refused, kept with no end date until an operator has exported each "
+        "refused dataset or accepted its loss and, once its window has ended, released "
+        'the conversation (deploy/README.md, "Plan rewrite job")',
         file=sys.stderr,
     )
     return None

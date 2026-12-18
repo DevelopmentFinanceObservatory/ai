@@ -84,9 +84,11 @@ problem, and one summary line counting the conversations converted, those of the
 whose conversion refused a dataset (`converted_with_refusals`), the readings
 refused by code and the conversations left `transient`. A conversation's
 `transient_datasets` holds dataset ids and the component keys of cards whose
-conversion failed transiently. Exit status: 0 when
-nothing is left over, 1 when a conversation is refused or errs, this run converted
-a conversation with refusals, or the database refused, 3 when only `busy` or `transient` conversations remain, 2 on a usage
+conversion failed transiently. A run that converted any conversation with
+refusals prints, before the summary, one line of its own
+(`price_key_rewrite_refusals`) with their count and row ids. Exit status: 0 when
+nothing is left over, conversions with refusals included, 1 when a conversation is
+refused or errs, or the database refused, 3 when only `busy` or `transient` conversations remain, 2 on a usage
 error or with no database configured.
 
 The key `new_key` gives is the harness's own (`NEW_KEY_FUNCTION`), read by name
@@ -1237,7 +1239,7 @@ class Summary:
     rewritten: int = 0
     keys_moved: int = 0
     converted: int = 0
-    converted_with_refusals: int = 0
+    with_refusals: list[int] = field(default_factory=list)
     refused: Counter[str] = field(default_factory=Counter)
     reported: Counter[str] = field(default_factory=Counter)
     left: dict[str, list[int]] = field(default_factory=lambda: defaultdict(list))
@@ -1251,7 +1253,7 @@ class Summary:
             "rewritten": self.rewritten,
             "keys_moved": self.keys_moved,
             "converted": self.converted,
-            "converted_with_refusals": self.converted_with_refusals,
+            "converted_with_refusals": len(self.with_refusals),
             "refused_readings": dict(sorted(self.refused.items())),
             "transient": len(self.left.get("transient", ())),
             "reported": dict(sorted(self.reported.items())),
@@ -1259,15 +1261,29 @@ class Summary:
         }
 
     def status(self) -> int:
-        if self.converted_with_refusals or any(
-            reason not in {"busy", "transient"} for reason in self.left
-        ):
+        if any(reason not in {"busy", "transient"} for reason in self.left):
             return 1
         return 3 if self.left else 0
 
 
 def _report(out: TextIO, line: Mapping[str, Any]) -> None:
     print(json.dumps(line, sort_keys=True), file=out, flush=True)
+
+
+def _summarise(out: TextIO, summary: Summary) -> None:
+    """Print the refusals' line when the run converted any conversation with
+    refusals, which leaves the exit status alone, then the summary line."""
+    if summary.with_refusals:
+        _report(
+            out,
+            {
+                "event": "price_key_rewrite_refusals",
+                "mode": summary.mode.value,
+                "converted_with_refusals": len(summary.with_refusals),
+                "conversations": sorted(summary.with_refusals),
+            },
+        )
+    _report(out, summary.line())
 
 
 def _line(
@@ -1359,9 +1375,9 @@ async def run(
                     await sa_conn.invalidate()
     except plan_rewrite.DATABASE_ERRORS as exc:
         print(f"price_key_rewrite: refused: {exc!r}", file=sys.stderr)
-        _report(out, summary.line())
+        _summarise(out, summary)
         return 1
-    _report(out, summary.line())
+    _summarise(out, summary)
     return summary.status()
 
 
@@ -1400,7 +1416,8 @@ async def _one(
         return
     if conversion is not None and conversion.outcome is ConversionOutcome.CONVERTED:
         summary.converted += 1
-        summary.converted_with_refusals += bool(conversion.refused)
+        if conversion.refused:
+            summary.with_refusals.append(pk)
         summary.refused.update(conversion.refused.values())
     if outcome is Outcome.UNCHANGED:
         if plan is not None and plan.problems:
