@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from common.apis.edit import DatasetEdit, EditFacets, EditSet
+from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 # dfo-apis' packaged `/v2` contract, as data-mcp's tests keep it.
@@ -23,10 +24,9 @@ def _members(model: type[Any]) -> set[str]:
 
 
 def test_the_edit_names_the_members_the_contract_names() -> None:
-    # `whole` goes through `post_dataset_whole`, and an edit sets no shape and binds no
-    # slot of the base's shape.
+    # An edit binds slots but sets no shape. `post_dataset_whole` sends `whole`.
     assert _members(DatasetEdit) == set(_SCHEMAS["Edit"]["properties"]) - {"whole"}
-    assert _members(EditSet) == set(_SCHEMAS["DefinitionSet"]["properties"]) - {"shape", "slots"}
+    assert _members(EditSet) == set(_SCHEMAS["DefinitionSet"]["properties"]) - {"shape"}
     facets = _SCHEMAS["DefinitionBase"]["properties"]["facets"]["properties"]
     assert _members(EditFacets) == set(facets)
 
@@ -70,6 +70,7 @@ def test_the_body_keeps_a_facet_bound_to_no_value_and_names_the_window_ends() ->
         }
     )
 
+    assert "slots" not in edit.model_dump()["set"]
     assert edit.body() == {
         "base": "spec_a",
         "set": {
@@ -79,3 +80,74 @@ def test_the_body_keeps_a_facet_bound_to_no_value_and_names_the_window_ends() ->
         },
         "clear": ["open_roles.recipient"],
     }
+
+
+@pytest.mark.parametrize("slots", [{"sector": "Health"}, {f"p{i}": "code" for i in range(64)}])
+def test_an_options_edit_posts_one_code_per_slot(slots: dict[str, str]) -> None:
+    edit = {"base": "spec_" + "1" * 32, "set": {"slots": slots}}
+    body = DatasetEdit.model_validate(edit).body()
+    assert body == edit
+    Draft202012Validator({**_CONTRACT, "$ref": "#/components/schemas/Edit"}).validate(body)
+
+
+@pytest.mark.parametrize(
+    "slots",
+    [
+        None,
+        {},
+        ["sector"],
+        {"sector": None},
+        {"sector": ""},
+        {"sector": {"set": ["Health", "Education"]}},
+        {f"p{i}": "code" for i in range(65)},
+    ],
+)
+def test_a_malformed_slot_edit_fails_before_posting(slots: object) -> None:
+    with pytest.raises(ValidationError):
+        DatasetEdit.model_validate({"base": "spec_a", "set": {"slots": slots}})
+
+
+def test_clear_path_patterns_match_the_api_including_excluded_unicode_ranges() -> None:
+    paths = DatasetEdit.model_json_schema()["$defs"]["ClearPath"]
+    contract = _SCHEMAS["EditClear"]["items"]
+    assert {item["pattern"] for item in paths["anyOf"]} == {
+        item["pattern"] for item in contract["anyOf"]
+    }
+
+
+@pytest.mark.parametrize(
+    ("path", "valid"),
+    [
+        ("open_roles.debt-creditor", True),
+        ("roles.counterpart.area", True),
+        ("roles.dc/role", True),
+        ("open_roles.Côte", True),
+        ("roles." + "a" * 1024, True),
+        ("roles." + "a" * 1025, False),
+        ("roles.", False),
+        ("roles.a:b", False),
+        ("roles.a b", False),
+        ("roles.a\x00b", False),
+        ("roles.a\u200bb", False),
+        ("open_roles.a\n", False),
+        ("facets.measurement_method", True),
+        ("facets.debt-creditor", False),
+        ("facets.Côte", False),
+    ],
+)
+def test_clear_paths_match_the_edit_contract(path: str, valid: bool) -> None:
+    body = {"base": "spec_" + "1" * 32, "clear": [path]}
+    validator = Draft202012Validator({**_CONTRACT, "$ref": "#/components/schemas/Edit"})
+    assert validator.is_valid(body) is valid
+    if valid:
+        assert DatasetEdit.model_validate(body).body() == body
+    else:
+        with pytest.raises(ValidationError):
+            DatasetEdit.model_validate(body)
+
+
+def test_an_omitted_slot_map_keeps_a_window_edit_hashable() -> None:
+    body = {"base": "spec_a", "set": {"window": {"kind": "latest"}}}
+    edit = DatasetEdit.model_validate(body)
+    assert DatasetEdit.model_validate(body) in {edit}
+    assert "slots" not in edit.model_dump()["set"]

@@ -1,10 +1,8 @@
 """The `search` tool: the `/v2` answer route's body, its transport and refusals, and the
 digest it renders from generated `/v2` answers.
 
-`tests/contract-v2/openapi.json` is dfo-apis' packaged `/v2` contract, kept with two-space
-indents; written back with one-space indents it hashes to the `contract_sha256` the
-generated fixtures' manifest names, so the bodies here are validated against the contract
-the fixtures were generated from.
+The fixture manifest and equality register identify the packaged dfo-apis
+`/v2` contract by the hash of its exact bytes.
 """
 
 from __future__ import annotations
@@ -105,7 +103,9 @@ def _answering(answer: dict[str, Any]) -> tuple[list[httpx2.Request], Handler]:
 
 def test_the_contract_copy_is_the_one_the_fixtures_were_generated_from() -> None:
     packaged = (_TESTS / "contract-v2" / "openapi.json").read_bytes()
+    register = json.loads((_FIXTURES / "equality.json").read_text())
     assert hashlib.sha256(packaged).hexdigest() == _MANIFEST["contract_sha256"]
+    assert register["contract_sha256"] == _MANIFEST["contract_sha256"]
 
 
 @pytest.mark.parametrize("name", _valid_answer_names())

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
+from common.apis.edit import ClearPath
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from common.mcp.refusal import unparsed_detail
 from common.service.call_limit import CallDeadline
@@ -48,8 +49,6 @@ RESOLVE_CALL_BUDGET_S = 100.0
 # Route 5's scope option ids (`Edit.options`): an axis and its option, such as
 # `provider:inclusive` or `measure_basis:gross`.
 OPTION_PATTERN = r"^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$"
-# Route 5's clear paths (`EditClear`): `roles.<role>`, `open_roles.<role>` or `facets.<axis>`.
-CLEAR_PATTERN = r"^(roles|open_roles|facets)\.[A-Za-z0-9_]+$"
 
 # Route 5's body members the tool names otherwise; `set` and `clear` keep their names.
 _ARGUMENT_OF_EDIT_MEMBER = {"base": "spec_id", "options": "scope_options"}
@@ -109,14 +108,15 @@ async def resolve_definition(
         dict[str, Any] | None,
         Field(
             description=(
-                "Definition members to set once `scope_options` apply: `roles` and `facets` "
-                "merge by key, `window`, `unit` and `open_roles` are replaced whole, and "
-                "`shape` may change its slots but not its measure."
+                "Set definition members after applying `scope_options`. The API merges "
+                "`roles`, `slots` and `facets` by key. To change one slot, pass its property "
+                "and code in `set.slots`. A full `shape` must keep the same measure. "
+                "The API replaces `window`, `unit` and `open_roles` in full."
             )
         ),
     ] = None,
     clear: Annotated[
-        list[Annotated[str, Field(pattern=CLEAR_PATTERN)]] | None,
+        list[ClearPath] | None,
         Field(
             description=(
                 "Paths to return to unstated: roles.<role>, open_roles.<role> or "

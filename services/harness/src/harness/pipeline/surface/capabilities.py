@@ -173,7 +173,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         tool=_data("resolve_definition"),
         phase=Phase.DISCOVERY,
         implementation_version="1",
-        input_schema_hash="60d4b411926c4cc66b74bfd402af6f18f33143c560fd64b1e9d4424e03347c93",
+        input_schema_hash="2e387eb0829d1bd87e95186131b68d41ece4ff5902b8f4d98f43a2c181acaef8",
         # Above data-mcp's budget for the edit and the describe together
         # (`data_mcp.definitions.resolve_tool.RESOLVE_CALL_BUDGET_S`, 100 s), itself
         # above the apis service's 90 s deadline for a describe whose member walk reads a
