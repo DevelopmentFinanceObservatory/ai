@@ -31,6 +31,7 @@ from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from evals.planner_entry import (
     decide,
     entry,
+    graph_v2_fixture,
     house_policy,
     langfuse_store,
     minimal_entry,
@@ -3055,3 +3056,53 @@ def test_the_rule_names_each_stage_and_the_readme_carries_it() -> None:
         assert stage in decide.RULE
     assert "--leave-out-task" in decide.RULE
     assert "--leave-out-task" in readme
+
+
+def test_graph_recordings_gate_flags_v1_links_in_recordings_and_answers(tmp_path: Path) -> None:
+    old_case = tmp_path / "aggregate" / "old"
+    (old_case / "answers").mkdir(parents=True)
+    (old_case / "recording.json").write_text(
+        json.dumps(
+            {
+                "items": [{"links": {"documentation": "/api/graph/node/a"}}],
+            }
+        )
+    )
+    (old_case / "answers" / "legacy.json").write_text(
+        json.dumps(
+            {
+                "links": {"children": "https://developmentfinance.org/api/v1/graph/node/a/members"},
+            }
+        )
+    )
+    new_case = tmp_path / "aggregate" / "new"
+    new_case.mkdir()
+    (new_case / "recording.json").write_text(
+        json.dumps(
+            {
+                "links": {"documentation": "/v2/graph/node/detail?id=n"},
+            }
+        )
+    )
+
+    faults = validate.graph_recording_faults(tmp_path)
+
+    assert len(faults) == 2
+    assert faults[0].startswith("aggregate/old/answers/legacy.json")
+    assert faults[1].startswith("aggregate/old/recording.json")
+    assert not validate.graph_recording_faults(tmp_path, tasks={"new"})
+
+
+async def test_sector_planner_cases_replay_the_local_v2_graph_projection() -> None:
+    projection = await graph_v2_fixture.replay()
+    tasks = [task for task in recordings_.load_tasks() if task.id in projection]
+
+    assert set(projection) == {task.id for task in tasks}
+    assert len(tasks) == 2
+    for task in tasks:
+        archived = recordings_.load_recording(task.id)["translation"]["nodes"]
+        assert set(projection[task.id]) == set(archived)
+        assert all(
+            node["links"]["children"].startswith("/api/graph/") for node in archived.values()
+        )
+    assert await validate.check_all(tasks, coverage=False, graph_projections=projection) == {}

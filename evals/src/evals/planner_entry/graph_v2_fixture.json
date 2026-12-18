@@ -1,0 +1,315 @@
+{
+  "apis_commit": "109ec9c9f3dab4c54908b8228b3e25b66431ce6e",
+  "capture": "local API TestClient with its recorded code index",
+  "fixture_route": "tests/apis/v2/test_graph_routes.py::graph_client",
+  "tasks": [
+    "aggregate-health-population-oda-germany-by-sector",
+    "aggregate-health-population-oda-kenya-by-sector"
+  ],
+  "exchanges": [
+    {
+      "path": "/v2/graph/node",
+      "query": [
+        [
+          "id",
+          "CRSPurposeCode100"
+        ],
+        [
+          "view",
+          "typed"
+        ]
+      ],
+      "body": {
+        "items": [
+          {
+            "id": "CRSPurposeCode100",
+            "kind": "code",
+            "label": "social infrastructure and services",
+            "origin": "dfo",
+            "description": "A broad category covering social infrastructure and services, including education, health, population and reproductive health, water supply and sanitation, and government and civil society.",
+            "detail": {
+              "ref": "CRSPurposeCode100",
+              "label": "social infrastructure and services",
+              "types": [],
+              "description": "A broad category covering social infrastructure and services, including education, health, population and reproductive health, water supply and sanitation, and government and civil society.",
+              "links": {
+                "children": "/v2/graph/node/members?id=CRSPurposeCode100&relation=child"
+              },
+              "gaps": [],
+              "built_from": {
+                "code_index": "4cca1fe7ac6b4a9c7b91f7d445f7917f77ae0dac6d6bf8200d68fbc364b2ceb5"
+              },
+              "kind": "code",
+              "code": {
+                "code_system": {
+                  "ref": "CRSPurposeCodeEnum",
+                  "label": null
+                },
+                "property": "crsPurpose",
+                "code": "100",
+                "parent": null,
+                "synonyms": [
+                  "SOCIAL INFRASTRUCTURE AND SERVICES"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v2/graph/node/members",
+      "query": [
+        [
+          "id",
+          "CRSPurposeCode100"
+        ],
+        [
+          "relation",
+          "child"
+        ]
+      ],
+      "body": {
+        "items": [
+          {
+            "id": "CRSPurposeCode110",
+            "label": "education",
+            "code": "110",
+            "parent": "CRSPurposeCode100"
+          },
+          {
+            "id": "CRSPurposeCode120",
+            "label": "health",
+            "code": "120",
+            "parent": "CRSPurposeCode100"
+          },
+          {
+            "id": "CRSPurposeCode130",
+            "label": "population policy, programme, and reproductive health",
+            "code": "130",
+            "parent": "CRSPurposeCode100"
+          },
+          {
+            "id": "CRSPurposeCode140",
+            "label": "water supply and sanitation",
+            "code": "140",
+            "parent": "CRSPurposeCode100"
+          },
+          {
+            "id": "CRSPurposeCode150",
+            "label": "government and civil society",
+            "code": "150",
+            "parent": "CRSPurposeCode100"
+          },
+          {
+            "id": "CRSPurposeCode160",
+            "label": "other social infrastructure and services",
+            "code": "160",
+            "parent": "CRSPurposeCode100"
+          }
+        ],
+        "count": 6
+      }
+    },
+    {
+      "path": "/v2/graph/node",
+      "query": [
+        [
+          "id",
+          "CRSPurposeCode120"
+        ],
+        [
+          "view",
+          "typed"
+        ]
+      ],
+      "body": {
+        "items": [
+          {
+            "id": "CRSPurposeCode120",
+            "kind": "code",
+            "label": "health",
+            "origin": "dfo",
+            "description": "A sector grouping encompassing general health, basic health, and noncommunicable disease programmes, including health policy, infrastructure, services, and research.",
+            "detail": {
+              "ref": "CRSPurposeCode120",
+              "label": "health",
+              "types": [],
+              "description": "A sector grouping encompassing general health, basic health, and noncommunicable disease programmes, including health policy, infrastructure, services, and research.",
+              "links": {
+                "children": "/v2/graph/node/members?id=CRSPurposeCode120&relation=child"
+              },
+              "gaps": [],
+              "built_from": {
+                "code_index": "4cca1fe7ac6b4a9c7b91f7d445f7917f77ae0dac6d6bf8200d68fbc364b2ceb5"
+              },
+              "kind": "code",
+              "code": {
+                "code_system": {
+                  "ref": "CRSPurposeCodeEnum",
+                  "label": null
+                },
+                "property": "crsPurpose",
+                "code": "120",
+                "parent": {
+                  "ref": "CRSPurposeCode100",
+                  "label": "social infrastructure and services"
+                },
+                "synonyms": [
+                  "Health"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v2/graph/node/members",
+      "query": [
+        [
+          "id",
+          "CRSPurposeCode120"
+        ],
+        [
+          "relation",
+          "child"
+        ]
+      ],
+      "body": {
+        "items": [
+          {
+            "id": "CRSPurposeCode121",
+            "label": "general health",
+            "code": "121",
+            "parent": "CRSPurposeCode120"
+          },
+          {
+            "id": "CRSPurposeCode122",
+            "label": "basic health",
+            "code": "122",
+            "parent": "CRSPurposeCode120"
+          },
+          {
+            "id": "CRSPurposeCode123",
+            "label": "noncommunicable disease",
+            "code": "123",
+            "parent": "CRSPurposeCode120"
+          }
+        ],
+        "count": 3
+      }
+    },
+    {
+      "path": "/v2/graph/node",
+      "query": [
+        [
+          "id",
+          "CRSPurposeCode130"
+        ],
+        [
+          "view",
+          "typed"
+        ]
+      ],
+      "body": {
+        "items": [
+          {
+            "id": "CRSPurposeCode130",
+            "kind": "code",
+            "label": "population policy, programme, and reproductive health",
+            "origin": "dfo",
+            "description": "A sector grouping covering policies, programmes, and activities related to population dynamics and reproductive health, including population policy, family planning, reproductive health care, sexually transmitted disease control, and related personnel development.",
+            "detail": {
+              "ref": "CRSPurposeCode130",
+              "label": "population policy, programme, and reproductive health",
+              "types": [],
+              "description": "A sector grouping covering policies, programmes, and activities related to population dynamics and reproductive health, including population policy, family planning, reproductive health care, sexually transmitted disease control, and related personnel development.",
+              "links": {
+                "children": "/v2/graph/node/members?id=CRSPurposeCode130&relation=child"
+              },
+              "gaps": [],
+              "built_from": {
+                "code_index": "4cca1fe7ac6b4a9c7b91f7d445f7917f77ae0dac6d6bf8200d68fbc364b2ceb5"
+              },
+              "kind": "code",
+              "code": {
+                "code_system": {
+                  "ref": "CRSPurposeCodeEnum",
+                  "label": null
+                },
+                "property": "crsPurpose",
+                "code": "130",
+                "parent": {
+                  "ref": "CRSPurposeCode100",
+                  "label": "social infrastructure and services"
+                },
+                "synonyms": [
+                  "Population policies/programmes and reproductive health",
+                  "population and reproductive health",
+                  "population programmes",
+                  "reproductive health",
+                  "reproductive health programmes"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v2/graph/node/members",
+      "query": [
+        [
+          "id",
+          "CRSPurposeCode130"
+        ],
+        [
+          "relation",
+          "child"
+        ]
+      ],
+      "body": {
+        "items": [
+          {
+            "id": "CRSPurposeCode13010",
+            "label": "population policy and administrative management",
+            "code": "13010",
+            "parent": "CRSPurposeCode130"
+          },
+          {
+            "id": "CRSPurposeCode13020",
+            "label": "reproductive health care",
+            "code": "13020",
+            "parent": "CRSPurposeCode130"
+          },
+          {
+            "id": "CRSPurposeCode13030",
+            "label": "family planning",
+            "code": "13030",
+            "parent": "CRSPurposeCode130"
+          },
+          {
+            "id": "CRSPurposeCode13040",
+            "label": "sexually transmitted disease control",
+            "code": "13040",
+            "parent": "CRSPurposeCode130"
+          },
+          {
+            "id": "CRSPurposeCode13081",
+            "label": "personnel development for population and reproductive health",
+            "code": "13081",
+            "parent": "CRSPurposeCode130"
+          },
+          {
+            "id": "CRSPurposeCode13096",
+            "label": "population statistics and data",
+            "code": "13096",
+            "parent": "CRSPurposeCode130"
+          }
+        ],
+        "count": 6
+      }
+    }
+  ]
+}

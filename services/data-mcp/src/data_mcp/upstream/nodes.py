@@ -96,13 +96,16 @@ async def _batch(client: UpstreamClient, dcids: list[str]) -> list[NodeOutcome]:
     ]
 
 
-async def describe_nodes(dcids: Sequence[str]) -> dict[str, NodeOutcome]:
+async def describe_nodes(
+    dcids: Sequence[str], *, client: UpstreamClient | None = None
+) -> dict[str, NodeOutcome]:
     """Read every dcid in `dcids` through the node batch route, keyed by dcid.
 
     Args:
         dcids: The refs to look up. Deduplicated order-preservingly before dispatch, so
             the returned mapping carries one entry per unique ref, in that order. Only
             refs that are dcids are sent, each without its `dcid:` marker.
+        client: An explicit upstream client for an offline replay.
 
     Returns:
         ref, as given -> the node's envelope, or a `NotHeldEntry` for a dcid the graph does
@@ -121,7 +124,7 @@ async def describe_nodes(dcids: Sequence[str]) -> dict[str, NodeOutcome]:
     chunks = list(itertools.batched(unique_dcids, _MAX_DCIDS_PER_REQUEST, strict=False))
     if not chunks:
         return {ref: NotHeldEntry(ref=ref, status="not_held") for ref in unique_refs}
-    client = get_client()
+    client = client or get_client()
     responses = await asyncio.gather(
         *(_batch(client, list(chunk)) for chunk in chunks), return_exceptions=True
     )
