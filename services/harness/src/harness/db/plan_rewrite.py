@@ -76,10 +76,13 @@ and a faulty apply is fixed forward. The `/v2` conversion's before-images, which
 every row of a conversation (`_HELD`) whose latest conversion is younger than
 `ROLLBACK_WINDOW_DAYS` (`rollback_window`), by the time its before-image was taken
 (`plan_rewrite_backup.taken_at`), or whose conversion refused a dataset
-(`conversion_refusals`, recorded under `CONVERSION_WITH_REFUSALS_TARGETS`), at any
-age, since its before-image is the one place the refused dataset's blocks survive.
-With none kept it drops the tables. With any kept it deletes, in one snapshot, the
-`plan_rewrite_backup` and `plan_rewrite_maps` rows of every other conversation,
+(`conversion_refusals`, recorded under `CONVERSION_WITH_REFUSALS_TARGETS`, or a turn
+record holding a history stub), at any age, since its before-image is the one place
+the refused dataset's blocks survive. It reads and writes under a SHARE ROW
+EXCLUSIVE lock on the three tables, so no conversion writes them meanwhile, and
+gives up as `busy` (exit 3, nothing changed) when the lock is not granted within
+`DROP_LOCK_TIMEOUT_S`. With none kept it drops the tables. With any kept it deletes
+the `plan_rewrite_backup` and `plan_rewrite_maps` rows of every other conversation,
 keeps `plan_rewrite_conversations` whole, so a restore names a conversation whose
 before-images it deleted `no_backup`, prints one line per kept conversation with
 its reason and the time it can be dropped (`droppable_at`, null for
@@ -1771,18 +1774,7 @@ async def run(
                 return 1
             try:
                 if mode is Mode.DROP_BACKUP:
-                    if unconverted := await conn.fetchval(_UNCONVERTED):
-                        # A load converting one of them records its rows in these
-                        # tables (`harness.db.price_key_rewrite.convert_conversation`).
-                        print(
-                            f"plan_rewrite: --drop-backup refused: {unconverted} conversations "
-                            "are not converted to /v2 datasets; run "
-                            "`python -m harness.db.price_key_rewrite --apply` first",
-                            file=sys.stderr,
-                        )
-                        status = 1
-                    else:
-                        await _drop_backup(conn, shared)
+                    status = await _drop_backup(conn, shared)
                 else:
                     named = list(dict.fromkeys(conversations))
                     records = await conn.fetch(
@@ -1842,61 +1834,106 @@ CONVERSION_WITH_REFUSALS_TARGETS: Final = "v2_conversion_with_refusals"
 # converted conversation back from these before-images, so dropping them inside the
 # window would leave a rolled-back release unable to read the conversation.
 ROLLBACK_WINDOW_DAYS: Final = 7
+# The key a converted turn record keeps its history stubs under, one per reading of
+# a dataset dfo-apis refused (`harness.turn.conversation.store.convert.HISTORY_STUBS_KEY`).
+HISTORY_STUBS: Final = "history_stubs"
+# How long `--drop-backup` waits for the record tables' lock before it gives up as
+# `busy`, so a writer stuck mid-transaction cannot hold it for ever.
+DROP_LOCK_TIMEOUT_S: Final = 10.0
 # The conversations whose before-images `--drop-backup` keeps: each whose latest
 # conversion's before-image was taken within `ROLLBACK_WINDOW_DAYS` ($3) of the
-# database's clock, or whose conversion was recorded with refusals ($2) at any age;
-# with its public id, its latest conversion's time, and whether any had refusals.
+# database's clock, or, at any age, whose conversion was recorded with refusals ($2)
+# or whose turn records hold a history stub, as a conversion recorded before the
+# refusals' own targets existed leaves; with its public id, its latest conversion's
+# time, and whether it holds a refusal.
 _HELD: Final = (
+    "SELECT * FROM ("
     "SELECT c.conversation, v.conversation_id, max(b.taken_at) AS converted_at, "
-    "bool_or(c.targets = $2) AS with_refusals "
+    "bool_or(c.targets = $2) OR EXISTS (SELECT FROM conversation_turns t "
+    f"WHERE t.conversation = c.conversation AND t.record ? '{HISTORY_STUBS}') "
+    "AS with_refusals "
     f"FROM {BACKUP_TABLE} b JOIN {CONVERSATIONS_TABLE} c "
     "ON c.rewrite_id = b.rewrite_id AND c.conversation = b.conversation "
     "LEFT JOIN conversations v ON v.id = c.conversation "
     "WHERE b.table_name = 'conversations' AND c.targets IN ($1, $2) "
-    "GROUP BY c.conversation, v.conversation_id "
-    "HAVING bool_or(c.targets = $2) OR max(b.taken_at) > now() - make_interval(days => $3) "
-    "ORDER BY c.conversation"
+    "GROUP BY c.conversation, v.conversation_id) held "
+    "WHERE with_refusals OR converted_at > now() - make_interval(days => $3) "
+    "ORDER BY conversation"
 )
 
 
-async def _drop_backup(conn: Any, shared: _Pass) -> None:
+async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
     """Drop the record tables, or, when `_HELD` keeps any conversation, delete the
     `plan_rewrite_backup` and `plan_rewrite_maps` rows of every other one and list
     the kept ones in the summary's `remainder`, each with a line naming its reason
-    and when it can be dropped. One repeatable-read snapshot reads the kept
-    conversations and deletes, so a conversion that commits meanwhile is not
-    touched."""
-    drop = f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, {CONVERSATIONS_TABLE}"
-    if await conn.fetchval(
-        "SELECT to_regclass($1) IS NULL OR to_regclass($2) IS NULL",
-        BACKUP_TABLE,
-        CONVERSATIONS_TABLE,
-    ):
-        await conn.execute(drop)
-        return
-    async with conn.transaction(isolation="repeatable_read"):
-        held = await conn.fetch(
-            _HELD,
-            CONVERSION_TARGETS,
-            CONVERSION_WITH_REFUSALS_TARGETS,
-            ROLLBACK_WINDOW_DAYS,
-            timeout=MIGRATION_CALL_TIMEOUT_S,
-        )
-        if not held:
-            await conn.execute(drop)
-            return
-        kept = [record["conversation"] for record in held]
-        dropped = await conn.fetchval(
-            f"SELECT count(DISTINCT conversation) FROM {BACKUP_TABLE} "
-            "WHERE NOT (conversation = ANY($1::bigint[]))",
-            kept,
-        )
-        for table in (BACKUP_TABLE, MAP_TABLE):
+    and when it can be dropped. Returns 1 when a conversation is unconverted and 3
+    when the tables' lock is not granted within `DROP_LOCK_TIMEOUT_S`, each having
+    changed nothing; else `None`, and the summary decides.
+
+    One transaction takes the record tables in SHARE ROW EXCLUSIVE mode, which
+    blocks every writer and lets readers through, before it counts the unconverted
+    conversations, reads the kept ones and deletes or drops. A conversion writing
+    the tables meanwhile commits first and is read, or waits and then finds them
+    as this run left them."""
+    tables = (BACKUP_TABLE, CONVERSATIONS_TABLE, MAP_TABLE)
+    try:
+        async with conn.transaction():
             await conn.execute(
-                f"DELETE FROM {table} WHERE NOT (conversation = ANY($1::bigint[]))",
-                kept,
+                f"SET LOCAL lock_timeout = {round(DROP_LOCK_TIMEOUT_S * 1000)}",
                 timeout=MIGRATION_CALL_TIMEOUT_S,
             )
+            present = await conn.fetchval(
+                "SELECT bool_and(to_regclass(name) IS NOT NULL) FROM unnest($1::text[]) name",
+                list(tables),
+            )
+            if present:
+                await conn.execute(
+                    f"LOCK TABLE {', '.join(tables)} IN SHARE ROW EXCLUSIVE MODE",
+                    timeout=DROP_LOCK_TIMEOUT_S + MIGRATION_CALL_TIMEOUT_S,
+                )
+            if unconverted := await conn.fetchval(_UNCONVERTED):
+                # A load converting one of them records its rows in these tables
+                # (`harness.db.price_key_rewrite.convert_conversation`).
+                print(
+                    f"plan_rewrite: --drop-backup refused: {unconverted} conversations "
+                    "are not converted to /v2 datasets; run "
+                    "`python -m harness.db.price_key_rewrite --apply` first",
+                    file=sys.stderr,
+                )
+                return 1
+            drop = f"DROP TABLE IF EXISTS {', '.join(tables)}"
+            if not present:
+                await conn.execute(drop)
+                return None
+            held = await conn.fetch(
+                _HELD,
+                CONVERSION_TARGETS,
+                CONVERSION_WITH_REFUSALS_TARGETS,
+                ROLLBACK_WINDOW_DAYS,
+                timeout=MIGRATION_CALL_TIMEOUT_S,
+            )
+            if not held:
+                await conn.execute(drop)
+                return None
+            kept = [record["conversation"] for record in held]
+            dropped = await conn.fetchval(
+                f"SELECT count(DISTINCT conversation) FROM {BACKUP_TABLE} "
+                "WHERE NOT (conversation = ANY($1::bigint[]))",
+                kept,
+            )
+            for table in (BACKUP_TABLE, MAP_TABLE):
+                await conn.execute(
+                    f"DELETE FROM {table} WHERE NOT (conversation = ANY($1::bigint[]))",
+                    kept,
+                    timeout=MIGRATION_CALL_TIMEOUT_S,
+                )
+    except asyncpg.LockNotAvailableError:
+        print(
+            "plan_rewrite: --drop-backup busy: another transaction held the record "
+            f"tables past {DROP_LOCK_TIMEOUT_S:g} s; nothing changed, run it again",
+            file=sys.stderr,
+        )
+        return 3
     window = timedelta(days=ROLLBACK_WINDOW_DAYS)
     for record in held:
         reason = Reason.CONVERSION_REFUSALS if record["with_refusals"] else Reason.ROLLBACK_WINDOW
@@ -1917,14 +1954,21 @@ async def _drop_backup(conn: Any, shared: _Pass) -> None:
         )
     in_window = [record for record in held if not record["with_refusals"]]
     earliest = min((record["converted_at"] for record in in_window), default=None)
+    windowed = (
+        f"{len(in_window)} converted within {ROLLBACK_WINDOW_DAYS} days, the first "
+        f"droppable at {(earliest + window).isoformat()}"
+        if earliest is not None
+        else f"none converted within {ROLLBACK_WINDOW_DAYS} days"
+    )
     print(
         f"plan_rewrite: --drop-backup kept the before-images of {len(held)} conversations "
-        f"({len(in_window)} converted within {ROLLBACK_WINDOW_DAYS} days, the first "
-        f"droppable at {None if earliest is None else (earliest + window).isoformat()}; "
-        f"{len(held) - len(in_window)} whose conversion refused a dataset, kept at any age) "
-        f"and dropped those of {dropped}",
+        f"and dropped those of {dropped}: {windowed}; {len(held) - len(in_window)} hold a "
+        "dataset their conversion refused, kept with no end date until an operator has "
+        "exported each refused dataset or accepted its loss and released the "
+        'conversation (deploy/README.md, "Plan rewrite job")',
         file=sys.stderr,
     )
+    return None
 
 
 def lost(conn: Any, exc: BaseException) -> bool:

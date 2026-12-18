@@ -45,7 +45,10 @@ conversation this job:
 
 The job shares the rewrite jobs' session lock. Where `--drop-backup` dropped the
 record tables, it reads none and creates none, so each run finds them gone and names
-a stamped conversation `no_backup`. A conversation whose restore raises is rolled
+a stamped conversation `no_backup`. Once a later rewrite job creates them again,
+empty (`plan_rewrite.ensure_tables`), a converted conversation reads `v2_born`: a
+restore after the last drop falls outside the rollback window that drop waits out.
+A conversation whose restore raises is rolled
 back and reported `error` with the exception's message, and the run goes on to the
 next; a connection the database closed ends the run. Modes: the default dry run does
 every write in each conversation's transaction and rolls it back, so it commits
