@@ -951,7 +951,9 @@ class PlatformAssembler:
                     "GET",
                     path,
                     route=_NATIVE_COMPONENT_ROUTE,
-                    params=None if revision is None else {"revision": revision},
+                    params=None
+                    if revision is None
+                    else {"view": "presentation", "revision": revision},
                     headers=self._native_headers(path),
                 )
                 result = presentation_body(response_object(response), requested_id=component_id)

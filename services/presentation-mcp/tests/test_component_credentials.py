@@ -201,7 +201,7 @@ async def test_tokenless_public_chart_uses_the_end_caller_address() -> None:
 async def test_native_reads_use_the_saved_revision_and_the_exact_frame_projection() -> None:
     def reply(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == _COMPONENT_PATH:
-            assert dict(request.url.params) == {"revision": "2"}
+            assert dict(request.url.params) == {"view": "presentation", "revision": "2"}
             return httpx2.Response(200, json=_chart(revision=2))
         if request.url.path == f"/v2/datasets/{_DATASET}":
             return httpx2.Response(200, json={"latest_version": {"version": _VERSION}})
