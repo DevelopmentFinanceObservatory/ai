@@ -44,7 +44,7 @@
     },
     {
       "id": "skill",
-      "tool": "get_skill",
+      "tool": "get_methodology",
       "args": {
         "skill_id": "oda-dac2a"
       }

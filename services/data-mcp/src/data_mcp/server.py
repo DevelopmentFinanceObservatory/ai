@@ -168,7 +168,9 @@ mcp.tool(read_version_types, version="1")
 # server's own (`common.mcp.public_shape`). Every public `get_data` frame carries the type
 # columns, and the harness asks for them per call. The combined server lists each field
 # description cut to its first sentence; where the cut would drop the clause that
-# carries an argument's rule, `fields` gives a short public text that keeps it.
+# carries an argument's rule, `fields` gives a short public text that keeps it. The
+# combined server lists `get_skill` as `get_methodology`, with texts of its own
+# (`harness.public_mcp.combined`).
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "search": PublicShape(
         fields={
@@ -219,12 +221,6 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
                 "The depth to roll codes up to: 0 is the top level, such as crsPurpose's "
                 "ten sector groups."
             ),
-        },
-    ),
-    "get_skill": PublicShape(
-        fields={
-            "skill_id": '"dfo", or a methodology guide id a search result lists.',
-            "digest": "The digest a page's closing line names.",
         },
     ),
 }

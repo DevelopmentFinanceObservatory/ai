@@ -775,7 +775,7 @@ async def _serving_every_tool(
         calls = {
             "search": ("search", {"parts": [{"variable": "number of lighthouses"}]}),
             "get_data": ("get_data", {"spec_id": _STORED_DATASET}),
-            "get_skill": ("get_skill", {"skill_id": "oda-concepts"}),
+            "get_methodology": ("get_methodology", {"skill_id": "oda-concepts"}),
             "download_data": (
                 "download_data",
                 {"frame_ref": {"spec_id": _STORED_DATASET, "content_version": _STORED_CV}},
@@ -815,7 +815,7 @@ _SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo"
     [
         "search",
         "get_data",
-        "get_skill",
+        "get_methodology",
         "download_data",
         "run_steps",
         "run_steps chart step",
@@ -890,6 +890,10 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
             tool.annotations.idempotent_hint,
         )
     assert hints == dict.fromkeys(PUBLIC_TOOLS, (True, False, False, None))
+    # data-mcp's `get_skill` is listed under the name and title of what it reads here.
+    assert {tool.name: tool.title for tool in tools}["get_methodology"] == (
+        "Get a methodology guide"
+    )
 
 
 @REVISIONS
@@ -1413,7 +1417,8 @@ async def test_an_operation_outside_the_enum_names_the_values_it_takes(
 @pytest.mark.parametrize(
     ("name", "fix"),
     [
-        ("get_skill_file", {"tool": "get_skill", "argument": "path"}),
+        ("get_skill", {"tool": "get_methodology", "argument": "skill_id"}),
+        ("get_skill_file", {"tool": "get_methodology", "argument": "path"}),
         ("rank", {"tool": "run_steps", "op": "rank"}),
         ("growth", {"tool": "run_steps", "op": "growth"}),
         ("write_component", {"tool": "chart"}),
@@ -1500,7 +1505,7 @@ async def test_no_public_schema_holds_noise_or_a_redundant_null_branch(
 # The harness's tools and arguments, and the tools the merged ones replaced, none of
 # which an outside client can use.
 _HARNESS_NAMES = re.compile(
-    r"\b(place_types|rolling|anchor_key|resolve_anchor|sum_of|quotient_of|get_skill_file)\b"
+    r"\b(place_types|rolling|anchor_key|resolve_anchor|sum_of|quotient_of|get_skill|get_skill_file)\b"
 )
 
 
@@ -1546,7 +1551,7 @@ async def test_a_public_get_data_always_asks_for_the_type_columns(sent: dict[str
     arguments = {"spec_id": "spec_" + "0" * 32, **sent}
 
     async with Client(combined) as client:
-        await client.call_tool("get_skill", {"skill_id": "oda"})
+        await client.call_tool("get_methodology", {"skill_id": "oda"})
         await client.call_tool("get_data", arguments)
 
     assert forwarded.arguments == [{"skill_id": "oda"}, {**arguments, "place_types": True}]
@@ -4078,7 +4083,7 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
             listed = [str(r.uri) for r in await client.list_resources()]
             [skill_md] = await client.read_resource("skill://oda-concepts/SKILL.md")
             [reference] = await client.read_resource(f"skill://oda-concepts/{SKILL_REFERENCE}")
-            loaded = await client.call_tool("get_skill", {"skill_id": "oda-concepts"})
+            loaded = await client.call_tool("get_methodology", {"skill_id": "oda-concepts"})
 
     # The Skills API's advertised skill, then the parent's own `dfo` skill
     # (`test_public_mcp_skill`). `oda-concepts` is not advertised.
@@ -4094,7 +4099,7 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
     assert reference.text == SKILL_REFERENCE_MD
     assert loaded.is_error is False
     assert isinstance(loaded.content[0], mt.TextContent)
-    # `get_skill` reads past the front matter; the resource serves the file whole.
+    # `get_methodology` reads past the front matter; the resource serves the file whole.
     body = SKILL_MD[len(frontmatter_block(SKILL_MD) or "") :].lstrip("\n")
     assert loaded.content[0].text.startswith(body)
 
@@ -4112,7 +4117,7 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
             skills_api,
             "skill://oda-concepts/references/missing.md",
             "skill_resource_not_found: Skill 'oda-concepts' has no file "
-            "'references/missing.md'; get_skill lists its files.",
+            "'references/missing.md'; get_methodology lists its files.",
         ),
         (
             skills_unmounted,

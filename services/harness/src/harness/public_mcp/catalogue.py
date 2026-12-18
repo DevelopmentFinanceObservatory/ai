@@ -2,7 +2,7 @@
 signature, and the text a client reads.
 
 `/mcp` lists seven tools: `search`, `get_data`, `run_steps`, `chart`, `describe`,
-`get_skill` and `download_data`. `run_steps` carries the analysis operations behind one
+`get_methodology` and `download_data`. `run_steps` carries the analysis operations behind one
 step list instead of one tool each.
 
 The seven analysis verbs take their schemas from the mounted children's tools as
@@ -33,14 +33,18 @@ VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")
 MACROS = ("top_n", "share_of_total", "change_over", "total_by")
 CHART = "chart"
 DESCRIBE = "describe"
+# data-mcp's `get_skill` as `/mcp` lists it.
+GET_METHODOLOGY = "get_methodology"
 
 # The op enum of `run_steps`. `get_data` is a tool of its own: a plan reads frames it
 # returned and never mints one.
 OPS = (*VERBS, *MACROS, CHART)
 
 # The tools `/mcp` lists besides `run_steps`, `chart` and `describe`, which mount as the
-# children serve them.
-PASSTHROUGH_TOOLS = ("search", "get_data", "get_skill", "download_data")
+# children serve them, under the names `/mcp` lists.
+PASSTHROUGH_TOOLS = ("search", "get_data", GET_METHODOLOGY, "download_data")
+# The child tool each passthrough name `/mcp` gives a child's tool of another name runs.
+RENAMED_TOOLS = {GET_METHODOLOGY: "get_skill"}
 # The data-mcp tools `describe` sends a reference to.
 DATA_TOOLS = ("describe", "get_skill", "sources")
 # The presentation-mcp tools `chart` and `describe` call.
@@ -67,7 +71,7 @@ def frame_pair(value: Any) -> dict[str, str] | None:
     return None
 
 
-TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, "get_skill", "download_data")
+TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, GET_METHODOLOGY, "download_data")
 
 # What the user wants to find out, which a plan states once, beside its steps; it orders
 # the `Next:` line of each returned step.
@@ -537,7 +541,8 @@ class Catalogue:
 
         Raises `ValueError` naming each verb or tool the mounted children lack."""
         by_name = {tool.name: tool for tool in tools}
-        missing = [n for n in (*VERBS, *PASSTHROUGH_TOOLS) if n not in by_name]
+        passthrough = {name: RENAMED_TOOLS.get(name, name) for name in PASSTHROUGH_TOOLS}
+        missing = [n for n in (*VERBS, *passthrough.values()) if n not in by_name]
         if missing:
             raise ValueError(f"the mounted tools lack {', '.join(missing)}")
         schemas = {verb: by_name[verb].parameters for verb in VERBS}
@@ -549,7 +554,7 @@ class Catalogue:
             schemas[CHART] = _chart_schema(listed, live)
         return cls(
             schemas=schemas,
-            tools={n: by_name[n] for n in PASSTHROUGH_TOOLS},
+            tools={name: by_name[child] for name, child in passthrough.items()},
             child_schemas={
                 name: by_name[name].parameters
                 for name in (*DATA_TOOLS, *PRESENTATION_TOOLS)

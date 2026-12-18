@@ -101,19 +101,19 @@ No token is needed. The site forwards each request to the DFO AI service with it
 
 One endpoint serves seven tools:
 
-| Purpose                                        | Tools                                         |
-| ---------------------------------------------- | --------------------------------------------- |
-| Find, fetch and explain data                   | `search`, `get_data`, `describe`, `get_skill` |
-| Analyse data returned by `get_data`            | `run_steps`                                   |
-| Turn a result into a chart, table or stat card | `chart`                                       |
-| Take the data away as a file                   | `download_data`                               |
+| Purpose                                        | Tools                                               |
+| ---------------------------------------------- | --------------------------------------------------- |
+| Find, fetch and explain data                   | `search`, `get_data`, `describe`, `get_methodology` |
+| Analyse data returned by `get_data`            | `run_steps`                                         |
+| Turn a result into a chart, table or stat card | `chart`                                             |
+| Take the data away as a file                   | `download_data`                                     |
 
 A few notes:
 
 - `run_steps` runs a short plan of analysis steps over the frames `get_data` returns. Each step names one operation: `filter`, `aggregate`, `rank`, `share_of`, `growth`, `compare` or `join`, the shortcuts `top_n`, `share_of_total`, `change_over` and `total_by`, or `chart`. A step's `frame_ref` can name an earlier step's id.
 - A `get_data` result, and each frame a `run_steps` call returns, ends with a `Next:` line that offers the frame's likely next steps, written as `run_steps` steps ready to send where the data states every argument.
-- `describe` explains any id a result names, or an operation. With `ref` set to `sources` it lists the datasets the DFO holds and how each is made.
-- `get_skill` returns a DFO guide by id: the `dfo` guide, which says what DFO holds and which figures to quote, or a methodology guide a `search` result lists. The `dfo` guide's `references/operations.md` has the plan rules and worked plans. With a `path` it reads one file from a guide.
+- `describe` explains any id a result names, or an operation. With `ref` set to `sources` it lists the datasets the DFO holds and how each is made. With `ref` set to `skill:dfo` it returns the `dfo` guide, which says what DFO holds and which figures to quote; its `references/operations.md`, read with `skill:dfo/references/operations.md`, has the plan rules and worked plans.
+- `get_methodology` returns a methodology guide a `search` result lists, by id. With a `path` it reads one file from a guide. It refuses the `dfo` id and names the `describe` call that reads that guide.
 - `download_data` returns the link to the CSV, xlsx or Parquet file of a dataset version `get_data` fetched. The link needs no key and opens until the version expires, about 30 days after it is built, or while DFO keeps the version. A computed result has no file.
 
 ### How components are returned

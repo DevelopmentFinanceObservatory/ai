@@ -170,11 +170,9 @@ async def test_mcp_advertises_and_serves_the_skill_beside_the_skills_api_ones(
             async with Client(transport, mode="2026-07-28") as client:
                 listed = await extension_request(client, "skills/list")
                 resources = [str(r.uri) for r in await client.list_resources()]
-                loaded = await client.call_tool(
-                    "get_skill", {"skill_id": "dfo"}, raise_on_error=False
-                )
+                loaded = await client.call_tool("describe", {"ref": "skill:dfo"})
                 other = await client.call_tool(
-                    "get_skill", {"skill_id": "oda-concepts"}, raise_on_error=False
+                    "get_methodology", {"skill_id": "oda-concepts"}, raise_on_error=False
                 )
 
     # The Skills API's listings name its advertised skill, `oda-guide`, alone; its
@@ -190,11 +188,12 @@ async def test_mcp_advertises_and_serves_the_skill_beside_the_skills_api_ones(
         "skill://dfo/_manifest",
     ]
     assert not loaded.is_error
-    # `get_skill` reads past the front matter.
+    # `get_methodology` reads past the front matter, and its file list names the call
+    # under the name `/mcp` lists.
     body = SKILL_MD[len(frontmatter_block(SKILL_MD) or "") :].lstrip("\n")
     assert other.content[0].text == (
         f"{body}\n"
-        'Files in this skill; read one with get_skill(skill_id="oda-concepts", path=…):\n'
+        'Files in this skill; read one with get_methodology(skill_id="oda-concepts", path=…):\n'
         f"- {SKILL_REFERENCE} ({len(SKILL_REFERENCE_MD.encode())} B)"
     )
 
@@ -254,12 +253,16 @@ async def test_every_read_of_the_skill_serves_the_same_text(
         ):
             [resource] = await client.read_resource(_DFO_SKILL_MD)
             [operations] = await client.read_resource(f"skill://dfo/{OPERATIONS_FILE}")
-            loaded = await client.call_tool("get_skill", {"skill_id": "dfo"})
-            file = await client.call_tool("get_skill", {"skill_id": "dfo", "path": "SKILL.md"})
-            described = await client.call_tool("describe", {"ref": "skill:dfo"})
+            loaded = await client.call_tool("describe", {"ref": "skill:dfo"})
+            file = await client.call_tool("describe", {"ref": "skill:dfo/SKILL.md"})
             got = await extension_request(client, "skills/get", uri=_DFO_SKILL_MD)
             missing = await client.call_tool(
-                "get_skill", {"skill_id": "dfo", "path": "references/none.md"}, raise_on_error=False
+                "describe", {"ref": "skill:dfo/references/none.md"}, raise_on_error=False
+            )
+            # `get_methodology` reads the methodology guides alone, and names the call
+            # that reads this one.
+            refused = await client.call_tool(
+                "get_methodology", {"skill_id": "dfo"}, raise_on_error=False
             )
 
     assert isinstance(resource, mt.TextResourceContents)
@@ -268,8 +271,7 @@ async def test_every_read_of_the_skill_serves_the_same_text(
     assert text.startswith("---\nname: dfo\n")
     assert file.content[0].text == text
     assert loaded.content[0].text.startswith(text)
-    assert f'get_skill(skill_id="dfo", path=…):\n- {OPERATIONS_FILE}' in loaded.content[0].text
-    assert described.content[0].text == loaded.content[0].text
+    assert f'describe(ref="skill:dfo/…"):\n- {OPERATIONS_FILE}' in loaded.content[0].text
     assert got["skill"]["resources"][0] == {
         "uri": _DFO_SKILL_MD,
         "digest": "sha256:" + hashlib.sha256(text.encode()).hexdigest(),
@@ -278,6 +280,10 @@ async def test_every_read_of_the_skill_serves_the_same_text(
     assert got["skill"]["frontmatter"]["description"] == DESCRIPTION
     assert "## Worked plans" in operations.text
     assert envelope_of(missing)["code"] == "skill_resource_not_found"
+    assert envelope_of(refused)["code"] == "request_invalid"
+    assert envelope_of(refused)["retry_mode"] == "correct_and_retry"
+    assert envelope_of(refused)["fix"]["tool"] == "get_methodology"
+    assert 'describe(ref="skill:dfo")' in refused.content[0].text
 
 
 async def test_the_skill_is_built_again_when_the_server_reads_a_new_catalogue(
