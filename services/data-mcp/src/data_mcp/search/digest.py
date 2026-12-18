@@ -313,10 +313,9 @@ class PartEntry:
 
 @dataclass(frozen=True, slots=True)
 class SkillEntry:
-    """A skill a shown spec names, with its description."""
+    """A skill a shown spec names, by its id."""
 
     skill_id: str
-    description: str
 
 
 @dataclass(frozen=True, slots=True)

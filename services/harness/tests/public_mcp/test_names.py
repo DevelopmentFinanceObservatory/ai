@@ -159,7 +159,6 @@ def _corpus() -> Iterator[tuple[str, ToolResult]]:
     for name in _search_answer_names():
         digest = render_answer_digest(
             json.loads((_SEARCH_ANSWERS / name).read_text()),
-            skill_descriptions=None,
             years_asked=None,
             sources_pointer=PUBLIC_SOURCES_POINTER,
         )

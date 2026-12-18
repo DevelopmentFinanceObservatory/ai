@@ -37,8 +37,7 @@ consumer-equality register gives each member the digest reads:
   `excluded`, each with its words; the answer gives no other label for them.
 - Departures print their `detail`; warnings their `detail`, filtered for a model as v1's
   are. A warning concerns the part it sits on. The answer's own `warnings` are the trailer.
-- Skills are the answer's `guides`. Their descriptions come from the skills routes,
-  which do not depend on the answer: pass them as `skill_descriptions`.
+- Skills are the answer's `guides`, listed by id.
 
 The digest holds no entry for what the answer does not state: facet value lines (route 7
 `GET /v2/datasets/{id}/options` serves them), dropped scope entries (their departures
@@ -135,15 +134,12 @@ _NOT_LISTED = frozenset(
 def collect_v2(
     answer: Mapping[str, Any],
     *,
-    skill_descriptions: Mapping[str, str] | None = None,
     years_asked: Sequence[bool] | None = None,
 ) -> DigestEntries:
-    """Read a `/v2` answer into the entries the digest shows. `skill_descriptions` maps a
-    guide id to its description, as the skills routes serve it. `years_asked` says, per part
+    """Read a `/v2` answer into the entries the digest shows. `years_asked` says, per part
     in order, whether the request named a closed range of years; a part it does not cover,
     or every part when it is `None`, counts as asked."""
     parts = answer.get("parts") or []
-    descriptions = skill_descriptions or {}
     asked = list(years_asked or ())
     return DigestEntries(
         parts=tuple(
@@ -151,9 +147,7 @@ def collect_v2(
             for index, part in enumerate(parts)
         ),
         answered=_answered_line(parts) if answer.get("status") == "mixed" else None,
-        skills=tuple(
-            SkillEntry(guide, descriptions.get(guide, "")) for guide in _shown_guides(answer)
-        ),
+        skills=tuple(SkillEntry(guide) for guide in _shown_guides(answer)),
         warnings=_warnings(for_model(answer.get("warnings") or [])),
     )
 

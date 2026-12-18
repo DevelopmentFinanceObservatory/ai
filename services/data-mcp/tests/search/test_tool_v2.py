@@ -145,9 +145,7 @@ async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answ
     assert result.is_error is False
     descriptions = {str(g): _DESCRIPTION for g in answer.get("guides") or []}
     # "since 2010" is an open range, so the digest names the served years.
-    assert text_of(result) == render(
-        collect_v2(answer, skill_descriptions=descriptions, years_asked=[False])
-    )
+    assert text_of(result) == render(collect_v2(answer, years_asked=[False]))
     assert result.meta is not None
     assert result.meta[SEARCH_ANSWER_META_KEY] == answer
     assert result.structured_content is not None

@@ -478,14 +478,17 @@ def _table_units(units: set[UnitReading]) -> list[str]:
 
 def _export_lines(envelope: Mapping[str, Any]) -> list[str]:
     """Where a table's values are: `download_data` with the frame the card draws as
-    `frame_ref`, each input frame on a `frame_line`. A card whose provenance names no
-    whole `spec_id` and `content_version` pair points nowhere."""
+    `frame_ref`, each input frame on a `frame_line`. Only a dataset frame, a whole
+    `spec_` id and `content_version` pair, counts: `download_data` holds no file of a
+    computed (`ops_`) frame. A card whose provenance names no such pair points
+    nowhere."""
     inputs = (envelope.get("provenance") or {}).get("inputs") or ()
     frames = [
         frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"])
         for frame in inputs
         if isinstance(frame, Mapping)
         and isinstance(frame.get("spec_id"), str)
+        and frame["spec_id"].startswith("spec_")
         and isinstance(frame.get("content_version"), str)
     ]
     if not frames:

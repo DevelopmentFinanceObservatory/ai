@@ -90,8 +90,8 @@ _NO_DATA_ANSWER = {
 
 async def test_a_v2_search_digest_points_at_describe_on_mcp() -> None:
     """`search` read through the `/v2` answer route renders its digest again from the
-    answer and its guides' descriptions, with the pointer at `describe` in place of
-    data-mcp's pointer at `sources`."""
+    answer, its guides by id, with the pointer at `describe` in place of data-mcp's
+    pointer at `sources`."""
     descriptions = {"oda-concepts": "Core ODA concepts.", "unnamed": "Not in the answer."}
     child = answer_result(_NO_DATA_ANSWER, descriptions=descriptions)
 
@@ -100,7 +100,7 @@ async def test_a_v2_search_digest_points_at_describe_on_mcp() -> None:
     (block,) = shaped.content
     assert isinstance(block, TextContent)
     assert SOURCES_POINTER in child.content[0].text  # type: ignore[union-attr]
-    expected = collect_v2(_NO_DATA_ANSWER, skill_descriptions=descriptions)
+    expected = collect_v2(_NO_DATA_ANSWER)
     assert block.text == render(expected, sources_pointer=PUBLIC_SOURCES_POINTER)
     assert PUBLIC_SOURCES_POINTER in block.text
     assert block.text.endswith("Methodology guides: oda-concepts")

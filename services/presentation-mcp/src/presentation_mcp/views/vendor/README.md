@@ -23,7 +23,7 @@ cp package/dist/app/*.js package/dist/app/*.css $PKG/views/vendor/prefab-ui/app/
 cp package/package.json $PKG/views/vendor/prefab-ui/package.json
 ```
 
-Check the tarball's sha1 against `npm view @prefecthq/prefab-ui@<version> dist.shasum` first, and update the table above. The served path carries the version (`/prefab-<version>/`) and only the vendored version is served, so a renderer page a host cached before the bump draws nothing until the host reads the page again. The site proxy (`developmentfinance.org/mcp/presentation/...`) forwards `prefab-<version>/<name>` for names of letters, digits, `_` and `-` ending in `.js` or `.css`.
+Check the tarball's sha1 against `npm view @prefecthq/prefab-ui@<version> dist.shasum` first, and update the table above. The served path carries the version (`/prefab-<version>/`) and only the vendored version is served, so a renderer page a host cached before the bump draws nothing until the host reads the page again. The site proxy (`developmentfinance.org/mcp/presentation/...`) forwards `prefab-<version>/<name>` for names of dot-separated parts of letters, digits, `_` and `-`, each part non-empty, ending in `.js` or `.css`, such as `purify.es-B0GVEFWD.js`.
 
 ## Fonts
 

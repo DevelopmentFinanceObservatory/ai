@@ -417,14 +417,13 @@ def search_description() -> str:
 def render_answer_digest(
     answer: Mapping[str, Any],
     *,
-    skill_descriptions: Mapping[str, str] | None,
     years_asked: Sequence[bool] | None,
     sources_pointer: str,
 ) -> str:
     """The digest of a `/v2` answer, as `search` writes it: `answer` read into entries
     (`data_mcp.search.digest_v2.collect_v2`) and rendered with `sources_pointer`. A
     parent that serves the digest again from the answer in `_meta` calls this."""
-    entries = collect_v2(answer, skill_descriptions=skill_descriptions, years_asked=years_asked)
+    entries = collect_v2(answer, years_asked=years_asked)
     return render(entries, sources_pointer=sources_pointer)
 
 

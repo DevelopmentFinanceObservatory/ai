@@ -184,15 +184,6 @@ CAPS = recipe_caps(LIMITS)
 TOKEN = "test-token"
 _FIXTURES = Path(__file__).parents[2] / "fixtures"
 _REPLIES = json.loads((_FIXTURES / "public_mcp" / "public_mcp_chart_replies.json").read_text())
-# presentation-mcp's recorded `describe_component` result, whose shape a stored chart's
-# read takes here.
-_DESCRIBED = json.loads(
-    (
-        Path(__file__).resolve().parents[4]
-        / "presentation-mcp/tests/fixtures/describe_component_result.json"
-    ).read_text()
-)
-
 ODA = "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
 LATEST = {"anchor": "latest", "offset": 0}
 DEU = {
@@ -243,32 +234,6 @@ def _chart_refusals_state_their_fix(monkeypatch: pytest.MonkeyPatch) -> Iterator
 
 def _key(tool: str, arguments: Mapping[str, Any]) -> str:
     return tool + json.dumps(arguments, sort_keys=True)
-
-
-def _described(
-    component_id: str,
-    stored_intent: Mapping[str, Any],
-    *,
-    fact_summary: Mapping[str, Any] | None = None,
-) -> ToolResult:
-    """presentation-mcp's recorded `describe_component` result, naming `component_id`
-    and holding `stored_intent`, and `fact_summary` in place of the recorded one when
-    given."""
-    meta = _DESCRIBED["_meta"]
-    body = {
-        **meta[COMPONENT_REPLY_META_KEY],
-        "component_id": component_id,
-        "stored_intent": stored_intent,
-    }
-    if fact_summary is not None:
-        body["fact_summary"] = fact_summary
-    return ToolResult(
-        content=[TextContent(type="text", text=block["text"]) for block in _DESCRIBED["content"]],
-        meta={
-            COMPONENT_REPLY_META_KEY: body,
-            COMPONENT_META_KEY: {**meta[COMPONENT_META_KEY], "component_id": component_id},
-        },
-    )
 
 
 # The resolved revision a stored card's write reply carries, which the chart requires.
@@ -1099,10 +1064,6 @@ async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
         assert (result.refusal or {})["fix"] == {"argument": "show"}
 
 
-_CMP = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
-_CMW = "cmw_Su0XPAJuAnbLHSi2OA4haA"
-
-
 def _frame_described(view: dict[str, Any]) -> ToolResult:
     """`describe_frame` answering `view`."""
     return ToolResult(content=[TextContent(type="text", text="frame")], structured_content=view)
@@ -1123,13 +1084,6 @@ _TWO_PLURAL = {
 @pytest.mark.parametrize(
     ("arguments", "answers", "code"),
     [
-        # A chart is keyed on its content and takes no revise handles.
-        pytest.param(
-            {"frame_ref": DEU, "component_id": _CMP}, {}, "request_invalid", id="component-id"
-        ),
-        pytest.param(
-            {"frame_ref": DEU, "write_token": _CMW}, {}, "request_invalid", id="write-token"
-        ),
         pytest.param(
             {"frame_ref": DEU, "recipe": "trend"},
             {"describe_frame": [_view([], coverage=["2015", "2020"])]},
@@ -2596,11 +2550,10 @@ class _Rolling:
         *,
         lost: bool = False,
         holds: bool = True,
-        stored: Mapping[str, Any] | None = None,
         written: ToolResult | None = None,
         view_delay: float = 0.0,
     ) -> None:
-        self.lost, self.holds, self.stored, self.written = lost, holds, stored, written
+        self.lost, self.holds, self.written = lost, holds, written
         self.view_delay = view_delay
         self.rebuilds = 0
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -2613,9 +2566,6 @@ class _Rolling:
                 self.written
                 or _written("cmp_01M8EA9K7RHSEMB9KP4AMG1RE1", "cmw_Su0XPAJuAnbLHSi2OA4haA"),
             )
-        if tool == "describe_component":
-            assert self.stored is not None
-            return op_result(tool, _described(arguments["component_id"], self.stored))
         assert tool == "describe_frame", tool
         await asyncio.sleep(self.view_delay)
         if self.lost:
@@ -2879,10 +2829,16 @@ def _codes_admit_can_raise() -> set[HarnessCode]:
     }
 
 
+# The code `RollingCards.admit` raises only for a revise, a write naming a component,
+# which `chart` never sends.
+_REVISE_ONLY = {HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME}
+
+
 def test_every_code_admit_can_raise_has_a_public_row_and_a_retry_mode() -> None:
-    """A code `RollingCards.admit` raises that `/mcp` has no row for would answer the
-    generic message, so a new code fails here until its row and retry mode are written."""
-    assert _codes_admit_can_raise() == set(readers._WITHHELD_RETRY)
+    """A code `RollingCards.admit` raises for a create that `/mcp` has no row for would
+    answer the generic message, so a new code fails here until its row and retry mode
+    are written."""
+    assert _codes_admit_can_raise() - _REVISE_ONLY == set(readers._WITHHELD_RETRY)
     for code, retry in readers._WITHHELD_RETRY.items():
         refusal = rolling_cards.CardWithheld(
             harness_refusal(code=code, message="in Studio's words")
@@ -5583,6 +5539,15 @@ def _unframed(member: str) -> dict[str, Any]:
     return envelope
 
 
+def _computed(member: str) -> dict[str, Any]:
+    """The `member` fixture revision drawn on a computed frame: its one input is an
+    `ops_` pair, which download_data holds no file of."""
+    envelope = resolved_revision(member)
+    (frame,) = envelope["provenance"]["inputs"]
+    envelope["provenance"]["inputs"] = [frame | {"spec_id": "ops_" + "1" * 32}]
+    return envelope
+
+
 _STEP_TOKEN = "cmw_Su0XPAJuAnbLHSi2OA4haA"
 
 
@@ -5666,6 +5631,9 @@ _PNG = ImageContent(type="image", data="iVBORw0KGgo=", mime_type="image/png")
         # A table whose provenance names no whole frame pair: neither its summary nor
         # the lead can name a frame, so the answer names no call for its rows.
         pytest.param(_unframed("table"), ROWS_ABSENT_CLAUSE, id="table-unframed"),
+        # A table over a computed frame: download_data refuses `ops_` frames, so the
+        # answer names neither the frame nor download_data.
+        pytest.param(_computed("table"), ROWS_ABSENT_CLAUSE, id="table-computed"),
         pytest.param(None, VALUES_FROM_DESCRIBE_CLAUSE, id="no-resolved-revision"),
         pytest.param(
             {"component": {"type": "line_chart"}},
@@ -5715,6 +5683,7 @@ def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
     [
         pytest.param(resolved_revision("table"), STEP_NO_VIEW_ROWS, True, id="framed"),
         pytest.param(_unframed("table"), STEP_NO_VIEW_TABLE, False, id="unframed"),
+        pytest.param(_computed("table"), STEP_NO_VIEW_TABLE, False, id="computed"),
     ],
 )
 def test_a_table_step_names_download_data_only_where_its_answer_names_a_frame(

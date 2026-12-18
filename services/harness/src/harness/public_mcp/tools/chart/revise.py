@@ -351,12 +351,6 @@ def component_reply(result: OpResult) -> dict[str, Any]:
     return dict(reply) if result.ok and isinstance(reply, Mapping) else {}
 
 
-def stored_body(read: OpResult) -> dict[str, Any] | None:
-    """The body a `describe_component` reply carries, holding the stored intent."""
-    body = component_reply(read)
-    return body if isinstance(body.get("stored_intent"), dict) else None
-
-
 def stored_pair(value: Any) -> dict[str, str] | None:
     """The `{spec_id, content_version}` pair a stored intent's `frame_ref` names, `None`
     when it names none."""

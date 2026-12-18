@@ -37,7 +37,7 @@ from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS
 from common.apis.move_facts import MoveFacts
@@ -55,20 +55,18 @@ from harness.public_mcp.server.middleware import import_bare_specs, public_argum
 
 logger = logging.getLogger(__name__)
 
-# The child tool that writes a component: a create, or a patch of the one it names.
+# The child tool that writes a component; every write `/mcp` sends is a create.
 _WRITE_TOOL = "write_component"
-# What a write an op sends does: makes a new component, or patches the one it names.
-type WriteKind = Literal["create", "patch"]
-type WriteSink = Callable[[WriteKind, str | None], None]
+type WriteSink = Callable[[], None]
 _WRITE_SINK: ContextVar[WriteSink | None] = ContextVar("write_sink", default=None)
 
 
-def note_write(kind: WriteKind, *, component_id: str | None = None) -> None:
-    """Tell the step running this op that it is sending a write of `kind`, a patch
-    naming `component_id`, as the write goes to the child (`ChildExecutor.call`), so a
-    step cut or refused after it knows its write may have landed (`recording_writes`)."""
+def note_write() -> None:
+    """Tell the step running this op that it is sending a write, as the write goes to
+    the child (`ChildExecutor.call`), so a step cut or refused after it knows its write
+    may have landed (`recording_writes`)."""
     if (sink := _WRITE_SINK.get()) is not None:
-        sink(kind, component_id)
+        sink()
 
 
 @contextmanager
@@ -217,11 +215,7 @@ class ChildExecutor:
         if tool == _WRITE_TOOL:
             # Noted as the write goes to the child, after every check of the
             # executor's own, so a step cut before this point sent nothing.
-            component_id = sent.get("component_id")
-            note_write(
-                "create" if component_id is None else "patch",
-                component_id=None if component_id is None else str(component_id),
-            )
+            note_write()
         return await server.call_tool(tool, sent)
 
     async def _server_of(self, tool: str) -> FastMCP | None:

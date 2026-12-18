@@ -56,8 +56,9 @@ UNKNOWN_CLIENT_CLAUSE = "Clients that draw chart views show it to the user."
 # this client once (`show_instruction`, `harness.public_mcp.tools.steps.run`).
 STEP_NOT_SHOWN = "Not shown yet."
 STEP_NO_VIEW = "No view: describe it for its values."
-# A table's no-view state where the step's answer names a frame for download_data, and
-# where it names none, so no call the model can make gives its rows.
+# A table's no-view state where the step's answer names a dataset frame for
+# download_data, and where it names none (or only computed `ops_` frames, which
+# download_data refuses), so no call the model can make gives its rows.
 STEP_NO_VIEW_ROWS = "No view: download_data gives its rows."
 STEP_NO_VIEW_TABLE = "No view: its rows are not here."
 # The instruction a plan's answer closes with when a step's chart is not shown yet: a
@@ -178,21 +179,32 @@ def _values_clause(
 
 
 def _names_a_frame(lines: Sequence[str]) -> bool:
-    """Whether any of `lines` names a frame as `frame_line` writes it."""
-    return any(parse_frame_line(line) is not None for line in lines)
+    """Whether any of `lines` names a dataset frame download_data takes, as
+    `frame_line` writes it."""
+    return any(
+        (pair := parse_frame_line(line)) is not None and _is_dataset(pair[0]) for line in lines
+    )
 
 
 def _input_frames(envelope: Mapping[str, Any]) -> list[str]:
-    """A `frame_line` per whole `spec_id` and `content_version` pair the envelope's
-    provenance names as its inputs."""
+    """A `frame_line` per whole dataset `spec_id` and `content_version` pair the
+    envelope's provenance names as its inputs. A computed (`ops_`) input is left out:
+    download_data holds no file of one."""
     inputs = (envelope.get("provenance") or {}).get("inputs") or ()
     return [
         frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"])
         for frame in inputs
         if isinstance(frame, Mapping)
         and isinstance(frame.get("spec_id"), str)
+        and _is_dataset(frame["spec_id"])
         and isinstance(frame.get("content_version"), str)
     ]
+
+
+def _is_dataset(spec_id: str) -> bool:
+    """Whether `spec_id` names a dataset frame, the only kind download_data gives a file
+    of; a computed frame's id starts `ops_`."""
+    return spec_id.startswith("spec_")
 
 
 def _has_image(envelope: Mapping[str, Any] | None) -> bool:

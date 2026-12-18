@@ -1040,9 +1040,9 @@ class _WriteServer:
     """A child server serving `write_component`, recording the writes noted by the time
     each of its calls arrives."""
 
-    def __init__(self, noted: list[tuple[str, str | None]]) -> None:
+    def __init__(self, noted: list[str]) -> None:
         self.noted = noted
-        self.seen: list[list[tuple[str, str | None]]] = []
+        self.seen: list[list[str]] = []
 
     async def get_tool(self, name: str) -> object | None:
         return object() if name == "write_component" else None
@@ -1052,24 +1052,14 @@ class _WriteServer:
         return ToolResult(content=[TextContent(type="text", text="written")])
 
 
-@pytest.mark.parametrize(
-    ("arguments", "kind"),
-    [
-        ({"intent": {"type": "line_chart"}}, ("create", None)),
-        (
-            {"intent": {"title": "t"}, "component_id": "cmp_1", "write_token": "cmw_1"},
-            ("patch", "cmp_1"),
-        ),
-    ],
-)
 async def test_the_executor_notes_a_write_only_as_it_goes_out(
-    arguments: dict[str, Any], kind: tuple[str, str | None], monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A step cut while the executor still checks a write, such as while it imports
     the write's bare frames, sent nothing, so the write is noted only as the call goes
-    to the child, a patch with the component it names."""
-    noted: list[tuple[str, str | None]] = []
-    at_import: list[list[tuple[str, str | None]]] = []
+    to the child."""
+    noted: list[str] = []
+    at_import: list[list[str]] = []
 
     async def importing(tool: str, sent: Mapping[str, Any]) -> dict[str, Any]:
         at_import.append(list(noted))
@@ -1078,11 +1068,13 @@ async def test_the_executor_notes_a_write_only_as_it_goes_out(
     monkeypatch.setattr(public_mcp.ops.executor, "import_bare_specs", importing)
     server = _WriteServer(noted)
 
-    with recording_writes(lambda written, component_id: noted.append((written, component_id))):
-        await ChildExecutor(servers=[server]).call("write_component", arguments)
+    with recording_writes(lambda: noted.append("write")):
+        await ChildExecutor(servers=[server]).call(
+            "write_component", {"intent": {"type": "line_chart"}}
+        )
 
     assert at_import == [[]]
-    assert server.seen == [[kind]]
+    assert server.seen == [["write"]]
 
 
 # ----------------------------------------------------------------------------
@@ -1591,7 +1583,8 @@ _CHART_ARGS = {
     "window": {"start": "2015", "end": "2020"},
     "title": "Aid",
 }
-# The chart calls its own checks refuse past its schema, with the code each answers.
+# The chart calls its own checks refuse past its schema, and the revise handles its
+# schema refuses, which no `_mutations` call names, with the code each answers.
 _CHART_ID_FAULTS = [
     ({"frame_ref": {"spec_id": "spec_1", "content_version": "cv_1"}}, "frame_invalid"),
     ({"frame_ref": _PAIR, "show": {"spec_id": "ops_1", "content_version": "x"}}, "frame_invalid"),

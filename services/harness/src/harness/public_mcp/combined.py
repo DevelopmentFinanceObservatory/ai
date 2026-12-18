@@ -252,7 +252,9 @@ def build_combined_mcp(
         next_line=NextLine(offer=fetched_offer(catalogue, facts_of=stated_facts)),
         call_limit_s=call_limit_s,
         skills_extension=lambda guard: DfoSkillsExtension(skill=skill, guard=guard),
-        imported_tools=frozenset(PASSTHROUGH_TOOLS),
+        # download_data reads only a file a version already holds and refuses a bare
+        # `spec_` id itself, so a call to it imports nothing to `/v2` first.
+        imported_tools=frozenset(PASSTHROUGH_TOOLS) - {"download_data"},
         lifespan=chart.lifespan,
     )
     parent.add_tool(

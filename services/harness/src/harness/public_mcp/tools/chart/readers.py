@@ -23,23 +23,21 @@ from harness.public_mcp.tools.chart.words import READS_RETRY_S, ChartRefusalErro
 logger = logging.getLogger(__name__)
 
 WRITE = "write_component"
-DESCRIBE_COMPONENT = "describe_component"
 # Seconds of the call's deadline kept for the write that follows the card's rules.
 WRITE_RESERVE_S = 10.0
 
 
 class ReadOnce:
-    """An executor that answers a second `describe_frame` of a frame, or a second
-    `describe_component` of a component, from the first read. A frame the public profile
-    rebuilt as it was read is not rebuilt again by the read a rolling card's rules make.
-    A refused read is not kept."""
+    """An executor that answers a second `describe_frame` of a frame from the first read.
+    A frame the public profile rebuilt as it was read is not rebuilt again by the read a
+    rolling card's rules make. A refused read is not kept."""
 
     def __init__(self, inner: OpExecutor) -> None:
         self._inner = inner
         self._read: dict[str, OpResult] = {}
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
-        if tool not in {"describe_frame", DESCRIBE_COMPONENT}:
+        if tool != "describe_frame":
             return await self._inner.call(tool, arguments)
         key = tool + json.dumps(arguments, sort_keys=True)
         if key not in self._read:
@@ -58,7 +56,6 @@ _WITHHELD_RETRY = {
     HarnessCode.ROLLING_REPLAY_REFUSED: RetryMode.DO_NOT_RETRY,
     HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED: RetryMode.DO_NOT_RETRY,
     HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: RetryMode.CORRECT_AND_RETRY,
-    HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW: RetryMode.CORRECT_AND_RETRY,
 }
 

@@ -18,8 +18,8 @@ the posted body (`content_keyed`, forced on every public write by
 `presentation_mcp.server.PUBLIC_SHAPES`). dfo-apis replays a create whose token and body
 it already holds, so the same call returns the same component at revision 1 and spends
 no second card unit. No answer carries the token, in its text, `_meta` or
-`structuredContent` (`without_write_token`), and the chart takes no `component_id` or
-`write_token` (`REMOVED_ARGUMENTS`): a chart is changed by drawing another.
+`structuredContent` (`without_write_token`), and the chart's schema takes no
+`component_id` or `write_token`: a chart is changed by drawing another.
 
 Each recipe draws at most the series or bars the admitted release's limits allow it
 (`harness.public_mcp.catalogue.recipe_caps` over `harness.cards.charts.limits.limits`),
@@ -109,9 +109,8 @@ latest period is not yet worked out refuses `rolling_replay_pending`, which
 `harness.public_mcp.ops.refusals.PUBLIC_REFUSALS` words for `/mcp`.
 
 Before any child call, the chart refuses with its own code what presentation-mcp would
-refuse in its own words (`_check_ids`): a `component_id` or `write_token`,
-`request_invalid`; a `frame_ref` naming a spec_id with no content_version,
-`frame_ref_incomplete`, since it would draw whichever version is newest; and any other
+refuse in its own words (`_check_ids`): a `frame_ref` naming a spec_id with no
+content_version, `frame_ref_incomplete`, since it would draw whichever version is newest; and any other
 `frame_ref` `catalogue.frame_pair` does not admit, `frame_invalid`. A
 `show` naming no value refuses `show_empty`, and an empty `title` `title_empty`. A
 `show` that names a value no select can name (empty, or over 200 characters) refuses
@@ -226,7 +225,6 @@ from harness.public_mcp.ops.refusals import (
     narrowed,
 )
 from harness.public_mcp.tools.chart.readers import (
-    DESCRIBE_COMPONENT,
     WRITE,
     WRITE_RESERVE_S,
     ReadOnce,
@@ -253,7 +251,6 @@ from harness.public_mcp.tools.chart.revise import (
     one_series,
     placed_or_fault,
     require_resolved,
-    stored_body,
     stored_pair,
     without_write_token,
 )
@@ -278,9 +275,6 @@ from harness.public_mcp.tools.steps.run import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_RECIPE = "trend"
-# The arguments of a chart revise, which `/mcp` does not serve. A client holding an older
-# tool listing can send them, so each refuses by name.
-REMOVED_ARGUMENTS = ("component_id", "write_token")
 # The chart argument that can set each top-level key of a `write_component` intent, and
 # whether the value a write sends is the one that argument, as the call gave it, set
 # (`_sent`). `order` and `change` are DFO's alone.
@@ -417,7 +411,7 @@ class _Run:
             return await rolling.written(
                 arguments,
                 read_view=self._view_of,
-                read_stored=self._stored_of,
+                read_stored=_no_stored,
                 send=send,
                 drawn=_drawn_periods,
                 deadline=deadline,
@@ -430,19 +424,6 @@ class _Run:
             refused = withheld(card_withheld)
             assert refused.child is not None
             raise ChildRefusedError(refused, argument=refused.child.argument) from card_withheld
-
-    async def _stored_of(self, component_id: str) -> dict[str, Any] | None:
-        """The head revision of `component_id` as `RollingCards.admit` reads it: the
-        `describe_component` body, with the revision's resolved payload under
-        `resolved_payload`. `None` for a read the platform refuses."""
-        read = await self.executor.call(
-            DESCRIBE_COMPONENT, {"component_id": component_id, "include_projection": "none"}
-        )
-        body = stored_body(read) if read.ok else None
-        if body is None:
-            return None
-        envelope = (read.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
-        return {**body, "resolved_payload": envelope if isinstance(envelope, dict) else None}
 
     async def _view_of(self, frame: Mapping[str, Any]) -> dict[str, Any] | None:
         """The `describe_frame` view of `frame`, its reply's `structuredContent`, `None`
@@ -594,6 +575,12 @@ def _drawn_periods(written: OpResult) -> DrawnPeriods | None:
     )
 
 
+async def _no_stored(component_id: str) -> dict[str, Any] | None:
+    """The stored-component read `RollingCards` makes only for a revise, a write naming
+    a `component_id`, which `chart` never sends: every chart it writes is a create."""
+    raise AssertionError(f"chart sent a revise of {component_id!r}")
+
+
 async def run_chart(
     arguments: Mapping[str, Any],
     executor: OpExecutor,
@@ -639,21 +626,12 @@ async def run_chart(
 
 
 def _check_ids(arguments: Mapping[str, Any]) -> None:
-    """Refuse, before any child call, an argument the chart does not take
-    (`REMOVED_ARGUMENTS`), and a frame that is no `{spec_id, content_version}` pair a
-    result returned (`checked_pair`), as `frame_ref` or as `show`.
+    """Refuse, before any child call, a frame that is no `{spec_id, content_version}`
+    pair a result returned (`checked_pair`), as `frame_ref` or as `show`.
 
     Raises:
         ChartRefusalError: The first such argument.
     """
-    for argument in REMOVED_ARGUMENTS:
-        if argument in arguments:
-            raise ChartRefusalError(
-                "request_invalid",
-                f"chart takes no {argument}. The same call returns the same chart, so "
-                "send the call again to show it, or change an argument to draw another.",
-                {"argument": argument},
-            )
     checked_pair(arguments.get("frame_ref"))
     if isinstance(arguments.get("show"), Mapping):
         checked_pair(arguments["show"], argument="show")

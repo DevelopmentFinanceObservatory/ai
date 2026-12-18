@@ -56,21 +56,19 @@ step to its handle: a chart's `{component_id}`, another step's frame, null
 for a step that returned neither.
 
 The executor notes each write as it goes to the child
-(`harness.public_mcp.ops.executor.note_write`): a create, or a patch of the component it
-names. A step whose write's outcome nobody saw, cut by the deadline or refused with a
-code other than those answered before a write is stored (`_PRE_WRITE_CODES`), says so: a
-create `may_have_written`, since its chart may already exist. presentation-mcp keys a
+(`harness.public_mcp.ops.executor.note_write`); every write `/mcp`'s ops send is a
+create. A step whose write's outcome nobody saw, cut by the deadline or refused with a
+code other than those answered before a write is stored (`_PRE_WRITE_CODES`), says so:
+it `may_have_written`, since its chart may already exist. presentation-mcp keys a
 public create's write token on the body it posts, which dfo-apis
 `assembler.pipeline.write.write_component` replays on, but a step sent again can post
 another body, as when the frame it drew was built again at another version, and so
-write a second chart. A patch `may_have_patched` its component, and sending it again is
-safe; `/mcp`'s own ops send none.
+write a second chart.
 
 The envelope's top level is derived from `fix.resend` alone, the steps a retry sends
 again (`_resend_ids`): each refused step with a retry mode of its own that allows a
 retry, skipped, or cut, whose reads are resent too or finished with a frame. Left out
-are a step whose write may have landed, since a resent patch can undo a later edit and a
-resent create can write a second chart; a `do_not_retry` step; a `refresh_then_retry`
+are a step whose write may have landed, since a resent create can write a second chart; a `do_not_retry` step; a `refresh_then_retry`
 step reading a finished step, whose frame a retry would pass unrefreshed; and the steps
 reading any of them. The retry mode is `do_not_retry` when no step is resent, the resent
 steps' when they share one, else `correct_and_retry`, with the largest `retry_after_s`
@@ -131,7 +129,6 @@ from harness.public_mcp.ops.executor import (
     OpExecutor,
     OpHandler,
     OpResult,
-    WriteKind,
     recording_writes,
 )
 from harness.public_mcp.ops.refusals import stamped
@@ -320,37 +317,25 @@ class StepResult:
     result: OpResult | None = None
     reason: str = ""
     started: bool = False
-    # The write the step's op sent (`harness.public_mcp.ops.executor.note_write`), noted as it
-    # is sent, and the component a patch names.
-    write: WriteKind | None = None
-    write_component: str | None = None
-
-    @property
-    def write_unknown(self) -> bool:
-        """Whether the step sent a write whose outcome nobody saw: the deadline cut the
-        step, or it refused with a code other than one answered before a write is stored
-        (`_PRE_WRITE_CODES`)."""
-        if self.write is None:
-            return False
-        code = None if self.result is None else self.result.code
-        return self.state == "not_run" or (self.state == "refused" and code not in _PRE_WRITE_CODES)
+    # Whether the step's op sent a write (`harness.public_mcp.ops.executor.note_write`),
+    # noted as it is sent.
+    wrote: bool = False
 
     @property
     def may_have_written(self) -> bool:
         """Whether a create the step sent may have landed, so its chart may already
-        exist and sending the step again can write a second one: a resent step can post
-        another body than the first, which presentation-mcp keys another token on."""
-        return self.write == "create" and self.write_unknown
+        exist and sending the step again can write a second one: the deadline cut the
+        step after it sent the write, or it refused with a code other than one answered
+        before a write is stored (`_PRE_WRITE_CODES`). A resent step can post another
+        body than the first, which presentation-mcp keys another token on."""
+        if not self.wrote:
+            return False
+        code = None if self.result is None else self.result.code
+        return self.state == "not_run" or (self.state == "refused" and code not in _PRE_WRITE_CODES)
 
-    @property
-    def may_have_patched(self) -> str | None:
-        """The component a patch the step sent may have landed on, `None` when it sent
-        none or its outcome is known. Sending the patch again is safe."""
-        return self.write_component if self.write == "patch" and self.write_unknown else None
-
-    def note(self, kind: WriteKind, component_id: str | None) -> None:
-        """Record the write the step's op is sending (`recording_writes`)."""
-        self.write, self.write_component = kind, component_id
+    def note(self) -> None:
+        """Record that the step's op is sending a write (`recording_writes`)."""
+        self.wrote = True
 
     def account(self) -> dict[str, Any]:
         """The step as `_meta["dfo/steps"]` lists it: its `expansion` names the
@@ -454,13 +439,8 @@ async def run_plan(
                 else "the call's deadline passed before it started"
             )
     for result in results.values():
-        if result.write_unknown:
-            said = (
-                "its chart may already exist, and sending the step again can write a second one"
-                if result.may_have_written
-                else f"the patch may have landed on {result.write_component}: read the "
-                "component before any further edit"
-            )
+        if result.may_have_written:
+            said = "its chart may already exist, and sending the step again can write a second one"
             result.reason = f"{result.reason}; {said}" if result.reason else said
     if cut:
         # A plan none of whose steps refused answers `steps_not_run`, whose span the
@@ -713,9 +693,8 @@ def _resend_ids(
 def _resendable(result: StepResult, refusal: Mapping[str, Any] | None) -> bool:
     """Whether `result`'s step may be sent again: refused with a retry mode of its own
     that allows a retry, skipped, or cut, and in no case one whose write may have landed
-    (`StepResult.write_unknown`), since a resent patch can undo a later edit and a
-    resent create can write a second chart."""
-    if result.write_unknown:
+    (`StepResult.may_have_written`), since a resent create can write a second chart."""
+    if result.may_have_written:
         return False
     if result.state == "refused":
         mode = (refusal or {}).get("retry_mode")
@@ -884,11 +863,6 @@ def _held_back(
     own_mode = (entry.get("upstream") or {}).get("retry_mode")
     if result.may_have_written:
         message = "Its chart may already exist; sending it again can write a second one."
-    elif result.may_have_patched is not None:
-        message = (
-            f"Its patch may have landed on {result.may_have_patched}: read the component "
-            "before any further edit."
-        )
     elif own_mode == RetryMode.DO_NOT_RETRY.value:
         message = entry.get("message", "")
     elif own_mode == RetryMode.REFRESH_THEN_RETRY.value and reads_finished:
@@ -918,15 +892,6 @@ def _own_guidance(result: StepResult, *, reads: Sequence[str]) -> dict[str, Any]
         return {
             "retry_mode": RetryMode.DO_NOT_RETRY.value,
             "message": "Its chart may already exist; sending it again can write a second one.",
-            "fix": {"step": result.id},
-        }
-    if result.may_have_patched is not None:
-        return {
-            "retry_mode": RetryMode.DO_NOT_RETRY.value,
-            "message": (
-                f"Its patch may have landed on {result.may_have_patched}: read the component "
-                "before any further edit."
-            ),
             "fix": {"step": result.id},
         }
     return {
@@ -960,8 +925,6 @@ def _summary(
         out["reason"] = result.reason
     if result.may_have_written:
         out["may_have_written"] = True
-    if (component_id := result.may_have_patched) is not None:
-        out["may_have_patched"] = component_id
     return out
 
 

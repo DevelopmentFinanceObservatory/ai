@@ -684,11 +684,11 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
     }
 
 
-# The rows of every refusal `harness.cards.rolling.cards.RollingCards.admit` raises, as `chart`
-# holds each write to the rules for a card whose period follows the latest data
-# (`harness.public_mcp.tools.chart.run._Run.write`), with the retry mode each states there
-# (`harness.public_mcp.tools.chart.readers._WITHHELD_RETRY`). The refusals of a window that is not stated
-# are in `_CHART_WINDOW_ROWS`.
+# The rows of every refusal `harness.cards.rolling.cards.RollingCards.admit` raises for a
+# create, as `chart` holds each write to the rules for a card whose period follows the
+# latest data (`harness.public_mcp.tools.chart.run._Run.write`), with the retry mode each
+# states there (`harness.public_mcp.tools.chart.readers._WITHHELD_RETRY`). The refusals of
+# a window that is not stated are in `_CHART_WINDOW_ROWS`.
 _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
     ("write_component", "rolling_replay_pending"): Row(
         template=(
@@ -715,13 +715,6 @@ _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
             "leaves that period out."
         ),
         data=("period",),
-    ),
-    ("write_component", "rolling_select_needs_new_frame"): Row(
-        template=(
-            "The series now selected have another latest period than the chart's data was "
-            "computed for, so {name} cannot change it in place. Call {name} again to draw "
-            "a new chart."
-        )
     ),
     ("write_component", "relative_period_on_closed_window"): Row(
         template=(

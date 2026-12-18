@@ -375,6 +375,28 @@ def test_a_table_points_to_download_data_with_the_frame_it_draws() -> None:
     assert not any("describe" in line for line in lines[1:])
 
 
+def test_a_table_over_a_computed_frame_names_no_download_data_call() -> None:
+    """download_data holds no file of a computed (`ops_`) frame, so a table drawn on one
+    names no call for its values; a dataset frame beside it is still named alone."""
+    envelope = resolved_revision("table")
+    (frame,) = envelope["provenance"]["inputs"]
+    computed = {"spec_id": "ops_" + "1" * 32, "content_version": frame["content_version"]}
+    envelope["provenance"]["inputs"] = [computed]
+
+    lines = text_projection(envelope).splitlines()
+
+    assert not any("download_data" in line or line.startswith("Frame:") for line in lines)
+
+    envelope["provenance"]["inputs"] = [computed, frame]
+
+    lines = text_projection(envelope).splitlines()
+
+    assert "For the values, call download_data with this frame as frame_ref." in lines
+    assert [line for line in lines if line.startswith("Frame:")] == [
+        frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"])
+    ]
+
+
 def test_a_table_with_one_value_in_every_dimension_column_is_by_period() -> None:
     """A column constant across the rows names the table's subject, so the rows are
     periods; its label, here an internal dimension name, stays out of the size."""

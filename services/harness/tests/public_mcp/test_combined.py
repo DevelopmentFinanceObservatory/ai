@@ -1980,9 +1980,10 @@ async def test_a_spec_dfo_apis_importer_refuses_refuses_in_the_calling_tools_nam
     assert requests == []
 
 
-# A call to each of `/mcp`'s own tools that passes `_SEARCHED_SPEC` alone where the
-# tool's own checks refuse it, and to a child tool `/mcp` does not list, with the code
-# each answers and the tool its `fix.tool` names, none for an unlisted name.
+# A call to each of `/mcp`'s own tools, and to download_data, that passes
+# `_SEARCHED_SPEC` alone where the tool's own checks refuse it, and to a child tool
+# `/mcp` does not list, with the code each answers and the tool its `fix.tool` names,
+# none for an unlisted name or for download_data, whose fix names the argument.
 _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
     "chart": (
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "recipe": "trend"},
@@ -2002,6 +2003,12 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
         "steps_invalid",
         "run_steps",
     ),
+    # download_data writes nothing: a bare id refuses before any route 5 import.
+    "download_data": (
+        {"frame_ref": {"spec_id": _SEARCHED_SPEC}},
+        "frame_ref_incomplete",
+        None,
+    ),
     "rank": (
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "rank_by": ["financingProvider"]},
         "tool_not_found",
@@ -2014,9 +2021,9 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
 async def test_mcps_own_tools_check_a_bare_spec_before_any_import(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`chart`, `describe` and `run_steps` refuse a call their checks refuse in their
-    own name, and a name `/mcp` no longer lists refuses `tool_not_found` naming the call
-    that does its work, each importing nothing."""
+    """`chart`, `describe`, `run_steps` and `download_data` refuse a call their checks
+    refuse in their own name, and a name `/mcp` no longer lists refuses `tool_not_found`
+    naming the call that does its work, each importing nothing."""
     arguments, code, tool = _OWN_TOOL_BARE_CALLS[name]
     requests: list[httpx2.Request] = []
     search = SearchStub()
@@ -2030,7 +2037,7 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_import(
 
     envelope = envelope_of(result)
     assert (envelope["code"], envelope["fix"].get("tool")) == (code, tool)
-    assert (requests, search.imported) == ([], [])
+    assert (requests, search.imported, search.edited()) == ([], [], [])
 
 
 @pytest.mark.parametrize("installed", [True, False], ids=["5xx", "no-client"])
