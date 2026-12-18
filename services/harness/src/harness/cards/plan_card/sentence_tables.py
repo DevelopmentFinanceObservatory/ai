@@ -943,6 +943,8 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "write_refused",
             "allowance_exhausted",
             "share_not_replaceable",
+            "share_not_convertible",
+            "version_required",
             "write_token_invalid",
             "write_token_required",
             "render_target_mismatch",

@@ -340,6 +340,22 @@
       "status": 302
     }
   ],
+  "GET /v2/datasets/spec_24814e19149ab217a81cf55cf2c6fbc8/versions/cv_254fd6cb8c4bbe09634a81b80a1ac68e  ": [
+    {
+      "body": "d4b30ffa7ce880c0f1115e4f8615cfd30be4008bcb0787447de52b6bba8c3cb1.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "d4b30ffa7ce880c0f1115e4f8615cfd30be4008bcb0787447de52b6bba8c3cb1.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
   "GET /v2/datasets/spec_24814e19149ab217a81cf55cf2c6fbc8/versions/cv_254fd6cb8c4bbe09634a81b80a1ac68e/data?format=csv  ": [
     {
       "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
@@ -377,6 +393,22 @@
         "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_254fd6cb8c4bbe09634a81b80a1ac68e%2Fjob_01M9Z0TZF3CE6G0PKHX4JBDNXY.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_254fd6cb8c4bbe09634a81b80a1ac68e.parquet%22"
       },
       "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595  ": [
+    {
+      "body": "aaadabe1164d11c2b59a82c24f5c1fe9b413d5fd08c75a01ff704d7fafcb9ed6.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "aaadabe1164d11c2b59a82c24f5c1fe9b413d5fd08c75a01ff704d7fafcb9ed6.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
     }
   ],
   "GET /v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595/data?format=csv  ": [
@@ -441,6 +473,22 @@
       "status": 200
     }
   ],
+  "GET /v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730  ": [
+    {
+      "body": "210c96581cbdd9a0c1db3c85446194fb0aa263396f254ecb9c78d4f5d17c075d.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "210c96581cbdd9a0c1db3c85446194fb0aa263396f254ecb9c78d4f5d17c075d.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
   "GET /v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=csv  ": [
     {
       "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
@@ -478,6 +526,22 @@
         "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_ab22ec2f031120bb0e364310b6c2a730%2Fjob_01M9Z0TPGV576GS819D4N4TZ0S.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_ab22ec2f031120bb0e364310b6c2a730.parquet%22"
       },
       "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348  ": [
+    {
+      "body": "3a1ee16f310fd26a235d4f231bbdd564eb2d4258fa029fde88bfc191ec0b00d8.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "3a1ee16f310fd26a235d4f231bbdd564eb2d4258fa029fde88bfc191ec0b00d8.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
     }
   ],
   "GET /v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348/data?format=csv  ": [

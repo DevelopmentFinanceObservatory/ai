@@ -17,6 +17,7 @@ from harness.plan.search.answer import spec_block_view
 from harness.plan.search.groups import block_groups, wire_groups
 from harness.plan.terms.workflow import ResolvedGroup
 from pydantic import ValidationError
+from testkit import identity_v2
 
 _DATA_MCP_FIXTURES = Path(__file__).parents[3] / "data-mcp" / "tests" / "fixtures"
 
@@ -115,7 +116,10 @@ def test_reading_facts_keep_only_the_held_back_runs_the_reads_window_reaches(
         {"from": served[0], "to": served[1], "held_back_runs": [_CRS_PARTIAL, _IDS_PROJECTED]}
     )
     definition = (
-        {"identity_version": 2, "window": {"kind": "range", "from": window[0], "to": window[1]}}
+        {
+            **identity_v2.vector("no-family"),
+            "window": {"kind": "range", "from": window[0], "to": window[1]},
+        }
         if window is not None
         else None
     )
@@ -131,7 +135,10 @@ def test_reading_facts_end_a_served_run_where_the_reads_window_ends() -> None:
     block = _held_back_block(
         {"from": 2020, "to": 2027, "held_back_runs": [{**_IDS_PROJECTED, "served": True}]}
     )
-    definition = {"identity_version": 2, "window": {"kind": "range", "from": 2020, "to": 2027}}
+    definition = {
+        **identity_v2.vector("no-family"),
+        "window": {"kind": "range", "from": 2020, "to": 2027},
+    }
 
     facts = reading_facts(block, definition=definition)
 

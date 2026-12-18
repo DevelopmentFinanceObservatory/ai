@@ -104,10 +104,14 @@ tool that made it.
 `verify_content_version_on_read` (off by default, since it costs a full
 recompute on every read) additionally re-derives the frame's own
 frame-grammar content_version via the injected `derive_content_version`
-callable (`_expected_content_version`). For a version's canonical frame, held
+callable (`_expected_content_version`). For a version 1 canonical frame, held
 under the apis pair, that value *is* the reference's `content_version`, so the
 recompute is checked against `ref` itself -- a comparison no stored field can
-satisfy in its place, since `ref` is the caller's own request. A rendering's
+satisfy in its place, since `ref` is the caller's own request. A `/v2` version's
+`cv_` hashes the dataset beside the rows, so its canonical frame is checked against
+the trace's `rendered_content_version`, and the reader holding the version's facts
+checks that value against their `rows_sha256`
+(`data_mcp.frames.register.register_canonical`). A rendering's
 `cv_` reference hashes the apis pair, the mint options and the artifact's digest
 (`frame_ref_for`), never the frame's rows, and a toolkit result's `ocv_`
 reference hashes the op spec and its inputs. For those the recompute is checked
@@ -752,8 +756,10 @@ def _expected_content_version(ref: FrameRef, trace: StoredFrameTrace) -> str | N
     - A `cv_` reference whose trace records the apis pair it was minted under: the trace's
       options, stamp and digest must name `ref` from that pair (`frame_ref_for_options`),
       else `FrameIntegrityError`. When they name the pair itself, the frame is the
-      version's canonical frame and `ref.content_version` is expected. Otherwise it is a
-      rendering, and its `rendered_content_version` is expected.
+      version's canonical frame and `ref.content_version` is expected, or for a `/v2`
+      version (`MaterialisationTrace.v2_version`), whose `cv_` hashes the dataset beside
+      the rows, its `rendered_content_version`, refused when the trace records none.
+      Otherwise it is a rendering, and its `rendered_content_version` is expected.
     - A `cv_` reference whose trace records no apis pair expects `ref.content_version`,
       so a rendering stored before the trace recorded one is refused.
 
@@ -784,7 +790,15 @@ def _expected_content_version(ref: FrameRef, trace: StoredFrameTrace) -> str | N
             ref, reason="stored trace's rendering inputs name a different reference"
         )
     if named == dataset:
-        return ref.content_version
+        if not trace.v2_version:
+            return ref.content_version
+        # A `/v2` version's `cv_` hashes the dataset beside the rows, so the frame's own
+        # frame-grammar `cv_` is the one its trace records.
+        if trace.rendered_content_version is None:
+            raise FrameIntegrityError(
+                ref, reason="stored trace of a /v2 version records no rendered content_version"
+            )
+        return trace.rendered_content_version
     if trace.rendered_content_version is None:
         logger.warning(
             "frame store: %s/%s is a rendering whose trace records no rendered "

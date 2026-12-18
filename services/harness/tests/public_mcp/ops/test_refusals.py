@@ -199,7 +199,6 @@ def _recorded_runner_refusals() -> list[tuple[str, httpx2.Response]]:
 # child's own argument names and pointers, and values a caller already holds.
 _NOT_CARRIED = {
     "composed_unit_sum_unsupported": {"side", "verb"},
-    "cross_frame_unit_mismatch": set(),
     "growth_gap_year": set(),
     "place_levels_mixed": set(),
     "quotient_of_side_unit_unsupported": {"reason", "side", "unit"},

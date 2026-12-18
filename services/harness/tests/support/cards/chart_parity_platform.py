@@ -35,7 +35,8 @@ series statistics held, no runner client and no data-mcp client, so the requests
 sends do not hang on which tests ran before it in its process.
 
 To record, run `record_chart_parity.py` with dev's apis reachable at
-`http://localhost:8083` (`gcloud run services proxy`). It runs the tests serially with
+`http://localhost:8083` (`gcloud run services proxy`), or at the origin
+`CHART_PARITY_APIS_URL` names. It runs the tests serially with
 `CHART_PARITY_RECORD=1`: a send past a key's recorded replies goes to dev and its reply
 joins them, and the fixture is written again at the end of each test. Recording under
 xdist is refused, since each worker would write its own fixture.
@@ -74,8 +75,10 @@ _BODIES = "bodies"
 _PLAIN_LIMIT = 4_000_000
 RECORD_ENV = "CHART_PARITY_RECORD"
 # dfo-apis' origin as every service's settings default it, which recording reaches dev
-# through and the key leaves out.
-_APIS_ORIGIN = "http://localhost:8083"
+# through and the key leaves out. `CHART_PARITY_APIS_URL` names another origin, such as a
+# local dfo-apis on a free port; keys do not change with it.
+APIS_URL_ENV = "CHART_PARITY_APIS_URL"
+_APIS_ORIGIN = os.environ.get(APIS_URL_ENV, "http://localhost:8083").rstrip("/")
 # The members a client draws afresh for each send, by the route it sends them to:
 # presentation-mcp's write token for a create.
 _MINTED = {("POST", "/api/presentation/components"): frozenset({"write_token"})}
