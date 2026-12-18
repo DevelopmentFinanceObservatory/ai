@@ -188,7 +188,7 @@ from harness.plan.shapes.rules import FrameShape, RoleDimension, ShapeVerb, role
 from harness.plan.shapes.rules import rejects as shape_rejects
 from harness.plan.terms.licence import Licence, include_for, pin_block_held_back
 from harness.plan.terms.operations import Translation
-from harness.plan.terms.parties import PartyRole, across_party, party_among
+from harness.plan.terms.parties import PartyRole, across_party, flow_side, party_among
 from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
@@ -250,6 +250,14 @@ def roles_not_kept(plan: Plan) -> dict[int, tuple[PartyRole, ...]]:
     return dropped
 
 
+def _places_alone(shape: FrameShape) -> bool:
+    """Whether `shape` holds one row per place of a measure, and no party of a flow."""
+    parties = [dimension for dimension in shape.roles if not dimension.breakdown]
+    return any(dimension.place and not dimension.single for dimension in parties) and not any(
+        dimension.role is not None and flow_side(dimension.role) for dimension in parties
+    )
+
+
 def _check_asks_keep_their_parties(plan: Plan) -> None:
     """Reject a plan whose answer to an ask drops a party the ask breaks down by.
 
@@ -258,6 +266,11 @@ def _check_asks_keep_their_parties(plan: Plan) -> None:
     (`roles_not_kept`), needs a `BREAKDOWN_NOT_KEPT`
     decline naming it, since a decline under another code names another part
     of the ask. Without one the plan raises `AskRoleDroppedError`.
+
+    An ask's party words name the sides of a flow and none names a place, so
+    an ask for inflation by country lists a recipient. An ask of one party is
+    therefore also kept by an output holding the places of a measure with no
+    flow (`_places_alone`).
     """
     asks, breakdowns = plan.asks, plan.ask_breakdowns
     numbers = [breakdown.ask for breakdown in breakdowns]
@@ -270,6 +283,13 @@ def _check_asks_keep_their_parties(plan: Plan) -> None:
         if decline.code is UnsupportedOperation.BREAKDOWN_NOT_KEPT
     }
     answer_numbers = {answer.ask for answer in plan.answered}
+    shapes = frame_shapes(plan) if breakdowns else {}
+    one_party = {breakdown.ask for breakdown in breakdowns if len(breakdown.by) == 1}
+    exempt |= {
+        answer.ask
+        for answer in plan.answered
+        if answer.ask in one_party and any(_places_alone(shapes[out]) for out in answer.outputs)
+    }
     dropped = {
         number: roles
         for number, roles in roles_not_kept(plan).items()

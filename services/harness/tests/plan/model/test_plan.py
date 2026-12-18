@@ -6089,6 +6089,12 @@ def _creditor_plan(
         pytest.param(("recipient",), None, None, (), True, id="across-recipient-only"),
         pytest.param(("creditor",), None, None, (), False, id="across-creditor"),
         pytest.param(("lenders",), None, None, (), False, id="across-a-creditor-synonym"),
+        pytest.param(("country",), None, None, (), False, id="places-of-a-measure-with-no-flow"),
+        pytest.param(("country",), "country", None, (), False, id="ranked-places"),
+        pytest.param(
+            ("country",), None, (GroupBy.PERIOD,), (), True, id="aggregate-sums-places-away"
+        ),
+        pytest.param(("recipient", "country"), None, None, (), True, id="places-beside-a-flow"),
         pytest.param(("recipient", "creditor"), "creditor", None, (), False, id="ranked-creditors"),
         pytest.param(
             ("recipient", "creditor"), "recipient", None, (), True, id="ranked-recipients"
@@ -6134,6 +6140,43 @@ def test_an_answer_keeps_open_each_party_its_ask_breaks_down_by(
     assert [cause.dropped for cause in causes if isinstance(cause, AskRoleDroppedError)] == [
         {0: ("creditor",)}
     ]
+
+
+@pytest.mark.parametrize(
+    ("members", "kept"),
+    [
+        pytest.param(True, True, id="each-country-of-a-named-group"),
+        pytest.param(False, False, id="one-named-place"),
+    ],
+)
+def test_a_named_group_of_places_keeps_the_party_its_ask_breaks_down_by(
+    decision: DecisionFactory, members: bool, kept: bool
+) -> None:
+    def build() -> Plan:
+        return Plan(
+            question="foreign direct investment inflows by African country in 2031",
+            decisions=[decision(fixes=DecisionFixes(among=RankAmong.POPULATION))],
+            evidence_requirements=[
+                DatasetRequirement(
+                    id="inflows",
+                    decision_ids=["measure"],
+                    measure="foreign direct investment inflows",
+                    entities=[Entity(name="Africa", members=members)],
+                    period=Period(start=2031, end=2031),
+                )
+            ],
+            asks=["Inflows by African country"],
+            ask_breakdowns=(AskBreakdown(ask=0, by=("recipient",)),),
+            answered=[AskAnswer(ask=0, outputs=("inflows",))],
+        )
+
+    if kept:
+        assert build().ask_breakdowns
+        return
+    with pytest.raises(ValidationError) as refused:
+        build()
+    causes = [error.get("ctx", {}).get("error") for error in refused.value.errors()]
+    assert any(isinstance(cause, AskRoleDroppedError) for cause in causes)
 
 
 _AID_ASK = "Each donor's aid to each recipient"
