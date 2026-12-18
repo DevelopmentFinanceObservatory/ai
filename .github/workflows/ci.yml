@@ -291,7 +291,8 @@ jobs:
   # Studio's /v2 reads stay off dev and main until the turn-on release: while
   # .github/v2-hold exists, a pull request into either fails here, and so does
   # every deploy workflow's call, a push to dev or main or a dispatch from any
-  # branch (.github/scripts/v2_hold.sh). The turn-on release deletes the file.
+  # branch (.github/scripts/v2_hold.sh). A push to v2 passes. The turn-on
+  # release deletes the file.
   v2-hold:
     if: >-
       github.event.pull_request.draft != true &&

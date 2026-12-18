@@ -3,11 +3,12 @@
 # v2-hold job runs it from the checkout's root, with EVENT the run's event name and
 # TARGET the pull request's base branch, or the branch the run is on.
 #
-# ci.yml runs on a pull request, or on a deploy workflow's call (deploy-dev.yml,
-# deploy-prod.yml), whose event is the caller's push or dispatch. With the file
-# present:
+# ci.yml runs on a pull request, on a push to v2, or on a deploy workflow's call
+# (deploy-dev.yml, deploy-prod.yml), whose event is the caller's push or dispatch.
+# With the file present:
 # - a pull request into dev or main fails, and one into any other branch passes,
 #   so CI on the held branches runs as before;
+# - a push to v2 passes, since it runs the checks and deploys nothing;
 # - every other run fails, since each is a deploy call, whether a push to dev or
 #   main or a dispatch from any branch, the held one included.
 # Without the file every run passes. The turn-on release deletes it.
@@ -24,6 +25,8 @@ if [ "$EVENT" = pull_request ]; then
     *) exit 0 ;;
   esac
   reason="a pull request into $TARGET"
+elif [ "$EVENT" = push ] && [ "$TARGET" = v2 ]; then
+  exit 0
 else
   reason="a deploy run ($EVENT on $TARGET)"
 fi
