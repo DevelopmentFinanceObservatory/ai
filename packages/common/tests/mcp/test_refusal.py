@@ -554,6 +554,23 @@ def test_a_relayed_problem_asks_for_no_correction_of_a_refused_credential(
     assert relayed_problem(problem).action == relayed
 
 
+def test_a_build_too_large_for_an_anonymous_caller_still_asks_for_a_narrower_one() -> None:
+    """The body `dfo_apis.datasets.doors.worker.v2_jobs.limit_problem` answers."""
+    problem = v2_problem(
+        {
+            "status": 401,
+            "code": "unauthenticated",
+            "action": "fix",
+            "detail": "A build over 100,000 rows or 40 source requests needs a signed-in "
+            "caller. Sign in, or post a narrower definition.",
+            "next": [{"method": "POST", "href": "/v2/datasets"}],
+        }
+    )
+
+    assert problem is not None
+    assert relayed_problem(problem).action == "fix"
+
+
 # dfo-apis' own words for two refusals a corrected call gets past, each ending in what to
 # change: `dfo_data_tools.materialise.facets.facets` and `dfo_apis.v2.derive`.
 _SCOPE_TOO_BROAD = (

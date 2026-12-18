@@ -20,6 +20,7 @@ from typing import Any, Final
 
 from common.apis.errors import LiveApisError
 from common.materialisation.records.record_lookup import record_lookup_client
+from common.mcp.refusal import fenced_detail
 from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -77,9 +78,10 @@ async def stored_definition(dataset_id: str) -> dict[str, Any]:
     try:
         return await client.read_dataset_definition(dataset_id=dataset_id)
     except LiveApisError as exc:
+        detail = fenced_detail(exc.detail) if exc.detail and exc.action is not None else exc.detail
         raise DefinitionNotReadError(
             f"dfo-apis did not serve the definition of {dataset_id}: "
-            f"{exc.detail or exc.code or 'no answer'}",
+            f"{detail or exc.code or 'no answer'}",
             code=exc.code,
             retryable=exc.retryable,
         ) from exc

@@ -66,7 +66,9 @@ RETRY_MODE_BY_ACTION: Mapping[Action, RetryMode] = {
 
 
 # The codes of a refused service credential. The contract's action for them is `fix`, but the
-# credential is the calling service's own, and no argument of a tool call mends it.
+# credential is the calling service's own, and no argument of a tool call mends it. dfo-apis
+# also answers `unauthenticated` to a build too large for an anonymous caller, which a narrower
+# definition mends, and names that request in the problem's `next`.
 _CREDENTIAL_CODES = frozenset({"unauthenticated", "invalid_api_key"})
 
 
@@ -93,10 +95,11 @@ def fenced_alternatives(
 def relayed_problem(problem: V2Problem) -> V2Problem:
     """`problem` as a tool's refusal relays it: its text fenced (`fenced_detail`,
     `fenced_alternatives`), and the action of a refused credential `stop`, which no
-    corrected call mends. `document` stays as answered."""
+    corrected call mends. One whose `next` names a request keeps its action. `document`
+    stays as answered."""
     return replace(
         problem,
-        action="stop" if problem.code in _CREDENTIAL_CODES else problem.action,
+        action="stop" if problem.code in _CREDENTIAL_CODES and not problem.next else problem.action,
         detail=None if problem.detail is None else fenced_detail(problem.detail),
         alternatives=fenced_alternatives(problem.alternatives),
     )
