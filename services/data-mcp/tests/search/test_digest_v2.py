@@ -278,14 +278,6 @@ def _licensed(file: str, side: str) -> list[set[str]]:
     ]
 
 
-def _skill_descriptions(v1: Mapping[str, Any]) -> dict[str, str]:
-    """The descriptions the skills routes serve, as the v1 envelope repeats them."""
-    return {
-        skill_id: str(skill.get("description") or "")
-        for skill_id, skill in (v1.get("skills") or {}).items()
-    }
-
-
 def test_the_manifest_hashes_the_v1_envelopes_the_tests_hold() -> None:
     assert sorted(row["v2"] for row in _VALID) == sorted(
         path.name for path in (_FIXTURES / "v1").glob("*.json")
@@ -314,9 +306,7 @@ def unexplained(row: Mapping[str, Any]) -> tuple[list[str], DigestEntries, Diges
     left = _without_licensed(v1_entries(file), _licensed(file, "v1_only"))
     right = _without_licensed(
         _without_unit_axis(
-            collect_v2(
-                v2, skill_descriptions=_skill_descriptions(v1), years_asked=eq.years_asked(v1)
-            ),
+            collect_v2(v2, years_asked=eq.years_asked(v1)),
             v1,
             v2,
         ),

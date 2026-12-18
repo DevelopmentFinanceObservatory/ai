@@ -66,9 +66,14 @@ class StubPlatform:
         return STUB_RELEASE
 
     async def create_component(
-        self, *, intent: dict[str, Any], caller: Caller, rebuild_lost_frames: bool = False
+        self,
+        *,
+        intent: dict[str, Any],
+        caller: Caller,
+        rebuild_lost_frames: bool = False,
+        content_keyed: bool = False,
     ) -> WriteReply:
-        del intent, caller, rebuild_lost_frames
+        del intent, caller, rebuild_lost_frames, content_keyed
         return WriteReply(
             component_id="cmp_1",
             revision=1,

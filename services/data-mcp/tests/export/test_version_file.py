@@ -1,8 +1,7 @@
-"""Tests for `export_data` on a frame a dfo-apis `/v2` dataset version holds."""
+"""Tests for `download_data` on a frame a dfo-apis `/v2` dataset version holds."""
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -30,12 +29,10 @@ VERSION = "cv_" + "2" * 32
 # The pair `get_data` registers a version's frame read with the places' types under.
 RENDERING = "cv_" + "3" * 32
 VERSION_PATH = f"/v2/datasets/{DATASET}/versions/{VERSION}"
-SIGNED = "https://storage.googleapis.com/working/cv.csv?X-Goog-Signature=secret"
 
 
-def _facts(*, pending: bool = False) -> dict[str, Any]:
-    """Version facts in the shape dfo-apis' route 10 answers, files from route 8 with
-    their `state` when `pending` is set for the xlsx and bundle files."""
+def _facts() -> dict[str, Any]:
+    """Version facts in the shape dfo-apis' route 10 answers."""
     files: dict[str, dict[str, Any]] = {
         "csv": {"href": f"{VERSION_PATH}/data?format=csv", "bytes": 1895, "sha256": "a" * 64},
         "parquet": {
@@ -46,13 +43,6 @@ def _facts(*, pending: bool = False) -> dict[str, Any]:
         "xlsx": {"href": f"{VERSION_PATH}/data?format=xlsx"},
         "bundle": {"href": f"{VERSION_PATH}/data?format=bundle"},
     }
-    if pending:
-        for key, entry in files.items():
-            entry.update(
-                {"state": "pending", "ready_in": 8}
-                if key in ("xlsx", "bundle")
-                else {"state": "stored"}
-            )
     return {
         "id": VERSION,
         "dataset": DATASET,
@@ -71,28 +61,41 @@ def _facts(*, pending: bool = False) -> dict[str, Any]:
 
 
 _RETENTION = {"kept": False, "permanent": False, "expires_at": "2027-01-15T11:00:41Z"}
+DATA_PATH = f"{VERSION_PATH}/data"
+# Route 11's answer for a stored file: a redirect to a signed storage URL, which no
+# test serves, so a client that followed it would fail the test.
+STORED = httpx2.Response(302, headers={"Location": "https://storage.test/signed?sig=1"})
 
 
 def _v2_door(
-    requests: list[httpx2.Request], *, version: dict[str, Any] | None = None
+    requests: list[httpx2.Request],
+    *,
+    version: dict[str, Any] | None = None,
+    retention: dict[str, Any] | None = None,
+    file: httpx2.Response = STORED,
 ) -> SyncHandler:
-    """dfo-apis serving the `/v2` version `VERSION` on routes 8, 9 and 10, which
-    answers `version` on route 10 when given; every other path fails the test."""
+    """dfo-apis serving the `/v2` version `VERSION` on routes 9, 10 and 11, which answers
+    `version` on route 10, `retention` on route 9 and `file` on route 11 when given.
+    Every other request, the version request (route 8), the version 1 exports door and
+    a storage URL included, fails the test."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         path = request.url.path
         if (request.method, path) == ("GET", VERSION_PATH):
             return httpx2.Response(200, json=version or _facts())
+        if (request.method, path) == ("GET", DATA_PATH):
+            return file
         if (request.method, path) == ("GET", f"/v2/datasets/{DATASET}/versions"):
             assert request.url.params["version"] == VERSION
             return httpx2.Response(
-                200, json={"items": [{"version": VERSION, **_RETENTION, "href": VERSION_PATH}]}
+                200,
+                json={
+                    "items": [
+                        {"version": VERSION, **(retention or _RETENTION), "href": VERSION_PATH}
+                    ]
+                },
             )
-        if (request.method, path) == ("POST", f"/v2/datasets/{DATASET}/versions"):
-            return httpx2.Response(200, json={**_facts(pending=True), **_RETENTION})
-        if path.endswith("/data"):
-            return httpx2.Response(302, headers={"Location": SIGNED})
         raise AssertionError(f"unexpected {request.method} {path}")
 
     return handler
@@ -130,7 +133,7 @@ async def _call(handler: SyncHandler, arguments: dict[str, Any]) -> CallToolResu
     async with _client(handler, settings=_settings(dfo_site_origin=SITE)) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
-            return await client.call_tool("export_data", arguments, raise_on_error=False)
+            return await client.call_tool("download_data", arguments, raise_on_error=False)
 
 
 @pytest.mark.parametrize(
@@ -155,7 +158,9 @@ async def test_a_frame_read_from_a_version_exports_the_link_to_its_stored_file(
 ) -> None:
     """A frame `get_data` read from a `/v2` version, held with no mint record, exports
     the route 11 link of the version its trace names, on the public site, read from
-    routes 10 and 9 alone: no version 1 exports door, no file request."""
+    routes 10 and 9: no version 1 exports door. A file the facts give no bytes and
+    SHA-256 for, written after the build, is asked of route 11 once, its redirect
+    unfollowed."""
     _holds(store, monkeypatch, rendering=rendering)
     requests: list[httpx2.Request] = []
     frame = {"spec_id": DATASET, "content_version": rendering}
@@ -165,9 +170,11 @@ async def test_a_frame_read_from_a_version_exports_the_link_to_its_stored_file(
     )
 
     assert not result.is_error, text_of(result)
-    assert [(r.method, r.url.path) for r in requests] == [
-        ("GET", VERSION_PATH),
-        ("GET", f"/v2/datasets/{DATASET}/versions"),
+    probed = [("GET", DATA_PATH, key)] if size is None else []
+    assert [(r.method, r.url.path, r.url.params.get("format")) for r in requests] == [
+        ("GET", VERSION_PATH, None),
+        ("GET", f"/v2/datasets/{DATASET}/versions", None),
+        *probed,
     ]
     url = f"{SITE}{VERSION_PATH}/data?format={key}"
     exported = {"spec_id": DATASET, "content_version": VERSION}
@@ -184,30 +191,11 @@ async def test_a_frame_read_from_a_version_exports_the_link_to_its_stored_file(
     assert result.meta is not None
     assert result.meta[EXPORT_META_KEY]["link"]["uri"] == url
     digest = text_of(result)
-    assert frame_line(**exported) in digest
-    assert SIGNED not in json.dumps([digest, structured, result.meta])
-
-
-async def test_a_bare_spec_id_exports_its_latest_version_and_says_a_file_is_being_written(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    """A bare `spec_id` exports the latest version the version request (route 8) names,
-    and a file its facts mark pending says so."""
-    requests: list[httpx2.Request] = []
-
-    result = await _call(_v2_door(requests), {"frame_ref": {"spec_id": DATASET}, "format": "xlsx"})
-
-    assert not result.is_error, text_of(result)
-    assert [(r.method, r.url.path) for r in requests] == [
-        ("POST", f"/v2/datasets/{DATASET}/versions")
-    ]
-    structured = result.structured_content
-    assert structured is not None
-    assert (structured["state"], structured["frame_ref"]) == (
-        "pending",
-        {"spec_id": DATASET, "content_version": VERSION},
-    )
-    assert "still being written" in text_of(result)
+    assert frame_line(**frame) in digest
+    assert ("Dataset version:" in digest) == (frame != exported)
+    if frame != exported:
+        assert f"content_version={VERSION}" in digest.split("Dataset version:")[1]
+        assert frame_line(**exported) not in digest
 
 
 async def test_a_version_pair_the_store_does_not_hold_exports_that_version(
@@ -341,3 +329,96 @@ async def test_a_failed_frame_read_refuses_retryably_without_a_call(
     assert result.structured_content is not None
     assert result.structured_content["code"] == "service_unavailable"
     assert requests == []
+
+
+@pytest.mark.parametrize(
+    ("retention", "said"),
+    [
+        (_RETENTION, "it opens until the version expires on 2027-01-15"),
+        (
+            {"kept": True, "permanent": False, "expires_at": "2027-01-15T11:00:41Z"},
+            "it opens while DFO keeps this version",
+        ),
+        ({"kept": True, "permanent": True}, "no key needed, no expiry"),
+        ({"kept": False, "permanent": False}, "the version states no expiry date"),
+    ],
+    ids=["expires", "kept", "permanent", "unstated"],
+)
+async def test_the_link_line_states_how_long_the_version_keeps_the_file(
+    store: InMemoryMaterialisationStore, retention: dict[str, Any], said: str
+) -> None:
+    """The link line says until when the version's file is served: its `expires_at`
+    date, while it is kept, or with no expiry once it is permanent."""
+    requests: list[httpx2.Request] = []
+    frame = {"spec_id": DATASET, "content_version": VERSION}
+
+    result = await _call(_v2_door(requests, retention=retention), {"frame_ref": frame})
+
+    assert not result.is_error, text_of(result)
+    (link_line,) = [line for line in text_of(result).splitlines() if line.startswith("Link: ")]
+    assert said in link_line
+
+
+@pytest.mark.parametrize(
+    ("file_format", "bundle", "name"),
+    [("xlsx", False, f"{VERSION}.xlsx"), ("csv", True, f"{VERSION}.zip")],
+    ids=["xlsx", "bundle"],
+)
+async def test_a_file_still_being_written_refuses_with_route_11s_wait_and_no_link(
+    store: InMemoryMaterialisationStore, file_format: str, bundle: bool, name: str
+) -> None:
+    """Route 10 lists the xlsx and bundle links whatever their file jobs' state. Route
+    11 answering `503 file_pending` refuses `operation_still_processing` with its wait,
+    and the result links nothing."""
+    requests: list[httpx2.Request] = []
+    pending = httpx2.Response(
+        503,
+        headers={"Retry-After": "8"},
+        json={
+            "code": "service_unavailable",
+            "cause": "file_pending",
+            "action": "retry",
+            "retry_after": 8,
+            "status": 503,
+        },
+    )
+    frame = {"spec_id": DATASET, "content_version": VERSION}
+
+    result = await _call(
+        _v2_door(requests, file=pending),
+        {"frame_ref": frame, "format": file_format, "bundle": bundle},
+    )
+
+    assert result.is_error
+    structured = result.structured_content
+    assert structured is not None
+    assert (structured["code"], structured["retry_mode"], structured["retry_after_s"]) == (
+        "operation_still_processing",
+        "retry_after_delay",
+        8.0,
+    )
+    assert structured["fix"] == {"file_name": name}
+    assert "Link:" not in text_of(result)
+    assert SITE not in text_of(result)
+    assert not (result.meta or {}).get(EXPORT_META_KEY)
+    # One unretried probe.
+    assert [r.url.path for r in requests].count(DATA_PATH) == 1
+
+
+async def test_a_file_route_11_refuses_maps_its_problem() -> None:
+    """A route 11 refusal other than `file_pending` refuses as its problem maps, with no
+    link."""
+    requests: list[httpx2.Request] = []
+    refused = httpx2.Response(
+        404, json={"code": "not_found", "action": "stop", "status": 404, "title": "Not found"}
+    )
+    frame = {"spec_id": DATASET, "content_version": VERSION}
+
+    result = await _call(_v2_door(requests, file=refused), {"frame_ref": frame, "format": "xlsx"})
+
+    assert result.is_error
+    structured = result.structured_content
+    assert structured is not None
+    assert structured["upstream_code"] == "not_found"
+    assert structured["code"] != "operation_still_processing"
+    assert "Link:" not in text_of(result)

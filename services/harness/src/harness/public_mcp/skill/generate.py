@@ -43,7 +43,7 @@ OPERATIONS_FILE = "references/operations.md"
 DESCRIPTION_MAX_CHARS = 160
 DESCRIPTION = (
     "How to answer development-finance questions with DFO's tools, covering what DFO "
-    "holds, which figures to quote, and when to load a source skill."
+    "holds, which figures to quote, and when to read a methodology guide."
 )
 FRONTMATTER: dict[str, Any] = {
     "name": SKILL_ID,

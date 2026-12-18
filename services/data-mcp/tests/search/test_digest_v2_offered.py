@@ -44,13 +44,6 @@ def _pair(row: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     )
 
 
-def _skill_descriptions(v1: Mapping[str, Any]) -> dict[str, str]:
-    return {
-        skill_id: str(skill.get("description") or "")
-        for skill_id, skill in (v1.get("skills") or {}).items()
-    }
-
-
 def unlicensed(
     name: str,
     v1: Mapping[str, Any],
@@ -62,9 +55,7 @@ def unlicensed(
     pairs (`support.consumer_equality.related_keys`, `unit_axis_offered`), as
     `part <n> <side> <key>`."""
     left = eq.digest_keys(v1_entries(name))
-    right = eq.digest_keys(
-        collect_v2(v2, skill_descriptions=_skill_descriptions(v1), years_asked=eq.years_asked(v1))
-    )
+    right = eq.digest_keys(collect_v2(v2, years_asked=eq.years_asked(v1)))
     out: list[str] = []
     for index in range(max(len(left), len(right))):
         a = left[index] if index < len(left) else set()

@@ -32,8 +32,8 @@ The check:
    the surface offers, on the fetched frame: as tools on the 16-tool surface,
    one `run_steps` call per op on the 7-tool one. Each of growth, aggregate,
    rank, share_of, compare and filter must be offered, and a listed tool or op
-   the check does not know fails the run. join, chart, export_data and every
-   tool that writes are never called.
+   the check does not know fails the run. join, chart, export_data (download_data
+   on the 7-tool surface) and every tool that writes are never called.
 
 The run writes to dev apis through the calls the harness makes, as Studio and
 public /mcp clients do: get_data's `POST /api/datasets` mints a dataset version
@@ -86,7 +86,7 @@ import threading
 import time
 import traceback
 from collections import Counter
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -683,6 +683,14 @@ def start_harness(
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     env = harness_env(env_file)
+    # The harness derives its chart write tokens from this secret and refuses to
+    # start without it, and apis refuses a principal it does not hold, so no
+    # placeholder serves.
+    if not env.get("DFO_CALLER_PRINCIPAL"):
+        raise SetupError(
+            f"{env_file} sets no DFO_CALLER_PRINCIPAL, which the harness needs to start; "
+            "run `just env` to fill it from Secret Manager"
+        )
     env |= {
         "PORT": str(port),
         "DFO_APIS_URL": apis_url,
@@ -732,24 +740,34 @@ VERB_ARGS: dict[str, dict[str, Any]] = {
 # Ops a run_steps plan may hold that are no analysis verb over one frame.
 NOT_VERBS = frozenset({"chart", "join"})
 # Tools this check may call; calling any other raises ToolRefusedError.
-READ_ONLY_TOOLS = frozenset({"search", "get_data", "get_skill", "describe", "run_steps"}) | set(
-    VERB_ARGS
-)
+READ_ONLY_TOOLS = frozenset(
+    {"search", "get_data", "get_methodology", "describe", "run_steps"}
+) | set(VERB_ARGS)
 # Listed tools the check knows and leaves alone: they write, take two frames, or
 # describe. Any listed tool in neither set fails the run.
 KNOWN_OTHER_TOOLS = frozenset(
     {
         "chart",
+        # The 16-tool surface lists `export_data`; the 7-tool one `download_data`.
         "export_data",
+        "download_data",
         "write_component",
         "describe_component",
         "describe_frame",
         "sources",
         "join",
+        # The guide tool: `get_methodology` on the 7-tool surface, `get_skill` on the
+        # 16-tool one and on 7-tool builds before the rename.
+        "get_methodology",
         "get_skill",
         "describe",
     }
 )
+
+
+def unknown_tools(names: Iterable[str]) -> list[str]:
+    """The listed tool names in neither READ_ONLY_TOOLS nor KNOWN_OTHER_TOOLS, sorted."""
+    return sorted(set(names) - READ_ONLY_TOOLS - KNOWN_OTHER_TOOLS)
 
 
 @dataclass
@@ -982,9 +1000,8 @@ async def _flow_calls(flow: Flow, flow_result: FlowResult) -> None:
     else:
         offered = [name for name in tools if name not in KNOWN_OTHER_TOOLS]
         via = "tool"
-    unknown_tools = sorted(set(tools) - READ_ONLY_TOOLS - KNOWN_OTHER_TOOLS)
-    if unknown_tools:
-        detail = f"listed tools this check does not know: {', '.join(unknown_tools)}"
+    if unknown := unknown_tools(tools):
+        detail = f"listed tools this check does not know: {', '.join(unknown)}"
         outcomes.append(Outcome("surface", False, "tool", detail))
     for verb in VERBS:
         if verb not in offered:

@@ -22,7 +22,6 @@ from typing import Any
 import pytest
 from common.mcp.refusal import render_validation_errors_without_input
 from data_mcp.get_data.manifest import (
-    ARTIFACT_URI_TEMPLATE,
     Manifest,
     SeriesStatisticsModel,
     strip_manifest,
@@ -416,57 +415,18 @@ def test_strip_manifest_returns_a_manifest_instance() -> None:
     assert isinstance(strip_manifest(_DEFINITION_MANIFEST), Manifest)
 
 
-# resource_uri: derivation, no artifact link, and overwrite-on-input
+# The artifact link is dropped and no URI replaces it
 
 
-def test_resource_uri_derived_from_definition_spec_id_content_version_and_digest() -> None:
-    stripped = strip_manifest(_DEFINITION_MANIFEST)
-
-    assert len(stripped.artifacts) == 2
-    assert stripped.artifacts[0].resource_uri == (
-        "dfo://artifact/spec_2dffbc390c1c97d9992ee162ce690b19"
-        "/cv_6b2c86ce87fdd1f7ab7b7bbca9cbf066"
-        "/sha256:8d82b3452a2f7ac2c03c9d611548ee8d63cb90f37a8e98978d325372547822a7"
-    )
-
-
-def test_resource_uri_is_never_an_artifact_link() -> None:
+def test_a_stripped_artifact_carries_neither_its_link_nor_a_resource_uri() -> None:
     payload = copy.deepcopy(_DEFINITION_MANIFEST)
-    payload["artifacts"][0]["url"] = "/links/should-not-leak-into-resource-uri"
+    payload["artifacts"][0]["url"] = "/links/should-not-leak"
 
-    stripped = strip_manifest(payload)
-    dumped = json.dumps(stripped.model_dump(mode="json"))
+    dumped = json.dumps(strip_manifest(payload).model_dump(mode="json"))
 
-    assert "/links/should-not-leak-into-resource-uri" not in dumped
-    for artifact in stripped.artifacts:
-        assert artifact.resource_uri is not None
-        assert artifact.resource_uri.startswith("dfo://artifact/")
-
-
-def test_a_resource_uri_already_on_the_input_is_overwritten_not_trusted() -> None:
-    """A round-tripped, already-stripped document carries its own `resource_uri` from a
-    prior validation. Re-validating it must derive the value fresh rather than accept
-    whatever the input claims -- otherwise a stored or replayed document could carry a
-    stale or forged URI forward.
-    """
-    once_stripped = strip_manifest(_DEFINITION_MANIFEST)
-    payload = once_stripped.model_dump(mode="json")
-    payload["artifacts"][0]["resource_uri"] = (
-        "dfo://artifact/not_the_real/subject/sha256:" + "0" * 64
-    )
-
-    twice_stripped = strip_manifest(payload)
-
-    assert twice_stripped.artifacts[0].resource_uri == once_stripped.artifacts[0].resource_uri
-    assert twice_stripped.artifacts[0].resource_uri != (
-        "dfo://artifact/not_the_real/subject/sha256:" + "0" * 64
-    )
-
-
-def test_artifact_uri_template_constant_is_the_dfo_artifact_grammar() -> None:
-    assert (
-        ARTIFACT_URI_TEMPLATE == "dfo://artifact/{subject_id}/{content_version}/{artifact_digest}"
-    )
+    assert "/links/should-not-leak" not in dumped
+    assert "dfo://artifact" not in dumped
+    assert "resource_uri" not in dumped
 
 
 # A real `Manifest` failure renders through `render_validation_errors_without_input`.

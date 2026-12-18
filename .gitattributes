@@ -3,3 +3,6 @@ evals/src/evals/planner_entry/cases/*/*/recording.json linguist-generated=true
 evals/src/evals/planner_entry/cases/*/*/answers/** linguist-generated=true
 # Chart parity reply bodies, named by the SHA-256 of their bytes: stored byte for byte.
 services/harness/tests/fixtures/cards/chart_parity/bodies/** -text
+# Vendored renderer and font files, served byte for byte.
+services/presentation-mcp/src/presentation_mcp/views/vendor/prefab-ui/** -text
+services/presentation-mcp/src/presentation_mcp/views/vendor/fonts/** -text

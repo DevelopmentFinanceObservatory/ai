@@ -347,7 +347,7 @@ EXCLUDED_TOOLS: tuple[ExcludedTool, ...] = (
         ),
     ),
     ExcludedTool(
-        tool=_data("export_data"),
+        tool=_data("download_data"),
         reason=(
             "Turns a frame into a file and a public link for an outside model's user; "
             "no workflow step reads it."

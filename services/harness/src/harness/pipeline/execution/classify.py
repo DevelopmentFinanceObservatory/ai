@@ -252,11 +252,8 @@ STOP_CODES = frozenset(
         # (`harness.pipeline.surface.capabilities.EXCLUDED_TOOLS`).
         "skill_not_found",
         "skill_resource_not_found",
-        # `export_data`'s own refusals. No workflow step calls it
+        # `download_data`'s own refusals. No workflow step calls it
         # (`harness.pipeline.surface.capabilities.EXCLUDED_TOOLS`).
-        "allowance_exhausted",
-        "provenance_unavailable",
-        "licence_not_redistributable",
         "frame_unavailable",
         # analysis-mcp
         "stat_var_unresolved",

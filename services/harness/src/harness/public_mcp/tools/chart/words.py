@@ -141,32 +141,16 @@ def unbound_sentences(dimensions: Iterable[Dimension]) -> str:
 
 
 def _shown_over_cap(
-    *, recipe: str, compare: str, count: int, cap: int, cuts: bool, kept: bool | None = None
+    *, recipe: str, compare: str, count: int, cap: int, cuts: bool
 ) -> ChartRefusalError:
-    """The refusal of a list naming `count` values of `compare`, more than `recipe`
-    draws, offering a cut to the largest only where `decide` found the chart would then
-    be cut (`cuts`, `harness.cards.charts.facts.ChartRefusal.cuts_without_show`). On a create
-    the list is the call's `show`, and leaving it out cuts. On an in-place revise
-    (`kept` not None) leaving `show` out keeps the stored list, so the cut is asked
-    for by `compare` alone; a list the call did not send (`kept`) is the stored
-    chart's."""
+    """The refusal of a `show` naming `count` values of `compare`, more than `recipe`
+    draws, offering to leave `show` out to cut to the largest only where `decide` found
+    the chart would then be cut (`cuts`,
+    `harness.cards.charts.facts.ChartRefusal.cuts_without_show`)."""
     plural = role_nouns(compare)[1]
-    if kept is None:
-        leave = ", or leave show out to draw the largest" if cuts else ""
-        message = f"A {recipe} draws at most {cap} {plural}, and show names {count}. "
-        message += f"Name fewer{leave}."
-    else:
-        alone = ", or send compare alone to draw the largest" if cuts else ""
-        if kept:
-            message = (
-                f"The stored chart lists {count} {plural}, more than the {cap} a "
-                f"{recipe} draws. Send show with at most {cap} of them{alone}."
-            )
-        else:
-            message = (
-                f"A {recipe} draws at most {cap} {plural}, and show names "
-                f"{count}. Name fewer{alone}."
-            )
+    leave = ", or leave show out to draw the largest" if cuts else ""
+    message = f"A {recipe} draws at most {cap} {plural}, and show names {count}. "
+    message += f"Name fewer{leave}."
     return ChartRefusalError("show_over_cap", message, {"argument": "show", "cap": cap})
 
 
@@ -203,9 +187,7 @@ def one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Chart
     )
 
 
-def listed_words(
-    decided: ChartRefusal, recipe: str, view: FrameView, *, kept: bool | None = None
-) -> ChartRefusalError:
+def listed_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     if recipe == "headline":
         # A headline's list over its one series is a headline naming no one value.
         return unshown_words(decided, recipe, view)
@@ -216,7 +198,6 @@ def listed_words(
         count=int(fix.get("listed") or 0),
         cap=int(fix.get("cap") or 0),
         cuts=decided.cuts_without_show,
-        kept=kept,
     )
 
 

@@ -33,12 +33,9 @@ class ToolErrorCode(StrEnum):
     OPEN_ROLE_UNAVAILABLE = "open_role_unavailable"
     MEMBER_NOT_RESOLVABLE = "member_not_resolvable"
     FRAME_REF_INCOMPLETE = "frame_ref_incomplete"
-    ALLOWANCE_EXHAUSTED = "allowance_exhausted"
-    PROVENANCE_UNAVAILABLE = "provenance_unavailable"
-    LICENCE_NOT_REDISTRIBUTABLE = "licence_not_redistributable"
     FRAME_UNAVAILABLE = "frame_unavailable"
-    RENDERING_NOT_RECORDED = "rendering_not_recorded"
     DERIVED_DATASET_UNAVAILABLE = "derived_dataset_unavailable"
+    FRAME_NOT_HELD = "frame_not_held"
 
 
 # Locked table: two upstream `retryable: false` codes land on different modes
@@ -67,18 +64,15 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OPEN_ROLE_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.MEMBER_NOT_RESOLVABLE: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.FRAME_REF_INCOMPLETE: RetryMode.CORRECT_AND_RETRY,
-    # The allowance resets at the next UTC midnight and `retry_after_s` names when,
-    # but a model should not hold the conversation open that long.
-    ToolErrorCode.ALLOWANCE_EXHAUSTED: RetryMode.DO_NOT_RETRY,
-    ToolErrorCode.PROVENANCE_UNAVAILABLE: RetryMode.DO_NOT_RETRY,
-    ToolErrorCode.LICENCE_NOT_REDISTRIBUTABLE: RetryMode.DO_NOT_RETRY,
     # Every server gives this code this mode. The receiver fetches the frame again,
     # then retries with the frame_ref that fetch returns.
     ToolErrorCode.FRAME_UNAVAILABLE: RetryMode.REFRESH_THEN_RETRY,
-    ToolErrorCode.RENDERING_NOT_RECORDED: RetryMode.CORRECT_AND_RETRY,
     # The same call refuses the same way; a different call (the stored dataset, or a
     # dataset that holds what was asked) is the caller's to choose.
     ToolErrorCode.DERIVED_DATASET_UNAVAILABLE: RetryMode.DO_NOT_RETRY,
+    # The caller corrects the frame: a pair `get_data` returns now, or the datasets a
+    # computed result was made from.
+    ToolErrorCode.FRAME_NOT_HELD: RetryMode.CORRECT_AND_RETRY,
 }
 if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
     # A plain `raise` rather than `assert` — `python -O` strips asserts, and
@@ -94,7 +88,7 @@ TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "describe": ("ids",),
     "get_skill": ("skill_id", "path", "offset", "digest"),
     "sources": ("ref",),
-    "export_data": ("frame_ref", "format", "bundle"),
+    "download_data": ("frame_ref", "format", "bundle"),
     "resolve_definition": ("spec_id", "scope_options", "set", "clear"),
     "read_version_types": ("frame_ref",),
 }

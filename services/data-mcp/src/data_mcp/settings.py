@@ -42,8 +42,8 @@ class Settings(FrameServiceSettings):
     surfaces happens at the path level in `client.py`, not here.
 
     `dfo_site_origin` is the website's public origin, scheme and host only, read
-    from `DFO_SITE_ORIGIN`. The artifact links this service hands to models and
-    MCP clients (`artifact_resource._link_document`) sit on it: the website
+    from `DFO_SITE_ORIGIN`. The download links this service hands to models and
+    MCP clients (`export/version_file.py`) sit on it: the website
     proxies `/api/datasets/*` to dfo-apis with its own ID token, so a link there
     works for anyone who can reach the site, where dfo-apis itself answers only
     callers holding an ID token. This service's own fetches of those links stay
@@ -126,10 +126,9 @@ class Settings(FrameServiceSettings):
     `dfo_caller_principal` (`DFO_CALLER_PRINCIPAL`) is the secret dfo-apis shares
     with the website. Every dfo-apis call carries it beside an `ip:<digest>` or
     `user:<digest>` caller the website named, or a harness `conversation:` caller
-    (`common.service.caller.vouched_caller_headers`). dfo-apis spends an `ip:` or `user:` caller's pin
-    allowance on `export_data`, and logs each caller's reads. A `conversation:`
-    caller is logged as Studio and counted against this service's address. Unset
-    or blank, no caller is sent.
+    (`common.service.caller.vouched_caller_headers`). dfo-apis logs each caller's
+    reads. A `conversation:` caller is logged as Studio and counted against this
+    service's address. Unset or blank, no caller is sent.
     """
 
     dfo_apis_url: str = "http://localhost:8083"

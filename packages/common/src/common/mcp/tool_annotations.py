@@ -1,28 +1,33 @@
-"""The MCP annotations the read-only tools declare, defined once.
+"""The MCP annotations DFO's catalogue tools declare, defined once.
 
-Every tool that reads DFO's own, bounded catalogue shares this value.
-These tools store content they derive, each keyed by a hash of that content:
+`READ_ONLY_CATALOGUE` labels a tool that reads DFO's own, bounded catalogue and
+leaves nothing a caller can see behind it. `search` writes the definitions it
+resolves to into the definition store (`data_mcp.definitions.writes`), and the
+analysis tools store the mint record of each Spec root they read
+(`analysis_mcp.runner.tree.record_spec_reads`); each record is keyed by a hash of
+its content and serves only as a cache. `download_data` writes nothing: it returns
+the link to a file a dfo-apis dataset version already holds, and it never asks
+dfo-apis to build or pin one.
 
-- `search` writes the definitions it resolves to into the definition store
-  (`data_mcp.definitions.writes`).
+`STORES_PUBLIC_COPIES` labels a tool that stores a copy of public data and can
+spend the caller's daily allowance:
+
 - `get_data` asks dfo-apis for a dataset's latest version, which dfo-apis builds as a
   job that keeps running after the caller's call has ended
-  (`data_mcp.get_data.version_path`). It stores the frame in the frame store.
-- The analysis tools store the mint record of each Spec root they read
-  (`analysis_mcp.runner.tree.record_spec_reads`), and `resolve_anchor` stores
-  the anchor record it resolves.
-- `export_data` stores the file it renders, keyed by the file's content.
+  (`data_mcp.get_data.version_path`), and stores the frame in the frame store.
+- The public `chart` (`harness.public_mcp.tools.chart`) stores a component on its
+  first call, and spends a card unit.
+- The public `run_steps` (`harness.public_mcp.tools.steps`) stores the frames its
+  steps derive, and a chart step stores a component as `chart` does.
 
-The public `run_steps` and `chart` (`harness.public_mcp`) state the same hints:
-`run_steps` stores the frames its steps derive, and `chart` stores the
-component it draws, a new one per call.
+Each store is keyed by the content of the call, so the same call returns the same
+id and adds nothing new: the tool is idempotent. None changes or removes anything a
+caller already holds, so none is destructive.
 
-The label stays read-only because none of these changes or removes anything a
-caller already holds, and none makes anything readable to a caller who does not
-already hold the id.
-`destructive_hint` is stated as false on a read-only tool so a directory that
-requires all three hints finds each as an explicit boolean. `idempotent_hint`
-is left unset, because it means something only on a tool that writes.
+`destructive_hint` is stated as false on every tool so a directory that requires
+all three hints finds each as an explicit boolean. On a read-only tool
+`idempotent_hint` is left unset, because it means something only on a tool that
+writes.
 """
 
 from __future__ import annotations
@@ -32,5 +37,12 @@ from mcp.types import ToolAnnotations
 READ_ONLY_CATALOGUE = ToolAnnotations(
     read_only_hint=True,
     destructive_hint=False,
+    open_world_hint=False,
+)
+
+STORES_PUBLIC_COPIES = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=False,
+    idempotent_hint=True,
     open_world_hint=False,
 )

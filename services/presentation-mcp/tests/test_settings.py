@@ -15,16 +15,18 @@ _ENV_VARS = (
     "LIVE_REFRESH_PRINCIPAL",
     "PRESENTATION_PUBLIC_URL",
     "PRESENTATION_RELEASE_REQUIRED",
+    "DFO_CALLER_PRINCIPAL",
 )
 
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Isolate tests from any of these vars set in the ambient environment,
-    then set the one variable `Settings` cannot be built without."""
+    then set the two variables a deployment's `Settings` cannot be built without."""
     for var in _ENV_VARS:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("PRESENTATION_PUBLIC_URL", _PUBLIC_URL)
+    monkeypatch.setenv("DFO_CALLER_PRINCIPAL", "caller-principal")
 
 
 def test_reads_datasets_first_party_principal_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,3 +152,25 @@ def test_a_well_formed_presentation_public_url_is_accepted(
 def test_a_presentation_public_url_passed_as_an_argument_is_validated_too() -> None:
     with pytest.raises(ValidationError, match="PRESENTATION_PUBLIC_URL"):
         Settings(presentation_public_url="not a url")
+
+
+@pytest.mark.parametrize("value", [None, "", "   "], ids=["unset", "empty", "blank"])
+def test_a_deployment_without_a_caller_principal_fails_naming_the_variable(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    """The public chart keys its write tokens with the principal, so a deployment
+    without it refuses to start."""
+    if value is None:
+        monkeypatch.delenv("DFO_CALLER_PRINCIPAL")
+    else:
+        monkeypatch.setenv("DFO_CALLER_PRINCIPAL", value)
+
+    with pytest.raises(ValidationError, match="DFO_CALLER_PRINCIPAL must be set"):
+        Settings()
+
+
+def test_a_local_run_without_a_caller_principal_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DFO_CALLER_PRINCIPAL")
+    monkeypatch.setenv("PRESENTATION_RELEASE_REQUIRED", "false")
+
+    assert Settings().dfo_caller_principal is None

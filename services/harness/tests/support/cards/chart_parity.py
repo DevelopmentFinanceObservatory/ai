@@ -52,6 +52,9 @@ from harness.tools.charts import Chart
 from harness.tools.fetch import FetchEdit, FetchSet
 from harness.turn.slots.frames import frame_id_for, register_frames
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
+from presentation_mcp.settings import Settings as PresentationSettings
+from presentation_mcp.settings import settings as presentation_settings
+from pydantic import SecretStr
 
 from .chart_parity_platform import Exchange, Platform
 
@@ -281,11 +284,23 @@ class Surfaces:
         return outcome(self._writes(start), held.view, refused)
 
 
+# The `DFO_CALLER_PRINCIPAL` `/mcp`'s content-keyed chart creates derive their write
+# token from (`presentation_mcp.assembler.content_key`); without it they refuse to run.
+# Only presentation-mcp's settings hold it: set in the environment, the other servers
+# would send it to dfo-apis, and the recorded requests carry none.
+_CHART_PRINCIPAL = "test-chart-principal"
+
+
 @contextlib.asynccontextmanager
 async def surfaces(platform: Platform) -> AsyncIterator[Surfaces]:
     """Both surfaces as the harness server builds them, under one conversation, with
-    the process's dfo-apis lookup client installed as data-mcp installs it."""
+    the process's dfo-apis lookup client installed as data-mcp installs it, and the
+    principal `/mcp`'s chart keys its creates on set in presentation-mcp's settings
+    (`_CHART_PRINCIPAL`)."""
     current_conversation_id.set(platform.conversation)
+    presentation_settings.set(
+        PresentationSettings(dfo_caller_principal=SecretStr(_CHART_PRINCIPAL))
+    )
     settings = Settings()
     refresh = build_live_refresh(settings=settings)
     provenance = ProvenanceStore()

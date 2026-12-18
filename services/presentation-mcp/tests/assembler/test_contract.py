@@ -30,6 +30,7 @@ class _EchoAssembler:
         intent: Mapping[str, Any],
         caller: Caller,
         rebuild_lost_frames: bool = False,
+        content_keyed: bool = False,
     ) -> WriteReply | Refusal:
         return WriteReply(
             component_id="cmp_1",

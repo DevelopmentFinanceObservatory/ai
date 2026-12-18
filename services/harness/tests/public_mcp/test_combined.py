@@ -73,13 +73,11 @@ from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.service.caller import supplied_caller
 from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
-from common.telemetry.uri_redaction import UriRedactingExporter
 from data_mcp import server as data_server
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
-from data_mcp.export import artifact_resource
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
 from data_mcp.refusals import codes as refusals_codes
@@ -138,7 +136,7 @@ from opentelemetry.util._once import Once
 from presentation_mcp import server
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.client import PlatformAssembler
-from presentation_mcp.assembler.contract import ChartLimits
+from presentation_mcp.assembler.contract import ChartLimits, Refusal
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
 from presentation_mcp.views import theme
 from pydantic import BaseModel, field_validator
@@ -270,8 +268,12 @@ async def test_the_combined_server_lists_its_tools_and_the_direct_mounts_templat
     assert any(tool.output_schema is not None for tool in direct_tools)
     assert [tool.output_schema for tool in combined_tools] == [None] * len(combined_tools)
     assert combined_templates == direct_templates
+    [download] = [tool for tool in combined_tools if tool.name == "download_data"]
+    assert download.input_schema["properties"]["frame_ref"]["required"] == [
+        "spec_id",
+        "content_version",
+    ]
     assert [template.uri_template for template in combined_templates] == [
-        "dfo://artifact/{subject_id}/{content_version}/{artifact_digest}",
         "skill://{skill_id}/{path*}",
         "ui://presentation-mcp/renderer-{version}.html",
     ]
@@ -658,7 +660,7 @@ _STORED_FACTS = {
     },
 }
 _HELD_COMPONENT = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
-_EXPORT_ID = "exp_" + "a" * 32
+_EXPIRES = "2027-01-15T11:00:41Z"
 
 
 def _drawing_platform() -> type[Any]:
@@ -697,39 +699,21 @@ async def _serving_every_tool(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> AsyncIterator[tuple[Any, dict[str, tuple[str, dict[str, Any]]]]]:
     """The harness app, under a running lifespan, on which each call it yields succeeds:
-    dfo-apis answers search, one stored version, a snapshot and an export,
+    dfo-apis answers search, one stored version with its file link, and a snapshot,
     the analysis fixture frames are held, and the platform draws charts and holds
     components."""
     manifest, _ = minted_with_a_scalar_rank_by()
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
-    pair = {"spec_id": spec_id, "content_version": manifest["content_version"]}
     snapshot = f"/api/datasets/{spec_id}/{manifest['content_version']}"
     digest = "sha256:" + "d" * 64
 
-    export = {
-        "export_id": _EXPORT_ID,
-        "url_path": f"/api/datasets/exports/{_EXPORT_ID}",
-        "file_name": "oda.csv",
-        "media_type": "text/csv",
-        "format": "csv",
-        "bundle": False,
-        "bytes": 100,
-        "rows": 2,
-        "columns": 3,
-        "sha256": "f" * 64,
-        "frame": pair,
-        "citation": "OECD (2026).",
-        "licences": [],
-        "pinned": True,
-    }
     snapshot_entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
     # Each path's status and response arguments, built into a fresh response per request.
     answers: dict[str, tuple[int, dict[str, Any]]] = {
         "/v2/search/resolve": (200, {"json": _NO_MATCH}),
         _STORED_VERSIONS: (200, {"json": _STORED_FACTS}),
         snapshot: (200, {"json": {"artifacts": [snapshot_entry]}}),
-        "/api/datasets/exports": (200, {"json": export}),
     }
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -739,6 +723,16 @@ async def _serving_every_tool(
         if path == _STORED_ROWS:
             location = _STORED_SIGNED_URLS[request.url.params["format"]]
             return httpx2.Response(302, headers={"Location": location})
+        if request.method == "GET" and path == _STORED_VERSIONS:
+            entry = {
+                "version": _STORED_CV,
+                "kept": False,
+                "permanent": False,
+                "expires_at": _EXPIRES,
+            }
+            return httpx2.Response(200, json={"items": [entry]})
+        if request.method == "GET" and path == f"{_STORED_VERSIONS}/{_STORED_CV}":
+            return httpx2.Response(200, json=_STORED_FACTS)
         status, response = answers.get(path, (404, {"json": {}}))
         return httpx2.Response(status, **response)
 
@@ -781,8 +775,11 @@ async def _serving_every_tool(
         calls = {
             "search": ("search", {"parts": [{"variable": "number of lighthouses"}]}),
             "get_data": ("get_data", {"spec_id": _STORED_DATASET}),
-            "get_skill": ("get_skill", {"skill_id": "oda-concepts"}),
-            "export_data": ("export_data", {"frame_ref": pair}),
+            "get_methodology": ("get_methodology", {"skill_id": "oda-concepts"}),
+            "download_data": (
+                "download_data",
+                {"frame_ref": {"spec_id": _STORED_DATASET, "content_version": _STORED_CV}},
+            ),
             "run_steps": ("run_steps", _one_step("aggregate", aggregate)),
             "run_steps chart step": ("run_steps", _one_step("chart", chart)),
             "chart": ("chart", chart),
@@ -809,10 +806,6 @@ def _is_json_payload(text: str) -> bool:
         return False
 
 
-# How many times the first text block of each success naming a write token names it: a
-# chart's create once, in its answer's first line, and a plan returning a chart step
-# once, in the chart's answer it returns.
-_NAMES_A_TOKEN = {"chart": 1, "run_steps chart step": 1}
 _SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo"
 
 
@@ -822,8 +815,8 @@ _SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo"
     [
         "search",
         "get_data",
-        "get_skill",
-        "export_data",
+        "get_methodology",
+        "download_data",
         "run_steps",
         "run_steps chart step",
         "chart",
@@ -842,8 +835,8 @@ async def test_every_public_success_carries_model_text_and_host_meta_alone(
     pg_database_url: str,
 ) -> None:
     """No text block of a success is a JSON payload, no success carries
-    `structuredContent`, a write token appears once in the first text block of a chart
-    create alone (`_NAMES_A_TOKEN`), and `_meta` holds only keys a host reads
+    `structuredContent`, no write token appears in its text or `_meta`, a chart's and a
+    chart step's included, and `_meta` holds only keys a host reads
     (`common.mcp.meta_keys.DECLARED` less `HARNESS_ONLY`)."""
     async with _serving_every_tool(monkeypatch, running_lifespan, pg_database_url) as (
         app,
@@ -858,9 +851,9 @@ async def test_every_public_success_carries_model_text_and_host_meta_alone(
     assert result.is_error is False, texts
     assert [text for text in texts if _is_json_payload(text)] == []
     assert result.structured_content is None
-    tokens = [len(re.findall(r"\bcmw_[\w-]+", text)) for text in texts]
-    named = _NAMES_A_TOKEN.get(call, 0)
-    assert tokens == [named] + [0] * (len(texts) - 1)
+    assert [text for text in texts if "cmw_" in text] == []
+    assert "cmw_" not in json.dumps(result.meta or {})
+    assert "write_token" not in json.dumps(result.meta or {})
     allowed = set(DECLARED) - HARNESS_ONLY | {_SERVER_INFO_KEY}
     assert set(result.meta or {}) <= allowed, sorted(set(result.meta or {}) - allowed)
 
@@ -883,8 +876,10 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
         tools = await client.list_tools()
 
     # Every tool states readOnly, destructive and openWorld as booleans, as the
-    # directories require. Each is read-only, so idempotentHint, which means something
-    # only on a tool that writes, is left unset.
+    # directories require. `get_data`, `run_steps` and `chart` store copies of public
+    # data, keyed by the call, so each is a non-destructive, idempotent write. The rest
+    # are read-only, so idempotentHint, which means something only on a tool that
+    # writes, is left unset.
     hints = {}
     for tool in tools:
         assert tool.title, tool.name
@@ -896,7 +891,15 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
             tool.annotations.open_world_hint,
             tool.annotations.idempotent_hint,
         )
-    assert hints == dict.fromkeys(PUBLIC_TOOLS, (True, False, False, None))
+    stores = {"get_data", "run_steps", "chart"}
+    assert hints == {
+        name: (False, False, False, True) if name in stores else (True, False, False, None)
+        for name in PUBLIC_TOOLS
+    }
+    # data-mcp's `get_skill` is listed under the name and title of what it reads here.
+    assert {tool.name: tool.title for tool in tools}["get_methodology"] == (
+        "Get a methodology guide"
+    )
 
 
 @REVISIONS
@@ -1008,17 +1011,29 @@ async def test_a_view_passes_the_combined_server_whole_within_its_call_limit(
 
 @REVISIONS
 async def test_a_charts_refusal_to_a_view_host_is_the_charts_own(
+    monkeypatch: pytest.MonkeyPatch,
     mode: str,
     revision: str,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """presentation-mcp answers an MCP Apps host's refused read with a notice view in
+    """presentation-mcp answers an MCP Apps host's refused write with a notice view in
     `structuredContent`; `chart` reads the refusal from its envelope and answers it as
     its own, naming no child tool."""
+
+    class _Refusing(_drawing_platform()):
+        @override
+        async def create_component(self, **_: Any) -> Refusal:  # ty: ignore[invalid-method-override]
+            return Refusal(
+                error="transient_unavailable",
+                retry=RetryMode.RETRY_AFTER_DELAY,
+                detail="The platform call failed before a response arrived.",
+            )
+
+    monkeypatch.setattr(server, "PlatformAssembler", _Refusing)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    arguments = {"component_id": "cmp_9", "write_token": "cmw_1", "title": "Aid"}
+    arguments = {"frame_ref": _DRAWN_FRAME, "title": "Aid"}
 
     async with running_lifespan(app):
         transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
@@ -1031,13 +1046,13 @@ async def test_a_charts_refusal_to_a_view_host_is_the_charts_own(
     assert (envelope["retry_mode"], envelope.get("retry_after_s")) == ("retry_after_delay", None)
     assert charted.structured_content is None
     assert _refusal_of(charted)["message"] == public_message(
-        "describe_component",
+        "write_component",
         "transient_unavailable",
         name="chart",
         mode=RetryMode.RETRY_AFTER_DELAY,
     )
     texts = [block.text for block in charted.content if isinstance(block, mt.TextContent)]
-    assert not re.search(r"\bdescribe_component\b", "\n".join(texts))
+    assert not re.search(r"\bwrite_component\b", "\n".join(texts))
 
 
 @REVISIONS
@@ -1295,7 +1310,7 @@ async def test_arguments_that_fail_the_input_schema_refuse_in_the_envelope(
             async with Client(_reach(app, mounted_mcp_transport, path), mode=mode) as client:
                 assert client.protocol_version == revision
                 results.append(
-                    await client.call_tool("export_data", arguments, raise_on_error=False)
+                    await client.call_tool("download_data", arguments, raise_on_error=False)
                 )
     direct, combined = results
 
@@ -1303,15 +1318,15 @@ async def test_arguments_that_fail_the_input_schema_refuse_in_the_envelope(
     assert '"code"' not in direct.content[0].text
     assert combined.is_error is True
     assert combined.content[0].text.startswith(
-        "The arguments to export_data do not match its input schema: "
+        "The arguments to download_data do not match its input schema: "
     )
     envelope = envelope_of(combined)
     assert (envelope["code"], envelope["retry_mode"]) == ("request_invalid", "correct_and_retry")
-    assert envelope["fix"]["tool"] == "export_data"
+    assert envelope["fix"]["tool"] == "download_data"
     assert [problem.split(":")[0] for problem in envelope["fix"]["problems"]] == ["frame_ref"]
-    export_data = await data_server.mcp.get_tool("export_data")
-    assert export_data is not None
-    assert envelope["fix"]["accepted"] == list(export_data.parameters["properties"])
+    download_data = await data_server.mcp.get_tool("download_data")
+    assert download_data is not None
+    assert envelope["fix"]["accepted"] == list(download_data.parameters["properties"])
 
 
 async def test_a_search_part_carrying_operations_is_refused_before_search_runs(
@@ -1389,10 +1404,10 @@ async def test_an_operation_outside_the_enum_names_the_values_it_takes(
     ):
         assert client.protocol_version == revision
         product = await client.call_tool(
-            "export_data", {"frame_ref": UNHELD_FRAME, "format": "product"}, raise_on_error=False
+            "download_data", {"frame_ref": UNHELD_FRAME, "format": "product"}, raise_on_error=False
         )
         long_format = await client.call_tool(
-            "export_data", {"frame_ref": UNHELD_FRAME, "format": "x" * 5000}, raise_on_error=False
+            "download_data", {"frame_ref": UNHELD_FRAME, "format": "x" * 5000}, raise_on_error=False
         )
         long_name = await client.call_tool("x" * 5000, {}, raise_on_error=False)
 
@@ -1408,7 +1423,8 @@ async def test_an_operation_outside_the_enum_names_the_values_it_takes(
 @pytest.mark.parametrize(
     ("name", "fix"),
     [
-        ("get_skill_file", {"tool": "get_skill", "argument": "path"}),
+        ("get_skill", {"tool": "get_methodology", "argument": "skill_id"}),
+        ("get_skill_file", {"tool": "get_methodology", "argument": "path"}),
         ("rank", {"tool": "run_steps", "op": "rank"}),
         ("growth", {"tool": "run_steps", "op": "growth"}),
         ("write_component", {"tool": "chart"}),
@@ -1495,7 +1511,7 @@ async def test_no_public_schema_holds_noise_or_a_redundant_null_branch(
 # The harness's tools and arguments, and the tools the merged ones replaced, none of
 # which an outside client can use.
 _HARNESS_NAMES = re.compile(
-    r"\b(place_types|rolling|anchor_key|resolve_anchor|sum_of|quotient_of|get_skill_file)\b"
+    r"\b(place_types|rolling|anchor_key|resolve_anchor|sum_of|quotient_of|get_skill|get_skill_file)\b"
 )
 
 
@@ -1541,7 +1557,7 @@ async def test_a_public_get_data_always_asks_for_the_type_columns(sent: dict[str
     arguments = {"spec_id": "spec_" + "0" * 32, **sent}
 
     async with Client(combined) as client:
-        await client.call_tool("get_skill", {"skill_id": "oda"})
+        await client.call_tool("get_methodology", {"skill_id": "oda"})
         await client.call_tool("get_data", arguments)
 
     assert forwarded.arguments == [{"skill_id": "oda"}, {**arguments, "place_types": True}]
@@ -1702,6 +1718,130 @@ def _losing_platform(
     return factory
 
 
+class _CardUnits:
+    """dfo-apis's components door as `presentation_api.doors.components` answers a create:
+    a new write token mints a component and spends one card unit; a token it holds,
+    sent with the same request, replays the first reply and spends none."""
+
+    def __init__(self) -> None:
+        self.tokens: list[str] = []
+        self.minted: dict[str, tuple[Any, dict[str, Any]]] = {}
+
+    @property
+    def spent(self) -> int:
+        return len(self.minted)
+
+    def answer(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/presentation/release":
+            return httpx2.Response(200, json=STUB_RELEASE)
+        body = json.loads(request.content)
+        token = body["write_token"]
+        self.tokens.append(token)
+        if token in self.minted:
+            sent, reply = self.minted[token]
+            if sent != body["intent"]:
+                return httpx2.Response(400, json={"code": "request_invalid", "detail": "reused"})
+            return httpx2.Response(200, json=reply)
+        component_id = f"cmp_{len(self.minted) + 1}"
+        reply = {
+            "component_id": component_id,
+            "revision": 1,
+            "fact_summary": {},
+            "resolved_payload": resolved_revision(
+                "line_chart", component_id=component_id, revision=1
+            ),
+            "write_token": token,
+        }
+        self.minted[token] = (body["intent"], reply)
+        return httpx2.Response(201, json=reply)
+
+
+def _card_unit_platform(units: _CardUnits) -> Callable[..., PlatformAssembler]:
+    """A factory for `PlatformAssembler` over `units`, describing `_DRAWN_FRAME` as
+    `_drawing_platform` does."""
+    view = {
+        "dimensions": [
+            {"name": "stat_var", "values": ["dcid:Oda"], "total_count": 1},
+            {"name": "financingProvider", "values": ["country/DEU"], "total_count": 1},
+        ],
+        "coverage": ["2015", "2024"],
+        "series_count": 1,
+    }
+
+    class _Viewing(PlatformAssembler):
+        @override
+        async def get_frame_view(self, **_: Any) -> dict[str, Any]:  # ty: ignore[invalid-method-override]
+            return view
+
+    def factory(*, settings: Any, auth: Any = None) -> PlatformAssembler:
+        return _Viewing(settings=settings, auth=auth, transport=httpx2.MockTransport(units.answer))
+
+    return factory
+
+
+_DRAWN_CHART = {"frame_ref": _DRAWN_FRAME, "recipe": "trend", "title": "Aid from Germany"}
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("chart", _DRAWN_CHART), ("run_steps", _one_step("chart", _DRAWN_CHART))],
+    ids=["chart", "run_steps chart step"],
+)
+async def test_two_identical_public_charts_are_one_component_and_one_card_unit(
+    tool: str, arguments: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A public create keys its write token on the body it posts
+    (`presentation_mcp.server.PUBLIC_SHAPES` forces `content_keyed`), so the same call
+    sent twice posts one token, dfo-apis replays the first create, and both answers name
+    one `cmp_` id at revision 1 for one card unit. Neither names the token."""
+    units = _CardUnits()
+    monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
+
+    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+        frame = FrameRef(**_DRAWN_FRAME)
+        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
+        results = [await client.call_tool(tool, arguments, raise_on_error=False) for _ in range(2)]
+
+    texts = [
+        "\n".join(b.text for b in result.content if isinstance(b, mt.TextContent))
+        for result in results
+    ]
+    assert [result.is_error for result in results] == [False, False], texts
+    assert len(units.tokens) == 2
+    assert len(set(units.tokens)) == 1
+    assert units.spent == 1
+    assert [re.findall(r"\bcmp_\w+", text)[:1] for text in texts] == [["cmp_1"], ["cmp_1"]]
+    assert all("revision 1" in text or tool == "run_steps" for text in texts), texts
+    for result, text in zip(results, texts, strict=True):
+        assert units.tokens[0] not in text
+        assert "cmw_" not in text
+        assert "cmw_" not in json.dumps([result.meta, result.structured_content])
+
+
+async def test_only_a_public_write_is_keyed_on_its_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same create sent twice through the public path (`ChildExecutor`, which applies
+    `PublicShape.forced`) spends one card unit; sent twice to presentation-mcp directly,
+    as Studio sends it, it draws a random token each time and spends two."""
+    units = _CardUnits()
+    monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
+    intent = {**LINE_CHART_INTENT, "frame_ref": _DRAWN_FRAME}
+
+    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))):
+        frame = FrameRef(**_DRAWN_FRAME)
+        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
+        for _ in range(2):
+            written = await ChildExecutor(servers=CHILDREN).call(
+                "write_component", {"intent": intent}
+            )
+            assert written.ok, written.text
+        public = units.spent
+        for _ in range(2):
+            await server.mcp.call_tool("write_component", {"intent": intent})
+
+    assert public == 1
+    assert units.spent == 3
+
+
 def _lost_frame_arguments(name: str, lost: dict[str, str]) -> dict[str, Any]:
     if name == "describe_frame":
         return {"frame_ref": lost}
@@ -1728,11 +1868,6 @@ _BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
         "/v2/datasets/",
     ),
     "describe_frame": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/api/presentation/frames"),
-    "write_component": (
-        {"intent": {**LINE_CHART_INTENT, "frame_ref": {"spec_id": _SEARCHED_SPEC}}},
-        "/api/presentation/components",
-    ),
-    "export_data": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/v2/datasets/"),
 }
 
 
@@ -1858,13 +1993,14 @@ async def test_a_spec_dfo_apis_importer_refuses_refuses_in_the_calling_tools_nam
     assert requests == []
 
 
-# A call to each of `/mcp`'s own tools that passes `_SEARCHED_SPEC` alone where the
-# tool's own checks refuse it, and to a child tool `/mcp` does not list, with the code
-# each answers and the tool its `fix.tool` names, none for an unlisted name.
+# A call to each of `/mcp`'s own tools, and to download_data, that passes
+# `_SEARCHED_SPEC` alone where the tool's own checks refuse it, and to a child tool
+# `/mcp` does not list, with the code each answers and the tool its `fix.tool` names,
+# none for an unlisted name or for download_data, whose fix names the argument.
 _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
     "chart": (
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "recipe": "trend"},
-        "frame_invalid",
+        "frame_ref_incomplete",
         "chart",
     ),
     "describe": (
@@ -1880,6 +2016,12 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
         "steps_invalid",
         "run_steps",
     ),
+    # download_data writes nothing: a bare id refuses before any route 5 import.
+    "download_data": (
+        {"frame_ref": {"spec_id": _SEARCHED_SPEC}},
+        "frame_ref_incomplete",
+        None,
+    ),
     "rank": (
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "rank_by": ["financingProvider"]},
         "tool_not_found",
@@ -1892,9 +2034,9 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
 async def test_mcps_own_tools_check_a_bare_spec_before_any_import(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`chart`, `describe` and `run_steps` refuse a call their checks refuse in their
-    own name, and a name `/mcp` no longer lists refuses `tool_not_found` naming the call
-    that does its work, each importing nothing."""
+    """`chart`, `describe`, `run_steps` and `download_data` refuse a call their checks
+    refuse in their own name, and a name `/mcp` no longer lists refuses `tool_not_found`
+    naming the call that does its work, each importing nothing."""
     arguments, code, tool = _OWN_TOOL_BARE_CALLS[name]
     requests: list[httpx2.Request] = []
     search = SearchStub()
@@ -1908,7 +2050,7 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_import(
 
     envelope = envelope_of(result)
     assert (envelope["code"], envelope["fix"].get("tool")) == (code, tool)
-    assert (requests, search.imported) == ([], [])
+    assert (requests, search.imported, search.edited()) == ([], [], [])
 
 
 @pytest.mark.parametrize("installed", [True, False], ids=["5xx", "no-client"])
@@ -1998,7 +2140,8 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
 @pytest.mark.parametrize(
     ("lost", "calls"),
     [
-        # The refused call, then the newest version's read or create.
+        # The refused call, then the newest version's read or create. A public create is
+        # content-keyed, so it reads the newest version's pair before it creates.
         pytest.param(_LOST_SPEC, 2, id="spec_"),
         # The refused call, the replay, then the replayed pair's read or create.
         pytest.param(_LOST_OPS, 3, id="ops_"),
@@ -2038,7 +2181,8 @@ async def test_a_public_presentation_call_builds_a_lost_frame_again(
     text = "\n".join(block.text for block in result.content if isinstance(block, mt.TextContent))
     assert lost["content_version"] in text
     assert _rebuilt_pair(lost)["content_version"] in text
-    assert len(requests) == calls
+    keyed_read = name == "write_component" and lost is _LOST_SPEC
+    assert len(requests) == calls + keyed_read
 
 
 @pytest.mark.parametrize("name", ["describe_frame", "write_component"])
@@ -2208,47 +2352,6 @@ async def test_a_tool_that_raises_refuses_with_no_trace_id_and_none_of_its_text(
     _assert_logged_under(caplog, _KNOWN_TRACE_ID)
 
 
-async def test_a_resource_read_that_raises_fails_with_no_trace_id_and_none_of_its_text(
-    logging_configured: None,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    """An unexpected exception inside the artifact resource fails with fixed
-    text, logged by data-mcp with its trace id, while the resource's
-    own refusals, written for the caller, pass through unchanged."""
-
-    def unreachable() -> UpstreamClient:
-        raise RuntimeError(_SECRET_FAILURE)
-
-    monkeypatch.setattr(artifact_resource, "get_client", unreachable)
-    monkeypatch.setattr(refusal_module, "current_trace_id", lambda: _KNOWN_TRACE_ID)
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with (
-        running_lifespan(app),
-        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
-    ):
-        with (
-            caplog.at_level(logging.ERROR, logger="data_mcp.export.artifact_resource"),
-            pytest.raises(MCPError) as raised,
-        ):
-            await client.read_resource(_ARTIFACT_URI)
-        with pytest.raises(MCPError) as refused:
-            await client.read_resource(_ARTIFACT_URI.replace("/cv_1/", "/not-a-content-version/"))
-
-    message = str(raised.value)
-    assert message == "internal_error: " + internal_error_message(subject="Reading this resource")
-    assert _KNOWN_TRACE_ID not in message
-    _assert_no_secret(message)
-    _assert_logged_under(caplog, _KNOWN_TRACE_ID, logger="data_mcp.export.artifact_resource")
-    assert str(refused.value).startswith(
-        "request_invalid: content_version 'not-a-content-version' does not look like a cv_ id"
-    )
-
-
 def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None:
     """data-mcp, analysis-mcp and the combined server render a refusal through one
     helper, so one set of fields gives one text: the message alone, the envelope left
@@ -2378,7 +2481,7 @@ STALL_LIMIT_S = 2.0
 # fails to stop it fails the test instead of hanging it.
 _CLIENT_TIMEOUT_S = 10
 
-_ARTIFACT_URI = f"dfo://artifact/spec_{'5' * 32}/cv_1/sha256:{'1' * 64}"
+_SKILL_URI = "skill://oda-dac1/SKILL.md"
 # A spec the definition store does not hold, whose stored version a public `get_data`
 # requests by its id.
 _UNSTORED_IDENTITY = {
@@ -2529,14 +2632,14 @@ async def test_a_stalled_resource_read_is_stopped_at_the_limit(
         Client(mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S) as client,
     ):
         with pytest.raises(MCPError) as raised:
-            await client.read_resource(_ARTIFACT_URI)
+            await client.read_resource(_SKILL_URI)
 
     assert str(raised.value) == (
         f"service_unavailable: reading this resource did not finish within the {STALL_LIMIT_S:g} seconds "
         "this server allows a request, so it was stopped. Read it again after 5 seconds."
     )
-    assert stalled_upstream.received == [f"/api/datasets/spec_{'5' * 32}/cv_1"]
-    assert stalled_upstream.cancelled == [f"/api/datasets/spec_{'5' * 32}/cv_1"]
+    assert stalled_upstream.received == ["/api/skills/oda-dac1/resources/SKILL.md"]
+    assert stalled_upstream.cancelled == ["/api/skills/oda-dac1/resources/SKILL.md"]
 
 
 class _JumpingClock:
@@ -2911,7 +3014,7 @@ async def test_a_resource_read_over_the_in_flight_cap_fails_at_once(
         await until(lambda: _PROBE_STARTED == ["hold"])
         started = time.monotonic()
         with pytest.raises(MCPError) as refused:
-            await client.read_resource(_ARTIFACT_URI)
+            await client.read_resource(_SKILL_URI)
         refused_after = time.monotonic() - started
         await held
 
@@ -3427,7 +3530,12 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
                 with pytest.raises(MCPError):
                     await client.read_resource(artifact)
 
-    messages = [r.getMessage() for r in caplog.records if r.name == "harness.combined_mcp"]
+    messages = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "harness.combined_mcp"
+        and r.getMessage().startswith(("combined mcp call", "combined mcp initialize"))
+    ]
     views = "declared" if apps_host else "undeclared"
     mime_types = json.dumps([UI_MIME_TYPE]) if apps_host else "None"
     declared = f'client={json.dumps(name[:128])} client_version="2.5.0" views={views} ' + (
@@ -3446,7 +3554,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
         f"caller=ip:test {call_host} {user_agent}",
         f"combined mcp call resource outcome=ok revision={revision} caller=ip:test {call_host} "
         f"uri={json.dumps(server.renderer_page_uri())} {user_agent}",
-        f"combined mcp call resource outcome=ArtifactRefusalError revision={revision} caller=ip:test "
+        f"combined mcp call resource outcome=ResourceError revision={revision} caller=ip:test "
         f'{call_host} uri="dfo://artifact" {user_agent}',
     ]
     # Each call record also carries the message's keys as structured fields, text
@@ -3467,7 +3575,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
     assert [{k: v for k, v in fields.items() if k != "trace_id"} for fields in call_fields] == [
         {"tool": "write_component", "outcome": "not_found", **common},
         {"outcome": "ok", "uri": server.renderer_page_uri(), **common},
-        {"outcome": "ArtifactRefusalError", "uri": "dfo://artifact", **common},
+        {"outcome": "ResourceError", "uri": "dfo://artifact", **common},
     ]
     assert all(re.fullmatch(r"[0-9a-f]{32}", fields["trace_id"]) for fields in call_fields)
     # dfo-analytics' staging model of the MCP calls (`mcp_line`) reads these lines
@@ -3612,46 +3720,6 @@ async def test_a_malformed_resource_uri_is_logged_and_the_read_fails_as_usual(
     assert "pw" not in line
 
 
-# A servable artifact, and one whose snapshot apis refuses.
-_SERVED_PATH = f"spec_{'6' * 32}/cv_served/sha256:{'6' * 64}"
-_REFUSED_PATH = f"spec_{'6' * 32}/cv_refused/sha256:{'7' * 64}"
-
-
-def _snapshot(request: httpx2.Request) -> httpx2.Response:
-    """apis' snapshot route: `cv_served` lists the served artifact
-    under its stable link, and any other content version is not found."""
-    subject_id, content_version, digest = _SERVED_PATH.split("/")
-    if not request.url.path.endswith(f"/{content_version}"):
-        return httpx2.Response(
-            404,
-            json={"code": "snapshot_not_found", "title": "refused", "retryable": False},
-            headers={"content-type": "application/problem+json"},
-        )
-    return httpx2.Response(
-        200,
-        json={
-            "schema_version": 1,
-            "definition": {"schema_version": 1, "spec_id": subject_id, "identity": {}},
-            "content_version": content_version,
-            "coverage": {"rows": 1, "dimensions": []},
-            "citation": {"text": "OECD", "sources": [{"ref": "OECD", "label": "OECD"}]},
-            "trace": {},
-            "warnings": [],
-            "artifacts": [
-                {
-                    "artifact_digest": digest,
-                    "rendering": {"bundle": False, "format": "parquet", "layout": "frame"},
-                    "bytes": 100,
-                    "media_type": "application/octet-stream",
-                    "created_at": "2026-08-11T00:00:00+00:00",
-                    "tier": "working",
-                    "url": f"/api/datasets/{subject_id}/{content_version}/files/{digest}",
-                }
-            ],
-        },
-    )
-
-
 class _Records(logging.Handler):
     """Keeps every record a logger emits, whatever its propagation."""
 
@@ -3680,130 +3748,6 @@ def every_record() -> Iterator[list[logging.LogRecord]]:
         for logger, level in zip(loggers, levels, strict=True):
             logger.removeHandler(handler)
             logger.setLevel(level)
-
-
-async def _read_artifacts(app: Any, *, mode: str, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Read the served artifact, the refused one, and one whose read raises,
-    through the combined server, and return the text of each failure."""
-    transport = StreamableHttpTransport(
-        url=f"http://testserver{COMBINED}",
-        auth=TOKEN,
-        httpx_client_factory=cast(
-            McpHttpClientFactory,
-            lambda **kwargs: httpx2.AsyncClient(
-                transport=httpx2.ASGITransport(app=app), base_url="http://testserver", **kwargs
-            ),
-        ),
-    )
-
-    def unreachable() -> UpstreamClient:
-        raise RuntimeError(_SECRET_FAILURE)
-
-    failures: list[str] = []
-    async with Client(transport, mode=mode) as client:
-        await client.read_resource(f"dfo://artifact/{_SERVED_PATH}")
-        with pytest.raises(MCPError) as refused:
-            await client.read_resource(f"dfo://artifact/{_REFUSED_PATH}")
-        failures.append(str(refused.value))
-        monkeypatch.setattr(artifact_resource, "get_client", unreachable)
-        with pytest.raises(MCPError) as raised:
-            await client.read_resource(f"dfo://artifact/{_SERVED_PATH}")
-        failures.append(str(raised.value))
-    return failures
-
-
-@pytest.fixture
-def snapshot_upstream() -> Iterator[None]:
-    """data-mcp's upstream client, answering the snapshot route through `_snapshot`."""
-    client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(_snapshot))
-    )
-    try:
-        yield
-    finally:
-        client_holder.set_client(None)
-
-
-def _holds_an_artifact_path(text: str) -> bool:
-    return any(
-        part in text
-        for path in (_SERVED_PATH, _REFUSED_PATH)
-        for part in (path, path.rsplit("/", 1)[1], path.rsplit(":", 1)[1])
-    )
-
-
-@REVISIONS
-async def test_an_artifact_uri_reaches_no_log_record_or_failure_text(
-    mode: str,
-    revision: str,
-    logging_configured: None,
-    every_record: list[logging.LogRecord],
-    snapshot_upstream: None,
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    pg_database_url: str,
-) -> None:
-    """A `dfo://artifact` URI is a bearer credential. fastmcp logs a failed
-    read's whole URI with its traceback, from its own logger, in both the
-    mounted data-mcp server and the combined server. Both lines stay at DEBUG,
-    data-mcp logs each failure without the URI, and no record at INFO or above,
-    nor any failure text, holds an artifact's path."""
-    del revision
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with running_lifespan(app):
-        failures = await _read_artifacts(app, mode=mode, monkeypatch=monkeypatch)
-
-    assert failures[0].startswith("snapshot_not_found: ")
-    assert failures[1].startswith("internal_error: Reading this resource failed")
-    fastmcp_lines = [r for r in every_record if r.getMessage().startswith("Error reading resource")]
-    assert len(fastmcp_lines) == 4
-    assert {r.levelno for r in fastmcp_lines} == {logging.DEBUG}
-    assert all(_holds_an_artifact_path(r.getMessage()) for r in fastmcp_lines)
-    [refused, raised] = [r for r in every_record if r.name == "data_mcp.export.artifact_resource"]
-    assert refused.levelno == logging.WARNING
-    assert refused.getMessage().startswith("artifact read refused code=snapshot_not_found ")
-    assert raised.levelno == logging.ERROR
-    assert raised.exc_info is not None
-    assert _SECRET_FAILURE in str(raised.exc_info[1])
-    formatter = logging.Formatter()
-    for record in every_record:
-        if record.levelno < logging.INFO:
-            continue
-        logged = record.getMessage()
-        if record.exc_info:
-            logged += formatter.formatException(record.exc_info)
-        assert not _holds_an_artifact_path(logged), record.name
-    assert not any(_holds_an_artifact_path(failure) for failure in failures)
-
-
-async def test_an_artifact_uri_reaches_no_exported_span(
-    exported_spans: InMemorySpanExporter,
-    snapshot_upstream: None,
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    pg_database_url: str,
-) -> None:
-    """fastmcp names a read's whole URI on its spans; `UriRedactingExporter`,
-    which the OTLP backend exports through, cuts each to `dfo://artifact`."""
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with running_lifespan(app):
-        await _read_artifacts(app, mode="2026-07-28", monkeypatch=monkeypatch)
-
-    recorded = exported_spans.get_finished_spans()
-    assert any(_holds_an_artifact_path(span.to_json()) for span in recorded)
-    exported = InMemorySpanExporter()
-    UriRedactingExporter(exported).export(recorded)
-    spans = exported.get_finished_spans()
-    assert len(spans) == len(recorded)
-    assert not any(_holds_an_artifact_path(span.to_json()) for span in spans)
-    uris = {
-        span.attributes["mcp.resource.uri"]
-        for span in spans
-        if span.attributes and "mcp.resource.uri" in span.attributes
-    }
-    assert uris == {"dfo://artifact"}
 
 
 def _timing_bodies(app: ASGIApp, sent: list[tuple[float, bytes]]) -> ASGIApp:
@@ -4147,7 +4091,7 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
             listed = [str(r.uri) for r in await client.list_resources()]
             [skill_md] = await client.read_resource("skill://oda-concepts/SKILL.md")
             [reference] = await client.read_resource(f"skill://oda-concepts/{SKILL_REFERENCE}")
-            loaded = await client.call_tool("get_skill", {"skill_id": "oda-concepts"})
+            loaded = await client.call_tool("get_methodology", {"skill_id": "oda-concepts"})
 
     # The Skills API's advertised skill, then the parent's own `dfo` skill
     # (`test_public_mcp_skill`). `oda-concepts` is not advertised.
@@ -4163,7 +4107,7 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
     assert reference.text == SKILL_REFERENCE_MD
     assert loaded.is_error is False
     assert isinstance(loaded.content[0], mt.TextContent)
-    # `get_skill` reads past the front matter; the resource serves the file whole.
+    # `get_methodology` reads past the front matter; the resource serves the file whole.
     body = SKILL_MD[len(frontmatter_block(SKILL_MD) or "") :].lstrip("\n")
     assert loaded.content[0].text.startswith(body)
 
@@ -4181,7 +4125,7 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
             skills_api,
             "skill://oda-concepts/references/missing.md",
             "skill_resource_not_found: Skill 'oda-concepts' has no file "
-            "'references/missing.md'; get_skill lists its files.",
+            "'references/missing.md'; get_methodology lists its files.",
         ),
         (
             skills_unmounted,

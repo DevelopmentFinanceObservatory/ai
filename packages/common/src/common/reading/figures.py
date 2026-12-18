@@ -19,7 +19,7 @@ operand ten or more times below the largest prints at `_own`. Operands at one ex
 give a derived figure with every digit at that exponent; operands at different
 exponents give one rounded once to its own three figures and no finer than the coarsest
 operand, and a ratio one rounded once to its own three figures. A change of
-a per-cent unit reads in percentage points. Exact values come from `export_data`;
+a per-cent unit reads in percentage points. Exact values come from `download_data`;
 chart images and app views keep their own rules.
 
 Units read through `unit_reading`, which builds on `dfo_spec_kit.units`.

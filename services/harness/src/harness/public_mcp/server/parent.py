@@ -155,7 +155,8 @@ class _PublicParent(FastMCP):
     app, after the gated MCP route and outside the auth gate
     (`TransportMixin._get_additional_http_routes`). Every child registers
     `/healthz`, so each would sit, unreachable, under the parent's own.
-    presentation-mcp's `/theme-{version}.css` is served apart, under
+    presentation-mcp's view files (`presentation_mcp.server.asset_routes`: the theme
+    stylesheet, Prefab's renderer files and the fonts) are served apart, under
     `harness.settings.PRESENTATION_MCP_MOUNT_PATH`, at the URL
     `PRESENTATION_PUBLIC_URL` names.
     """
