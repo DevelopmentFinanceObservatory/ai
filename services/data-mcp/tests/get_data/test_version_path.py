@@ -1397,3 +1397,125 @@ async def test_a_version_read_writes_no_mint_record_and_reads_back_as_the_versio
         read_pair.spec_id, read_pair.content_version, logger=logging.getLogger(__name__)
     )
     assert read == FrameNotNamed(version=FrameRef(spec_id=_DATASET, content_version=_CV))
+
+
+def _rank() -> dict[str, Any]:
+    return {
+        "inputs": {"data": {"dataset": _OLD_ID, "version": "cv_" + "1" * 32}},
+        "steps": [
+            {
+                "as": "top",
+                "op": "rank",
+                "input": "data",
+                "by": "value",
+                "limit": 2,
+                "order": "desc",
+                "period": 2023,
+            }
+        ],
+    }
+
+
+def _created() -> dict[str, Any]:
+    return {"id": _DATASET, "kind": "derived", "definition": {"identity_version": 2, **_rank()}}
+
+
+@pytest.mark.parametrize("queued", [False, True])
+async def test_derived_dataset_builds_from_the_fetched_version(
+    frame_store: InMemoryMaterialisationStore, queued: bool
+) -> None:
+    facts = _facts(inputs={"data": _rank()["inputs"]["data"]["version"]})
+    job = {"id": _JOB, "status": "queued"}
+    done = {
+        "id": _JOB,
+        "status": "succeeded",
+        "dataset": _DATASET,
+        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
+    }
+    apis = _apis(
+        {
+            ("POST", "/v2/datasets"): [httpx2.Response(200 if queued else 201, json=_created())],
+            ("POST", _VERSIONS): [
+                httpx2.Response(202, json=job) if queued else httpx2.Response(201, json=facts)
+            ],
+            ("GET", f"/v2/jobs/{_JOB}"): [httpx2.Response(200, json=done)],
+            ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=facts)],
+            **_STORED_FILE,
+        }
+    )
+    client_holder.set_client(_client(apis))
+    result = await version_path.read_derived_dataset(
+        derive=_rank(), deadline=CallDeadline.after(60.0)
+    )
+
+    assert isinstance(result, version_path.DerivedDatasetRead)
+    assert result.ref == FrameRef(spec_id=_DATASET, content_version=_CV)
+    assert await frame_store.get(result.ref) is not None
+    assert result.facts == facts
+    assert result.role_keys == ("observationAbout",)
+    assert result.stat_var_count == 1
+    assert json.loads(apis.calls[0].content) == {"derive": _rank()}
+    assert apis.routes() == [
+        "POST /v2/datasets",
+        f"POST {_VERSIONS}",
+        *([f"GET /v2/jobs/{_JOB}", f"GET {_VERSIONS}/{_CV}"] if queued else []),
+        f"GET {_ROWS}",
+    ]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "floating",
+        "withdrawn",
+        "definition",
+        "changed_step",
+        "inputs",
+        "wrong_version",
+        "wrong_dataset",
+    ],
+)
+async def test_derived_dataset_refuses_before_reading_or_saving_the_wrong_file(
+    frame_store: InMemoryMaterialisationStore, failure: str
+) -> None:
+    derive = _rank()
+    created = _created()
+    facts = _facts(inputs={"data": derive["inputs"]["data"]["version"]})
+    if failure == "floating":
+        derive["inputs"]["data"] = _OLD_ID
+    elif failure == "definition":
+        created["definition"]["inputs"]["data"]["dataset"] = _DATASET
+    elif failure == "changed_step":
+        created["definition"]["steps"][0]["period"] = 2022
+    elif failure == "inputs":
+        del facts["inputs"]
+    elif failure == "wrong_version":
+        facts["inputs"]["data"] = _CV
+    elif failure == "wrong_dataset":
+        facts["dataset"] = _OLD_ID
+    apis = _apis(
+        {
+            ("POST", "/v2/datasets"): [
+                _problem(410, "version_withdrawn", "stop")
+                if failure == "withdrawn"
+                else httpx2.Response(201, json=created)
+            ],
+            ("POST", _VERSIONS): [httpx2.Response(200, json=facts)],
+        }
+    )
+    client_holder.set_client(_client(apis))
+    result = await version_path.read_derived_dataset(
+        derive=derive, deadline=CallDeadline.after(60.0)
+    )
+
+    assert not isinstance(result, version_path.DerivedDatasetRead)
+    assert result.is_error and result.structured_content is not None
+    assert result.structured_content["code"] == "upstream_error"
+    assert result.structured_content["retry_mode"] == "do_not_retry"
+    if failure == "withdrawn":
+        assert result.structured_content["upstream_code"] == "version_withdrawn"
+    assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
+    if failure == "floating":
+        assert not apis.calls
+    elif failure in {"withdrawn", "definition", "changed_step"}:
+        assert apis.routes() == ["POST /v2/datasets"]

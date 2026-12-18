@@ -99,6 +99,7 @@ from harness.public_mcp.skill.serve import (
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool
 from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
+from harness.public_mcp.tools.steps.native_rank import rank_handler
 from harness.public_mcp.tools.steps.next_projection import fetched_offer, step_line
 from harness.public_mcp.tools.steps.run import RUN_STEPS_COST, RunStepsListing, RunStepsTool
 from harness.public_mcp.tools.steps.validate import RUN_STEPS
@@ -253,6 +254,8 @@ def build_combined_mcp(
             catalogue=catalogue,
             handlers={
                 **HANDLERS,
+                "rank": rank_handler("rank", HANDLERS["rank"]),
+                "top_n": rank_handler("top_n", HANDLERS["top_n"]),
                 CHART: chart_handler(rolling=rolling, deadline_s=deadline_s),
             },
             executor=executor,
