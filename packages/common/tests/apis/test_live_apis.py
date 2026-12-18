@@ -1532,3 +1532,38 @@ async def test_an_id_cannot_alter_the_route() -> None:
         await client.list_versions(spec_id="spec_x/../ops_y")
 
     assert calls.requests[0].url.raw_path == b"/api/datasets/spec_x%2F..%2Fops_y/versions"
+
+
+async def test_native_render_refuses_a_version_the_selected_revision_does_not_draw() -> None:
+    component_id = "comp_" + "3" * 26
+    dataset = "spec_" + "1" * 32
+    held = "cv_" + "2" * 32
+    current = "cv_" + "3" * 32
+    calls = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        assert request.method == "GET"
+        assert request.url.path == f"/v2/components/{component_id}"
+        assert dict(request.url.params) == {"revision": "1"}
+        return httpx2.Response(
+            200,
+            json={
+                "id": component_id,
+                "revision": 1,
+                "source": {"dataset": dataset},
+                "revisions": [{"version": held, "revision": 1}],
+            },
+        )
+
+    async with LiveApisClient(
+        base_url="http://apis", native_components=True, transport=httpx2.MockTransport(reply)
+    ) as client:
+        ref = await client.read_component(component_id=component_id, revision=1)
+        with pytest.raises(LiveApisError) as raised:
+            await client.render(
+                component_id=component_id, revision=1, frame=FramePair(dataset, current)
+            )
+    assert ref.frame_ref == FramePair(dataset, held)
+    assert raised.value.code == "render_target_mismatch"
+    assert len(calls) == 2

@@ -18,6 +18,7 @@ from common.service.caller import (
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import Caller, Refusal, WriteReply
 from presentation_mcp.settings import Settings
+from presentation_mcp.tools import ViewSupport, _component_reply
 from pydantic import SecretStr
 
 _COMPONENT = "comp_" + "7" * 26
@@ -240,3 +241,22 @@ async def test_unmapped_analysis_source_keeps_the_legacy_route() -> None:
         )
     assert isinstance(read, WriteReply)
     assert read.component_id == "cmp_old"
+
+
+async def test_component_text_is_fenced_and_has_structured_caller_origin() -> None:
+    text = "Keep »\u203a》≫\n\u2028 the note «\u276e\uff1c."
+    value = {
+        "component_id": _COMPONENT,
+        "revision": 1,
+        "native_component": {"id": _COMPONENT, "revision": 1, "kind": "note", "text": text},
+        "caller_text": {"text": {"origin": "caller", "text": text}},
+    }
+    result = await _component_reply(
+        value, tool="describe_component", views=ViewSupport.UNDECLARED, include_projection="auto"
+    )
+    assert result.structured_content == {
+        "component_id": _COMPONENT,
+        "revision": 1,
+        "text": {"origin": "caller", "text": text},
+    }
+    assert result.content[0].text.endswith("«Keep  the note .»")

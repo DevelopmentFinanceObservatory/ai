@@ -6,6 +6,7 @@ import logging
 from collections.abc import AsyncGenerator, Mapping
 from typing import Any
 
+from common.apis.components import COMPONENT_ID
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 
 from harness.cards.charts.facts import stored_stated_change
@@ -206,14 +207,16 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
     cut = decided.cut if decided is not None else None
 
     write_token = c.write_tokens.get(component_id)
+    can_revise = bool(write_token) or COMPONENT_ID.fullmatch(component_id) is not None
     # Set when the revise was refused because the new select needs another frame.
     moved = False
-    if patch and write_token:
+    if patch and can_revise:
         revise_args: dict[str, Any] = {
             "intent": patch,
             "component_id": component_id,
-            WRITE_TOKEN_KEY: write_token,
         }
+        if write_token:
+            revise_args[WRITE_TOKEN_KEY] = write_token
         if stored.get("frame_ref"):
             # The executor reads the card's lineage by this frame, which the
             # card's stored intent read above names.
@@ -222,7 +225,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
         moved = (written.get("refusal") or {}).get(
             "code"
         ) == HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME
-    if patch and write_token and not moved:
+    if patch and can_revise and not moved:
         if written.get("outcome") != "ok" or not written.get("component"):
             frames = refused(
                 "e2",
