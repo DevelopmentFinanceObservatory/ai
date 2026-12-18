@@ -1969,6 +1969,37 @@
       "$ref": "#/components/parameters/VersionIdPath"
      },
      {
+      "name": "view",
+      "in": "query",
+      "description": "Include the chart selector's frame view. Use without page_token.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "presentation"
+       ]
+      }
+     },
+     {
+      "name": "dimension",
+      "in": "query",
+      "description": "Return the values of this dimension with view=presentation.",
+      "schema": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      }
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "description": "Filter frame values by substring with view=presentation.",
+      "schema": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      }
+     },
+     {
       "name": "page_token",
       "in": "query",
       "description": "Pages series beyond 500, with the next_page_token of the facts. A token is bound to the version whose facts issued it, and any other token answers 400 request_invalid.",
@@ -9097,6 +9128,10 @@
      }
     ],
     "properties": {
+     "presentation": {
+      "type": "object",
+      "description": "The frame dimensions and available values for a chart, or a requested dimension's values."
+     },
      "files": {
       "$ref": "#/components/schemas/StoredFiles"
      }
@@ -10538,15 +10573,144 @@
    "ComponentSelect": {
     "type": "object",
     "additionalProperties": false,
-    "x-provisional": true,
-    "x-note": "The contract design shows series and limit and refers to \"select order and the limits of I-66\" without defining the grammar.",
+    "description": "Choose a simple series and row limit or a complete catalogue intent. Sending intent on a patch replaces the prior selection.",
     "properties": {
      "series": {
       "type": "string"
      },
      "limit": {
       "type": "integer",
-      "minimum": 1
+      "minimum": 1,
+      "maximum": 2000
+     },
+     "intent": {
+      "type": "object",
+      "description": "Chart fields from the pinned intent schemas in GET /v2?view=presentation. The component supplies type, title and frame_ref.",
+      "not": {
+       "anyOf": [
+        {
+         "required": [
+          "type"
+         ]
+        },
+        {
+         "required": [
+          "frame_ref"
+         ]
+        },
+        {
+         "required": [
+          "title"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    "not": {
+     "required": [
+      "intent"
+     ],
+     "anyOf": [
+      {
+       "required": [
+        "series"
+       ]
+      },
+      {
+       "required": [
+        "limit"
+       ]
+      }
+     ]
+    }
+   },
+   "ChartDrawing": {
+    "type": "object",
+    "additionalProperties": false,
+    "description": "The drawing and facts on this version. The rows alongside it are exactly the observations used.",
+    "required": [
+     "catalog_version",
+     "stored_intent",
+     "resolved_payload",
+     "fact_summary",
+     "period_mode",
+     "period_start",
+     "period_end",
+     "period_grain",
+     "latest_periods"
+    ],
+    "properties": {
+     "catalog_version": {
+      "type": "string"
+     },
+     "stored_intent": {
+      "type": "object"
+     },
+     "resolved_payload": {
+      "type": "object",
+      "required": [
+       "component_id",
+       "revision",
+       "component",
+       "provenance",
+       "catalog_version",
+       "schema_version"
+      ],
+      "properties": {
+       "component_id": {
+        "$ref": "#/components/schemas/ComponentId"
+       },
+       "revision": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "component": {
+        "type": "object"
+       },
+       "provenance": {
+        "type": "object"
+       },
+       "catalog_version": {
+        "type": "string"
+       },
+       "schema_version": {
+        "type": "integer"
+       }
+      }
+     },
+     "fact_summary": {
+      "type": "object"
+     },
+     "period_mode": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "period_start": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "period_end": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "period_grain": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "latest_periods": {
+      "type": [
+       "integer",
+       "null"
+      ]
      }
     }
    },
@@ -10951,6 +11115,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+       "chart": {
+        "$ref": "#/components/schemas/ChartDrawing"
+       },
        "rows": {
         "type": "array",
         "items": {
@@ -11114,7 +11281,10 @@
       "description": "The component's own kind only. A different kind answers 400 request_invalid."
      },
      "title": {
-      "type": "string",
+      "type": [
+       "string",
+       "null"
+      ],
       "maxLength": 120
      },
      "text": {

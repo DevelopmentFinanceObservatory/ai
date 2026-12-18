@@ -4,8 +4,8 @@
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "ai",
   "recorded_contract_sha256": "d1d859b918fbe209f3b1b90a6e9131bae1f6ced11a6b33426237eb4f082ae8d5",
-  "validation_apis_commit": "47a8a38254fc99fd1cd1cb401ec1bb3a2b9e165c",
-  "contract_sha256": "7214f45094649a82f1e522c92489dc1072123ef67d8bf8ecbf4fef3a0b28efd6",
+  "validation_apis_commit": "109ec9c9f3dab4c54908b8228b3e25b66431ce6e",
+  "contract_sha256": "4058eed083c806fbf433042eba665718b39d946f48d57eed4bf7efb76064c710",
   "counts": {
     "valid": 230
   },
