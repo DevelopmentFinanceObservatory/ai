@@ -1,0 +1,47 @@
+name: Deploy v2
+
+# Runs ci.yml on every push to v2, then calls build-deploy.yml with the `v2`
+# GitHub Environment once it passes. build-deploy.yml deploys when the commit
+# the service serves lacks a change to a file the image or the deploy steps
+# use, and skips otherwise, as deploy-dev.yml explains. The recipe gate runs
+# against the v2 environment's JOB_DATASETS_REFERENCE_GATE job.
+#
+# The repository variable DEPLOY_V2 switches the deploy on. A repository
+# admin sets it to `true` once the `v2` GitHub Environment holds its vars and
+# secrets (deploy/README.md); until then a push runs CI and skips the deploy
+# with a green run. The deploy also requires the ref refs/heads/v2.
+#
+# There is no workflow_dispatch trigger, since a manual run could start from
+# another branch. The deploy steps and the vars and secrets they read are the
+# ones deploy-dev.yml and deploy-prod.yml use; see deploy/README.md.
+
+on:
+  push:
+    branches: [v2]
+
+# Runs queue in push order, one at a time, and a newer push replaces a run
+# still waiting, as deploy-dev.yml explains.
+concurrency:
+  group: deploy-v2-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # ci.yml runs with the contents: read grant above and needs no secrets.
+  ci:
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
+
+  deploy:
+    # A failed ci stops the deploy. build-deploy.yml compares this commit
+    # with the serving one, so a re-run of an older run cannot roll v2 back.
+    needs: ci
+    if: vars.DEPLOY_V2 == 'true' && github.ref == 'refs/heads/v2'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build-deploy.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
+    with:
+      environment: v2
+    secrets: inherit # zizmor: ignore[secrets-inherit] the environment's secrets reach the called workflow only this way
