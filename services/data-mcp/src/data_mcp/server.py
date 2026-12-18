@@ -36,7 +36,7 @@ from data_mcp.definitions.protocol import DefinitionStore
 from data_mcp.definitions.resolve_tool import resolve_definition
 from data_mcp.describe.tool import describe
 from data_mcp.export.artifact_resource import serve_artifact
-from data_mcp.export.tool import export_data
+from data_mcp.export.tool import download_data
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
 from data_mcp.get_data.version_types_tool import read_version_types
@@ -160,9 +160,9 @@ _add_declared(
 )
 _add_declared(get_data, title="Get data")
 _add_declared(describe, title="Explain a data identifier")
-_add_declared(get_skill, title="Load a skill")
+_add_declared(get_skill, title="Get a DFO guide")
 _add_declared(sources, title="List data sources")
-_add_declared(export_data, title="Export data as a file")
+_add_declared(download_data, title="Download data")
 mcp.tool(resolve_definition, version="1")
 mcp.tool(read_version_types, version="1")
 
@@ -225,7 +225,7 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     ),
     "get_skill": PublicShape(
         fields={
-            "skill_id": '"dfo", or a skill id a search result names.',
+            "skill_id": '"dfo", or a methodology guide id a search result lists.',
             "digest": "The digest a page's closing line names.",
         },
     ),

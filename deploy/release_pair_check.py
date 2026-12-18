@@ -32,8 +32,8 @@ The check:
    the surface offers, on the fetched frame: as tools on the 16-tool surface,
    one `run_steps` call per op on the 7-tool one. Each of growth, aggregate,
    rank, share_of, compare and filter must be offered, and a listed tool or op
-   the check does not know fails the run. join, chart, export_data and every
-   tool that writes are never called.
+   the check does not know fails the run. join, chart, export_data (download_data
+   on the 7-tool surface) and every tool that writes are never called.
 
 The run writes to dev apis through the calls the harness makes, as Studio and
 public /mcp clients do: get_data's `POST /api/datasets` mints a dataset version
@@ -683,6 +683,14 @@ def start_harness(
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     env = harness_env(env_file)
+    # The harness derives its chart write tokens from this secret and refuses to
+    # start without it, and apis refuses a principal it does not hold, so no
+    # placeholder serves.
+    if not env.get("DFO_CALLER_PRINCIPAL"):
+        raise SetupError(
+            f"{env_file} sets no DFO_CALLER_PRINCIPAL, which the harness needs to start; "
+            "run `just env` to fill it from Secret Manager"
+        )
     env |= {
         "PORT": str(port),
         "DFO_APIS_URL": apis_url,
@@ -740,7 +748,9 @@ READ_ONLY_TOOLS = frozenset({"search", "get_data", "get_skill", "describe", "run
 KNOWN_OTHER_TOOLS = frozenset(
     {
         "chart",
+        # The 16-tool surface lists `export_data`; the 7-tool one `download_data`.
         "export_data",
+        "download_data",
         "write_component",
         "describe_component",
         "describe_frame",

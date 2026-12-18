@@ -807,48 +807,6 @@ class ToolRefusal:
         )
 
     @classmethod
-    def export_over_ceiling(cls, *, export_format: str, count: int | None, cap: int | None) -> Self:
-        """A CSV or xlsx export of a frame with more rows than either holds. Parquet has no
-        row ceiling, so `fix` names it."""
-        size = f" ({count:,} rows; at most {cap:,})" if count is not None and cap else ""
-        return cls(
-            code=ToolErrorCode.OVER_CEILING,
-            message=(
-                f"This frame has too many rows for {export_format}{size}. "
-                'Call export_data again with format="parquet".'
-            ),
-            fix={"format": "parquet"},
-        )
-
-    @classmethod
-    def allowance_exhausted(cls, *, retry_after_s: float | None, detail: str | None) -> Self:
-        """The caller has spent today's allowance of new exported files."""
-        return cls(
-            code=ToolErrorCode.ALLOWANCE_EXHAUSTED,
-            message=(
-                "This client has used today's allowance of new exported files"
-                f"{f': {detail}' if detail else ''}. It resets at the next UTC midnight; "
-                "files exported earlier keep their links."
-            ),
-            fix={},
-            retry_after_s=retry_after_s,
-        )
-
-    @classmethod
-    def provenance_unavailable(cls, *, spec_id: str) -> Self:
-        """A derived frame stored without a recipe, so its sources cannot be named. The
-        caller's `spec_id` is echoed capped (`echoed_text.truncate_value`)."""
-        return cls(
-            code=ToolErrorCode.PROVENANCE_UNAVAILABLE,
-            message=(
-                f"{truncate_value(spec_id)!r} was stored without the record of how it was "
-                "made, so its "
-                "sources and their licences cannot be named, and it cannot be exported."
-            ),
-            fix={},
-        )
-
-    @classmethod
     def frame_unavailable(cls, *, spec_id: str, upstream_code: str) -> Self:
         """dfo-apis cannot find or read back the frame `spec_id` names (`upstream_code`).
         A fetched frame comes back from `get_data` and a derived one from the verb calls
@@ -868,19 +826,30 @@ class ToolRefusal:
         )
 
     @classmethod
-    def rendering_not_recorded(
-        cls, *, spec_id: str, content_version: str, options: Sequence[str]
-    ) -> Self:
-        """The frame's mint record holds `options` no stored version's file is read with,
-        so no stored version is known to hold its rows."""
+    def frame_not_held(cls, *, spec_id: str, content_version: str) -> Self:
+        """No stored file holds the frame `{spec_id, content_version}`: an `ops_` frame
+        is a computed result, which DFO keeps no file of, and a `spec_` pair is one no
+        `/v2` dataset version holds, such as a frame fetched before the `/v2` cutover.
+        The caller's ids are echoed capped (`echoed_text.truncate_value`)."""
+        frame = f"{truncate_value(spec_id)!r}, {truncate_value(content_version)!r}"
+        if spec_id.startswith("ops_"):
+            return cls(
+                code=ToolErrorCode.FRAME_NOT_HELD,
+                message=(
+                    f"The frame {frame} is a computed result, and DFO keeps no file of "
+                    "one. Download the datasets it was computed from instead, each by the "
+                    "{spec_id, content_version} pair get_data returned for it."
+                ),
+                fix={"kind": "computed"},
+            )
         return cls(
-            code=ToolErrorCode.RENDERING_NOT_RECORDED,
+            code=ToolErrorCode.FRAME_NOT_HELD,
             message=(
-                f"The frame {spec_id}, {content_version} was fetched with {', '.join(options)}, "
-                "which cannot be exported. Call get_data for the same data without those "
-                "options and pass that frame_ref."
+                f"No stored dataset version holds the frame {frame}. Call get_data with "
+                "the spec_id to read the current version, then pass the frame_ref it "
+                "returns."
             ),
-            fix={"next_step": "get_data", "options": list(options)},
+            fix={"kind": "no_version", "next_step": "get_data"},
         )
 
     @classmethod
@@ -901,18 +870,6 @@ class ToolRefusal:
                 "where it is offered, and read that."
             ),
             fix={"asks": named},
-        )
-
-    @classmethod
-    def licence_not_redistributable(cls, *, detail: str | None) -> Self:
-        """A source of the frame is listed as one whose licence forbids redistribution."""
-        return cls(
-            code=ToolErrorCode.LICENCE_NOT_REDISTRIBUTABLE,
-            message=(
-                "A source of this frame does not allow its data to be redistributed, so "
-                f"the frame cannot be exported{f': {detail}' if detail else ''}."
-            ),
-            fix={},
         )
 
     @classmethod

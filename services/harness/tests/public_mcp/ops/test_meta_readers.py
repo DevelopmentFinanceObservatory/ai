@@ -103,8 +103,6 @@ def _frame_view(result: OpResult) -> Any:
 _READERS: list[tuple[str, Callable[[], Any], str, Callable[[OpResult], Any]]] = [
     ("component_of", _written, "write_component", revise.component_of),
     ("stored_body", _described, "describe_component", revise.stored_body),
-    ("stored_intent", _described, "describe_component", revise.stored_intent),
-    ("stored_revision", _described, "describe_component", revise.stored_revision),
     ("drawn_periods", _written, "write_component", chart_run._drawn_periods),
     ("frame_view", _frame_described, "describe_frame", _frame_view),
     ("macros_view", _frame_described, "describe_frame", macros._view),

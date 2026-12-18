@@ -166,7 +166,7 @@ def render_summary_digest(
 
 
 # The sentence a digest states in place of a result too large to show.
-DETAIL_OMITTED_LINE = "Too large to show here, so chart draws it and export_data downloads it"
+DETAIL_OMITTED_LINE = "Too large to show here, so chart draws it"
 
 
 def render_header_digest(summary: VerbSummary) -> str:

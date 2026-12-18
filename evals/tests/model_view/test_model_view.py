@@ -170,18 +170,15 @@ def test_journeys_that_share_a_name_refuse_to_load(tmp_path: Path) -> None:
         load("a,b", directory=tmp_path)
 
 
-def test_chart_reads_the_component_from_meta_and_the_token_from_its_first_line() -> None:
+def test_chart_reads_the_component_from_meta() -> None:
     call = _call(
         "chart",
-        "chart: trend as line_chart; component_id=cmp_meta1234, write_token=cmw_abcdefghijklmnop.",
+        "chart: trend as line_chart; component_id=cmp_meta1234.",
         meta={COMPONENT_META_KEY: {"component_id": "cmp_meta1234", "revision": 1}},
     )
-    assert call.handles == {"component_id": "cmp_meta1234", "write_token": "cmw_abcdefghijklmnop"}
-    assert call.handle_sources == {"component_id": "meta", "write_token": "text"}
-    assert [(c.key, c.in_text) for c in call.id_checks] == [
-        ("component_id", True),
-        ("write_token", True),
-    ]
+    assert call.handles == {"component_id": "cmp_meta1234"}
+    assert call.handle_sources == {"component_id": "meta"}
+    assert [(c.key, c.in_text) for c in call.id_checks] == [("component_id", True)]
 
 
 def test_run_steps_reads_each_steps_frame_from_its_handle_in_meta() -> None:
@@ -193,17 +190,15 @@ def test_run_steps_reads_each_steps_frame_from_its_handle_in_meta() -> None:
     call = _call(
         "run_steps",
         f"run_steps: 2 ok.\n- top top_n ok: rank: x · spec_id={ops}, content_version={ocv}\n"
-        "- chart chart ok: chart: trend; component_id=cmp_fromthemeta1, write_token=cmw_x.",
+        "- chart chart ok: chart: trend; component_id=cmp_fromthemeta1.",
         meta={STEPS_META_KEY: steps},
     )
     assert call.handles["frames"] == {"top": {"spec_id": ops, "content_version": ocv}}
     assert call.handles["component_id"] == "cmp_fromthemeta1"
-    assert call.handles["write_token"] == "cmw_x"
     assert {check.key for check in call.id_checks} == {
         "frames.top.spec_id",
         "frames.top.content_version",
         "component_id",
-        "write_token",
     }
 
 
@@ -405,7 +400,6 @@ def test_a_capture_holding_a_write_token_writes_no_token_to_any_file(tmp_path: P
     later = _call("chart", "refused: ", step="again")
     later.args = {"component_id": "cmp_meta1234", "write_token": token}
     later.status, later.error = "refused", f"bad token {token}"
-    assert chart.handles["write_token"] == token
     report.write(_capture([chart, later]), tmp_path)
     files = [path for path in tmp_path.rglob("*") if path.is_file()]
     assert {path.name for path in files} >= {"run.json", "index.md", "j.md"}

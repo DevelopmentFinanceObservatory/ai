@@ -375,11 +375,10 @@ async def search(
         status: `definite` (a resolved spec_id), `candidates` (several
         plausible readings, choose one by spec_id), `no_data` (nothing
         available; may suggest nearby alternatives), or `unsupported` (out of
-        scope, with the reason). Beneath the blocks, the skills that apply
-        to these results, each by id with its description; pass an id to
-        `get_skill` to load that skill's guidance. Structured content repeats
-        each part's status and spec_ids, and the skill ids, for hosts that
-        read it. A definite part's coverage line names the years served
+        scope, with the reason). Beneath the blocks, one line naming the
+        methodology guides for these results by id; `get_skill` returns a guide
+        by id. Structured content repeats each part's status and spec_ids, and
+        the guide ids, for hosts that read it. A definite part's coverage line names the years served
         ("data for 2000 to 2023") when the call sent no `time` for that part
         or the data differs from the years sent, and names none when the data
         covers the years sent. A `time` open at one end, such as "since

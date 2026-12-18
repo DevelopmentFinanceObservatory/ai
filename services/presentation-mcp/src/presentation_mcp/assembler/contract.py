@@ -221,8 +221,15 @@ class Assembler(Protocol):
         intent: Mapping[str, Any],
         caller: Caller,
         rebuild_lost_frames: bool = False,
+        content_keyed: bool = False,
     ) -> WriteReply | Refusal:
         """Resolve a complete intent against its frame and mint revision 1.
+
+        With `content_keyed`, the write token is derived from the create instead of
+        drawn at random, so an identical create returns the component the first one
+        stored, at revision 1. Its `frame_ref` must then be a whole
+        `{spec_id, content_version}` pair, else the create refuses
+        `frame_ref_incomplete`.
 
         With `rebuild_lost_frames`, a frame_ref the platform no longer holds is
         built again, a `spec_` frame at its newest version when that read holds

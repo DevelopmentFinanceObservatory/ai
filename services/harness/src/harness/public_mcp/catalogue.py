@@ -2,7 +2,7 @@
 signature, and the text a client reads.
 
 `/mcp` lists seven tools: `search`, `get_data`, `run_steps`, `chart`, `describe`,
-`get_skill` and `export_data`. `run_steps` carries the analysis operations behind one
+`get_skill` and `download_data`. `run_steps` carries the analysis operations behind one
 step list instead of one tool each.
 
 The seven analysis verbs take their schemas from the mounted children's tools as
@@ -40,7 +40,7 @@ OPS = (*VERBS, *MACROS, CHART)
 
 # The tools `/mcp` lists besides `run_steps`, `chart` and `describe`, which mount as the
 # children serve them.
-PASSTHROUGH_TOOLS = ("search", "get_data", "get_skill", "export_data")
+PASSTHROUGH_TOOLS = ("search", "get_data", "get_skill", "download_data")
 # The data-mcp tools `describe` sends a reference to.
 DATA_TOOLS = ("describe", "get_skill", "sources")
 # The presentation-mcp tools `chart` and `describe` call.
@@ -67,7 +67,7 @@ def frame_pair(value: Any) -> dict[str, str] | None:
     return None
 
 
-TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, "get_skill", "export_data")
+TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, "get_skill", "download_data")
 
 # What the user wants to find out, which a plan states once, beside its steps; it orders
 # the `Next:` line of each returned step.
@@ -357,7 +357,7 @@ def _recipe_description(limits: ChartLimits) -> str:
 
 
 class ChartWindow(BaseModel):
-    """Years drawn; on a revise, {} clears it."""
+    """Years drawn."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -401,20 +401,12 @@ class ChartArgs(BaseModel):
     title: str | None = Field(
         default=None, max_length=120, description="What the chart shows, without a year."
     )
-    component_id: str | None = Field(
-        default=None,
-        description=(
-            "Set to revise a chart; a compare, show or window left out keeps its stored value."
-        ),
-    )
-    write_token: str | None = Field(
-        default=None, description="The token the create returned, required with component_id."
-    )
 
 
 CHART_DESCRIPTION = (
-    "Draw a frame as a chart, table or headline card the user sees. To change a chart, "
-    "pass its component_id and write_token."
+    "Draws a frame as a chart, table or headline card the user sees. The same call "
+    "returns the same chart. DFO keeps the chart under an id that anyone holding it can "
+    "read."
 )
 
 _MACRO_MODELS: dict[str, type[BaseModel]] = {

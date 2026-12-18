@@ -19,7 +19,6 @@ import gc
 import io
 import json
 import logging
-import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -65,7 +64,6 @@ from common.mcp.meta_keys import (
     MOVES_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     STEPS_META_KEY,
-    VIEW_SHELL_META_KEY,
     VIEW_STATE_META_KEY,
 )
 from common.mcp.refusal import RefusalEnvelope, RetryMode
@@ -134,10 +132,8 @@ from harness.public_mcp.tools.chart.reply import (
     STEP_NO_VIEW_ROWS,
     STEP_NO_VIEW_TABLE,
     STEP_NOT_SHOWN,
-    UNKNOWN_CLIENT_CLAUSE,
     VALUES_FROM_DESCRIBE_CLAUSE,
     VALUES_HERE_CLAUSE,
-    Action,
 )
 from harness.public_mcp.tools.chart.run import (
     ChartTool,
@@ -447,11 +443,18 @@ async def test_a_trend_of_one_series_selects_its_stat_var_and_names_its_handles(
     assert result.ok, result.text
     assert replay.sent("write_component") == [{"intent": DEU_TREND}]
     assert result.text.splitlines()[0] == (
-        "Line chart made (component_id=`cmp_01M8EA9K7RHSEMB9KP4AMG1RE1`, revision 1, "
-        "write_token=cmw_Su0XPAJuAnbLHSi2OA4haA). Pass both to chart to change it, and keep "
-        f"the token out of replies. {NO_SHOW_CLAUSE} {VALUES_FROM_DESCRIBE_CLAUSE}"
+        "Line chart made (component_id=`cmp_01M8EA9K7RHSEMB9KP4AMG1RE1`, revision 1). "
+        f"{NO_SHOW_CLAUSE} {VALUES_FROM_DESCRIBE_CLAUSE}"
     )
     assert result.frame_ref is None
+    # The write's reply carries a token; no part of the chart's answer does.
+    written = replay.replies[_key("write_component", {"intent": DEU_TREND})]
+    assert "cmw_" in json.dumps(written.meta)
+    answer = json.dumps(
+        [result.text, result.meta, result.structured_content, result.component], default=str
+    )
+    assert "cmw_" not in answer
+    assert "write_token" not in answer
 
 
 class _CountedSnapshot:
@@ -675,8 +678,8 @@ async def test_a_write_reply_with_no_resolved_revision_hands_back_the_stored_car
 ) -> None:
     """The platform stored a card but returned nothing resolved to draw it from, so the
     chart refuses `resolved_revision_unavailable`, as `McpExecutor._write` does, whichever
-    path sent the write. The stored component's handle is in `fix`, so the caller revises
-    it; no second create follows. The write token is in no log line."""
+    path sent the write. The stored component's id is in `fix`, which `describe` reads;
+    no second create follows. The write token is in no log line and not in the answer."""
     token = "cmw_TheTokenTheRendererGot1"
     bare = ToolResult(
         content=[
@@ -702,43 +705,10 @@ async def test_a_write_reply_with_no_resolved_revision_hands_back_the_stored_car
 
     assert result.refusal is not None
     assert result.refusal["code"] == HarnessCode.RESOLVED_REVISION_UNAVAILABLE
-    assert result.refusal["fix"] == {
-        "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
-        "write_token": token,
-    }
+    assert result.refusal["fix"] == {"component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"}
     assert executor.tools() == ["describe_frame", "write_component"]
     assert token not in caplog.text
-
-
-async def test_a_revise_reply_with_no_resolved_revision_hands_back_the_call_s_own_handle() -> None:
-    """A reply that names no component leaves the handle the revise was called with in
-    `fix`; a create whose reply names none either has no handle to give, and says nothing
-    about repeating or revising."""
-    component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
-    bare = ToolResult(content=[TextContent(type="text", text="Table.")])
-    executor = _Answers(
-        describe_component=[_described(component, DEU_TREND)], write_component=[bare]
-    )
-
-    revised = await run_chart(
-        {"component_id": component, "write_token": "cmw_x" * 3, "title": "A new title"}, executor
-    )
-
-    assert revised.refusal is not None
-    assert revised.refusal["code"] == HarnessCode.RESOLVED_REVISION_UNAVAILABLE
-    assert revised.refusal["fix"] == {"component_id": component, "write_token": "cmw_x" * 3}
-
-    created = await run_chart(
-        {"frame_ref": DEU, "recipe": "trend", "window": {"start": "2019", "end": "2022"}},
-        _Answers(
-            describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])],
-            write_component=[bare],
-        ),
-    )
-
-    assert created.refusal is not None
-    assert created.refusal["code"] == HarnessCode.RESOLVED_REVISION_UNAVAILABLE
-    assert created.refusal["fix"] == {}
+    assert token not in json.dumps(result.refusal)
 
 
 async def test_a_headline_with_no_period_before_it_in_the_frame_is_drawn_alone(
@@ -826,77 +796,6 @@ async def test_a_window_a_frame_of_one_span_holds_whole_is_left_out_and_said(
     assert "The data holds the one period 2015 to 2022, so the window was left out." in (
         result.text
     )
-
-
-@pytest.mark.parametrize(
-    ("arguments", "stored_extra"),
-    [
-        pytest.param(
-            {"recipe": "ranked_bar"},
-            {"window": {"start": "2015", "end": "2022"}},
-            id="stored-window-covering-the-span",
-        ),
-        pytest.param(
-            {"recipe": "table"},
-            {"order": {"by": "value", "direction": "descending", "period": _SPAN}},
-            id="stored-order-at-the-span",
-        ),
-    ],
-)
-async def test_a_revise_of_a_card_stored_beside_its_span_changes_nothing_it_did_not_send(
-    held: Hold, arguments: dict[str, Any], stored_extra: dict[str, Any]
-) -> None:
-    """A card stored on a frame of the one period 2015/2022 with a window covering it, or
-    an order ranked at it, which dfo-apis accepts, is written by `/mcp` with neither. A
-    revise sending only its members restated is no change, and says nothing of a window
-    the call did not send."""
-    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
-    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
-    stored = {
-        **await _created(view, {**arguments, "compare": "financingProvider"}),
-        **stored_extra,
-    }
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:3]}, executor
-    )
-
-    assert result.ok, result.text
-    assert "write_component" not in executor.tools()
-    assert "unchanged" in result.text.splitlines()[0]
-    assert "The call matches the stored chart, so nothing was written." in result.text
-
-
-async def test_a_revise_that_drops_a_stored_window_does_not_say_the_call_sent_it(
-    held: Hold,
-) -> None:
-    """The window a stored card holds over its frame's one span is written as none when
-    the revise changes something else, and the answer does not say a window was left
-    out, which the call never sent."""
-    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
-    view = _view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])
-    stored = {
-        **await _created(view, {"recipe": "ranked_bar", "compare": "financingProvider"}),
-        "window": {"start": "2015", "end": "2022"},
-    }
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:2]}, executor
-    )
-
-    assert result.ok, result.text
-    assert _write_of(executor)["intent"]["window"] is None
-    assert "left out" not in result.text
 
 
 @pytest.mark.parametrize(
@@ -1014,13 +913,33 @@ async def test_a_table_draws_no_more_series_than_its_rows_hold_over_the_frames_p
     assert f"It shows the {limit} largest of the 30 providers" in result.text
 
 
-async def test_a_new_chart_without_a_whole_frame_pair_is_refused_before_any_call() -> None:
+@pytest.mark.parametrize(
+    ("frame_ref", "code"),
+    [
+        pytest.param(DEU["spec_id"], "frame_ref_incomplete", id="bare-spec-id"),
+        pytest.param({"spec_id": DEU["spec_id"]}, "frame_ref_incomplete", id="spec-id-alone"),
+        pytest.param(
+            {"spec_id": DEU["spec_id"], "content_version": None},
+            "frame_ref_incomplete",
+            id="null-version",
+        ),
+        pytest.param({"spec_id": "nope"}, "frame_invalid", id="no-spec-id"),
+    ],
+)
+async def test_a_chart_without_a_whole_frame_pair_is_refused_before_any_call(
+    frame_ref: Any, code: str
+) -> None:
+    """A spec_id alone would draw whichever version is newest, so the same call could
+    return another chart: it refuses, pointing at get_data for the pair."""
     replay = _Replay()
 
-    result = await run_chart({"frame_ref": DEU["spec_id"], "recipe": "trend"}, replay)
+    result = await run_chart({"frame_ref": frame_ref, "recipe": "trend"}, replay)
 
-    assert result.code == "frame_invalid"
+    assert result.code == code
     assert replay.calls == []
+    if code == "frame_ref_incomplete":
+        assert result.refusal is not None
+        assert result.refusal["fix"]["tool"] == "get_data"
 
 
 # ----------------------------------------------------------------------------
@@ -1204,20 +1123,12 @@ _TWO_PLURAL = {
 @pytest.mark.parametrize(
     ("arguments", "answers", "code"),
     [
+        # A chart is keyed on its content and takes no revise handles.
         pytest.param(
-            {"component_id": "not-a-component"}, {}, "component_invalid", id="component-id"
+            {"frame_ref": DEU, "component_id": _CMP}, {}, "request_invalid", id="component-id"
         ),
         pytest.param(
-            {"component_id": _CMP, "write_token": "not-a-token"},
-            {},
-            "write_token_invalid",
-            id="write-token",
-        ),
-        pytest.param(
-            {"component_id": _CMP, "write_token": _CMW},
-            {"describe_component": [_frame_described({})]},
-            "component_not_a_chart",
-            id="not-a-chart",
+            {"frame_ref": DEU, "write_token": _CMW}, {}, "request_invalid", id="write-token"
         ),
         pytest.param(
             {"frame_ref": DEU, "recipe": "trend"},
@@ -1522,14 +1433,6 @@ async def test_a_frame_built_again_at_another_version_names_both_versions(
     "arguments",
     [
         pytest.param({"frame_ref": DEU, "recipe": "trend", "title": ""}, id="create"),
-        pytest.param(
-            {
-                "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
-                "write_token": "cmw_TheTokenTheRendererGot1",
-                "title": "",
-            },
-            id="title-only-revise",
-        ),
     ],
 )
 async def test_an_empty_title_is_refused_before_any_child_call(arguments: dict[str, Any]) -> None:
@@ -1857,297 +1760,7 @@ def test_a_written_value_is_the_callers_only_when_its_argument_set_it(
 # Revising, with no chart state held
 
 
-async def test_a_title_revise_in_a_fresh_process_reads_the_stored_chart_and_patches_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Nothing in this process drew the chart: the revise reads the stored intent
-    through `describe_component` and sends only the changed title. It reads no frame,
-    so it reads no frame's mint record either."""
-    verdicts: list[tuple[str, str]] = []
-
-    async def frame_verdict(spec_id: str, content_version: str, **_: Any) -> Any:
-        verdicts.append((spec_id, content_version))
-        raise AssertionError("a title revise read a frame's verdict")
-
-    monkeypatch.setattr(chart, "frame_verdict", frame_verdict)
-    component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
-    replay = _Replay(
-        {
-            _key(
-                "describe_component", {"component_id": component, "include_projection": "none"}
-            ): _described(component, DEU_TREND)
-        }
-    )
-
-    result = await run_chart(
-        {
-            "component_id": component,
-            "write_token": "cmw_Su0XPAJuAnbLHSi2OA4haA",
-            "title": "German ODA to Kenya",
-        },
-        replay,
-    )
-
-    assert result.ok, result.text
-    assert [tool for tool, _ in replay.calls] == ["describe_component", "write_component"]
-    assert replay.sent("write_component") == [
-        {
-            "intent": {"title": "German ODA to Kenya"},
-            "component_id": component,
-            "write_token": "cmw_Su0XPAJuAnbLHSi2OA4haA",
-        }
-    ]
-    assert result.expansion == ("write_component",)
-    assert verdicts == []
-
-
-@pytest.mark.parametrize("step", [False, True], ids=["chart-tool", "run-steps-step"])
-async def test_a_revise_matching_the_stored_chart_writes_nothing(step: bool) -> None:
-    """The answer reads the stored chart again at the revision the first read named, as
-    a write would answer, and carries its view and the payload naming its revision, so a
-    view draws it, or reads it again. Its text is the chart's own, with no table."""
-    component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
-    described = _described(component, DEU_TREND)
-    view_state = {"view_state": {"rows": []}}
-    table = TextContent(type="text", text="| year | value |")
-    replay = _Replay(
-        {
-            _key(
-                "describe_component", {"component_id": component, "include_projection": "none"}
-            ): described,
-            _key(
-                "describe_component",
-                {"component_id": component, "revision": 1}
-                | ({} if step else {"attach_image": True}),
-            ): ToolResult(
-                content=[table, *described.content],
-                meta={**(described.meta or {}), **view_state, **_RESOLVED},
-            ),
-        }
-    )
-
-    result = await run_chart(
-        {"component_id": component, "write_token": "cmw_x", "title": DEU_TREND["title"]},
-        replay,
-        step=step,
-    )
-
-    assert result.ok
-    assert replay.sent("write_component") == []
-    assert result.expansion == ()
-    assert result.structured_content is None
-    assert result.meta == {**(described.meta or {}), **view_state, **_RESOLVED}
-    assert table.text not in result.text
-    # Outside a request the client is `UNDECLARED`, and the stored chart's stub revision
-    # lays out no image, so neither answer promises a show.
-    lead = (
-        f"Line chart unchanged (component_id=`{component}`). {STEP_NO_VIEW}"
-        if step
-        else f"Line chart unchanged (component_id=`{component}`, revision 1). {NO_SHOW_CLAUSE} "
-        f"{VALUES_FROM_DESCRIBE_CLAUSE}"
-    )
-    assert result.text.splitlines() == [
-        lead,
-        "The call matches the stored chart, so nothing was written.",
-    ]
-    assert (result.meta or {})[COMPONENT_META_KEY] == {"component_id": component, "revision": 1}
-
-
-async def test_a_revise_matching_a_stored_chart_with_no_resolved_revision_is_withheld() -> None:
-    """The no-change answer is the stored chart read again, and a read that carries no
-    resolved revision has nothing to draw it from, so the revise refuses
-    `resolved_revision_unavailable`. That call is the only one that shows the chart, so
-    the refusal is not to be retried and names the component alone."""
-    component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
-    described = _described(component, DEU_TREND)
-    replay = _Replay(
-        {
-            _key(
-                "describe_component", {"component_id": component, "include_projection": "none"}
-            ): described,
-            _key(
-                "describe_component",
-                {"component_id": component, "revision": 1, "attach_image": True},
-            ): described,
-        }
-    )
-
-    result = await run_chart(
-        {"component_id": component, "write_token": "cmw_x" * 3, "title": DEU_TREND["title"]},
-        replay,
-    )
-
-    assert result.refusal is not None
-    assert result.refusal["code"] == HarnessCode.RESOLVED_REVISION_UNAVAILABLE
-    assert result.refusal["retry_mode"] == RetryMode.DO_NOT_RETRY
-    assert result.refusal["fix"] == {"component_id": component}
-    assert "cmw_x" not in result.refusal["message"]
-    assert replay.sent("write_component") == []
-
-
-async def test_a_new_frame_ref_creates_a_new_component_from_the_stored_recipe() -> None:
-    old = "cmp_01M8EAB06YRWBS25BP419FR6NW"
-    stored = {**DEU_TREND, "title": "Bilateral ODA to Kenya"}
-    replay = _Replay(
-        {
-            _key(
-                "describe_component", {"component_id": old, "include_projection": "none"}
-            ): _described(old, stored)
-        }
-    )
-
-    result = await run_chart(
-        {"component_id": old, "write_token": "cmw_MDTOf7Fz73I4K55hE928rg", "frame_ref": GBR},
-        replay,
-    )
-
-    assert result.ok, result.text
-    # The model sent only frame_ref; the stored recipe and title reach the new frame.
-    assert replay.sent("write_component") == [{"intent": {**stored, "frame_ref": GBR}}]
-    lead, note = result.text.splitlines()[:2]
-    assert lead.startswith(
-        "Line chart made (component_id=`cmp_01M8EAB14Y15ZC8GF1NZSQNVEJ`, revision 1, "
-        "write_token=cmw_qAdtkaOkqA7Nutu5nrthKA)."
-    )
-    assert note.startswith("This is a new chart, since a revise cannot change")
-    assert f"{old} is unchanged" in note
-
-
-async def test_a_new_type_creates_a_new_component_with_the_same_frame_and_title() -> None:
-    """write_component checks a patch against the stored type, so a trend redrawn as a
-    ranked bar is a new component, as a live client recovers after that refusal."""
-    old = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
-    bar = {**DEU_TREND, "type": "bar_chart"}
-    replay = _Replay(
-        {
-            _key(
-                "describe_component", {"component_id": old, "include_projection": "none"}
-            ): _described(old, DEU_TREND),
-            _key("write_component", {"intent": bar}): _written("cmp_01BAR", "cmw_bar"),
-        }
-    )
-
-    result = await run_chart(
-        {"component_id": old, "write_token": "cmw_Su0XPAJuAnbLHSi2OA4haA", "recipe": "ranked_bar"},
-        replay,
-    )
-
-    assert result.ok, result.text
-    assert replay.sent("write_component") == [{"intent": bar}]
-    assert "cannot change a chart's type" in result.text
-    assert "component_id=cmp_01BAR, write_token=cmw_bar" in result.text
-
-
-_RANKED_BAR = {
-    "type": "bar_chart",
-    "frame_ref": DEU,
-    "select": {"financingProvider": _MEMBERS[:5]},
-    "order": {"by": "value", "direction": "descending"},
-}
 _TREND = {"type": "line_chart", "frame_ref": DEU, "select": {"financingProvider": _MEMBERS[:5]}}
-_YEARS = {"start": "2018", "end": "2020"}
-
-
-_ONE_YEAR = {"start": "2022", "end": "2022"}
-_AT_COVERAGE_END_WINDOW = {"start": "2022", "end": "2022"}
-
-
-@pytest.mark.parametrize(
-    ("stored", "recipe", "sent", "window"),
-    [
-        pytest.param(
-            {**_RANKED_BAR, "window": _ONE_YEAR}, "trend", None, None, id="bar-year-to-trend"
-        ),
-        pytest.param(
-            {**_RANKED_BAR, "window": _YEARS}, "trend", None, None, id="bar-years-to-trend"
-        ),
-        pytest.param(
-            {**_TREND, "window": _YEARS},
-            "ranked_bar",
-            None,
-            _AT_COVERAGE_END_WINDOW,
-            id="trend-years-to-bar-derives-the-bars-period",
-        ),
-        pytest.param(
-            {**_RANKED_BAR, "window": _ONE_YEAR},
-            "trend",
-            _ONE_YEAR,
-            _ONE_YEAR,
-            id="restated-window-survives",
-        ),
-    ],
-)
-async def test_a_new_type_derives_its_window_unless_the_call_restates_it(
-    held: Hold,
-    stored: dict[str, Any],
-    recipe: str,
-    sent: dict[str, Any] | None,
-    window: dict[str, Any] | None,
-) -> None:
-    """A revise works out again every window it does not restate: a ranked bar
-    redrawn as a trend over 2015-2022 draws every year, a trend redrawn as a ranked bar
-    is drawn at the bar's own period, the latest its donors hold, and a window survives
-    only when the call sends it again."""
-    await held(DEU, _growing(_MEMBERS[:5], _years(2015, 2022)))
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[_view(_MEMBERS[:5], coverage=["2015", "2022"])],
-        write_component=[_written("cmp_2", "cmw_2")],
-    )
-    arguments: dict[str, Any] = {"component_id": "cmp_1", "write_token": "cmw_1", "recipe": recipe}
-    if sent is not None:
-        arguments["window"] = sent
-
-    result = await run_chart(arguments, executor)
-
-    assert result.ok, result.text
-    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
-    assert write["intent"].get("window") == window
-
-
-_HEADLINE = {"type": "stat_card", "frame_ref": DEU, "select": {"financingProvider": _MEMBERS[0]}}
-
-
-@pytest.mark.parametrize(
-    ("stored", "recipe", "show", "drawn"),
-    [
-        pytest.param(
-            _HEADLINE, "trend", None, _MEMBERS[22:], id="headline-to-trend-draws-the-largest"
-        ),
-        pytest.param(_TREND, "table", None, _MEMBERS[6:], id="trend-to-table-draws-the-largest"),
-        pytest.param(
-            _TREND, "table", _MEMBERS[:5], _MEMBERS[:5], id="trend-to-table-keeps-a-restated-show"
-        ),
-    ],
-)
-async def test_a_new_frame_or_type_derives_its_members_unless_the_call_restates_show(
-    held: Hold, stored: dict[str, Any], recipe: str, show: Any, drawn: Any
-) -> None:
-    """A revise to a new type works out its members again, as a create does: past the
-    cap, the largest at the period most of them hold, whatever the stored chart drew.
-    The stored members survive only when the call sends them again as show."""
-    await held(DEU, _growing(_MEMBERS, _years(2015, 2022)))
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[_view(_MEMBERS, coverage=["2015", "2022"])],
-        write_component=[_written("cmp_2", "cmw_2")],
-    )
-    arguments: dict[str, Any] = {"component_id": "cmp_1", "write_token": "cmw_1", "recipe": recipe}
-    if show is not None:
-        arguments["show"] = show
-
-    result = await run_chart(arguments, executor)
-
-    assert result.ok, result.refusal
-    assert sorted(_write_of(executor)["intent"]["select"]["financingProvider"]) == drawn
-    assert ("largest" in result.text) is (show is None)
-
-
-def _stored_chart(component_id: str, stored_intent: Mapping[str, Any]) -> ToolResult:
-    """The stored chart a revise that changes nothing reads again to answer, carrying its
-    resolved revision."""
-    described = _described(component_id, stored_intent)
-    return ToolResult(content=described.content, meta={**(described.meta or {}), **_RESOLVED})
 
 
 async def _created(view: ToolResult, arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -2157,164 +1770,6 @@ async def _created(view: ToolResult, arguments: Mapping[str, Any]) -> dict[str, 
     result = await run_chart({"frame_ref": DEU, **arguments}, executor)
     assert result.ok, result.text
     return {**_write_of(executor)["intent"]}
-
-
-def _rising_then_reversed() -> dict[str, dict[str, float]]:
-    """Thirty donors over 2015 to 2023, the last largest to 2022 and the first largest
-    in 2023."""
-    values = _growing(_MEMBERS, _years(2015, 2022))
-    for n, donor in enumerate(_MEMBERS):
-        values[donor]["2023"] = float(100 - n)
-    return values
-
-
-_CUT_ORDER_2023 = {"by": "value", "direction": "descending", "period": "2023"}
-_LARGEST_FIRST = {"by": "value", "direction": "descending"}
-
-
-@pytest.mark.parametrize(
-    ("members", "sent", "drawn", "order"),
-    [
-        pytest.param("latest", {}, None, _LARGEST_FIRST, id="largest-at-the-old-end"),
-        pytest.param("chosen", {}, None, None, id="chosen-and-not-restated"),
-        pytest.param("chosen", {"show": _MEMBERS[10:15]}, None, None, id="chosen-and-restated"),
-        pytest.param(
-            "latest",
-            {"compare": "financingProvider"},
-            _MEMBERS[22:],
-            {**_LARGEST_FIRST, "period": "2022"},
-            id="compare-alone-reranks",
-        ),
-    ],
-)
-async def test_a_window_revise_keeps_the_members_unless_compare_is_named(
-    held: Hold,
-    members: str,
-    sent: dict[str, Any],
-    drawn: list[str] | None,
-    order: dict[str, str] | None,
-) -> None:
-    """A trend of 30 donors drawn by `/mcp`, cut to the 8 largest in 2023 or of 5 the
-    caller chose. A revise of its window to end in 2022 keeps the stored members, whoever
-    chose them, though 2022's largest differ; a cut trend's order drops the period it
-    ranked at, which the old window held. A revise naming the compare with no show works
-    its members out again, the largest in 2022 read from the frame's rows."""
-    await held(DEU, _rising_then_reversed())
-    view = _view(_MEMBERS, coverage=["2015", "2023"])
-    chosen = {"show": _MEMBERS[10:15]} if members == "chosen" else {}
-    stored = await _created(view, {"recipe": "trend", "compare": "financingProvider", **chosen})
-    assert stored.get("order") == (_CUT_ORDER_2023 if members == "latest" else None)
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-    window = {"start": "2015", "end": "2022"}
-    arguments = {"component_id": "cmp_1", "write_token": "cmw_1", "window": window, **sent}
-
-    result = await run_chart(arguments, executor)
-
-    assert result.ok, result.text
-    intent = _write_of(executor)["intent"]
-    assert intent["window"] == window
-    if drawn is None:
-        assert "select" not in intent
-    else:
-        assert sorted(intent["select"]["financingProvider"]) == drawn
-    assert intent.get("order", stored.get("order")) == order
-
-
-@pytest.mark.parametrize(
-    ("sent", "patched"),
-    [
-        pytest.param({"show": _MEMBERS[:8]}, None, id="show-restated"),
-        pytest.param({"compare": "financingProvider"}, None, id="compare-alone-same-cut"),
-        pytest.param(
-            {"show": _MEMBERS[:3]},
-            {"select": {"stat_var": ODA, "financingProvider": _MEMBERS[:3]}, "order": None},
-            id="show-other",
-        ),
-        pytest.param(
-            {"window": {"start": "2015", "end": "2022"}},
-            {"window": {"start": "2015", "end": "2022"}, "order": _LARGEST_FIRST},
-            id="window-alone",
-        ),
-    ],
-)
-async def test_a_cut_trends_order_follows_the_members_a_revise_draws(
-    held: Hold, sent: dict[str, Any], patched: dict[str, Any] | None
-) -> None:
-    """`/mcp` names no order, so every order it writes is derived. A cut trend revised
-    with other members keeps the StatVar its select binds beside them and is ordered as
-    a create with them is, with none; one revised with
-    the same members, or with a window alone, keeps the stored order, its period only
-    beside the window it ranked in. A show restating the stored members changes
-    nothing, and so does a compare alone that cuts the same members at the same period
-    and derives the same order."""
-    await held(DEU, _rising_then_reversed())
-    view = _view(_MEMBERS, coverage=["2015", "2023"])
-    stored = await _created(view, {"recipe": "trend", "compare": "financingProvider"})
-    assert (sorted(stored["select"]["financingProvider"]), stored["order"]) == (
-        _MEMBERS[:8],
-        _CUT_ORDER_2023,
-    )
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart({"component_id": "cmp_1", "write_token": "cmw_1", **sent}, executor)
-
-    assert result.ok, result.text
-    if patched is None:
-        assert "write_component" not in executor.tools()
-        assert "unchanged" in result.text.splitlines()[0]
-        assert "The call matches the stored chart, so nothing was written." in result.text
-    else:
-        assert _write_of(executor)["intent"] == patched
-
-
-@pytest.mark.parametrize(
-    ("sent", "patched"),
-    [
-        pytest.param(None, {}, id="unsent"),
-        pytest.param(_YEARS, {}, id="restated"),
-        pytest.param({}, {"window": _AT_COVERAGE_END_WINDOW}, id="cleared-derives-the-pin"),
-    ],
-)
-async def test_a_ranked_bar_revise_keeps_its_window(
-    held: Hold, sent: dict[str, Any] | None, patched: dict[str, Any]
-) -> None:
-    """A ranked bar the caller drew over 2018-2020 is retitled, its recipe restated,
-    which names nothing it draws, so it keeps its window whether or not the call sends
-    it again. A window of `{}` clears it, and the bar is pinned at the latest period its
-    bars hold, as one created with no window is."""
-    await held(DEU, _growing(_MEMBERS[:4], _years(2015, 2022)))
-    view = _view(_MEMBERS[:4], coverage=["2015", "2022"])
-    stored = await _created(
-        view, {"recipe": "ranked_bar", "compare": "financingProvider", "window": _YEARS}
-    )
-    assert stored["window"] == _YEARS
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-    arguments: dict[str, Any] = {
-        "component_id": "cmp_1",
-        "write_token": "cmw_1",
-        "title": "x",
-        "recipe": "ranked_bar",
-    }
-    if sent is not None:
-        arguments["window"] = sent
-
-    result = await run_chart(arguments, executor)
-
-    assert result.ok, result.refusal
-    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
-    assert write["intent"] == {"title": "x", **patched}
 
 
 async def test_a_create_with_an_empty_window_writes_none(held: Hold) -> None:
@@ -2330,33 +1785,6 @@ async def test_a_create_with_an_empty_window_writes_none(held: Hold) -> None:
     assert "window" not in intent
 
 
-@pytest.mark.parametrize("late", [False, True], ids=["each-holds-the-pin", "one-ends-early"])
-async def test_a_members_revise_keeps_a_pinned_bars_window(held: Hold, late: bool) -> None:
-    """A ranked bar of five donors pinned at 2022 is revised to five others, one of which
-    may hold no value after 2020. The pin stays, and every member named is drawn."""
-    values = _growing(_MEMBERS[:10], _years(2015, 2022))
-    values[_MEMBERS[10]] = dict.fromkeys(_years(2015, 2020), 1.0)
-    await held(DEU, values)
-    view = _view(_MEMBERS[:11], coverage=["2015", "2022"])
-    stored = await _created(
-        view, {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:5]}
-    )
-    assert stored["window"] == {"start": "2022", "end": "2022"}
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-    show = [*_MEMBERS[5:9], _MEMBERS[10] if late else _MEMBERS[9]]
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "show": show}, executor
-    )
-
-    assert result.ok, result.text
-    assert _write_of(executor)["intent"] == {"select": {"financingProvider": sorted(show)}}
-
-
 class _NoCalls:
     """A Studio recorder for an edit whose frame holds its kinds and names no rolling
     frame, so the edit decides with no call of its own."""
@@ -2370,117 +1798,6 @@ def _pinned_late() -> dict[str, dict[str, float]]:
     values = _growing(_MEMBERS[:10], _years(2015, 2022))
     values[_MEMBERS[10]] = dict.fromkeys(_years(2015, 2020), 1.0)
     return values
-
-
-_PARITY_ROWS = [
-    pytest.param(
-        _rising_then_reversed,
-        {"recipe": "trend", "compare": "financingProvider"},
-        {"show": _MEMBERS[:3]},
-        id="cut-trend-other-members",
-    ),
-    pytest.param(
-        _rising_then_reversed,
-        {"recipe": "trend", "compare": "financingProvider"},
-        {"window": {"start": "2015", "end": "2022"}},
-        id="cut-trend-window",
-    ),
-    pytest.param(
-        _pinned_late,
-        {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:5]},
-        {"show": [*_MEMBERS[5:9], _MEMBERS[10]]},
-        id="pinned-bar-member-without-the-pin",
-    ),
-    pytest.param(
-        _pinned_late,
-        {"recipe": "ranked_bar", "compare": "financingProvider", "show": _MEMBERS[:5]},
-        {"window": {"start": "2019", "end": "2019"}},
-        id="pinned-bar-window",
-    ),
-    pytest.param(
-        _pinned_late,
-        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
-        {"window": {"start": "2018", "end": "2021"}},
-        id="headline-window",
-    ),
-    pytest.param(
-        _pinned_late,
-        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
-        {"window": {"start": "2018", "end": "2021"}, "stored_change": "none"},
-        id="headline-stored-without-change-window",
-    ),
-    pytest.param(
-        _pinned_late,
-        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
-        {"show": [_MEMBERS[3]], "stored_change": "difference"},
-        id="headline-stored-difference-other-member",
-    ),
-    pytest.param(
-        _pinned_late,
-        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
-        {"window": {"start": "2018", "end": "2021"}, "stored_change": "difference"},
-        id="headline-stored-difference-window",
-    ),
-]
-
-
-@pytest.mark.parametrize(("values", "created", "sent"), _PARITY_ROWS)
-async def test_studio_and_mcp_revise_a_card_alike(
-    held: Hold,
-    values: Callable[[], dict[str, dict[str, float]]],
-    created: dict[str, Any],
-    sent: dict[str, Any],
-) -> None:
-    """A card `/mcp` drew is revised by `/mcp`'s `chart` and by Studio's Edit Card, each
-    naming the same members (`show` on `/mcp`; the `select` holding them in Studio, as
-    its edit model drafts it, with no order) or the same window, over the frame's rows. Both decide through
-    `harness.cards.charts.intent`, so both write the same patch: a cut line's members and
-    order, a pinned bar's window kept beside a member holding no value at the pin, and
-    a headline's change worked out again over its new window. A headline stored with no
-    change, as Studio can store one, gains none from a revise in place on either, and
-    one stored with a change of its own derivation and basis keeps them, its basis
-    worked out again over a new window (`harness.cards.charts.revise.revised_change`)."""
-    sent = dict(sent)
-    stored_change = sent.pop("stored_change", None)
-    await held(DEU, values())
-    donors = sorted(values())
-    view = _view(donors, coverage=["2015", "2023" if "2023" in values()[donors[0]] else "2022"])
-    stored = await _created(view, created)
-    if stored_change == "none":
-        stored = {key: value for key, value in stored.items() if key != "change"}
-    elif stored_change == "difference":
-        stored = {**stored, "change": {**stored["change"], "derivation": "difference"}}
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-    result = await run_chart({"component_id": "cmp_1", "write_token": "cmw_1", **sent}, executor)
-    assert result.ok, result.text
-    mcp_patch = _write_of(executor)["intent"]
-
-    patch: dict[str, Any] = {}
-    if "show" in sent:
-        # A stat card binds its one member as a value, as Studio's edit model drafts it.
-        members = sent["show"][0] if created["recipe"] == "headline" else list(sent["show"])
-        patch["select"] = {**stored["select"], "financingProvider": members}
-    if "window" in sent:
-        patch["window"] = sent["window"]
-    edit = decide.drafted_edit(stored, patch=patch, recreate=None)
-    described = {"outcome": "ok", "view": json.loads(view.content[0].text)}
-    studio = await decide.decided_edit(
-        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
-        component_id="cmp_1",
-        stored=stored,
-        edit=edit,
-        drafted=patch,
-        recreate=False,
-        viewed=described,
-        write_deadline_s=60.0,
-    )
-
-    assert isinstance(studio, decide.EditDecided), studio
-    assert studio.patch == mcp_patch
 
 
 @pytest.mark.parametrize(
@@ -2620,65 +1937,6 @@ async def test_studios_edit_of_a_window_a_span_frame_holds_whole_says_it_was_lef
     )
 
 
-@pytest.mark.parametrize("change", ["unnamed", "null"])
-async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, change: str) -> None:
-    """A trend `/mcp` drew is made a headline of one of its donors, by `/mcp`'s `chart`
-    with the headline recipe and by Studio's Edit Card with a stat card recreate naming
-    no change. Each builds the headline new, so each states the default change over
-    the same window (`harness.cards.charts.revise.new_headline_change`), and both write the
-    same intent. A Studio recreate naming `change` null asks for the value alone, which
-    `/mcp` cannot ask, and states none."""
-    await held(DEU, _pinned_late())
-    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
-    stored = await _created(
-        view, {"recipe": "trend", "compare": "financingProvider", "show": _MEMBERS[:3]}
-    )
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_2", "cmw_2")],
-    )
-    result = await run_chart(
-        {
-            "component_id": "cmp_1",
-            "write_token": "cmw_1",
-            "recipe": "headline",
-            "show": [_MEMBERS[2]],
-        },
-        executor,
-    )
-    assert result.ok, result.text
-    mcp_intent = _write_of(executor)["intent"]
-
-    # Studio's route gives a rebuild its change before deciding it
-    # (`harness.studio.edit.decide.retyped`).
-    recreate = decide.retyped(
-        {
-            "type": "stat_card",
-            "select": {**stored["select"], "financingProvider": _MEMBERS[2]},
-            **({"change": None} if change == "null" else {}),
-        },
-        stored,
-    )
-    studio = await decide.decided_edit(
-        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
-        component_id="cmp_1",
-        stored=stored,
-        edit=decide.drafted_edit(stored, patch=None, recreate=recreate),
-        drafted=recreate,
-        recreate=True,
-        viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
-        write_deadline_s=60.0,
-    )
-
-    assert isinstance(studio, decide.EditDecided), studio
-    assert mcp_intent["change"]["derivation"] == "percent_change"
-    if change == "null":
-        assert studio.written.get("change") is None
-    else:
-        assert studio.written == mcp_intent
-
-
 async def test_studios_retype_to_a_headline_states_its_change_from_the_rows_decide_reads(
     held: Hold,
 ) -> None:
@@ -2758,642 +2016,6 @@ _HEADLINE_WINDOW = {"start": "2018", "end": "2021"}
 
 
 @pytest.mark.parametrize(
-    ("stored_change", "stored_window", "window", "change"),
-    [
-        pytest.param(False, None, _HEADLINE_WINDOW, None, id="stored-without-a-change-gains-none"),
-        pytest.param(
-            True,
-            None,
-            _HEADLINE_WINDOW,
-            {"derivation": "percent_change", "basis": ["2018", "2021"]},
-            id="stored-change-moves-with-the-window",
-        ),
-        pytest.param(
-            True,
-            _HEADLINE_WINDOW,
-            {},
-            {"derivation": "percent_change", "basis": ["2018", "2021"]},
-            id="cleared-window-keeps-the-stored-basis",
-        ),
-    ],
-)
-async def test_a_headline_revise_adds_no_change_the_card_was_stored_without(
-    held: Hold,
-    stored_change: bool,
-    stored_window: dict[str, str] | None,
-    window: dict[str, str],
-    change: dict[str, Any] | None,
-) -> None:
-    """A revise in place adds no change the request did not ask for: a headline stored
-    with no change, revised to another window, is written with none, as Studio's Edit
-    Card writes it. One stored with a change has it worked out again over the new
-    window, and keeps its basis when the revise clears the window, which states no
-    new ends (`harness.cards.charts.revise.revised_change`)."""
-    await held(DEU, _pinned_late())
-    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
-    created = {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
-    stored = await _created(
-        view, {**created, "window": stored_window} if stored_window else created
-    )
-    if not stored_change:
-        stored = {key: value for key, value in stored.items() if key != "change"}
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}, executor
-    )
-
-    assert result.ok, result.text
-    patch = _write_of(executor)["intent"]
-    assert patch["window"] == (window or None)
-    assert {**stored, **patch}.get("change") == change
-
-
-@pytest.mark.parametrize("stored_change", [False, True], ids=["without-a-change", "with-one"])
-async def test_a_headline_revised_to_another_frame_keeps_its_change(
-    held: Hold, stored_change: bool
-) -> None:
-    """A headline revised to another frame is a new component, but a revise all the
-    same: it keeps the change stored, and gains none it was stored without, as the
-    recipe's description says (`harness.cards.charts.revise.revised_change`)."""
-    await held(DEU, _pinned_late())
-    await held(GBR, _pinned_late())
-    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
-    stored = await _created(
-        view, {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
-    )
-    if not stored_change:
-        stored = {key: value for key, value in stored.items() if key != "change"}
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_2", "cmw_2")],
-    )
-
-    result = await run_chart(
-        {
-            "component_id": "cmp_1",
-            "write_token": "cmw_1",
-            "frame_ref": GBR,
-            "show": [_MEMBERS[2]],
-        },
-        executor,
-    )
-
-    assert result.ok, result.text
-    written = _write_of(executor)["intent"]
-    assert written["frame_ref"] == GBR
-    assert written.get("change") == stored.get("change")
-
-
-@pytest.mark.parametrize(
-    ("last", "stored_window", "named", "stored_basis", "window", "basis", "cleared"),
-    [
-        pytest.param(
-            2020,
-            None,
-            None,
-            ["2021", "2022"],
-            {"start": "2019", "end": "2020"},
-            ["2019", "2020"],
-            False,
-            id="coverage-lacks-the-basis",
-        ),
-        pytest.param(
-            2024,
-            None,
-            None,
-            ["2021", "2022"],
-            {"start": "2023", "end": "2024"},
-            ["2023", "2024"],
-            False,
-            id="later-frame-draws-its-own-latest",
-        ),
-        pytest.param(
-            2022,
-            _HEADLINE_WINDOW,
-            None,
-            ["2018", "2021"],
-            {"start": "2021", "end": "2022"},
-            ["2021", "2022"],
-            False,
-            id="stored-window-dropped",
-        ),
-        pytest.param(
-            2022,
-            _HEADLINE_WINDOW,
-            _HEADLINE_WINDOW,
-            ["2018", "2021"],
-            _HEADLINE_WINDOW,
-            ["2018", "2021"],
-            False,
-            id="coverage-holds-the-basis",
-        ),
-        pytest.param(
-            2024,
-            _HEADLINE_WINDOW,
-            None,
-            ["2018", "2021"],
-            {"start": "2023", "end": "2024"},
-            ["2023", "2024"],
-            True,
-            id="stored-without-a-window-draws-its-own-latest",
-        ),
-    ],
-)
-async def test_a_headline_revised_to_another_frame_keeps_a_basis_only_that_frame_holds(
-    held: Hold,
-    last: int,
-    stored_window: dict[str, str] | None,
-    named: dict[str, str] | None,
-    stored_basis: list[str],
-    window: dict[str, str],
-    basis: list[str],
-    cleared: bool,
-) -> None:
-    """A headline revised onto another frame keeps its derivation. Its basis was
-    derived over the window it was drawn under, so it stays only where the revise
-    names that window again and the new frame's coverage holds it, as on a constant
-    price sibling covering the same years. A revise naming no window draws the new
-    frame's latest period, and the basis is derived again there, from the period
-    before it, also for a card stored with its window cleared, which keeps a basis of
-    fixed periods in place."""
-    await held(DEU, _pinned_late())
-    other = _growing(_MEMBERS[:10], _years(2015, last))
-    await held(GBR, other)
-    created = {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
-    stored = await _created(
-        _view(sorted(_pinned_late()), coverage=["2015", "2022"]),
-        {**created, "window": stored_window} if stored_window else created,
-    )
-    assert stored["change"]["basis"] == stored_basis
-    if cleared:
-        # The state an in-place revise with `window: {}` leaves behind.
-        stored = {**stored, "window": None}
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[_view(sorted(other), coverage=["2015", str(last)])],
-        write_component=[_written("cmp_2", "cmw_2")],
-    )
-    asked = {"window": named} if named else {}
-
-    result = await run_chart(
-        {
-            "component_id": "cmp_1",
-            "write_token": "cmw_1",
-            "frame_ref": GBR,
-            "show": [_MEMBERS[2]],
-            **asked,
-        },
-        executor,
-    )
-
-    assert result.ok, result.text
-    written = _write_of(executor)["intent"]
-    assert written["frame_ref"] == GBR
-    assert written.get("window") == window
-    assert written["change"] == {**stored["change"], "basis": basis}
-
-
-_LOWERED = ChartLimits(
-    line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
-)
-
-
-@pytest.mark.parametrize(
-    ("follow", "drawn"),
-    [
-        pytest.param({"show": _MEMBERS[:3]}, _MEMBERS[:3], id="show-fewer"),
-        pytest.param({"compare": "financingProvider"}, _MEMBERS[2:5], id="compare-alone"),
-    ],
-)
-async def test_a_stored_list_over_a_lowered_cap_is_refused_as_a_revise_and_its_fix_draws(
-    held: Hold, monkeypatch: pytest.MonkeyPatch, follow: dict[str, Any], drawn: list[str]
-) -> None:
-    """A trend stored listing five donors is revised to a new window under a release
-    drawing three lines. The stored list is refused `show_over_cap`, in words naming the
-    stored chart's list and the two fixes; the revise that follows either fix is drawn."""
-    await held(DEU, _growing(_MEMBERS[:5], _years(2016, 2022)))
-    view = _view(_MEMBERS[:5], coverage=["2016", "2022"])
-    stored = await _created(view, {"recipe": "trend", "compare": "financingProvider"})
-    admit(monkeypatch, _LOWERED)
-    window = {"start": "2018", "end": "2022"}
-
-    def revised() -> _Answers:
-        return _Answers(
-            describe_component=[_described("cmp_1", stored)],
-            describe_frame=[view],
-            write_component=[_written("cmp_1", "cmw_1")],
-        )
-
-    handle = {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}
-    refused = await run_chart(handle, revised())
-    followed = revised()
-    result = await run_chart({**handle, **follow}, followed)
-
-    refusal = refused.refusal or {}
-    assert (refusal["code"], refusal["fix"]) == ("show_over_cap", {"argument": "show", "cap": 3})
-    assert "The stored chart lists 5 providers, more than the 3" in refusal["message"]
-    assert "or send compare alone to draw the largest" in refusal["message"]
-    assert result.ok, result.text
-    intent = _write_of(followed)["intent"]
-    assert sorted(intent["select"]["financingProvider"]) == drawn
-    assert intent["window"] == window
-
-
-async def test_a_show_over_the_cap_on_a_revise_offers_compare_alone(held: Hold) -> None:
-    """A revise sending a show of ten donors to a trend, which draws eight, is refused
-    `show_over_cap`. Leaving show out of a revise keeps the stored members, so the words
-    offer compare alone to draw the largest."""
-    await held(DEU, _growing(_MEMBERS[:12], _years(2016, 2022)))
-    view = _view(_MEMBERS[:12], coverage=["2016", "2022"])
-    stored = await _created(
-        view, {"recipe": "trend", "compare": "financingProvider", "show": _MEMBERS[:3]}
-    )
-    executor = _Answers(describe_component=[_described("cmp_1", stored)], describe_frame=[view])
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:10]}, executor
-    )
-
-    refusal = result.refusal or {}
-    assert (refusal["code"], refusal["fix"]) == ("show_over_cap", {"argument": "show", "cap": 8})
-    assert refusal["message"].endswith(
-        "and show names 10. Name fewer, or send compare alone to draw the largest."
-    )
-
-
-@pytest.mark.parametrize(
-    ("recipe", "intent"),
-    [
-        pytest.param(None, {"select": {"stat_var": ODA}}, id="in-place"),
-        pytest.param("table", {"type": "table", "select": {"stat_var": ODA}}, id="new-recipe"),
-    ],
-)
-async def test_a_compare_naming_the_years_draws_one_series_on_a_revise(
-    held: Hold, recipe: str | None, intent: dict[str, Any]
-) -> None:
-    """A compare naming the period axis binds no dimension, as on a create, so the revise
-    draws the frame's one StatVar: in place it patches that select, and with a new recipe
-    it creates a chart of it, never one compared by the stored donors."""
-    await held(DEU, _growing(_MEMBERS[:1], _years(2016, 2022)))
-    view = _view(_MEMBERS[:1], coverage=["2016", "2022"])
-    stored = await _created(view, {"recipe": "trend", "compare": "financingProvider"})
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-    arguments = {"component_id": "cmp_1", "write_token": "cmw_1", "compare": "year"}
-    if recipe is not None:
-        arguments["recipe"] = recipe
-
-    result = await run_chart(arguments, executor)
-
-    assert result.ok, result.text
-    written = _write_of(executor)["intent"]
-    assert {key: written.get(key) for key in intent} == intent
-
-
-async def test_a_cut_of_a_chart_with_its_series_unbound_names_the_dimension_cut(
-    held: Hold,
-) -> None:
-    """A Studio line chart binding the StatVar alone draws every donor. A `/mcp` window
-    revise of it over thirty donors is cut to the eight largest, and the answer names
-    the donors' dimension."""
-    stored = {"type": "line_chart", "frame_ref": DEU, "select": {"stat_var": ODA}}
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[_view(_MEMBERS, coverage=["2015", "2022"])],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-    await held(DEU, _growing(_MEMBERS, _years(2015, 2022)))
-    window = {"start": "2016", "end": "2022"}
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}, executor
-    )
-
-    assert result.ok, result.text
-    assert "It shows the 8 largest of the 30 providers" in result.text
-
-
-@pytest.mark.parametrize(
-    "order",
-    [{"by": "label", "direction": "ascending"}, {"by": "value"}],
-    ids=["by-label", "no-direction"],
-)
-async def test_a_window_revise_keeps_a_stored_order_it_cannot_state(
-    held: Hold, order: dict[str, str]
-) -> None:
-    """An order another writer stored, by label or with no direction, is one `/mcp`
-    cannot write; a window revise names no members, so it leaves that order as stored."""
-    await held(DEU, _growing(_MEMBERS[:5], _years(2015, 2022)))
-    view = _view(_MEMBERS[:5], coverage=["2015", "2022"])
-    stored = {
-        **await _created(view, {"recipe": "trend", "compare": "financingProvider"}),
-        "order": order,
-    }
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-    window = {"start": "2018", "end": "2022"}
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}, executor
-    )
-
-    assert result.ok, result.text
-    assert _write_of(executor)["intent"] == {"window": window}
-
-
-async def test_a_revise_restating_a_window_with_a_null_end_changes_nothing(held: Hold) -> None:
-    """A chart stored with a window whose end is null draws from its start. A revise
-    restating its members compares that window as the window it bounds, so it changes
-    nothing."""
-    await held(DEU, _growing(_MEMBERS[:5], _years(2015, 2022)))
-    view = _view(_MEMBERS[:5], coverage=["2015", "2022"])
-    created = await _created(
-        view, {"recipe": "trend", "compare": "financingProvider", "window": {"start": "2018"}}
-    )
-    stored = {**created, "window": {"start": "2018", "end": None}}
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
-        describe_frame=[view],
-    )
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:5]}, executor
-    )
-
-    assert result.ok, result.text
-    assert "write_component" not in executor.tools()
-
-
-@pytest.mark.parametrize(
-    "restated",
-    [{}, {"recipe": "headline"}, {"recipe": "headline", "frame_ref": DEU}],
-    ids=["title-alone", "stored-recipe", "stored-recipe-and-frame"],
-)
-async def test_a_title_revise_keeps_a_headlines_value_and_reads_no_frame(
-    restated: dict[str, Any],
-) -> None:
-    """A revise works out again only what depends on what it changes: a new title
-    keeps the stored select and window, so a headline on Kenya stays on Kenya, with no
-    `describe_frame` that could refuse. A recipe and frame_ref equal to the stored ones
-    name nothing the chart draws, so a call restating them reads no frame either."""
-    stored = {
-        "type": "stat_card",
-        "frame_ref": DEU,
-        "select": {"financingProvider": "country/KEN"},
-        "window": _YEARS,
-        "title": "Kenya",
-    }
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "title": "Kenya's ODA", **restated},
-        executor,
-    )
-
-    assert result.ok, result.refusal
-    assert {"describe_frame", "get_data"}.isdisjoint(executor.tools())
-    assert executor.tools() == ["describe_component", "write_component"]
-    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
-    assert write["intent"] == {"title": "Kenya's ODA"}
-
-
-_PERCENT_CHANGE = {"derivation": "percent_change", "basis": ["2018", "2020"]}
-_POINTS_CHANGE = {"change": {"derivation": "difference", "basis": ["2018", "2020"]}}
-
-
-def _one_series(unit: str) -> dict[str, Any]:
-    """A stat card's `fact_summary`, its one series in `unit`."""
-    return {"series": [{"id": "s_1", "coordinates": {"unit": unit}}], "unit": unit}
-
-
-@pytest.mark.parametrize(
-    ("unit", "summary", "change", "patch"),
-    [
-        pytest.param({"unit": "Percent"}, None, _PERCENT_CHANGE, _POINTS_CHANGE, id="share"),
-        pytest.param(
-            {}, _one_series("Percent"), _PERCENT_CHANGE, _POINTS_CHANGE, id="summary-share"
-        ),
-        pytest.param(
-            {}, _one_series("dcid:SDG_PERCENT"), _PERCENT_CHANGE, _POINTS_CHANGE, id="summary-sdg"
-        ),
-        pytest.param({"unit": "USD"}, None, _PERCENT_CHANGE, {}, id="currency"),
-        pytest.param({}, _one_series("CurrencyUSD"), _PERCENT_CHANGE, {}, id="summary-currency"),
-        pytest.param({}, None, _PERCENT_CHANGE, {}, id="several-series"),
-        pytest.param(
-            {},
-            {**_one_series("Percent"), "series_truncated": True},
-            _PERCENT_CHANGE,
-            {},
-            id="summary-cut-short",
-        ),
-        pytest.param(
-            {"unit": "Percent"}, None, {"basis": ["2018", "2020"]}, {}, id="share-no-derivation"
-        ),
-        pytest.param(
-            {"unit": "USD"}, None, {"basis": ["2018", "2020"]}, {}, id="currency-no-derivation"
-        ),
-    ],
-)
-async def test_a_title_revise_of_a_share_headline_states_its_change_as_a_difference(
-    unit: dict[str, Any],
-    summary: dict[str, Any] | None,
-    change: dict[str, Any],
-    patch: dict[str, Any],
-) -> None:
-    """A title revise reads no frame, so it judges a stored percent change by the unit
-    the stored select names, else by the one series the stored card's `fact_summary`
-    lists: on a share it writes the difference with the title, the basis kept. A
-    summary of several series, or one cut short, leaves the change as stored, and a
-    change naming no derivation, which reads as a difference, is never patched."""
-    stored = {
-        "type": "stat_card",
-        "frame_ref": DEU,
-        "select": {"financingProvider": "country/KEN", **unit},
-        "window": _YEARS,
-        "change": change,
-        "title": "Kenya",
-    }
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored, fact_summary=summary)],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "title": "Kenya's ODA"}, executor
-    )
-
-    assert result.ok, result.refusal
-    assert executor.tools() == ["describe_component", "write_component"]
-    assert _write_of(executor)["intent"] == {"title": "Kenya's ODA", **patch}
-
-
-@pytest.mark.parametrize(
-    ("sent", "patched"),
-    [
-        pytest.param({"end": "2022"}, {"end": "2022"}, id="new-window"),
-        pytest.param({}, None, id="every-period"),
-    ],
-)
-async def test_a_window_revise_sends_the_whole_new_window(
-    sent: dict[str, Any], patched: dict[str, Any] | None
-) -> None:
-    """A window {2015, 2020} revised with {end: 2022} draws from the frame's first
-    period, as a create with that window would: the patch carries the new window whole,
-    which the platform puts in place of the stored one. A window of `{}` clears it: the
-    patch sets it null, which the platform reads as clearing it."""
-    stored = {**_TREND, "window": {"start": "2015", "end": "2020"}}
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[_view(_MEMBERS[:5], coverage=["2010", "2022"])],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {
-            "component_id": "cmp_1",
-            "write_token": "cmw_1",
-            "window": sent,
-            "show": _MEMBERS[:5],
-        },
-        executor,
-    )
-
-    assert result.ok, result.refusal
-    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
-    assert write["intent"] == {"window": patched}
-
-
-async def test_a_compare_revise_sends_the_whole_new_select() -> None:
-    """The platform puts each top-level field a patch names in place of the stored one,
-    so a revise from compare financingProvider to recipient sends a select holding
-    recipient alone, with no null for the dimension it leaves."""
-    stored = {**_TREND, "select": {"financingProvider": _MEMBERS[:2]}}
-    view = {
-        "dimensions": [
-            {"name": "financingProvider", "values": _MEMBERS[:2], "total_count": 2},
-            {"name": "recipient", "values": ["country/KEN", "country/UGA"], "total_count": 2},
-        ],
-        "coverage": ["2015", "2022"],
-        "series_count": 2,
-    }
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[
-            ToolResult(
-                content=[TextContent(type="text", text=json.dumps(view))], structured_content=view
-            )
-        ],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "compare": "recipient"}, executor
-    )
-
-    assert result.ok, result.refusal
-    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
-    assert write["intent"]["select"] == {"recipient": ["country/KEN", "country/UGA"]}
-
-
-async def test_a_show_that_repeats_a_value_selects_what_is_stored() -> None:
-    """The platform stores a select's list sorted with its repeats dropped, so a show
-    naming a stored value twice selects what is stored, and the revise sends no select."""
-    executor = _Answers(
-        describe_component=[_described("cmp_1", _TREND)],
-        describe_frame=[_view(_MEMBERS[:5], coverage=["2015", "2022"])],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {
-            "component_id": "cmp_1",
-            "write_token": "cmw_1",
-            "title": "x",
-            "show": [*_MEMBERS[:5], _MEMBERS[0]],
-        },
-        executor,
-    )
-
-    assert result.ok, result.refusal
-    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
-    assert write["intent"] == {"title": "x"}
-
-
-async def test_a_headline_revise_of_show_alone_keeps_its_compare(held: Hold) -> None:
-    """A headline selects one value of its compare, so the stored compare is read from
-    that value, and a revise naming only show patches the value: the window and change
-    it works out again are the ones stored."""
-    await held(DEU, _growing(_MEMBERS[:5], _years(2015, 2022)))
-    stored = {
-        "type": "stat_card",
-        "frame_ref": DEU,
-        "select": {"financingProvider": _MEMBERS[0]},
-        "window": {"start": "2021", "end": "2022"},
-        "change": {"basis": ["2021", "2022"], "derivation": "percent_change"},
-    }
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[_view(_MEMBERS[:5], coverage=["2015", "2022"])],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "show": [_MEMBERS[1]]}, executor
-    )
-
-    assert result.ok, result.text
-    assert _write_of(executor)["intent"] == {"select": {"financingProvider": _MEMBERS[1]}}
-
-
-async def test_a_headline_revise_over_unread_rows_keeps_its_stored_change() -> None:
-    """A headline revise that keeps its member and window, over a frame whose rows
-    cannot be read just now, cannot check the change again. The change stays as
-    stored, since the platform checked it when it was written: the patch leaves it out
-    in place of clearing it."""
-    stored = {
-        "type": "stat_card",
-        "frame_ref": DEU,
-        "select": {"financingProvider": _MEMBERS[0]},
-        "window": {"start": "2021", "end": "2022"},
-        "change": {"basis": ["2021", "2022"], "derivation": "percent_change"},
-        "title": "Aid",
-    }
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[_view(_MEMBERS[:5], coverage=["2015", "2022"])],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {
-            "component_id": "cmp_1",
-            "write_token": "cmw_1",
-            "title": "Aid from one donor",
-            "window": {"start": "2021", "end": "2022"},
-        },
-        executor,
-    )
-
-    assert result.ok, result.text
-    assert _write_of(executor)["intent"] == {"title": "Aid from one donor"}
-
-
-@pytest.mark.parametrize(
     ("offset", "quoted", "fixed"),
     [
         ("x", '"x"', "x"),
@@ -3435,15 +2057,6 @@ async def test_a_window_offset_that_is_no_whole_number_is_refused(
     assert "write_component" not in executor.tools()
 
 
-async def test_a_revise_without_its_write_token_is_refused_before_any_call() -> None:
-    replay = _Replay()
-
-    result = await run_chart({"component_id": "cmp_1", "title": "x"}, replay)
-
-    assert result.code == "write_token_missing"
-    assert replay.calls == []
-
-
 # ----------------------------------------------------------------------------
 # A chart step
 
@@ -3483,7 +2096,8 @@ async def test_a_chart_step_lists_no_write_in_its_expansion(catalogue: Catalogue
             "handle": {"component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1", "revision": 1},
         }
     ]
-    assert "write_token=cmw_Su0XPAJuAnbLHSi2OA4haA" in result.content[0].text
+    assert "cmw_" not in result.content[0].text
+    assert "cmw_" not in json.dumps([result.meta, result.structured_content])
 
 
 _CHANGE_LEFT_OUT = {
@@ -3507,8 +2121,7 @@ async def test_a_chart_step_the_plan_does_not_return_names_its_cards_caveats(
 ) -> None:
     """A step the plan does not return keeps only its line, so that line names the
     sentence of each caveat the card's resolved revision states, a kind the relay has
-    never seen (a stat card's `change_left_out`) included, and names the write token
-    once."""
+    never seen (a stat card's `change_left_out`) included, and names no write token."""
     replay = _Replay()
     key = _key("write_component", {"intent": DEU_TREND})
     recorded = replay.replies[key]
@@ -3546,16 +2159,16 @@ async def test_a_chart_step_the_plan_does_not_return_names_its_cards_caveats(
 
     [line] = [ln for ln in result.content[0].text.splitlines() if ln.startswith("- c (chart):")]
     assert f"Caveats: {sentence}" in line
-    assert line.count("cmw_") == 1
+    assert "cmw_" not in line
 
 
 async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed(
     catalogue: Catalogue,
 ) -> None:
     """A host's model may read `structuredContent` alone, so a failed plan's `completed`
-    maps a finished chart to its `component_id` and `write_token`, read from the fields
-    presentation-mcp's reply carries them in, whatever a series label in its text says,
-    and the chart's digest stays in the content."""
+    maps a finished chart to its `component_id`, read from the field presentation-mcp's
+    reply carries it in, whatever a series label in its text says, and names no write
+    token; the chart's digest stays in the content."""
     replay = _Replay()
     token = "cmw_TheTokenTheRendererGot1"
     component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
@@ -3599,7 +2212,8 @@ async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed
     text = result.content[0].text
     assert result.is_error is True
     envelope = result.structured_content or {}
-    assert envelope["completed"] == {"c": {"component_id": component, "write_token": token}}
+    assert envelope["completed"] == {"c": {"component_id": component}}
+    assert token not in json.dumps([text, result.structured_content, result.meta])
     # The one resent step's own mode is the top level's.
     assert (envelope["retry_mode"], envelope["fix"]) == ("retry_after_delay", {"resend": ["g"]})
     assert "[c]\n" in text
@@ -4134,53 +2748,7 @@ async def _studio_card(scene: Scene, intent: dict[str, Any]) -> dict[str, Any]:
     return admitted.args["intent"]
 
 
-async def test_a_revise_of_a_rolling_card_cannot_name_its_period_in_the_title(
-    rolling_scene: Scene,
-) -> None:
-    """A title patch is judged as Studio's revise of the same card is: against the
-    stored card on the rolling frame, through the `describe_component` the revise read."""
-    ref, recipe = await rolling_scene.rolling()
-    period = recipe["anchor"]["period"]
-    stored = {
-        "type": "line_chart",
-        "frame_ref": ref.model_dump(),
-        "select": {"stat_var": STAT_VAR, "reporter": [FRANCE]},
-        "title": "Growth in France",
-    }
-    handle = {
-        "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
-        "write_token": "cmw_Su0XPAJuAnbLHSi2OA4haA",
-    }
-
-    async def revise(title: str) -> tuple[OpResult, _Rolling]:
-        executor = _Rolling(stored=stored)
-        result = await run_chart(
-            {**handle, "title": title}, executor, rolling=RollingCards(replay=None)
-        )
-        return result, executor
-
-    refused, executor = await revise(f"Growth in France to {period}")
-    assert refused.refusal is not None
-    assert refused.refusal["code"] == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
-    assert refused.refusal["retry_mode"] == RetryMode.CORRECT_AND_RETRY
-    assert refused.refusal["fix"]["period"] == period
-    assert refused.refusal["fix"]["argument"] == "title"
-    assert executor.sent("write_component") == []
-    # The stored intent was read once, by the revise, and the rules reused that read.
-    assert len(executor.sent("describe_component")) == 1
-
-    written, executor = await revise("France growth over three years")
-    assert written.ok, written.text
-    assert [w["intent"] for w in executor.sent("write_component")] == [
-        {"title": "France growth over three years"}
-    ]
-
-
 _CLOSED = {"kind": "range", "start_year": 2010, "end_year": 2020}
-_STORED_HANDLE = {
-    "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
-    "write_token": "cmw_Su0XPAJuAnbLHSi2OA4haA",
-}
 _OPEN = {"kind": "range", "start_year": 2010}
 _DATASET = "spec_" + "d" * 32
 
@@ -4494,46 +3062,6 @@ async def test_a_caller_with_no_time_left_starts_no_work_and_holds_nothing_again
 _RELATIVE = {"start": {"anchor": "latest", "offset": -3}, "end": LATEST}
 
 
-@pytest.mark.parametrize(
-    ("stored_window", "arguments", "read"),
-    [
-        pytest.param(_RELATIVE, {"title": "A"}, False, id="title-only-no-digits"),
-        pytest.param(_RELATIVE, {"title": "A 2024"}, True, id="title-with-digits"),
-        pytest.param(None, {"window": _RELATIVE}, True, id="patch-states-one"),
-        pytest.param(None, {"title": "A"}, False, id="neither-states-one"),
-    ],
-)
-async def test_a_window_is_read_only_where_the_closed_window_rule_judges_the_write(
-    monkeypatch: pytest.MonkeyPatch,
-    stored_window: dict[str, Any] | None,
-    arguments: dict[str, Any],
-    read: bool,
-) -> None:
-    """The window is read only where `_refuse_closed_window` runs, on both surfaces:
-    a title patch with no digits moves no period and reads none, however the stored card
-    reads."""
-    asked: list[str] = []
-
-    async def mint_record(spec_id: str, content_version: str, *, logger: Any) -> Any:
-        del content_version, logger
-        asked.append(spec_id)
-        return _record({"window": _CLOSED})
-
-    _patch_mint(monkeypatch, mint_record)
-    stored: dict[str, Any] = {"type": "line_chart", "frame_ref": DEU, "select": {}}
-    if stored_window is not None:
-        stored["window"] = stored_window
-
-    with lookups_for_call():
-        await run_chart(
-            {**_STORED_HANDLE, **arguments},
-            _Rolling(stored=stored),
-            rolling=RollingCards(replay=None),
-        )
-
-    assert set(asked) == ({DEU["spec_id"]} if read else set())
-
-
 _RELATIVE_TREND = {
     "recipe": "trend",
     "compare": "reporter",
@@ -4834,70 +3362,30 @@ def _stored_bar_write(title: str, *, period: str) -> ToolResult:
     )
 
 
-@pytest.mark.parametrize("revise", [False, True], ids=["create", "revise"])
-async def test_a_title_naming_the_latest_period_of_a_bar_is_refused_with_the_stored_handle(
-    monkeypatch: pytest.MonkeyPatch, revise: bool
+async def test_a_title_naming_the_latest_period_of_a_bar_is_refused_after_its_write(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A bar at the latest period states no window in the fact summary; its axis draws the
     period, which Studio reads as the title check's window too. `/mcp` refuses a title that
-    names it after the write, and returns the handle of the card now stored, the
-    `write_token` of a create included, so the caller can patch the title."""
+    names it after the write. The refusal names no stored card and no write token: a
+    call with another title draws another chart."""
     _patch_mint(monkeypatch, _open_mint_record)
     title = "Exports in 2024"
-    stored = {
-        "type": "line_chart",
+    executor = _Rolling(written=_stored_bar_write(title, period="2024"))
+    arguments: dict[str, Any] = {
+        **_FRANCE_ONLY,
         "frame_ref": DEU,
-        "select": {"stat_var": STAT_VAR, "reporter": [FRANCE]},
-        "title": "Exports",
+        "window": _RELATIVE,
+        "title": title,
     }
-    executor = _Rolling(stored=stored, written=_stored_bar_write(title, period="2024"))
-    arguments: dict[str, Any] = {**_FRANCE_ONLY, "frame_ref": DEU, "window": _RELATIVE}
-    if revise:
-        arguments = {**_STORED_HANDLE, "window": _RELATIVE, "title": title}
-    else:
-        arguments["title"] = title
 
     result = await run_chart(arguments, executor, rolling=RollingCards(replay=None))
 
     assert len(executor.sent("write_component")) == 1
     assert result.refusal is not None
     assert result.refusal["code"] == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
-    assert result.refusal["fix"]["period"] == "2024"
-    assert result.refusal["fix"]["argument"] == "title"
-    assert result.refusal["fix"]["component_id"] == _STORED_HANDLE["component_id"]
-    assert result.refusal["fix"].get("write_token") == _STORED_HANDLE["write_token"]
-
-
-async def test_a_reply_naming_only_the_component_leaves_the_write_token_to_the_revise_call(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The handle a post-write refusal returns is filled key by key: the reply's, else the
-    call's own, so a reply that names the component and no token still gives both."""
-    _patch_mint(monkeypatch, _open_mint_record)
-    title = "Exports in 2024"
-    bar = _stored_bar_write(title, period="2024")
-    meta = dict(bar.meta or {})
-    meta[COMPONENT_REPLY_META_KEY] = {
-        key: value for key, value in meta[COMPONENT_REPLY_META_KEY].items() if key != "write_token"
-    }
-    reply = ToolResult(content=bar.content, meta=meta)
-    stored = {
-        "type": "line_chart",
-        "frame_ref": DEU,
-        "select": {"stat_var": STAT_VAR, "reporter": [FRANCE]},
-        "title": "Exports",
-    }
-
-    result = await run_chart(
-        {**_STORED_HANDLE, "window": _RELATIVE, "title": title},
-        _Rolling(stored=stored, written=reply),
-        rolling=RollingCards(replay=None),
-    )
-
-    assert result.refusal is not None
-    assert result.refusal["code"] == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
-    assert result.refusal["fix"]["component_id"] == _STORED_HANDLE["component_id"]
-    assert result.refusal["fix"]["write_token"] == _STORED_HANDLE["write_token"]
+    assert result.refusal["fix"] == {"period": "2024", "argument": "title"}
+    assert "cmw_" not in json.dumps(result.refusal)
 
 
 async def test_the_reads_a_chart_makes_before_its_write_count_against_the_write_reserve(
@@ -5271,48 +3759,6 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_before_any_wri
     assert named.ok, named.text
 
 
-async def test_a_title_revise_on_a_frame_with_an_unsettled_anchorless_recipe_is_judged(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A recipe of the form dfo-apis' migration has not settled is read again on every
-    call, and one that rolls with no anchor is refused. A revise of the title alone draws
-    the stored card on the periods it holds, so it is judged on the window the recipe's
-    root states, as one with a settled recipe is; with the recipe not kept for the refusal,
-    its window read would refuse `service_unavailable` to repeat."""
-    ref, recipe = await rolling_scene.rolling()
-
-    async def unsettled(frame: FrameRef) -> Any:
-        del frame
-        return {**recipe, "anchor": None, "schema_version": 1}
-
-    monkeypatch.setattr(rolling_cards, "derived_recipe", unsettled)
-    stored = {
-        "type": "stat_card",
-        "frame_ref": ref.model_dump(),
-        "title": "Aid against the year before",
-        "change": {"basis": [{**LATEST, "offset": -1}, LATEST]},
-    }
-
-    async def record(spec_id: str, content_version: str, *, logger: Any) -> Any:
-        del spec_id, content_version, logger
-        return _record({})
-
-    _patch_mint(monkeypatch, record)
-    set_definition_store(_Definitions({"requested_window": _OPEN}))
-    executor = _Rolling(stored=stored)
-    try:
-        result = await run_chart(
-            {**_STORED_HANDLE, "title": "Aid in 2015 against 2010"},
-            executor,
-            rolling=RollingCards(replay=None),
-        )
-    finally:
-        set_definition_store(None)
-
-    assert result.ok, result.refusal
-    assert len(executor.sent("write_component")) == 1
-
-
 async def test_a_frame_whose_view_rolls_is_not_cut_though_its_recipe_cannot_be_read() -> None:
     """Studio reads whether a frame rolls from its `describe_frame` view. An `ops_` frame
     whose view rolls and whose recipe dfo-apis does not hold (`DerivedUnread` that is not
@@ -5351,39 +3797,6 @@ async def test_a_frame_whose_view_rolls_is_not_cut_though_its_recipe_cannot_be_r
     assert result.refusal is not None
     assert result.refusal["code"] == "show_over_cap"
     assert executor.tools() == ["describe_frame"]
-
-
-async def test_a_revise_naming_the_frame_a_card_was_replayed_from_creates_a_new_component(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A card created on rolling frame F is stored on F', the frame its series were replayed
-    to, and the component records no link back to F. A revise that names F therefore
-    names another frame than the card's, creates a new component, and says so; the answer
-    does not depend on which instance holds what a process remembered."""
-    ref, _ = await rolling_scene.rolling()
-    cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
-    created = _Rolling()
-    first = await run_chart({**_FRANCE_ONLY, "frame_ref": ref.model_dump()}, created, rolling=cards)
-    assert first.ok, first.text
-    [written] = created.sent("write_component")
-    replayed = written["intent"]["frame_ref"]
-    assert replayed != ref.model_dump()
-    stored = {
-        "type": "line_chart",
-        "frame_ref": replayed,
-        "select": written["intent"]["select"],
-        "title": "Before",
-    }
-    revised = _Rolling(stored=stored)
-
-    result = await run_chart(
-        {**_STORED_HANDLE, "frame_ref": ref.model_dump(), "title": "After"},
-        revised,
-        rolling=cards,
-    )
-
-    assert result.ok, result.text
-    assert [write.get("component_id") for write in revised.sent("write_component")] == [None]
 
 
 _PARITY_WINDOWS = {
@@ -5777,9 +4190,7 @@ async def test_a_headline_on_a_share_states_its_change_in_points(
 ) -> None:
     """A headline built new on a series in a percent unit states the `difference`, which
     reads in percentage points, where the default asks a percent change; one in a
-    currency keeps the percent change. The unit is the one the rows it binds hold. A
-    revise of a share headline stored with a percent change, through `decide`, writes the
-    difference."""
+    currency keeps the percent change. The unit is the one the rows it binds hold."""
     await held(DEU, _pinned_late(), unit=unit or "USDollar")
     view = _view(sorted(_pinned_late()), coverage=["2015", "2022"], unit=unit)
     created = {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
@@ -5787,25 +4198,6 @@ async def test_a_headline_on_a_share_states_its_change_in_points(
     stored = await _created(view, {**created, "window": _HEADLINE_WINDOW})
 
     assert stored["change"] == {"derivation": derivation, "basis": ["2018", "2021"]}
-    stored["change"] = {**stored["change"], "derivation": "percent_change"}
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[view],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {
-            "component_id": "cmp_1",
-            "write_token": "cmw_1",
-            "window": {"start": "2019", "end": "2021"},
-        },
-        executor,
-    )
-
-    assert result.ok, result.text
-    patch = _write_of(executor)["intent"]
-    assert {**stored, **patch}["change"] == {"derivation": derivation, "basis": ["2019", "2021"]}
 
 
 # ----------------------------------------------------------------------------
@@ -5857,38 +4249,22 @@ async def test_a_headline_window_of_years_reads_its_change_at_the_frames_grain(
     ],
     ids=["today", "nine-today", "nine-raised", "lowered"],
 )
-@pytest.mark.parametrize("revise", [False, True], ids=["create", "revise"])
 async def test_a_trend_over_its_lines_is_cut_before_its_one_write(
     held: Hold,
     monkeypatch: pytest.MonkeyPatch,
-    revise: bool,
     limits: ChartLimits,
     members: int,
     kept: int,
 ) -> None:
     """Providers counted past the lines a trend draws under the admitted release are
-    cut, on a create and a revise alike, to the largest before its one write, through
+    cut to the largest before its one write, through
     the one write path: twelve or nine to 8 under today's table, twelve to 3 under a
     lowered one. Nine are drawn whole when the release raises the cap to 10."""
     admit(monkeypatch, limits)
     await held(DEU, _growing(_MEMBERS[:members], _years(2016, 2022)))
     view = _view(_MEMBERS[:members], coverage=["2016", "2022"])
-    if revise:
-        stored = {**_TREND, "select": {"financingProvider": _MEMBERS[:2]}}
-        executor = _Answers(
-            describe_component=[_described("cmp_1", stored)],
-            describe_frame=[view],
-            write_component=[_written("cmp_1", "cmw_1")],
-        )
-        arguments: dict[str, Any] = {
-            "component_id": "cmp_1",
-            "write_token": "cmw_1",
-            "compare": "financingProvider",
-            "title": "Aid",
-        }
-    else:
-        executor = _Answers(describe_frame=[view], write_component=[_written("cmp_1", "cmw_1")])
-        arguments = {"frame_ref": DEU, "recipe": "trend", "compare": "financingProvider"}
+    executor = _Answers(describe_frame=[view], write_component=[_written("cmp_1", "cmw_1")])
+    arguments = {"frame_ref": DEU, "recipe": "trend", "compare": "financingProvider"}
 
     result = await run_chart(arguments, executor)
 
@@ -5936,7 +4312,7 @@ async def test_a_headline_says_why_only_when_its_first_value_is_not_positive(
 
 
 class _Slow:
-    """An executor whose `describe_frame` and `describe_component` take `delay` seconds."""
+    """An executor whose `describe_frame` takes `delay` seconds."""
 
     def __init__(self, delay: float) -> None:
         self.delay = delay
@@ -5945,21 +4321,19 @@ class _Slow:
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         self.calls.append(tool)
         await asyncio.sleep(self.delay)
-        if tool == "describe_component":
-            return op_result(tool, _described("cmp_1", DEU_TREND))
         return op_result(tool, _view(_MEMBERS[:4], coverage=["2015", "2022"]))
 
 
-@pytest.mark.parametrize("read", ["describe_frame", "describe_component", "verdict", "recipe"])
+@pytest.mark.parametrize("read", ["describe_frame", "verdict", "recipe"])
 async def test_a_read_before_the_write_that_runs_past_the_reserve_refuses_to_repeat(
     monkeypatch: pytest.MonkeyPatch, read: str
 ) -> None:
     """Every read before the write ends by the call's deadline less the write's reserve:
-    a frame's view, a stored chart, a frame's record and its recipe. One still running
+    a frame's view, a frame's record and its recipe. One still running
     then refuses to repeat after a wait, `service_unavailable`, or for the recipe, whose
     lateness leaves whether the frame rolls unknown, `rolling_replay_pending`, and
     nothing is written."""
-    executor = _Slow(5.0 if read in {"describe_frame", "describe_component"} else 0.0)
+    executor = _Slow(5.0 if read == "describe_frame" else 0.0)
     rolling = None
     if read == "verdict":
 
@@ -5973,11 +4347,7 @@ async def test_a_read_before_the_write_that_runs_past_the_reserve_refuses_to_rep
             await asyncio.sleep(5.0)
 
         rolling = SimpleNamespace(frame=slow_frame)
-    arguments: dict[str, Any] = (
-        {"component_id": "cmp_1", "write_token": "cmw_1", "show": _MEMBERS[:2]}
-        if read == "describe_component"
-        else _headline(_MEMBERS[0])
-    )
+    arguments = _headline(_MEMBERS[0])
     started = time.monotonic()
 
     with use_call_deadline(CallDeadline.after(readers.WRITE_RESERVE_S + 0.2)):
@@ -6320,35 +4690,6 @@ async def test_a_fitting_compare_on_a_frame_with_no_one_value_column_is_drawn_wh
     assert _write_of(executor)["intent"]["select"] == {"financingProvider": _MEMBERS[:4]}
 
 
-async def test_a_window_revise_keeps_the_compare_a_chart_was_created_with(held: Hold) -> None:
-    """A trend created comparing four donors, listed whole, keeps that compare when a
-    revise names only its window: the select it patches is the stored one."""
-    await held(DEU, _growing(_MEMBERS[:4], _years(2015, 2022)))
-    created = _Answers(
-        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2022"])],
-        write_component=[_WROTE],
-    )
-    assert (
-        await run_chart(
-            {"frame_ref": DEU, "recipe": "trend", "compare": "financingProvider"}, created
-        )
-    ).ok
-    stored = {**_write_of(created)["intent"]}
-    revised = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2022"])],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-    window = {"start": "2018", "end": "2020"}
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}, revised
-    )
-
-    assert result.ok, result.text
-    assert _write_of(revised)["intent"] == {"window": window}
-
-
 async def test_a_cancelled_chart_leaves_no_read_s_failure_unretrieved() -> None:
     """A chart cancelled while its recipe read runs leaves the read running, held to its
     end; a read that then fails has its failure retrieved, so the loop reports none."""
@@ -6477,38 +4818,6 @@ async def test_a_headline_showing_two_values_is_refused_as_naming_no_one() -> No
 
     assert result.code == "headline_needs_one_series"
     assert executor.tools() == ["describe_frame"]
-
-
-async def test_a_headline_revise_keeps_a_stat_var_compare() -> None:
-    """A headline of one of three StatVars binds its compare, the StatVar, to one value.
-    A revise naming only `show` reads that compare back from the stored select and
-    patches the value."""
-    stat_vars = ["dcid:VarA", "dcid:VarB", "dcid:VarC"]
-    view = {
-        "dimensions": [
-            {"name": "stat_var", "values": stat_vars, "total_count": 3},
-            {"name": "financingRecipient", "values": ["country/KEN"], "total_count": 1},
-        ],
-        "coverage": ["2015", "2022"],
-        "series_count": 3,
-    }
-    stored = {"type": "stat_card", "frame_ref": DEU, "select": {"stat_var": "dcid:VarA"}}
-    executor = _Answers(
-        describe_component=[_described("cmp_1", stored)],
-        describe_frame=[
-            ToolResult(
-                content=[TextContent(type="text", text=json.dumps(view))], structured_content=view
-            )
-        ],
-        write_component=[_written("cmp_1", "cmw_1")],
-    )
-
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "show": ["dcid:VarB"]}, executor
-    )
-
-    assert result.ok, result.text
-    assert _write_of(executor)["intent"]["select"] == {"stat_var": "dcid:VarB"}
 
 
 def _reporters_view(count: int) -> ToolResult:
@@ -7298,9 +5607,6 @@ _STEP_TOKEN = "cmw_Su0XPAJuAnbLHSi2OA4haA"
         pytest.param(ViewSupport.UNDECLARED, False, STEP_NO_VIEW_TABLE, id="table-unframed"),
     ],
 )
-@pytest.mark.parametrize(
-    ("action", "token"), [("create", _STEP_TOKEN), ("revise", None), ("unchanged", None)]
-)
 # The members `chart`'s recipes make.
 @pytest.mark.parametrize(
     "kind", [KIND_WORDS[member] for member in ("line_chart", "bar_chart", "table", "stat_card")]
@@ -7312,8 +5618,6 @@ def test_a_chart_step_line_keeps_its_handles_and_clause_whole(
     views: ViewSupport,
     imaged: bool,
     state: str,
-    action: Action,
-    token: str | None,
     kind: str,
     shown: str,
 ) -> None:
@@ -7322,9 +5626,7 @@ def test_a_chart_step_line_keeps_its_handles_and_clause_whole(
     each clause short enough to leave room for what the chart shows."""
     lead = reply_._step_lead(
         kind=kind,
-        action=action,
         component_id=_STEP_ID,
-        write_token=token,
         tail=f"It shows {shown}.",
         views=views,
         imaged=imaged,
@@ -7342,7 +5644,7 @@ def test_a_chart_step_line_keeps_its_handles_and_clause_whole(
 
     assert f"component_id=`{_STEP_ID}`" in line
     assert f". {state} It shows" in line or len(shown) > 100
-    assert token is None or f"write_token={token}" in line
+    assert "write_token" not in line
     assert len(line) <= LEAD_CHARS + len(".")
     # Every head leaves room for a short account of what the chart shows, whole.
     whole = "It shows disbursements for Ethiopia, 2015 to 2024."
@@ -7353,53 +5655,20 @@ _PNG = ImageContent(type="image", data="iVBORw0KGgo=", mime_type="image/png")
 
 
 @pytest.mark.parametrize(
-    ("envelope", "action", "changed", "values"),
+    ("envelope", "values"),
     [
         pytest.param(
-            resolved_revision("line_chart", revision=2),
-            "create",
-            (),
-            VALUES_HERE_CLAUSE,
-            id="summarised",
+            resolved_revision("line_chart", revision=2), VALUES_HERE_CLAUSE, id="summarised"
         ),
-        # A table's summary prints its size and its own pointer to export_data with
+        # A table's summary prints its size and its own pointer to download_data with
         # its frame, so the lead adds no clause.
-        pytest.param(
-            resolved_revision("table", revision=2),
-            "create",
-            (),
-            "",
-            id="table",
-        ),
-        pytest.param(
-            resolved_revision("line_chart", revision=2),
-            "revise",
-            ({"field": "scale", "prior": "linear", "new": "log"},),
-            VALUES_FROM_DESCRIBE_CLAUSE,
-            id="log-scale-revise",
-        ),
-        pytest.param(
-            resolved_revision("table", revision=2),
-            "revise",
-            ({"field": "title", "prior": "Old", "new": "New"},),
-            ROWS_FROM_EXPORT_CLAUSE,
-            id="table-retitle",
-        ),
+        pytest.param(resolved_revision("table", revision=2), "", id="table"),
         # A table whose provenance names no whole frame pair: neither its summary nor
         # the lead can name a frame, so the answer names no call for its rows.
-        pytest.param(_unframed("table"), "create", (), ROWS_ABSENT_CLAUSE, id="table-unframed"),
-        pytest.param(
-            _unframed("table"),
-            "revise",
-            ({"field": "title", "prior": "Old", "new": "New"},),
-            ROWS_ABSENT_CLAUSE,
-            id="table-unframed-retitle",
-        ),
-        pytest.param(None, "create", (), VALUES_FROM_DESCRIBE_CLAUSE, id="no-resolved-revision"),
+        pytest.param(_unframed("table"), ROWS_ABSENT_CLAUSE, id="table-unframed"),
+        pytest.param(None, VALUES_FROM_DESCRIBE_CLAUSE, id="no-resolved-revision"),
         pytest.param(
             {"component": {"type": "line_chart"}},
-            "create",
-            (),
             VALUES_FROM_DESCRIBE_CLAUSE,
             id="summary-failed",
         ),
@@ -7407,35 +5676,30 @@ _PNG = ImageContent(type="image", data="iVBORw0KGgo=", mime_type="image/png")
 )
 def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
     envelope: dict[str, Any] | None,
-    action: Action,
-    changed: tuple[dict[str, Any], ...],
     values: str,
 ) -> None:
     """On a client that draws no views and with no image attached, the answer says the
     user does not see the chart, then where its values are: in the answer where it
-    summarises them; for a table, whose summary prints none, through export_data, with
+    summarises them; for a table, whose summary prints none, through download_data, with
     its frame named where no summary names it; else from describe."""
     text = reply_.reply_text(
         envelope=envelope,
-        action=action,
         views=ViewSupport.UNDECLARED,
         component_id=_STEP_ID,
         revision=2,
-        changed=changed,
     )
 
     lines = text.splitlines()
     lead, *rest = lines
     assert lead.endswith(f"{NO_SHOW_CLAUSE} {values}".rstrip()), lead
-    # A create's summary follows the lead; an unframed table's retitle has none.
-    summarised = values not in (VALUES_FROM_DESCRIBE_CLAUSE, ROWS_ABSENT_CLAUSE)
-    assert bool(rest) is (summarised or (values == ROWS_ABSENT_CLAUSE and action == "create"))
-    # A table's answer points to export_data once and names each frame once, whether
+    # A summary follows the lead wherever the chart's revision was summarised.
+    assert bool(rest) is (values != VALUES_FROM_DESCRIBE_CLAUSE)
+    # A table's answer points to download_data once and names each frame once, whether
     # its summary or its lead carries them, and names neither where it has no frame.
     if envelope is not None and envelope["component"]["type"] == "table":
         framed = values != ROWS_ABSENT_CLAUSE
         assert len([line for line in lines if line.startswith("Frame: ")]) == int(framed)
-        assert text.count("export_data") == int(framed)
+        assert text.count("download_data") == int(framed)
         assert "describe" not in text
     assert (VALUES_HERE_CLAUSE in text) is (values == VALUES_HERE_CLAUSE)
     if values == ROWS_FROM_EXPORT_CLAUSE:
@@ -7453,50 +5717,23 @@ def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
         pytest.param(_unframed("table"), STEP_NO_VIEW_TABLE, False, id="unframed"),
     ],
 )
-def test_a_table_step_names_export_data_only_where_its_answer_names_a_frame(
+def test_a_table_step_names_download_data_only_where_its_answer_names_a_frame(
     envelope: dict[str, Any], state: str, framed: bool
 ) -> None:
-    """A table step on a client that draws no views names export_data for its rows only
+    """A table step on a client that draws no views names download_data for its rows only
     where its answer names a frame for it to take; else it says its rows are not there."""
     text = reply_.reply_text(
         envelope=envelope,
-        action="create",
         views=ViewSupport.UNDECLARED,
         component_id=_STEP_ID,
         revision=1,
-        write_token=_STEP_TOKEN,
         step=True,
     )
 
     assert state in text.splitlines()[0]
-    assert ("export_data" in text) is framed
+    assert ("download_data" in text) is framed
     assert ("Frame: " in text) is framed
     assert "describe" not in text
-
-
-@pytest.mark.parametrize("views", list(ViewSupport))
-@pytest.mark.parametrize(
-    "envelope",
-    [resolved_revision("line_chart"), {"component": {"type": "line_chart"}}, None],
-    ids=["summarised", "summary-failed", "no-resolved-revision"],
-)
-def test_a_create_names_its_token_with_the_warning_to_keep_it_out_of_replies(
-    envelope: dict[str, Any] | None, views: ViewSupport
-) -> None:
-    """Anyone who sees a write token can revise its chart, so every create's first line
-    names it beside `TOKEN_CLAUSE`."""
-    text = reply_.reply_text(
-        envelope=envelope,
-        action="create",
-        views=views,
-        component_id=_STEP_ID,
-        revision=1,
-        write_token=_STEP_TOKEN,
-    )
-
-    lead = text.splitlines()[0]
-    assert f"write_token={_STEP_TOKEN}" in lead
-    assert reply_.TOKEN_CLAUSE in lead
 
 
 def _log_axis(member: str) -> dict[str, Any]:
@@ -7534,32 +5771,28 @@ async def test_a_client_that_draws_no_views_is_promised_a_show_only_where_an_ima
 ) -> None:
     """On a client that declares no views, a step names the call that shows the chart
     only where presentation-mcp makes an image of it; else it names describe for its
-    values. The call answers with the PNG where one comes, and otherwise, a failed
-    render included, says the user does not see the chart."""
+    values. That call, `chart` with the step's arguments, answers with the PNG where one
+    comes, and otherwise, a failed render included, says the user does not see the
+    chart."""
     monkeypatch.setattr(chart, "current_view_support", lambda: ViewSupport.UNDECLARED)
     resolved = {RESOLVED_PAYLOAD_META_KEY: envelope}
     reply = {COMPONENT_REPLY_META_KEY: {"component_id": _STEP_ID, "write_token": _STEP_TOKEN}}
     written = OpResult(op="write_component", content=[], meta={**resolved, **reply})
 
-    step = answer_text(written, action="create", views=ViewSupport.UNDECLARED, step=True)
+    step = answer_text(written, views=ViewSupport.UNDECLARED, step=True)
 
-    described = _described(_STEP_ID, DEU_TREND)
     assert (chart_svg(envelope) is not None) is imaged
     png = [_PNG] if attached else []
-    replay = _Replay(
-        {
-            _key(
-                "describe_component", {"component_id": _STEP_ID, "include_projection": "none"}
-            ): described,
-            _key(
-                "describe_component",
-                {"component_id": _STEP_ID, "revision": 1, "attach_image": True},
-            ): ToolResult(
-                content=[*described.content, *png], meta={**(described.meta or {}), **resolved}
-            ),
-        }
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])],
+        write_component=[
+            ToolResult(content=[TextContent(type="text", text="Chart."), *png], meta=written.meta)
+        ],
     )
-    shown = await run_chart({"component_id": _STEP_ID, "write_token": _STEP_TOKEN}, replay)
+    shown = await run_chart(
+        {"frame_ref": DEU, "recipe": "trend", "window": {"start": "2019", "end": "2022"}},
+        executor,
+    )
 
     first = step.splitlines()[0]
     no_view = STEP_NO_VIEW_ROWS if envelope["component"]["type"] == "table" else STEP_NO_VIEW
@@ -7570,71 +5803,3 @@ async def test_a_client_that_draws_no_views_is_promised_a_show_only_where_an_ima
     lead = shown.text.splitlines()[0]
     assert ("attached as a PNG" in lead) is attached
     assert (NO_SHOW_CLAUSE in lead) is not attached
-
-
-@pytest.mark.parametrize(
-    ("views", "lead", "image", "clause"),
-    [
-        pytest.param(
-            ViewSupport.UNDECLARED,
-            "unchanged and attached as a PNG",
-            True,
-            STEP_NOT_SHOWN,
-            id="png",
-        ),
-        pytest.param(
-            ViewSupport.DECLARED,
-            "unchanged and drawn for the user",
-            False,
-            STEP_NOT_SHOWN,
-            id="view",
-        ),
-        # A client whose capabilities the server cannot see gets the view and no image,
-        # so the step promises a show only where the client draws views.
-        pytest.param(ViewSupport.UNKNOWN, "unchanged", False, STEP_NOT_SHOWN, id="unknown"),
-    ],
-)
-async def test_the_call_a_chart_step_names_shows_the_stored_chart(
-    monkeypatch: pytest.MonkeyPatch, views: ViewSupport, lead: str, image: bool, clause: str
-) -> None:
-    """The step clause names chart with the component_id and write_token alone; that call
-    asks presentation-mcp for the stored chart with its image, and answers with the PNG
-    presentation-mcp attaches for a client that draws no views, or with the view shell
-    and pin for one that does, saying which."""
-    monkeypatch.setattr(chart, "current_view_support", lambda: views)
-    shown = {} if image else {VIEW_SHELL_META_KEY: {"$prefab": "shell"}}
-    reply = {COMPONENT_REPLY_META_KEY: {"component_id": _STEP_ID, "write_token": _STEP_TOKEN}}
-    resolved = {RESOLVED_PAYLOAD_META_KEY: resolved_revision("line_chart")}
-    written = OpResult(op="write_component", content=[], meta={**resolved, **reply})
-    text = answer_text(written, action="create", views=views, step=True)
-    component = re.search(r"component_id=`(cmp_[\w-]+)`", text)
-    token = re.search(r"write_token=(cmw_[\w-]+)", text)
-    assert component is not None and token is not None, text
-    named = {"component_id": component[1], "write_token": token[1]}
-    described = _described(_STEP_ID, DEU_TREND)
-    replay = _Replay(
-        {
-            _key(
-                "describe_component", {"component_id": _STEP_ID, "include_projection": "none"}
-            ): described,
-            _key(
-                "describe_component",
-                {"component_id": _STEP_ID, "revision": 1, "attach_image": True},
-            ): ToolResult(
-                content=[*described.content, *([_PNG] if image else [])],
-                meta={**(described.meta or {}), **_RESOLVED, **shown},
-            ),
-        }
-    )
-
-    result = await run_chart(named, replay)
-
-    assert clause in text.splitlines()[0]
-    assert named == {"component_id": _STEP_ID, "write_token": _STEP_TOKEN}
-    assert result.ok, result.text
-    assert replay.sent("write_component") == []
-    assert result.text.splitlines()[0].startswith(f"Line chart {lead} (component_id=")
-    assert (UNKNOWN_CLIENT_CLAUSE in result.text) is (views is ViewSupport.UNKNOWN)
-    assert [b for b in result.content if isinstance(b, ImageContent)] == ([_PNG] if image else [])
-    assert (VIEW_SHELL_META_KEY in (result.meta or {})) is not image
-    assert (result.meta or {})[COMPONENT_META_KEY] == {"component_id": _STEP_ID, "revision": 1}

@@ -138,7 +138,7 @@ from opentelemetry.util._once import Once
 from presentation_mcp import server
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.client import PlatformAssembler
-from presentation_mcp.assembler.contract import ChartLimits
+from presentation_mcp.assembler.contract import ChartLimits, Refusal
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
 from presentation_mcp.views import theme
 from pydantic import BaseModel, field_validator
@@ -658,7 +658,7 @@ _STORED_FACTS = {
     },
 }
 _HELD_COMPONENT = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
-_EXPORT_ID = "exp_" + "a" * 32
+_EXPIRES = "2027-01-15T11:00:41Z"
 
 
 def _drawing_platform() -> type[Any]:
@@ -697,39 +697,21 @@ async def _serving_every_tool(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> AsyncIterator[tuple[Any, dict[str, tuple[str, dict[str, Any]]]]]:
     """The harness app, under a running lifespan, on which each call it yields succeeds:
-    dfo-apis answers search, one stored version, a snapshot and an export,
+    dfo-apis answers search, one stored version with its file link, and a snapshot,
     the analysis fixture frames are held, and the platform draws charts and holds
     components."""
     manifest, _ = minted_with_a_scalar_rank_by()
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
-    pair = {"spec_id": spec_id, "content_version": manifest["content_version"]}
     snapshot = f"/api/datasets/{spec_id}/{manifest['content_version']}"
     digest = "sha256:" + "d" * 64
 
-    export = {
-        "export_id": _EXPORT_ID,
-        "url_path": f"/api/datasets/exports/{_EXPORT_ID}",
-        "file_name": "oda.csv",
-        "media_type": "text/csv",
-        "format": "csv",
-        "bundle": False,
-        "bytes": 100,
-        "rows": 2,
-        "columns": 3,
-        "sha256": "f" * 64,
-        "frame": pair,
-        "citation": "OECD (2026).",
-        "licences": [],
-        "pinned": True,
-    }
     snapshot_entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
     # Each path's status and response arguments, built into a fresh response per request.
     answers: dict[str, tuple[int, dict[str, Any]]] = {
         "/v2/search/resolve": (200, {"json": _NO_MATCH}),
         _STORED_VERSIONS: (200, {"json": _STORED_FACTS}),
         snapshot: (200, {"json": {"artifacts": [snapshot_entry]}}),
-        "/api/datasets/exports": (200, {"json": export}),
     }
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -739,6 +721,16 @@ async def _serving_every_tool(
         if path == _STORED_ROWS:
             location = _STORED_SIGNED_URLS[request.url.params["format"]]
             return httpx2.Response(302, headers={"Location": location})
+        if request.method == "GET" and path == _STORED_VERSIONS:
+            entry = {
+                "version": _STORED_CV,
+                "kept": False,
+                "permanent": False,
+                "expires_at": _EXPIRES,
+            }
+            return httpx2.Response(200, json={"items": [entry]})
+        if request.method == "GET" and path == f"{_STORED_VERSIONS}/{_STORED_CV}":
+            return httpx2.Response(200, json=_STORED_FACTS)
         status, response = answers.get(path, (404, {"json": {}}))
         return httpx2.Response(status, **response)
 
@@ -782,7 +774,10 @@ async def _serving_every_tool(
             "search": ("search", {"parts": [{"variable": "number of lighthouses"}]}),
             "get_data": ("get_data", {"spec_id": _STORED_DATASET}),
             "get_skill": ("get_skill", {"skill_id": "oda-concepts"}),
-            "export_data": ("export_data", {"frame_ref": pair}),
+            "download_data": (
+                "download_data",
+                {"frame_ref": {"spec_id": _STORED_DATASET, "content_version": _STORED_CV}},
+            ),
             "run_steps": ("run_steps", _one_step("aggregate", aggregate)),
             "run_steps chart step": ("run_steps", _one_step("chart", chart)),
             "chart": ("chart", chart),
@@ -809,10 +804,6 @@ def _is_json_payload(text: str) -> bool:
         return False
 
 
-# How many times the first text block of each success naming a write token names it: a
-# chart's create once, in its answer's first line, and a plan returning a chart step
-# once, in the chart's answer it returns.
-_NAMES_A_TOKEN = {"chart": 1, "run_steps chart step": 1}
 _SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo"
 
 
@@ -823,7 +814,7 @@ _SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo"
         "search",
         "get_data",
         "get_skill",
-        "export_data",
+        "download_data",
         "run_steps",
         "run_steps chart step",
         "chart",
@@ -842,8 +833,8 @@ async def test_every_public_success_carries_model_text_and_host_meta_alone(
     pg_database_url: str,
 ) -> None:
     """No text block of a success is a JSON payload, no success carries
-    `structuredContent`, a write token appears once in the first text block of a chart
-    create alone (`_NAMES_A_TOKEN`), and `_meta` holds only keys a host reads
+    `structuredContent`, no write token appears in its text or `_meta`, a chart's and a
+    chart step's included, and `_meta` holds only keys a host reads
     (`common.mcp.meta_keys.DECLARED` less `HARNESS_ONLY`)."""
     async with _serving_every_tool(monkeypatch, running_lifespan, pg_database_url) as (
         app,
@@ -858,9 +849,9 @@ async def test_every_public_success_carries_model_text_and_host_meta_alone(
     assert result.is_error is False, texts
     assert [text for text in texts if _is_json_payload(text)] == []
     assert result.structured_content is None
-    tokens = [len(re.findall(r"\bcmw_[\w-]+", text)) for text in texts]
-    named = _NAMES_A_TOKEN.get(call, 0)
-    assert tokens == [named] + [0] * (len(texts) - 1)
+    assert [text for text in texts if "cmw_" in text] == []
+    assert "cmw_" not in json.dumps(result.meta or {})
+    assert "write_token" not in json.dumps(result.meta or {})
     allowed = set(DECLARED) - HARNESS_ONLY | {_SERVER_INFO_KEY}
     assert set(result.meta or {}) <= allowed, sorted(set(result.meta or {}) - allowed)
 
@@ -1008,17 +999,29 @@ async def test_a_view_passes_the_combined_server_whole_within_its_call_limit(
 
 @REVISIONS
 async def test_a_charts_refusal_to_a_view_host_is_the_charts_own(
+    monkeypatch: pytest.MonkeyPatch,
     mode: str,
     revision: str,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """presentation-mcp answers an MCP Apps host's refused read with a notice view in
+    """presentation-mcp answers an MCP Apps host's refused write with a notice view in
     `structuredContent`; `chart` reads the refusal from its envelope and answers it as
     its own, naming no child tool."""
+
+    class _Refusing(_drawing_platform()):
+        @override
+        async def create_component(self, **_: Any) -> Refusal:  # ty: ignore[invalid-method-override]
+            return Refusal(
+                error="transient_unavailable",
+                retry=RetryMode.RETRY_AFTER_DELAY,
+                detail="The platform call failed before a response arrived.",
+            )
+
+    monkeypatch.setattr(server, "PlatformAssembler", _Refusing)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    arguments = {"component_id": "cmp_9", "write_token": "cmw_1", "title": "Aid"}
+    arguments = {"frame_ref": _DRAWN_FRAME, "title": "Aid"}
 
     async with running_lifespan(app):
         transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
@@ -1031,13 +1034,13 @@ async def test_a_charts_refusal_to_a_view_host_is_the_charts_own(
     assert (envelope["retry_mode"], envelope.get("retry_after_s")) == ("retry_after_delay", None)
     assert charted.structured_content is None
     assert _refusal_of(charted)["message"] == public_message(
-        "describe_component",
+        "write_component",
         "transient_unavailable",
         name="chart",
         mode=RetryMode.RETRY_AFTER_DELAY,
     )
     texts = [block.text for block in charted.content if isinstance(block, mt.TextContent)]
-    assert not re.search(r"\bdescribe_component\b", "\n".join(texts))
+    assert not re.search(r"\bwrite_component\b", "\n".join(texts))
 
 
 @REVISIONS
@@ -1295,7 +1298,7 @@ async def test_arguments_that_fail_the_input_schema_refuse_in_the_envelope(
             async with Client(_reach(app, mounted_mcp_transport, path), mode=mode) as client:
                 assert client.protocol_version == revision
                 results.append(
-                    await client.call_tool("export_data", arguments, raise_on_error=False)
+                    await client.call_tool("download_data", arguments, raise_on_error=False)
                 )
     direct, combined = results
 
@@ -1303,15 +1306,15 @@ async def test_arguments_that_fail_the_input_schema_refuse_in_the_envelope(
     assert '"code"' not in direct.content[0].text
     assert combined.is_error is True
     assert combined.content[0].text.startswith(
-        "The arguments to export_data do not match its input schema: "
+        "The arguments to download_data do not match its input schema: "
     )
     envelope = envelope_of(combined)
     assert (envelope["code"], envelope["retry_mode"]) == ("request_invalid", "correct_and_retry")
-    assert envelope["fix"]["tool"] == "export_data"
+    assert envelope["fix"]["tool"] == "download_data"
     assert [problem.split(":")[0] for problem in envelope["fix"]["problems"]] == ["frame_ref"]
-    export_data = await data_server.mcp.get_tool("export_data")
-    assert export_data is not None
-    assert envelope["fix"]["accepted"] == list(export_data.parameters["properties"])
+    download_data = await data_server.mcp.get_tool("download_data")
+    assert download_data is not None
+    assert envelope["fix"]["accepted"] == list(download_data.parameters["properties"])
 
 
 async def test_a_search_part_carrying_operations_is_refused_before_search_runs(
@@ -1389,10 +1392,10 @@ async def test_an_operation_outside_the_enum_names_the_values_it_takes(
     ):
         assert client.protocol_version == revision
         product = await client.call_tool(
-            "export_data", {"frame_ref": UNHELD_FRAME, "format": "product"}, raise_on_error=False
+            "download_data", {"frame_ref": UNHELD_FRAME, "format": "product"}, raise_on_error=False
         )
         long_format = await client.call_tool(
-            "export_data", {"frame_ref": UNHELD_FRAME, "format": "x" * 5000}, raise_on_error=False
+            "download_data", {"frame_ref": UNHELD_FRAME, "format": "x" * 5000}, raise_on_error=False
         )
         long_name = await client.call_tool("x" * 5000, {}, raise_on_error=False)
 
@@ -1702,6 +1705,130 @@ def _losing_platform(
     return factory
 
 
+class _CardUnits:
+    """dfo-apis's components door as `presentation_api.doors.components` answers a create:
+    a new write token mints a component and spends one card unit; a token it holds,
+    sent with the same request, replays the first reply and spends none."""
+
+    def __init__(self) -> None:
+        self.tokens: list[str] = []
+        self.minted: dict[str, tuple[Any, dict[str, Any]]] = {}
+
+    @property
+    def spent(self) -> int:
+        return len(self.minted)
+
+    def answer(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/presentation/release":
+            return httpx2.Response(200, json=STUB_RELEASE)
+        body = json.loads(request.content)
+        token = body["write_token"]
+        self.tokens.append(token)
+        if token in self.minted:
+            sent, reply = self.minted[token]
+            if sent != body["intent"]:
+                return httpx2.Response(400, json={"code": "request_invalid", "detail": "reused"})
+            return httpx2.Response(200, json=reply)
+        component_id = f"cmp_{len(self.minted) + 1}"
+        reply = {
+            "component_id": component_id,
+            "revision": 1,
+            "fact_summary": {},
+            "resolved_payload": resolved_revision(
+                "line_chart", component_id=component_id, revision=1
+            ),
+            "write_token": token,
+        }
+        self.minted[token] = (body["intent"], reply)
+        return httpx2.Response(201, json=reply)
+
+
+def _card_unit_platform(units: _CardUnits) -> Callable[..., PlatformAssembler]:
+    """A factory for `PlatformAssembler` over `units`, describing `_DRAWN_FRAME` as
+    `_drawing_platform` does."""
+    view = {
+        "dimensions": [
+            {"name": "stat_var", "values": ["dcid:Oda"], "total_count": 1},
+            {"name": "financingProvider", "values": ["country/DEU"], "total_count": 1},
+        ],
+        "coverage": ["2015", "2024"],
+        "series_count": 1,
+    }
+
+    class _Viewing(PlatformAssembler):
+        @override
+        async def get_frame_view(self, **_: Any) -> dict[str, Any]:  # ty: ignore[invalid-method-override]
+            return view
+
+    def factory(*, settings: Any, auth: Any = None) -> PlatformAssembler:
+        return _Viewing(settings=settings, auth=auth, transport=httpx2.MockTransport(units.answer))
+
+    return factory
+
+
+_DRAWN_CHART = {"frame_ref": _DRAWN_FRAME, "recipe": "trend", "title": "Aid from Germany"}
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("chart", _DRAWN_CHART), ("run_steps", _one_step("chart", _DRAWN_CHART))],
+    ids=["chart", "run_steps chart step"],
+)
+async def test_two_identical_public_charts_are_one_component_and_one_card_unit(
+    tool: str, arguments: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A public create keys its write token on the body it posts
+    (`presentation_mcp.server.PUBLIC_SHAPES` forces `content_keyed`), so the same call
+    sent twice posts one token, dfo-apis replays the first create, and both answers name
+    one `cmp_` id at revision 1 for one card unit. Neither names the token."""
+    units = _CardUnits()
+    monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
+
+    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+        frame = FrameRef(**_DRAWN_FRAME)
+        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
+        results = [await client.call_tool(tool, arguments, raise_on_error=False) for _ in range(2)]
+
+    texts = [
+        "\n".join(b.text for b in result.content if isinstance(b, mt.TextContent))
+        for result in results
+    ]
+    assert [result.is_error for result in results] == [False, False], texts
+    assert len(units.tokens) == 2
+    assert len(set(units.tokens)) == 1
+    assert units.spent == 1
+    assert [re.findall(r"\bcmp_\w+", text)[:1] for text in texts] == [["cmp_1"], ["cmp_1"]]
+    assert all("revision 1" in text or tool == "run_steps" for text in texts), texts
+    for result, text in zip(results, texts, strict=True):
+        assert units.tokens[0] not in text
+        assert "cmw_" not in text
+        assert "cmw_" not in json.dumps([result.meta, result.structured_content])
+
+
+async def test_only_a_public_write_is_keyed_on_its_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same create sent twice through the public path (`ChildExecutor`, which applies
+    `PublicShape.forced`) spends one card unit; sent twice to presentation-mcp directly,
+    as Studio sends it, it draws a random token each time and spends two."""
+    units = _CardUnits()
+    monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
+    intent = {**LINE_CHART_INTENT, "frame_ref": _DRAWN_FRAME}
+
+    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))):
+        frame = FrameRef(**_DRAWN_FRAME)
+        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
+        for _ in range(2):
+            written = await ChildExecutor(servers=CHILDREN).call(
+                "write_component", {"intent": intent}
+            )
+            assert written.ok, written.text
+        public = units.spent
+        for _ in range(2):
+            await server.mcp.call_tool("write_component", {"intent": intent})
+
+    assert public == 1
+    assert units.spent == 3
+
+
 def _lost_frame_arguments(name: str, lost: dict[str, str]) -> dict[str, Any]:
     if name == "describe_frame":
         return {"frame_ref": lost}
@@ -1728,11 +1855,6 @@ _BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
         "/v2/datasets/",
     ),
     "describe_frame": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/api/presentation/frames"),
-    "write_component": (
-        {"intent": {**LINE_CHART_INTENT, "frame_ref": {"spec_id": _SEARCHED_SPEC}}},
-        "/api/presentation/components",
-    ),
-    "export_data": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/v2/datasets/"),
 }
 
 
@@ -1864,7 +1986,7 @@ async def test_a_spec_dfo_apis_importer_refuses_refuses_in_the_calling_tools_nam
 _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
     "chart": (
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "recipe": "trend"},
-        "frame_invalid",
+        "frame_ref_incomplete",
         "chart",
     ),
     "describe": (

@@ -7,7 +7,7 @@ component id and revision (`common.mcp.component_pin.component_pin`). The summar
 follows (`summary_lines`): per series its first, latest, lowest and highest values and
 its change, through `common.reading.figures`; for a bar of one period its largest and
 smallest bars; for a stat card its value and change; for a table its size, its unit
-and the frame `export_data` takes for its rows. Money figures name their price basis
+and the frame `download_data` takes for its rows. Money figures name their price basis
 and base year (`_unit_words`). A data freshness note follows only when the data ends
 before the drawn window or holds partial periods, then the card's caveats and its
 citation. No table of values reaches the model.
@@ -444,7 +444,7 @@ def _table_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
 
     A described card's size, such as "Table of 42 rows by country, 2010 to 2023." (an
     undescribed card's first line says it, `_subject`), then the unit its values are
-    in (`_table_units`), then the frame `export_data` takes for the values
+    in (`_table_units`), then the frame `download_data` takes for the values
     (`_export_lines`). The projection prints none of the rows."""
     component = envelope["component"]
     rows = component["rows"]
@@ -477,7 +477,7 @@ def _table_units(units: set[UnitReading]) -> list[str]:
 
 
 def _export_lines(envelope: Mapping[str, Any]) -> list[str]:
-    """Where a table's values are: `export_data` with the frame the card draws as
+    """Where a table's values are: `download_data` with the frame the card draws as
     `frame_ref`, each input frame on a `frame_line`. A card whose provenance names no
     whole `spec_id` and `content_version` pair points nowhere."""
     inputs = (envelope.get("provenance") or {}).get("inputs") or ()
@@ -491,7 +491,7 @@ def _export_lines(envelope: Mapping[str, Any]) -> list[str]:
     if not frames:
         return []
     which = "this frame" if len(frames) == 1 else "one of these frames"
-    return [f"For the values, call export_data with {which} as frame_ref.", *frames]
+    return [f"For the values, call download_data with {which} as frame_ref.", *frames]
 
 
 def _stat_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:

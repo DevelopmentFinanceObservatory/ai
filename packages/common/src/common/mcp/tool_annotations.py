@@ -11,11 +11,13 @@ These tools store content they derive, each keyed by a hash of that content:
 - The analysis tools store the mint record of each Spec root they read
   (`analysis_mcp.runner.tree.record_spec_reads`), and `resolve_anchor` stores
   the anchor record it resolves.
-- `export_data` stores the file it renders, keyed by the file's content.
 
-The public `run_steps` and `chart` (`harness.public_mcp`) state the same hints:
-`run_steps` stores the frames its steps derive, and `chart` stores the
-component it draws, a new one per call.
+`download_data` writes nothing: it returns the link to a file a dfo-apis dataset
+version already holds, and it never asks dfo-apis to build or pin one.
+
+The public `run_steps` and `chart` (`harness.public_mcp`) state the same hints.
+`run_steps` stores the frames its steps derive. `chart` renders a chart keyed by
+the content of the call: the same call returns the same chart, held under one id.
 
 The label stays read-only because none of these changes or removes anything a
 caller already holds, and none makes anything readable to a caller who does not

@@ -1,4 +1,4 @@
-"""`chart`'s frame view, series binding and the reading of a stored chart that a revision starts from."""
+"""`chart`'s frame view, series binding, and the reading of a `write_component` reply."""
 
 from __future__ import annotations
 
@@ -16,18 +16,16 @@ from common.reading.lists import joined
 from common.reading.periods import span_words
 from common.reading.role_nouns import role_nouns
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
-from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
+from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN
 
 from harness.cards.charts.facts import ChangeDropped, ChartIntent, ChartRefusal, ChartRequest
-from harness.cards.charts.intent import window_of
 from harness.cards.charts.read_protocol import PLACEMENT_FAULT
-from harness.cards.charts.revise import CLEARED, DERIVED_SUFFIXES, Edit, Named
+from harness.cards.charts.revise import DERIVED_SUFFIXES
 from harness.pipeline.contracts import HarnessCode, harness_refusal
-from harness.public_mcp.catalogue import frame_pair
+from harness.public_mcp.catalogue import SPEC_ID, frame_pair
 from harness.public_mcp.ops.executor import OpExecutor, OpResult
 from harness.public_mcp.ops.stated import PickRefusal, resolve
 from harness.public_mcp.tools.chart.words import (
-    MEMBER,
     ChartRefusalError,
     FrameView,
     exhausted_words,
@@ -53,10 +51,6 @@ LISTED_VALUES = 10
 # (`intent.v0.json`, 1 to 200 characters). A value outside it fails the platform's schema
 # check, which the chart reads as DFO's fault, so `_shown` refuses it as the caller's.
 _SELECT_VALUE_CHARS = 200
-RECREATED = {
-    "frame": "a revise cannot change a chart's frame_ref",
-    "type": "a revise cannot change a chart's type",
-}
 
 
 class ChildRefusedError(Exception):
@@ -307,15 +301,10 @@ def named_by_select(values: list[str], compare: str) -> list[str]:
     return values
 
 
-def decide_refused(
-    decided: ChartRefusal, *, recipe: str, view: FrameView, kept: bool | None = None
-) -> ChartRefusalError:
+def decide_refused(decided: ChartRefusal, *, recipe: str, view: FrameView) -> ChartRefusalError:
     """`decide`'s refusal in the chart's words, by the rule that refused it
     (`_REFUSAL_WORDS`); a rule the table holds no words for refuses with decide's own
-    code, message, fix and retry mode. A list over the cap on an in-place revise
-    (`kept` not None) is worded as a revise (`_shown_over_cap`)."""
-    if decided.rule == "listed_over_cap" and kept is not None and recipe != "headline":
-        return listed_words(decided, recipe, view, kept=kept)
+    code, message, fix and retry mode."""
     words = _REFUSAL_WORDS.get(decided.rule)
     if words is not None:
         return words(decided, recipe, view)
@@ -355,33 +344,6 @@ _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalE
 }
 
 
-def edit_of(
-    arguments: Mapping[str, Any], stored: Mapping[str, Any], *, recipe: str, new_frame: bool
-) -> Edit:
-    """The `harness.cards.charts.revise.Edit` a revise's `arguments` name of the `stored` intent,
-    read before any frame: a type only when `recipe`'s differs from the stored one, the
-    call's compare and raw `show`, and its window (`_window_edit`). `/mcp` names no
-    order: a ranked bar drawn anew is ordered largest first (`_bound_edit`)."""
-    show = arguments.get("show")
-    type_ = MEMBER[recipe]
-    return Edit(
-        type=type_ if type_ != stored.get("type") else None,
-        compare=arguments.get("compare"),
-        show=tuple(map(str, show)) if isinstance(show, list) else show,
-        window=_window_edit(arguments.get("window")),
-        new_frame=new_frame,
-    )
-
-
-def _window_edit(window: Any) -> Named[dict[str, Any]]:
-    """A revise's `window` as an `Edit` names it: absent or null, not named; one naming
-    neither end (`{}`), cleared, so the chart is drawn as one created with no window;
-    any other, set, its null ends dropped (`harness.cards.charts.intent.window_of`)."""
-    if window is None:
-        return None
-    return window_of(window) or CLEARED
-
-
 def component_reply(result: OpResult) -> dict[str, Any]:
     """The payload a `write_component` or `describe_component` reply carries in `_meta`
     (`COMPONENT_REPLY_META_KEY`), empty for a refusal or a reply carrying none."""
@@ -389,22 +351,10 @@ def component_reply(result: OpResult) -> dict[str, Any]:
     return dict(reply) if result.ok and isinstance(reply, Mapping) else {}
 
 
-def stored_revision(read: OpResult) -> int | None:
-    """The revision a `describe_component` reply names."""
-    revision = component_reply(read).get("revision")
-    return revision if isinstance(revision, int) else None
-
-
 def stored_body(read: OpResult) -> dict[str, Any] | None:
     """The body a `describe_component` reply carries, holding the stored intent."""
     body = component_reply(read)
     return body if isinstance(body.get("stored_intent"), dict) else None
-
-
-def stored_intent(read: OpResult) -> dict[str, Any] | None:
-    """The stored intent a `describe_component` reply carries."""
-    body = stored_body(read)
-    return body["stored_intent"] if body is not None else None
 
 
 def stored_pair(value: Any) -> dict[str, str] | None:
@@ -416,24 +366,46 @@ def stored_pair(value: Any) -> dict[str, str] | None:
 
 
 def checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
-    if (pair := frame_pair(value)) is None:
+    """`value` as the `{spec_id, content_version}` pair a result returned.
+
+    Raises:
+        ChartRefusalError: `frame_ref_incomplete` for a spec_id with no content_version,
+            which would draw whichever version is newest when the chart is drawn, so the
+            same call could return another chart; `frame_invalid` for anything else.
+    """
+    if (pair := frame_pair(value)) is not None:
+        return pair
+    if _spec_id_alone(value):
         raise ChartRefusalError(
-            "frame_invalid",
-            f"{argument} is the {{spec_id, content_version}} pair a get_data or analysis "
-            "result returned.",
-            {"argument": argument},
+            "frame_ref_incomplete",
+            f"{argument} needs the content_version beside the spec_id. Call get_data "
+            "with the spec_id and pass the {spec_id, content_version} pair it returns.",
+            {"argument": argument, "tool": "get_data"},
         )
-    return pair
+    raise ChartRefusalError(
+        "frame_invalid",
+        f"{argument} is the {{spec_id, content_version}} pair a get_data or analysis "
+        "result returned.",
+        {"argument": argument},
+    )
+
+
+def _spec_id_alone(value: Any) -> bool:
+    """Whether `value` names a frame by its spec_id alone: the bare id, or a pair whose
+    content_version is missing or null."""
+    if isinstance(value, Mapping):
+        if value.get("content_version") is not None or set(value) - {"spec_id", "content_version"}:
+            return False
+        value = value.get("spec_id")
+    return isinstance(value, str) and SPEC_ID.match(value) is not None
 
 
 def require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
     """Withhold a reply that stored a card but carries no resolved revision to draw it from,
     as Studio does (`harness.studio.clients.executor.McpExecutor`).
 
-    The stored card's handle goes back in `fix`, from the reply and else from the call's own
-    `component_id` and `write_token`, so the caller revises it. A reply and a call that name
-    no component leave nothing to revise, and the refusal says nothing about creating again.
-    The log names the component and the intent's frame, never the token.
+    The stored card's `component_id` goes back in `fix`, where the reply names one, which
+    `describe` reads. The log names the component and the intent's frame.
 
     Raises:
         ChartRefusalError: `resolved_revision_unavailable`.
@@ -444,75 +416,49 @@ def require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
     ):
         return
     handle = dict(component_of(written) or {})
-    for key in ("component_id", "write_token"):
-        if key not in handle and arguments.get(key):
-            handle[key] = str(arguments[key])
     intent = arguments.get("intent")
     logger.warning(
         "write_component returned no resolved revision for component_id=%r, frame_ref=%r",
         handle.get("component_id"),
         intent.get("frame_ref") if isinstance(intent, Mapping) else None,
     )
-    if "component_id" not in handle:
-        # A token with no component revises nothing.
-        handle = {}
     raise ChartRefusalError(
         HarnessCode.RESOLVED_REVISION_UNAVAILABLE, _withheld_message(handle), handle
     )
 
 
-def require_shown(read: OpResult, component_id: str) -> None:
-    """Refuse the show of a stored chart whose `describe_component` reply carries no
-    resolved revision to draw it from. The call that was refused is the only one that
-    shows a stored chart, so the refusal names none and says repeating it will not help.
-
-    Raises:
-        ChartRefusalError: `resolved_revision_unavailable`, not to be retried.
-    """
-    envelope = (read.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
-    if not read.ok or (isinstance(envelope, dict) and isinstance(envelope.get("component"), dict)):
-        return
-    logger.warning("describe_component returned no resolved revision for %r", component_id)
-    raise ChartRefusalError(
-        HarnessCode.RESOLVED_REVISION_UNAVAILABLE,
-        f"The platform could not resolve the stored chart {component_id}, so it cannot be "
-        "shown, and calling chart again with it will not help.",
-        {"component_id": component_id},
-        retry_mode=RetryMode.DO_NOT_RETRY,
-    )
-
-
 def _withheld_message(handle: Mapping[str, str]) -> str:
-    """The message of a stored card withheld for want of a resolved revision, naming the
-    handles in `handle` that the caller revises it with, since `/mcp` shows a model the
-    message alone. A token is named with the instruction to keep it out of replies, as
-    a create's first line names it (`harness.public_mcp.tools.chart.reply.TOKEN_CLAUSE`)."""
+    """The message of a stored card withheld for want of a resolved revision, naming its
+    `component_id` where `handle` holds one, since `/mcp` shows a model the message
+    alone."""
     withheld = "The platform returned no resolved revision, so the chart was withheld."
-    component_id, token = handle.get("component_id"), handle.get("write_token")
+    component_id = handle.get("component_id")
     if component_id is None:
         return withheld
-    stored = (
-        "The platform stored the card but returned no resolved revision, so the chart "
-        "was withheld; do not create it again."
-    )
-    if token is None:
-        return f"{stored} Its component_id is {component_id}."
     return (
-        f"{stored} To draw it, call chart with component_id={component_id} and "
-        f"write_token={token} and nothing else, and keep the token out of replies."
+        "The platform stored the card but returned no resolved revision, so the chart was "
+        f"withheld. Its component_id is {component_id}; describe it for its values."
     )
 
 
 def component_of(written: OpResult) -> dict[str, str] | None:
-    """The `{component_id, write_token}` a `write_component` reply names, with the keys it
-    names, `None` for a refusal or a reply naming neither, read from the payload
-    presentation-mcp carries in `_meta` (`component_reply`)."""
-    reply = component_reply(written)
-    component_id = reply.get("component_id")
-    token = reply.get(WRITE_TOKEN_KEY)
-    handle = {}
+    """The `{component_id}` a `write_component` reply names, `None` for a refusal or a
+    reply naming none, read from the payload presentation-mcp carries in `_meta`
+    (`component_reply`). The write token stays out: `/mcp` hands none out."""
+    component_id = component_reply(written).get("component_id")
     if isinstance(component_id, str) and COMPONENT_ID_PATTERN.fullmatch(component_id):
-        handle["component_id"] = component_id
-    if isinstance(token, str) and WRITE_TOKEN_PATTERN.fullmatch(token):
-        handle["write_token"] = token
-    return handle or None
+        return {"component_id": component_id}
+    return None
+
+
+def without_write_token(value: Any) -> Any:
+    """`value`, a reply's `_meta` or `structuredContent`, with every `write_token` entry
+    dropped at any depth (`WRITE_TOKEN_KEY`), so no `/mcp` answer carries the token of a
+    chart it wrote."""
+    if isinstance(value, Mapping):
+        return {
+            key: without_write_token(item) for key, item in value.items() if key != WRITE_TOKEN_KEY
+        }
+    if isinstance(value, list):
+        return [without_write_token(item) for item in value]
+    return value

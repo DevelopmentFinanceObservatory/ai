@@ -156,13 +156,15 @@ async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answ
     ]
     assert result.meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY) == (descriptions or None)
     if answer.get("guides"):
+        # The digest lists the ids and never the descriptions.
         shown = [g for p in answer["parts"] for g in p.get("guides") or []]
-        assert not shown or f"- {shown[0]}: {_DESCRIPTION}" in text_of(result)
+        assert not shown or shown[0] in text_of(result).rsplit("Methodology guides: ", 1)[-1]
+        assert _DESCRIPTION not in text_of(result)
     else:
         assert not any(r.url.path == "/api/skills" for r in seen)
 
 
-async def test_the_digest_lists_guides_without_descriptions_when_the_skills_list_fails() -> None:
+async def test_the_digest_lists_guide_ids_whether_or_not_the_skills_list_reads() -> None:
     answer = json.loads((_FIXTURES / _valid_answer_names()[0]).read_text())
     answer["guides"] = ["oda-concepts"]
     answer["parts"][0]["guides"] = ["oda-concepts"]
@@ -177,7 +179,7 @@ async def test_the_digest_lists_guides_without_descriptions_when_the_skills_list
     result = await _call(handler, [{"variable": "aid"}])
 
     assert result.is_error is False
-    assert "- oda-concepts\n" in text_of(result) + "\n"
+    assert text_of(result).endswith("Methodology guides: oda-concepts")
 
 
 _EVERY_FIELD = SearchPart(

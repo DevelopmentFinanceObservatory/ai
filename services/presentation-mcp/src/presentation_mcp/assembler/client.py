@@ -39,6 +39,7 @@ from common.service.caller import WEBSITE_CALLER, current_caller, vouched_caller
 from opentelemetry import trace
 from pydantic import ValidationError
 
+from presentation_mcp.assembler.content_key import chart_key, content_keyed_token
 from presentation_mcp.assembler.contract import (
     FRAME_NOTE_KEY,
     Caller,
@@ -48,7 +49,7 @@ from presentation_mcp.assembler.contract import (
     period_members,
 )
 from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
-from presentation_mcp.assembler.holder import held_release
+from presentation_mcp.assembler.holder import admitted_release, held_release
 from presentation_mcp.assembler.refusals import (
     COMPUTED_AGAIN,
     DEFAULT_ACCEPT_HEADER,
@@ -65,6 +66,7 @@ from presentation_mcp.assembler.refusals import (
     SleepFn,
     component_id_refusal,
     frame_lost,
+    frame_pair_required,
     frame_ref_incomplete,
     frame_ref_or_refusal,
     input_version,
@@ -160,6 +162,34 @@ def _render_fix(exc: PlatformError) -> str | None:
     return "; ".join(parts)
 
 
+def _names_whole_pair(intent: Mapping[str, Any]) -> bool:
+    """Whether `intent`'s frame_ref is a whole `{spec_id, content_version}` pair."""
+    frame_ref = intent.get("frame_ref")
+    return (
+        isinstance(frame_ref, Mapping)
+        and isinstance(frame_ref.get("spec_id"), str)
+        and isinstance(frame_ref.get("content_version"), str)
+    )
+
+
+def _create_frame_ref_refusal(frame_ref: object, *, content_keyed: bool) -> Refusal | None:
+    """The refusal of a create's `frame_ref` that names no frame it can send, else `None`.
+
+    A create's intent is complete. The platform resolves a `spec_` id with no
+    content_version to its newest version and stores that pair, so only another id
+    alone is refused. A content-keyed create needs the whole pair, since a `spec_` id
+    alone names a version that changes. `frame_ref` is create-only, so a revise's patch
+    naming one goes to the platform, which refuses it.
+    """
+    spec_id = frame_ref.get("spec_id") if isinstance(frame_ref, Mapping) else None
+    content_version = frame_ref.get("content_version") if isinstance(frame_ref, Mapping) else None
+    if content_keyed and not (isinstance(spec_id, str) and isinstance(content_version, str)):
+        return frame_pair_required(spec_id if isinstance(spec_id, str) else None)
+    if isinstance(spec_id, str) and content_version is None and not resolves_alone(spec_id):
+        return frame_ref_incomplete(spec_id)
+    return None
+
+
 class PlatformAssembler:
     """`Assembler` implementation calling apis' `/api/presentation/*` surface.
 
@@ -198,6 +228,11 @@ class PlatformAssembler:
             None
             if settings.dfo_caller_principal is None
             else settings.dfo_caller_principal.get_secret_value()
+        )
+        # The key a content-keyed create derives its write token under
+        # (`content_key`), `None` without `DFO_CALLER_PRINCIPAL`.
+        self._chart_key = (
+            None if self._caller_principal is None else chart_key(self._caller_principal)
         )
         self._auth = auth
         self._sleep = sleep
@@ -250,6 +285,7 @@ class PlatformAssembler:
         intent: Mapping[str, Any],
         caller: Caller,
         rebuild_lost_frames: bool = False,
+        content_keyed: bool = False,
     ) -> WriteReply | Refusal:
         """Create a component, retrying transport failures and retryable 5xx replies.
 
@@ -261,6 +297,13 @@ class PlatformAssembler:
         `write_component` again, which mints a fresh token and can store a
         second draft.
 
+        With `content_keyed`, the token is derived from the create it is sent
+        with (`_write_token`) instead of drawn at random, so an identical create
+        returns the component the first one stored, at revision 1. Its
+        `frame_ref` must be a whole `{spec_id, content_version}` pair, since a
+        `spec_` id alone names a version that changes; anything else refuses
+        `frame_ref_incomplete` before any call.
+
         `caller` picks the headers that name who the card counts against
         (`_card_write_headers`).
 
@@ -269,23 +312,16 @@ class PlatformAssembler:
         both versions. Without it, the platform's `frame_unavailable` is the
         reply.
         """
-        write_token = new_write_token()
-        # A create's intent is complete. The platform resolves a `spec_` id
-        # with no content_version to its newest version and stores that pair,
-        # so only another id alone is refused. `frame_ref` is create-only, so
-        # a revise's patch naming one goes to the platform, which refuses it.
         frame_ref = intent.get("frame_ref")
         if (
-            isinstance(frame_ref, Mapping)
-            and isinstance(spec_id := frame_ref.get("spec_id"), str)
-            and frame_ref.get("content_version") is None
-            and not resolves_alone(spec_id)
-        ):
-            return frame_ref_incomplete(spec_id)
+            refusal := _create_frame_ref_refusal(frame_ref, content_keyed=content_keyed)
+        ) is not None:
+            return refusal
         presentable = await self._presentable(intent)
         if isinstance(presentable, Refusal):
             return presentable
         body, sent = presentable
+        write_token = self._write_token(body, content_keyed=content_keyed)
         try:
             response = await self._post_create(body, write_token=write_token, caller=caller)
         except PlatformError as exc:
@@ -298,7 +334,17 @@ class PlatformAssembler:
                 return self._refusal(exc)
             if isinstance(rebuild, Refusal):
                 return rebuild
-            # The refused create stored nothing, so the same write token keys this one.
+            # The refused create stored nothing, so the same random write token keys
+            # this one. A content-keyed one is derived from the rebuilt body, unless
+            # that body names its frame by a bare spec_id, which reads whichever
+            # version is newest: keyed on it, the first rebuild's chart would answer
+            # every later one until the release changes, so it gets a random token.
+            if content_keyed:
+                write_token = (
+                    self._write_token(rebuild.intent, content_keyed=True)
+                    if _names_whole_pair(rebuild.intent)
+                    else new_write_token()
+                )
             return await self._create_rebuilt(rebuild, write_token=write_token, caller=caller)
         reply = self._write_reply(response.json())
         if (
@@ -308,6 +354,32 @@ class PlatformAssembler:
         ):
             await record_drawn_pair(bare_id, reply)
         return reply
+
+    def _write_token(self, intent: Mapping[str, Any], *, content_keyed: bool) -> str:
+        """The write token a create of `intent` sends: random, or with `content_keyed`
+        derived from `intent` and the admitted release (`content_key`).
+
+        Raises:
+            RuntimeError: A content-keyed create with no `DFO_CALLER_PRINCIPAL`
+                to key it, or with no admitted release. Settings refuse a
+                deployment without the principal (`Settings`), and no tool is
+                mounted before a release is admitted.
+        """
+        if not content_keyed:
+            return new_write_token()
+        if self._chart_key is None:
+            msg = (
+                "a content-keyed create needs DFO_CALLER_PRINCIPAL to key its write token, "
+                "and it is not set"
+            )
+            raise RuntimeError(msg)
+        return content_keyed_token(
+            self._chart_key,
+            release=admitted_release().catalog_version,
+            # `_post_create` sends no composition_id.
+            composition_id=None,
+            intent=intent,
+        )
 
     async def _create_rebuilt(
         self, rebuild: Rebuild, *, write_token: str, caller: Caller

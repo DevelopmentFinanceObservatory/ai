@@ -2,7 +2,7 @@
 
 `build_combined_mcp` builds a public parent (`harness.public_mcp.server.parent`) over
 data-mcp's, analysis-mcp's and presentation-mcp's server objects, and lists only the
-tools in `PUBLIC_TOOLS`: `search`, `get_data`, `get_skill` and `export_data` as the
+tools in `PUBLIC_TOOLS`: `search`, `get_data`, `get_skill` and `download_data` as the
 children serve them, and `run_steps`, `chart` and `describe`, which the parent
 registers itself (`harness.public_mcp`). The analysis verbs and the presentation
 tools are listed nowhere: Studio calls them in process, and an outside client
@@ -29,7 +29,7 @@ ready steps (`harness.public_mcp.tools.steps.next_projection`): after `get_data`
 parent's `harness.public_mcp.server.next_line.NextLine`, and after `run_steps` once per
 returned frame, each over the facts the macros read (`harness.public_mcp.tools.steps.macros.stated_facts`).
 
-`search`, `get_data`, `get_skill` and `export_data` are listed shorter than their
+`search`, `get_data`, `get_skill` and `download_data` are listed shorter than their
 children declare them (`PassthroughListing`): each description cut to its first
 sentence, at most `PASSTHROUGH_DESCRIPTION_WORDS` words, and each schema description
 to its first sentence, with names, types, `required`, enums and bounds unchanged.
@@ -117,10 +117,10 @@ COMBINED_MCP_INSTRUCTIONS = (
     "coverage, source, and for each line of data its first, latest, lowest and highest "
     "value and its change. The rows stay on the server. `run_steps` computes rankings, "
     "totals, shares and growth over frames, so no figure needs working out by hand. To "
-    "show values, `chart` draws a chart or table the user sees, and `export_data` gives "
-    "a file of every row. `describe` explains any id a result prints, or an operation. "
-    '`get_skill` loads the "dfo" guide to these tools, and a source skill a `search` '
-    "result names."
+    "show values, `chart` draws a chart or table the user sees, and `download_data` links "
+    "a file of every row of a dataset version DFO holds. `describe` explains any id a "
+    'result prints, or an operation. `get_skill` returns a DFO guide by id: the "dfo" '
+    "guide to these tools, or a methodology guide a result names."
 )
 
 # Every tool the server lists, with its admission cost.
@@ -128,7 +128,7 @@ PUBLIC_TOOLS: dict[str, ToolCost] = {
     "search": UNIT_TOOL_COST,
     "get_data": UNIT_TOOL_COST,
     "get_skill": UNIT_TOOL_COST,
-    "export_data": UNIT_TOOL_COST,
+    "download_data": UNIT_TOOL_COST,
     RUN_STEPS: RUN_STEPS_COST,
     CHART: UNIT_TOOL_COST,
     DESCRIBE: UNIT_TOOL_COST,
@@ -175,10 +175,17 @@ _MERGED_NAMES: dict[str, MergedName] = {
     ),
     "write_component": MergedName(
         call=(
-            "Call chart with frame_ref, the frame to draw, and a recipe; to revise a chart, "
-            "pass its component_id and write_token."
+            "Call chart with frame_ref, the frame to draw, and a recipe; to change a chart, "
+            "call chart again with the changed arguments."
         ),
         fix={"tool": "chart"},
+    ),
+    "export_data": MergedName(
+        call=(
+            "Call download_data with frame_ref, the {spec_id, content_version} pair of a "
+            "dataset get_data fetched."
+        ),
+        fix={"tool": "download_data", "argument": "frame_ref"},
     ),
     "describe_frame": MergedName(
         call="Call describe with ref set to the frame's {spec_id, content_version} pair.",

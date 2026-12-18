@@ -43,7 +43,7 @@ async def test_server_exposes_its_eight_tools() -> None:
         "describe",
         "get_skill",
         "sources",
-        "export_data",
+        "download_data",
         "resolve_definition",
         "read_version_types",
     ]
@@ -64,7 +64,7 @@ async def test_every_tool_declares_a_version() -> None:
         "describe": "1",
         "get_skill": "1",
         "sources": "1",
-        "export_data": "1",
+        "download_data": "1",
         "resolve_definition": "1",
         "read_version_types": "1",
     }
@@ -78,7 +78,7 @@ _CATALOGUE_TOOLS = (
     "describe",
     "get_skill",
     "sources",
-    "export_data",
+    "download_data",
 )
 
 

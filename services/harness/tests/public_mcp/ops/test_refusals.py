@@ -43,7 +43,7 @@ from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.errors.refusal import to_tool_result as analysis_result
 from analysis_mcp.runner.client import RUNNER_CODES, refusal_for
-from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, REFUSAL_META_KEY, STEPS_META_KEY
+from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.service.call_limit import CallDeadline, use_call_deadline
@@ -1132,20 +1132,6 @@ def _verb_frame(pair: Mapping[str, str]) -> ToolResult:
     )
 
 
-_STORED = ToolResult(
-    content=[TextContent(type="text", text="Line chart.")],
-    meta={
-        COMPONENT_REPLY_META_KEY: {
-            "component_id": _COMPONENT,
-            "stored_intent": {
-                "type": "line_chart",
-                "frame_ref": _PAIR,
-                "select": {_PROVIDER: _DONORS[:2]},
-                "title": "Before",
-            },
-        }
-    },
-)
 _WRITTEN = _text(f"Line chart (`{_COMPONENT}`, revision 2).")
 _WHOLE_MARKED = _text(
     {
@@ -1162,10 +1148,7 @@ _CHART_CREATE = (
     ("describe_frame", _frame_view(_DONORS)),
     ("write_component", _WRITTEN),
 )
-# The child calls a revise of a chart's title sends.
-_CHART_REVISE = (("describe_component", _STORED), ("write_component", _WRITTEN))
 _CREATE_ARGS = {"frame_ref": _PAIR}
-_REVISE_ARGS = {"component_id": _COMPONENT, "write_token": _TOKEN, "title": "After"}
 _VERB_ARGS: dict[str, dict[str, Any]] = {
     "filter": {"frame_ref": _PAIR},
     "aggregate": {"frame_ref": _PAIR, "aggregation": "sum"},
@@ -1300,9 +1283,7 @@ _BOUNDARIES: dict[str, tuple[Sequence[tuple[str, ToolResult]], _Serve]] = {
         _step("share_of_total", {**_SHARE_ARGS, "whole_frame_ref": _WHOLE}),
     ),
     "chart tool create": (_CHART_CREATE, _chart_tool(_CREATE_ARGS)),
-    "chart tool revise": (_CHART_REVISE, _chart_tool(_REVISE_ARGS)),
     "chart step create": (_CHART_CREATE, _step("chart", _CREATE_ARGS)),
-    "chart step revise": (_CHART_REVISE, _step("chart", _REVISE_ARGS)),
     **{
         f"describe {json.dumps(ref)}": (((tool, _text("{}")),), _describe_tool(ref))
         for ref, tool in (
@@ -1614,9 +1595,10 @@ _CHART_ARGS = {
 _CHART_ID_FAULTS = [
     ({"frame_ref": {"spec_id": "spec_1", "content_version": "cv_1"}}, "frame_invalid"),
     ({"frame_ref": _PAIR, "show": {"spec_id": "ops_1", "content_version": "x"}}, "frame_invalid"),
-    ({"component_id": "cmp_ bad id", "write_token": _TOKEN}, "component_invalid"),
-    ({"component_id": _COMPONENT}, "write_token_missing"),
-    ({"component_id": _COMPONENT, "write_token": "token"}, "write_token_invalid"),
+    ({"frame_ref": _PAIR, "component_id": _COMPONENT}, "request_invalid"),
+    ({"frame_ref": _PAIR, "write_token": _TOKEN}, "request_invalid"),
+    ({"frame_ref": {"spec_id": _PAIR["spec_id"]}}, "frame_ref_incomplete"),
+    ({"frame_ref": _PAIR["spec_id"]}, "frame_ref_incomplete"),
     ({"frame_ref": _PAIR, "window": {"start": "2015-01"}}, "request_invalid"),
     ({"frame_ref": _PAIR, "window": {"end": {"anchor": "latest", "offset": 1}}}, "request_invalid"),
 ]

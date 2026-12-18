@@ -1,8 +1,7 @@
-"""Tests for `export_data` on a frame a dfo-apis `/v2` dataset version holds."""
+"""Tests for `download_data` on a frame a dfo-apis `/v2` dataset version holds."""
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -30,12 +29,10 @@ VERSION = "cv_" + "2" * 32
 # The pair `get_data` registers a version's frame read with the places' types under.
 RENDERING = "cv_" + "3" * 32
 VERSION_PATH = f"/v2/datasets/{DATASET}/versions/{VERSION}"
-SIGNED = "https://storage.googleapis.com/working/cv.csv?X-Goog-Signature=secret"
 
 
-def _facts(*, pending: bool = False) -> dict[str, Any]:
-    """Version facts in the shape dfo-apis' route 10 answers, files from route 8 with
-    their `state` when `pending` is set for the xlsx and bundle files."""
+def _facts() -> dict[str, Any]:
+    """Version facts in the shape dfo-apis' route 10 answers."""
     files: dict[str, dict[str, Any]] = {
         "csv": {"href": f"{VERSION_PATH}/data?format=csv", "bytes": 1895, "sha256": "a" * 64},
         "parquet": {
@@ -46,13 +43,6 @@ def _facts(*, pending: bool = False) -> dict[str, Any]:
         "xlsx": {"href": f"{VERSION_PATH}/data?format=xlsx"},
         "bundle": {"href": f"{VERSION_PATH}/data?format=bundle"},
     }
-    if pending:
-        for key, entry in files.items():
-            entry.update(
-                {"state": "pending", "ready_in": 8}
-                if key in ("xlsx", "bundle")
-                else {"state": "stored"}
-            )
     return {
         "id": VERSION,
         "dataset": DATASET,
@@ -74,10 +64,15 @@ _RETENTION = {"kept": False, "permanent": False, "expires_at": "2027-01-15T11:00
 
 
 def _v2_door(
-    requests: list[httpx2.Request], *, version: dict[str, Any] | None = None
+    requests: list[httpx2.Request],
+    *,
+    version: dict[str, Any] | None = None,
+    retention: dict[str, Any] | None = None,
 ) -> SyncHandler:
-    """dfo-apis serving the `/v2` version `VERSION` on routes 8, 9 and 10, which
-    answers `version` on route 10 when given; every other path fails the test."""
+    """dfo-apis serving the `/v2` version `VERSION` on routes 9 and 10, which answers
+    `version` on route 10 and `retention` on route 9 when given. Every other request,
+    the version request (route 8) and the version 1 exports door included, fails the
+    test."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
@@ -87,12 +82,13 @@ def _v2_door(
         if (request.method, path) == ("GET", f"/v2/datasets/{DATASET}/versions"):
             assert request.url.params["version"] == VERSION
             return httpx2.Response(
-                200, json={"items": [{"version": VERSION, **_RETENTION, "href": VERSION_PATH}]}
+                200,
+                json={
+                    "items": [
+                        {"version": VERSION, **(retention or _RETENTION), "href": VERSION_PATH}
+                    ]
+                },
             )
-        if (request.method, path) == ("POST", f"/v2/datasets/{DATASET}/versions"):
-            return httpx2.Response(200, json={**_facts(pending=True), **_RETENTION})
-        if path.endswith("/data"):
-            return httpx2.Response(302, headers={"Location": SIGNED})
         raise AssertionError(f"unexpected {request.method} {path}")
 
     return handler
@@ -130,7 +126,7 @@ async def _call(handler: SyncHandler, arguments: dict[str, Any]) -> CallToolResu
     async with _client(handler, settings=_settings(dfo_site_origin=SITE)) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
-            return await client.call_tool("export_data", arguments, raise_on_error=False)
+            return await client.call_tool("download_data", arguments, raise_on_error=False)
 
 
 @pytest.mark.parametrize(
@@ -185,29 +181,6 @@ async def test_a_frame_read_from_a_version_exports_the_link_to_its_stored_file(
     assert result.meta[EXPORT_META_KEY]["link"]["uri"] == url
     digest = text_of(result)
     assert frame_line(**exported) in digest
-    assert SIGNED not in json.dumps([digest, structured, result.meta])
-
-
-async def test_a_bare_spec_id_exports_its_latest_version_and_says_a_file_is_being_written(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    """A bare `spec_id` exports the latest version the version request (route 8) names,
-    and a file its facts mark pending says so."""
-    requests: list[httpx2.Request] = []
-
-    result = await _call(_v2_door(requests), {"frame_ref": {"spec_id": DATASET}, "format": "xlsx"})
-
-    assert not result.is_error, text_of(result)
-    assert [(r.method, r.url.path) for r in requests] == [
-        ("POST", f"/v2/datasets/{DATASET}/versions")
-    ]
-    structured = result.structured_content
-    assert structured is not None
-    assert (structured["state"], structured["frame_ref"]) == (
-        "pending",
-        {"spec_id": DATASET, "content_version": VERSION},
-    )
-    assert "still being written" in text_of(result)
 
 
 async def test_a_version_pair_the_store_does_not_hold_exports_that_version(
@@ -341,3 +314,31 @@ async def test_a_failed_frame_read_refuses_retryably_without_a_call(
     assert result.structured_content is not None
     assert result.structured_content["code"] == "service_unavailable"
     assert requests == []
+
+
+@pytest.mark.parametrize(
+    ("retention", "said"),
+    [
+        (_RETENTION, "it opens until the version expires on 2027-01-15"),
+        (
+            {"kept": True, "permanent": False, "expires_at": "2027-01-15T11:00:41Z"},
+            "it opens while DFO keeps this version",
+        ),
+        ({"kept": True, "permanent": True}, "no key needed, no expiry"),
+        ({"kept": False, "permanent": False}, "the version states no expiry date"),
+    ],
+    ids=["expires", "kept", "permanent", "unstated"],
+)
+async def test_the_link_line_states_how_long_the_version_keeps_the_file(
+    store: InMemoryMaterialisationStore, retention: dict[str, Any], said: str
+) -> None:
+    """The link line says until when the version's file is served: its `expires_at`
+    date, while it is kept, or with no expiry once it is permanent."""
+    requests: list[httpx2.Request] = []
+    frame = {"spec_id": DATASET, "content_version": VERSION}
+
+    result = await _call(_v2_door(requests, retention=retention), {"frame_ref": frame})
+
+    assert not result.is_error, text_of(result)
+    (link_line,) = [line for line in text_of(result).splitlines() if line.startswith("Link: ")]
+    assert said in link_line

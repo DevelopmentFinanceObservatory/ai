@@ -169,7 +169,8 @@ async def test_mcp_lists_its_seven_tools_and_serves_no_other(
             child["inputSchema"]
         )
         assert len(tool["description"]) < len(child["description"]), tool["name"]
-        assert len(json.dumps(tool["inputSchema"])) < len(json.dumps(child["inputSchema"]))
+        # A schema whose field descriptions are each one sentence already lists unchanged.
+        assert len(json.dumps(tool["inputSchema"])) <= len(json.dumps(child["inputSchema"]))
     # A field the child's public shape describes is listed with that text whole.
     for tool in passed:
         shape = DATA_PUBLIC_SHAPES.get(tool["name"])
@@ -393,10 +394,17 @@ class _HoldingPlatform(StubPlatform):
 
     @override
     async def create_component(
-        self, *, intent: dict[str, Any], caller: Caller, rebuild_lost_frames: bool = False
+        self,
+        *,
+        intent: dict[str, Any],
+        caller: Caller,
+        rebuild_lost_frames: bool = False,
+        content_keyed: bool = False,
     ) -> WriteReply:
         self.intent = intent
-        return await super().create_component(intent=intent, caller=caller)
+        return await super().create_component(
+            intent=intent, caller=caller, content_keyed=content_keyed
+        )
 
     async def get_frame_view(self, *, frame_ref: Mapping[str, Any], **_: Any) -> dict[str, Any]:
         return {

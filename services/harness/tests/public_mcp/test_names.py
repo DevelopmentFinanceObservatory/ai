@@ -16,7 +16,7 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
   `harness.public_mcp.server.middleware.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
 - dfo-apis' problem documents, parsed as data-mcp's client parses them: the
   datasets service's (data-mcp's `failed_operation_problems.json`) as `get_data` and
-  `export_data` refuse them, and Search's (route 5's refusal of a unit edit,
+  `download_data` refuse them, and Search's (route 5's refusal of a unit edit,
   `public_mcp/route5_unit_request_unsupported.json`, copied unchanged from dfo-apis'
   `contract/v2/fixtures/T08.json`, and `share_wholes_through_search.json` here) as
   `search` refuses them. `/mcp` serves these
@@ -40,7 +40,7 @@ import pytest
 from common.mcp.meta_keys import (
     REFUSAL_META_KEY,
 )
-from data_mcp.export.tool import _refusal as export_refusal
+from data_mcp.export.version_file import _refusal as export_refusal
 from data_mcp.refusals.refusal import from_upstream_error, to_tool_result
 from data_mcp.search.tool import render_answer_digest
 from data_mcp.settings import Settings
@@ -112,7 +112,7 @@ def _as_chart(result: OpResult) -> ToolResult:
     success as a create's text (`answer_text`) for a client the server cannot see the
     capabilities of, with its `structuredContent` and `_meta`."""
     if result.ok:
-        text = answer_text(result, action="create", views=ViewSupport.UNKNOWN)
+        text = answer_text(result, views=ViewSupport.UNKNOWN)
         result = OpResult(
             op=CHART,
             content=[TextContent(type="text", text=text)],
@@ -172,8 +172,8 @@ def _corpus() -> Iterator[tuple[str, ToolResult]]:
             f"{name} as get_data",
             _passed("get_data", from_upstream_error(error, tool="get_data")),
         )
-        exported = export_refusal(error, frame=_EXPORTED, export_format="csv")
-        yield f"{name} as export_data", _passed("export_data", exported)
+        exported = export_refusal(error, spec_id=_EXPORTED["spec_id"])
+        yield f"{name} as download_data", _passed("download_data", exported)
     for name, problem in _search_problems():
         yield (
             f"{name} as search",

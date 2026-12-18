@@ -113,8 +113,8 @@ class OpResult:
         warnings: The caveats on the card a chart wrote
             (`harness.public_mcp.tools.chart.run.card_warnings`). An analysis verb's
             caveats reach a step line through `RESULT_CAVEATS_META_KEY` in `meta`.
-        component: The `{component_id, write_token}` handle of the component a chart
-            wrote or left as it was, `None` for any other op.
+        component: The `{component_id}` handle of the component a chart wrote,
+            `None` for any other op.
     """
 
     op: str

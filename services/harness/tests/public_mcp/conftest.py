@@ -1,5 +1,6 @@
 """Fixtures the public MCP tests share: dfo-apis answering from a map, a
-materialisation store of a test's own, and the app's logging set up."""
+materialisation store of a test's own, the app's logging set up, and the secret a
+public chart keys its write token with."""
 
 from __future__ import annotations
 
@@ -15,6 +16,17 @@ from common.service.logging import configure_logging
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
+
+# The `DFO_CALLER_PRINCIPAL` the public chart's content-keyed creates derive their
+# write token from (`presentation_mcp.assembler.content_key`).
+CHART_PRINCIPAL = "test-chart-principal"
+
+
+@pytest.fixture(autouse=True)
+def _chart_principal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set `DFO_CALLER_PRINCIPAL`, without which a public chart's create, which
+    `presentation_mcp.server.PUBLIC_SHAPES` keys on its content, refuses to run."""
+    monkeypatch.setenv("DFO_CALLER_PRINCIPAL", CHART_PRINCIPAL)
 
 
 @pytest.fixture

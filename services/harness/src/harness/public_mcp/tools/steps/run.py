@@ -52,18 +52,19 @@ rides in `structuredContent`, which `/mcp` moves into `_meta`, out of a model's 
 Each non-ok step's entry carries its code, retry
 mode and `fix`: a refusal's; a skipped step's, to resend it with the steps it reads; a
 cut step's, to narrow its frame or send it again later. `completed` maps each finished
-step to its handle: a chart's `{component_id, write_token}`, another step's frame, null
+step to its handle: a chart's `{component_id}`, another step's frame, null
 for a step that returned neither.
 
 The executor notes each write as it goes to the child
 (`harness.public_mcp.ops.executor.note_write`): a create, or a patch of the component it
 names. A step whose write's outcome nobody saw, cut by the deadline or refused with a
 code other than those answered before a write is stored (`_PRE_WRITE_CODES`), says so: a
-create `may_have_written`, since a create is idempotent only within one presentation-mcp
-`create_component` call, which mints the `cmw_` write token dfo-apis
-`assembler.pipeline.write.write_component` keys its replay on, so its chart may already
-exist and sending the step again can write a second one; a patch `may_have_patched` its
-component, and sending it again is safe.
+create `may_have_written`, since its chart may already exist. presentation-mcp keys a
+public create's write token on the body it posts, which dfo-apis
+`assembler.pipeline.write.write_component` replays on, but a step sent again can post
+another body, as when the frame it drew was built again at another version, and so
+write a second chart. A patch `may_have_patched` its component, and sending it again is
+safe; `/mcp`'s own ops send none.
 
 The envelope's top level is derived from `fix.resend` alone, the steps a retry sends
 again (`_resend_ids`): each refused step with a retry mode of its own that allows a
@@ -152,10 +153,6 @@ from harness.public_mcp.tools.steps.validate import (
 logger = logging.getLogger(__name__)
 # How many steps run at once, which is also the most in-flight slots a plan holds.
 CONCURRENCY = 2
-# What a plan's answer closes with when a step's text names a write token: a chart
-# step's line marks its token private and has no room to say what that means
-# (`chart.reply._step_lead`), and anyone who sees a token can revise its chart.
-TOKENS_LINE = "Keep write tokens out of replies."
 # The codes `write_component` answers only before a write is stored, so a refusal with
 # one of them wrote nothing. They are the rows of `refusals._PRESENTATION_MESSAGES`,
 # every code presentation-mcp's tools answer, less those a lost reply or a failing
@@ -341,9 +338,8 @@ class StepResult:
     @property
     def may_have_written(self) -> bool:
         """Whether a create the step sent may have landed, so its chart may already
-        exist and sending the step again can write a second one. A create is idempotent
-        only within one presentation-mcp `create_component` call, which mints the `cmw_`
-        token dfo-apis `assembler.pipeline.write.write_component` keys its replay on."""
+        exist and sending the step again can write a second one: a resent step can post
+        another body than the first, which presentation-mcp keys another token on."""
         return self.write == "create" and self.write_unknown
 
     @property
@@ -530,7 +526,7 @@ def render_plan(
     (`harness.public_mcp.server.middleware.shape_result`), so a model reads each step's
     message on its line alone. A step's refusal is its op's own (`_public_refusal`). An
     answer closes with one line saying how to show the charts its steps left not shown
-    yet, and to keep write tokens out of replies where a step names one (`_closing`)."""
+    yet (`_closing`)."""
     next_of = next_of or {}
     answers = plan.returns if answers is None else answers
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
@@ -588,14 +584,10 @@ def render_plan(
 
 def _closing(results: Sequence[StepResult]) -> list[str]:
     """The line a plan's answer closes with, as a list of none or one: how to show a
-    chart a step left not shown yet, on this client (`chart.reply.show_instruction`),
-    and `TOKENS_LINE` where a step's text names a write token."""
-    sentences = []
+    chart a step left not shown yet, on this client (`chart.reply.show_instruction`)."""
     if any(_not_shown(r) for r in results):
-        sentences.append(show_instruction(current_view_support()))
-    if any(_names_token(r) for r in results):
-        sentences.append(TOKENS_LINE)
-    return [" ".join(sentences)] if sentences else []
+        return [show_instruction(current_view_support())]
+    return []
 
 
 def _not_shown(result: StepResult) -> bool:
@@ -604,16 +596,6 @@ def _not_shown(result: StepResult) -> bool:
     if result.state != "ok" or outcome is None or outcome.component is None:
         return False
     return STEP_NOT_SHOWN in outcome.text.split("\n", 1)[0]
-
-
-def _names_token(result: StepResult) -> bool:
-    """Whether the step's text names the write token of the component it wrote, as a
-    chart create's does (`chart.reply._step_lead`)."""
-    outcome = result.result
-    if result.state != "ok" or outcome is None or outcome.component is None:
-        return False
-    token = outcome.component.get("write_token")
-    return bool(token) and f"write_token={token}" in outcome.text
 
 
 def _block(step: str, outcome: OpResult, next_line: str | None) -> str:
@@ -743,8 +725,8 @@ def _resendable(result: StepResult, refusal: Mapping[str, Any] | None) -> bool:
 
 def _account_handle(outcome: OpResult) -> dict[str, Any] | None:
     """What a finished step made, as `_meta["dfo/steps"]` names it: the
-    `{component_id, revision}` of the component a chart wrote or read, else the frame
-    pair it returned, `None` for neither. The write token stays out."""
+    `{component_id, revision}` of the component a chart wrote, else the frame pair it
+    returned, `None` for neither."""
     component = (outcome.meta or {}).get(COMPONENT_META_KEY)
     if outcome.component is not None and isinstance(component, Mapping):
         return dict(component)
@@ -853,8 +835,7 @@ def _lead(outcome: OpResult) -> str:
     " ..." where it is cut. A line past `LEAD_CHARS` is cut at a word, so a cut figure
     reads as cut. A chart's first line is kept as the chart wrote it:
     `chart.reply._step_lead` already bounds it the same way, cutting only what the
-    chart shows, since its handles and the clause naming the call that shows it can
-    pass `LEAD_CHARS` on their own."""
+    chart shows, so its handle and the clause saying whether it is shown stay whole."""
     first = outcome.text.strip().split("\n", 1)[0]
     if outcome.component is not None:
         return first

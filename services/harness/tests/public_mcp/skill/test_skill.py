@@ -120,7 +120,7 @@ async def test_the_operation_signatures_are_the_catalogues(
 
 
 # `SKILL.md` as served, pinned so a change to its prose or front matter is deliberate.
-_SKILL_MD_DIGEST = "sha256:0052c0e012e5073845c3639ef4217ecb66c62fea07987d3a66fba5972422ac75"
+_SKILL_MD_DIGEST = "sha256:552c2106b82d959b08ea9ba913f20bf453091d39dcc8f734744390c6d6964b9b"
 _SKILL_MD_MAX_CHARS = 1600
 
 

@@ -1,6 +1,6 @@
 """Every reader of a `spec_` frame's mint record answers each outcome of reading it
 (`common.materialisation.records.record_verdict`) as this table says: analysis-mcp's root and its
-rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros, `chart`, and the
+rebuild, presentation-mcp's send, the `run_steps` macros, `chart`, and the
 window both surfaces judge a card's relative period by (`RollingCards.window`).
 A new outcome fails `test_the_table_covers_every_outcome`, and a new reader fails
 `test_every_reader_of_a_verdict_is_in_the_table`."""
@@ -30,11 +30,8 @@ from common.materialisation.records.record_lookup import (
 )
 from common.materialisation.records.record_verdict import RecordOutcome
 from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
-from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.export import tool as export_data_tool
-from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
@@ -43,7 +40,6 @@ from harness.public_mcp.ops.executor import OpResult
 from harness.public_mcp.tools.chart.run import run_chart
 from harness.public_mcp.tools.steps import run as steps
 from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
-from mcp.types import TextContent
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import Refusal
 from presentation_mcp.settings import Settings as PresentationSettings
@@ -60,18 +56,13 @@ type Answer = tuple[str, str] | None
 _CAR = "correct_and_retry"
 _RAD = "retry_after_delay"
 _DNR = "do_not_retry"
-# `export_data`'s mode for every frame it cannot export, a store hit dfo-apis refuses
-# included: fetch the frame again, then retry.
-_RTR = "refresh_then_retry"
 
 _READERS = (
     "analysis_root",
     "analysis_rebuild",
-    "export",
     "presentation_send",
     "macros",
     "chart",
-    "chart_revise",
     "chart_held",
     "card_window",
 )
@@ -88,7 +79,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": None,
             "analysis_rebuild": None,
-            "export": None,
             "presentation_send": None,
             # dfo-apis states no facts for the file here.
             "macros": ("facts_unavailable", _CAR),
@@ -106,7 +96,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": ("rendering_not_recorded", _CAR),
             "analysis_rebuild": ("rendering_not_recorded", _CAR),
-            "export": ("rendering_not_recorded", _CAR),
             "presentation_send": ("rendering_not_recorded", _CAR),
             "macros": ("rendering_not_recorded", _CAR),
             "chart": ("rendering_not_recorded", _CAR),
@@ -126,7 +115,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": None,
             "analysis_rebuild": None,
-            "export": None,
             "presentation_send": None,
             # The facts read: they state no sum, which only facts read can say.
             "macros": ("sum_unstated", _CAR),
@@ -144,7 +132,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": ("rendering_not_recorded", _CAR),
             "analysis_rebuild": ("rendering_not_recorded", _CAR),
-            "export": ("rendering_not_recorded", _CAR),
             "presentation_send": ("rendering_not_recorded", _CAR),
             "macros": ("rendering_not_recorded", _CAR),
             "chart": ("rendering_not_recorded", _CAR),
@@ -156,7 +143,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": None,
             "analysis_rebuild": ("frame_not_held", _CAR),
-            "export": None,
             "presentation_send": None,
             # A pair nothing names goes to dfo-apis as given, as a verb sends it, and
             # dfo-apis here holds no frame under it.
@@ -170,7 +156,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": None,
             "analysis_rebuild": ("frame_not_held", _CAR),
-            "export": None,
             "presentation_send": None,
             # A pair nothing names goes to dfo-apis as given, as a verb sends it, and
             # dfo-apis here holds no frame under it.
@@ -184,7 +169,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": ("frame_integrity_failed", _DNR),
             "analysis_rebuild": ("frame_integrity_failed", _DNR),
-            "export": ("frame_integrity_failed", _DNR),
             "presentation_send": None,
             "macros": ("facts_unavailable", _CAR),
             "chart": None,
@@ -197,7 +181,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": ("service_unavailable", _RAD),
             "analysis_rebuild": ("service_unavailable", _RAD),
-            "export": ("service_unavailable", _RAD),
             "presentation_send": ("transient_unavailable", _RAD),
             "macros": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
@@ -209,7 +192,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": ("service_unavailable", _RAD),
             "analysis_rebuild": ("service_unavailable", _RAD),
-            "export": ("service_unavailable", _RAD),
             "presentation_send": ("transient_unavailable", _RAD),
             "macros": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
@@ -221,7 +203,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": ("frame_expired", _CAR),
             "analysis_rebuild": ("frame_expired", _CAR),
-            "export": ("frame_unavailable", _RTR),
             "presentation_send": ("frame_unavailable", _CAR),
             "macros": ("frame_expired", _CAR),
             "chart": ("frame_expired", _CAR),
@@ -233,7 +214,6 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
         {
             "analysis_root": ("snapshot_revoked", _CAR),
             "analysis_rebuild": ("snapshot_revoked", _CAR),
-            "export": ("frame_unavailable", _RTR),
             "presentation_send": ("frame_unavailable", _CAR),
             "macros": ("snapshot_revoked", _CAR),
             "chart": ("snapshot_revoked", _CAR),
@@ -243,10 +223,10 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
 }
 
 
-# A revise that draws its values again, and a chart over a frame an earlier step stated facts over,
-# read the frame's verdict as a new chart does.
+# A chart over a frame an earlier step stated facts over reads the frame's verdict as a new
+# chart does.
 for _, _answers in _TABLE.values():
-    _answers |= {"chart_revise": _answers["chart"], "chart_held": _answers["chart"]}
+    _answers |= {"chart_held": _answers["chart"]}
 
 
 def _analysis(answer: object) -> Answer:
@@ -261,13 +241,6 @@ async def _analysis_root() -> Answer:
 
 async def _analysis_rebuild() -> Answer:
     return _analysis(await tree.spec_root(_REF))
-
-
-async def _export() -> Answer:
-    answer = await export_data_tool._exported_pair(_REF.spec_id, _REF.content_version)
-    if isinstance(answer, DataRefusal):
-        return str(answer.code), answer.retry_mode.value
-    return None
 
 
 async def _presentation_send() -> Answer:
@@ -306,43 +279,19 @@ async def _macros() -> Answer:
 
 
 class _FirstCallStops:
-    """Stops at the first child call, after answering `describe_component` with a
-    stored line chart over `_REF` when `stored` is set."""
-
-    def __init__(self, *, stored: bool = False) -> None:
-        self.stored = stored
+    """Stops at the first child call."""
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
-        if self.stored and tool == "describe_component":
-            intent = {"type": "line_chart", "frame_ref": _REF.model_dump(), "select": {}}
-            body = {"component_id": "cmp_1", "stored_intent": intent}
-            return OpResult(
-                op=tool,
-                content=[TextContent(type="text", text="Line chart.")],
-                meta={COMPONENT_REPLY_META_KEY: body},
-            )
         raise _ProceededError(tool)
 
 
-async def _charted(arguments: Mapping[str, Any], *, stored: bool = False) -> Answer:
+async def _chart() -> Answer:
     try:
-        result = await run_chart(arguments, _FirstCallStops(stored=stored))
+        result = await run_chart({"frame_ref": _REF.model_dump()}, _FirstCallStops())
     except _ProceededError:
         return None
     refusal = result.refusal or {}
     return refusal["code"], refusal["retry_mode"]
-
-
-async def _chart() -> Answer:
-    return await _charted({"frame_ref": _REF.model_dump()})
-
-
-async def _chart_revise() -> Answer:
-    """A revise of a stored chart over the frame that draws its values again."""
-    return await _charted(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "window": {"start": "2020"}},
-        stored=True,
-    )
 
 
 async def _chart_held() -> Answer:
@@ -382,11 +331,9 @@ async def _card_window() -> Answer:
 _READ_BY: dict[str, Callable[[], Awaitable[Answer]]] = {
     "analysis_root": _analysis_root,
     "analysis_rebuild": _analysis_rebuild,
-    "export": _export,
     "presentation_send": _presentation_send,
     "macros": _macros,
     "chart": _chart,
-    "chart_revise": _chart_revise,
     "chart_held": _chart_held,
     "card_window": _card_window,
 }
@@ -459,7 +406,6 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
     assert store_readers == {"packages/common/src/common/materialisation/stores/holder.py"}
     assert readers == {
         "services/analysis-mcp/src/analysis_mcp/runner/tree.py",
-        "services/data-mcp/src/data_mcp/export/tool.py",
         "services/harness/src/harness/public_mcp/tools/steps/macros.py",
         "services/harness/src/harness/public_mcp/tools/chart/run.py",
         "services/harness/src/harness/cards/rolling/cards.py",

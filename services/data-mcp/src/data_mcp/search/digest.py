@@ -66,11 +66,7 @@ _ROLE_COLUMNS: dict[str, str] = {
 
 # The sentence a no-data part that offers nothing opens its last section with,
 # before the server's pointer to what DFO holds.
-_NOTHING_HELD = "If no wording fits, tell the user DFO does not hold this."
-
-# A skill's description is written to be matched against, so it renders on
-# one line, cut at this many characters.
-_SKILL_DESCRIPTION_CAP = 160
+_NOTHING_HELD = "If no wording fits, DFO does not hold this data."
 
 # `provenance` is the facet axis name; the digest renders it as `source`,
 # matching the tool's own field name for the same concept, when naming the
@@ -759,24 +755,11 @@ def _unbound_qualifier_lines(unbound_qualifiers: Sequence[UnboundQualifier]) -> 
 
 
 def _skills_text(skills: Sequence[SkillEntry]) -> str | None:
-    """The skills the specs the digest shows name, one line each, every one of them, or
-    `None` for no skill."""
+    """The methodology guides the specs the digest shows name, as one line of ids, every
+    one of them, or `None` for no guide. A guide's `name` equals its id."""
     if not skills:
         return None
-    lines = [
-        "Skills for these results; load the relevant ones with `get_skill` (argument"
-        " `skill_id`) alongside `get_data`, so you have more context before formulating your reply:"
-    ]
-    lines.extend(_skill_line(skill) for skill in skills)
-    return "\n".join(lines)
-
-
-def _skill_line(skill: SkillEntry) -> str:
-    """`- id: description`. A skill's `name` equals its id, so the id alone names it."""
-    description = " ".join(skill.description.split())
-    if len(description) > _SKILL_DESCRIPTION_CAP:
-        description = description[: _SKILL_DESCRIPTION_CAP - 1].rstrip() + "…"
-    return f"- {skill.skill_id}: {description}" if description else f"- {skill.skill_id}"
+    return "Methodology guides: " + ", ".join(skill.skill_id for skill in skills)
 
 
 # A list of at most this many names is printed whole; a longer one is counted.

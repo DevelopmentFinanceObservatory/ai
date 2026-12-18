@@ -133,6 +133,26 @@ def frame_ref_incomplete(spec_id: str) -> Refusal:
     )
 
 
+def frame_pair_required(spec_id: str | None) -> Refusal:
+    """The `frame_ref_incomplete` refusal of a content-keyed create whose `frame_ref`
+    is not a whole `{spec_id, content_version}` pair. A `spec_` id alone names its
+    newest version, which changes, so the same create would not draw the same chart."""
+    named = "frame_ref" if spec_id is None else f"frame_ref {truncate_value(spec_id)}"
+    return Refusal(
+        error="frame_ref_incomplete",
+        retry=RetryMode.CORRECT_AND_RETRY,
+        detail=(
+            f"{named} has no content_version. A chart needs the whole frame: the spec_id "
+            "and content_version pair get_data returned."
+        ),
+        fix=(
+            "Pass frame_ref as the spec_id and content_version pair get_data returned. "
+            "Call get_data on the spec_id first if no call returned one."
+        ),
+        pointer="/frame_ref/content_version",
+    )
+
+
 def resolves_alone(spec_id: str) -> bool:
     """Whether the platform resolves `spec_id` with no `content_version`: a
     `spec_` id names a fetch, and its newest version is the one drawn."""

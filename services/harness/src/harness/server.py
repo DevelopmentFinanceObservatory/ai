@@ -24,13 +24,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastmcp.utilities.lifespan import combine_lifespans
 from google import genai
+from presentation_mcp.server import asset_routes
 from presentation_mcp.server import mcp as presentation_mcp
-from presentation_mcp.server import theme_css
 from pydantic_ai.models.google import GoogleModel
 from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.applications import Starlette
-from starlette.routing import Route
 
 from harness import __version__
 from harness.agents.host.answers import content_on_spans
@@ -89,12 +88,13 @@ SERVICE_NAME = "harness"
 
 
 def _stylesheet_app() -> Starlette:
-    """presentation-mcp's theme stylesheet route alone
-    (`presentation_mcp.server.theme_css`), mounted at
-    `PRESENTATION_MCP_MOUNT_PATH`, where `PRESENTATION_PUBLIC_URL` names it. A
-    view's iframe loads it from the host's browser, which cannot send a bearer,
-    so the route is open. Every other path under the mount answers 404."""
-    return Starlette(routes=[Route("/theme-{version}.css", theme_css, methods=["GET"])])
+    """presentation-mcp's view file routes alone
+    (`presentation_mcp.server.asset_routes`: the theme stylesheet, Prefab's
+    renderer files, and the fonts), mounted at `PRESENTATION_MCP_MOUNT_PATH`,
+    where `PRESENTATION_PUBLIC_URL` names it. A view's iframe loads them from
+    the host's browser, which cannot send a bearer, so the routes are open.
+    Every other path under the mount answers 404."""
+    return Starlette(routes=asset_routes())
 
 
 # Total wall-clock budget `_lifespan` gives the startup migrations
@@ -382,7 +382,7 @@ def create_app(
     MCP clients reach them through the combined server
     (`harness.public_mcp.combined`) at `COMBINED_MCP_MOUNT_PATH`: one FastMCP parent
     over the same three objects. `PRESENTATION_MCP_MOUNT_PATH` serves
-    presentation-mcp's theme stylesheet alone (`_stylesheet_app`), which a
+    presentation-mcp's view files alone (`_stylesheet_app`), which a
     view's iframe loads from the host's browser.
 
     Each server's lifespan installs the stores its tools share, and

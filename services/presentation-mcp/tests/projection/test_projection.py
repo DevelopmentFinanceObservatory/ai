@@ -361,8 +361,8 @@ def test_bars_in_different_price_bases_name_each_basis_on_its_line() -> None:
     assert not any(line.startswith("Values are in") for line in lines)
 
 
-def test_a_table_points_to_export_data_with_the_frame_it_draws() -> None:
-    """A table's summary says what it holds and names the frame export_data takes for
+def test_a_table_points_to_download_data_with_the_frame_it_draws() -> None:
+    """A table's summary says what it holds and names the frame download_data takes for
     its values; it gives no instruction a caller cannot follow."""
     envelope = resolved_revision("table")
     (frame,) = envelope["provenance"]["inputs"]
@@ -370,7 +370,7 @@ def test_a_table_points_to_export_data_with_the_frame_it_draws() -> None:
     lines = text_projection(envelope).splitlines()
 
     assert "Values are in constant 2023 prices, US dollars." in lines
-    assert "For the values, call export_data with this frame as frame_ref." in lines
+    assert "For the values, call download_data with this frame as frame_ref." in lines
     assert frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"]) in lines
     assert not any("describe" in line for line in lines[1:])
 
@@ -421,7 +421,7 @@ def test_a_table_with_no_whole_frame_pair_names_no_export() -> None:
 
     projection = text_projection(envelope)
 
-    assert "export_data" not in projection
+    assert "download_data" not in projection
     assert "Frame:" not in projection
 
 

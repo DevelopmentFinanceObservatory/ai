@@ -912,9 +912,6 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     # Tools no workflow step calls (`harness.pipeline.surface.capabilities.EXCLUDED_TOOLS`).
     "skill_not_found": Remedy.USER,
     "skill_resource_not_found": Remedy.USER,
-    "allowance_exhausted": Remedy.USER,
-    "provenance_unavailable": Remedy.USER,
-    "licence_not_redistributable": Remedy.USER,
     # analysis-mcp: a frame, unit, join or method a different plan avoids.
     "stat_var_unresolved": Remedy.REPLAN,
     "frame_too_large": Remedy.REPLAN,

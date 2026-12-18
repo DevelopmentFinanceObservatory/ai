@@ -31,6 +31,7 @@ from harness.studio.stream.stream import SHUTDOWN_WAIT_S
 from harness.studio.translate.recording import RecordingSurface
 from harness.wire.frames import TURN_INDEX_HEADER
 from presentation_mcp import tools
+from presentation_mcp.views import assets
 from presentation_mcp.views.theme import THEME_CSS, THEME_HASH
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -393,9 +394,9 @@ async def test_the_combined_server_serves_an_outside_client(pg_database_url: str
 async def test_the_presentation_mount_serves_its_stylesheet_alone_and_the_child_mounts_are_gone(
     pg_database_url: str,
 ) -> None:
-    """A view's iframe loads its theme from `<mount>/theme-<hash>.css`, from
-    the host's browser, and cannot send the bearer, so the path stays open to
-    an outside client. Nothing else answers under the presentation mount, and
+    """A view's iframe loads its theme from `<mount>/theme-<hash>.css`, and
+    Prefab's renderer and the fonts beside it, from the host's browser, and cannot
+    send the bearer, so the paths stay open to an outside client. Nothing else answers under the presentation mount, and
     data-mcp and analysis-mcp have no mount: Studio calls the children in
     process and outside clients use `/mcp/`."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
@@ -415,6 +416,10 @@ async def test_the_presentation_mount_serves_its_stylesheet_alone_and_the_child_
         ) as local,
     ):
         theme = await outside.get(f"{PRESENTATION_MCP_MOUNT_PATH}/theme-{THEME_HASH}.css")
+        renderer = await outside.get(
+            f"{PRESENTATION_MCP_MOUNT_PATH}/prefab-{assets.PREFAB_VERSION}/renderer.js"
+        )
+        font = await outside.get(f"{PRESENTATION_MCP_MOUNT_PATH}/fonts/{min(assets.FONT_FILES)}")
         gone = [
             await client.request(method, f"{mount}{route}", json=body, headers=headers)
             for client in (outside, local)
@@ -428,6 +433,9 @@ async def test_the_presentation_mount_serves_its_stylesheet_alone_and_the_child_
     assert theme.status_code == 200
     assert theme.text == THEME_CSS
     assert theme.headers["content-type"] == "text/css; charset=utf-8"
+    assert renderer.status_code == font.status_code == 200
+    assert renderer.headers["content-type"] == "text/javascript; charset=utf-8"
+    assert font.headers["content-type"] == "font/woff2"
     assert [response.status_code for response in gone] == [404] * len(gone)
 
 
