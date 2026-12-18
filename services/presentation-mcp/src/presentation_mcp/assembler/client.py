@@ -93,6 +93,7 @@ _FRAME_ROUTE = "/api/presentation/frames/{spec_id}/{content_version}"
 # `content_version` beside the pair route's body.
 _SPEC_FRAME_ROUTE = "/api/presentation/frames/{spec_id}"
 _RELEASE_ROUTE = "/api/presentation/release"
+_SERVICE_ROUTE = "/v2"
 
 
 def _str_member(problem: Mapping[str, Any], name: str) -> str | None:
@@ -188,6 +189,7 @@ class PlatformAssembler:
             transport: `httpx2` transport override, `httpx2.MockTransport` in
                 tests.
         """
+        self._v2_presentation_enabled = settings.v2_presentation_enabled
         self._retry_budget_s = settings.upstream_retry_budget_s
         self._max_attempts = settings.upstream_max_attempts
         self._backoff_base_s = settings.upstream_backoff_base_s
@@ -681,8 +683,22 @@ class PlatformAssembler:
         document's `retry_modes` table for `_refusal` to compose a retry mode
         from.
         """
-        response = await self.request("GET", _RELEASE_ROUTE, route=_RELEASE_ROUTE)
-        document = response.json()
+        if self._v2_presentation_enabled:
+            response = await self.request(
+                "GET", _SERVICE_ROUTE, route=_SERVICE_ROUTE, params={"view": "presentation"}
+            )
+            body = response.json()
+            document = body.get("presentation") if isinstance(body, Mapping) else None
+            if not isinstance(document, Mapping):
+                raise PlatformError(
+                    status=502,
+                    code="response_invalid",
+                    retryable=False,
+                    detail="The v2 service did not return its Presentation release.",
+                )
+        else:
+            response = await self.request("GET", _RELEASE_ROUTE, route=_RELEASE_ROUTE)
+            document = response.json()
         retry_modes = document.get("retry_modes")
         if isinstance(retry_modes, Mapping):
             parsed = {code: self._parse_retry_mode(mode) for code, mode in retry_modes.items()}

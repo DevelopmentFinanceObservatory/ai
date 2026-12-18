@@ -156,6 +156,10 @@ Settings load from environment variables using `presentation_mcp.settings.Settin
 | `CHART_WORKER_WARM`              | `true`                  | Starts the chart worker process and loads its fonts at startup. `false` starts it on the first render, which the test suites use                                                                                                                                                                                                                                                                              |
 | `PORT`                           | `8080`                  | Port for the streamable HTTP transport                                                                                                                                                                                                                                                                                                                                                                        |
 
+With `V2_PRESENTATION_ENABLED=true`, startup reads `GET /v2?view=presentation` and
+admits the Presentation release embedded there. The release-pair checker uses the same
+probe when run with `--v2-presentation`.
+
 ## Running tests
 
 Run the test suite with pytest from the workspace root or the service directory.

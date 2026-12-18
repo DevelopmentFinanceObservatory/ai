@@ -748,6 +748,31 @@ async def test_release_returns_the_whole_document() -> None:
     assert requests[0].url.path == "/api/presentation/release"
 
 
+async def test_v2_release_reads_only_the_presentation_view() -> None:
+    requests, handler = _counting_handler(
+        httpx2.Response(200, json={"release": "graph-digest", "presentation": WRITE_BODY})
+    )
+
+    async with _assembler(handler, settings=Settings(v2_presentation_enabled=True)) as assembler:
+        document = await assembler.release()
+
+    assert document == WRITE_BODY
+    (request,) = requests
+    assert request.method == "GET"
+    assert request.url.path == "/v2"
+    assert dict(request.url.params) == {"view": "presentation"}
+
+
+async def test_v2_release_fails_closed_when_the_projection_is_missing() -> None:
+    requests, handler = _counting_handler(httpx2.Response(200, json={"release": "graph-digest"}))
+
+    async with _assembler(handler, settings=Settings(v2_presentation_enabled=True)) as assembler:
+        with pytest.raises(PlatformError, match="code=response_invalid"):
+            await assembler.release()
+
+    assert [request.url.path for request in requests] == ["/v2"]
+
+
 _CHANGED = [{"field": "title", "prior": "Aid", "new": "Health aid", "disclosed": True}]
 _LOGGED_TWICE = [("2026.9.0", "2026.8.0"), ("2026.10.0", "2026.8.0")]
 
