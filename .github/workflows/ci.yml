@@ -1,16 +1,14 @@
 name: CI
 
-# Runs on every ready pull request, with no path filter, and deploy-dev.yml
-# and deploy-prod.yml call it on every push to dev and main and deploy only
-# when it passes. main moves through a pull request from dev whose own run
-# tested the merge. Pushes to v2 run CI directly without deploying.
+# Runs on every ready pull request, with no path filter, and deploy-dev.yml,
+# deploy-prod.yml and deploy-v2.yml call it on every push to dev, main and v2
+# and deploy only when it passes. main moves through a pull request from dev
+# whose own run tested the merge.
 #
 # The jobs run in parallel, each on its own checkout and install. The `test`
 # job waits for all of them and is the check the dev ruleset requires, beside
 # `lint` and `docker`.
 on:
-  push:
-    branches: [v2]
   pull_request:
     branches: [dev, main, v2, "toolkit/**", "cc/**"]
     # `edited` catches a stacked PR's base retargeting, which emits only that
@@ -20,8 +18,8 @@ on:
     types: [opened, synchronize, reopened, edited, ready_for_review]
   workflow_call: {}
 
-# A called workflow gets no more than its caller grants, and both deploy
-# workflows grant contents: read at the top.
+# A called workflow gets no more than its caller grants, and every deploy
+# workflow grants contents: read at the top.
 permissions:
   contents: read
 
@@ -291,8 +289,8 @@ jobs:
   # Studio's /v2 reads stay off dev and main until the turn-on release: while
   # .github/v2-hold exists, a pull request into either fails here, and so does
   # every deploy workflow's call, a push to dev or main or a dispatch from any
-  # branch (.github/scripts/v2_hold.sh). A push to v2 passes. The turn-on
-  # release deletes the file.
+  # branch (.github/scripts/v2_hold.sh). deploy-v2.yml's call, a push to v2,
+  # passes. The turn-on release deletes the file.
   v2-hold:
     if: >-
       github.event.pull_request.draft != true &&

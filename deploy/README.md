@@ -4,12 +4,12 @@ GitHub Actions in this repo builds the `ai` image (the harness plus the
 data-mcp, analysis-mcp, and presentation-mcp FastMCP servers it runs
 in process) and swaps it
 onto an existing Cloud Run service. It never creates or reconfigures a
-service. Both deploys call `ci.yml` first and deploy only once it passes.
-Dev deploys on every push to `dev`, and production on every push to
-`main`, when the commit the service serves lacks a change to a file the
-image or the deploy steps use. Changes only to docs, tests, evals, scripts
+service. Every deploy calls `ci.yml` first and runs only once it passes.
+Dev deploys on every push to `dev`, production on every push to
+`main`, and the `v2` environment on every push to `v2`, when the commit the
+service serves lacks a change to a file the image or the deploy steps use. Changes only to docs, tests, evals, scripts
 and other files that never reach the image do not deploy; the list lives in
-`.github/scripts/deploy_needed.sh`. Both deploy on manual dispatch. Both run the same steps from `build-deploy.yml`. The sibling
+`.github/scripts/deploy_needed.sh`. Dev and production deploy on manual dispatch. All three run the same steps from `build-deploy.yml`. The sibling
 `infra` repo owns the Cloud Run service definition (service account,
 scaling, secrets, env vars) that these workflows target.
 
@@ -44,7 +44,7 @@ cannot refresh").
 ## GitHub vars and secrets
 
 `build-deploy.yml` reads these from a GitHub Environment matching the
-deploy target (`dev`, later `staging`, `production`). Configure the same variable
+deploy target (`dev`, `v2`, later `staging`, `production`). Configure the same variable
 and secret _names_ in each environment with per-environment values. The
 workflow YAML doesn't change between environments. Only the environment it
 targets does.
@@ -223,11 +223,36 @@ Before the first real deploy, infra needs to set up, per environment:
   `production` GitHub Environment with `main` as its only deployment branch
   and `release` as required reviewers.
 - The vars/secrets table above, populated per environment.
+- A `v2` GitHub Environment with `v2` as its only deployment branch, for the
+  `v2-fin-observatory` project. It holds `WIF_PROVIDER` and `WIF_SA` as
+  secrets and `REGION`, `PROJECT_ID`, `AR_REPO`, `SERVICE_AI` and
+  `JOB_DATASETS_REFERENCE_GATE` as vars; it sets no `JOB_LANGFUSE_EXPORT`.
+  `deploy-v2.yml` deploys to it only while the repository variable
+  `DEPLOY_V2` equals `true`, which a repository admin sets once the
+  environment is complete. While the variable is unset, a push to `v2` runs CI
+  and skips the deploy. `deploy-v2.yml` has no manual trigger.
 - Staging is unbuilt. infra has no staging Terraform tree or GCP
   project, and standing one up means a new `infra/<env>/` directory with
   its own backend and state prefix. Once it exists, a `staging` GitHub
   Environment and a `staging` entry in `deploy-dev.yml`'s `deploy` job
   `environment` list are the only changes needed on this side.
+
+## Rolling back the v2 environment
+
+A deploy to `v2` replaces the Cloud Run service's image, so the previous
+revision still exists. To go back, send the service's traffic to it:
+
+```bash
+gcloud run services update-traffic "$SERVICE_AI" \
+  --to-revisions="$PREVIOUS_REVISION=100" \
+  --region="$REGION" --project="$PROJECT_ID"
+```
+
+`gcloud run revisions list --service="$SERVICE_AI"` names the revisions. A
+traffic move runs no `build-deploy.yml`, so no recipe gate runs. Traffic stays on
+that revision: later deploys create new revisions that serve nothing. To serve
+the newest one again, run the same command with `--to-latest` in place of
+`--to-revisions`.
 
 ## Splitting a service out later
 
