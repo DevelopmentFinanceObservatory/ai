@@ -1856,9 +1856,10 @@ def first_year_identity(pin: str, state: SessionState) -> Mapping[str, Any] | No
     return recorded.identity if recorded is not None else None
 
 
-def first_year_reads(state: SessionState) -> list[Mapping[str, Any]]:
-    """The identity of each dataset on record whose first year `propose_plan`
-    can still read in `state`, read through the lookups `first_year_identity` reads.
+def first_year_reads(state: SessionState) -> list[tuple[str, Mapping[str, Any]]]:
+    """The spec_id and identity of each dataset on record whose first year
+    `propose_plan` can still read in `state` (`read_full_history` takes both), read
+    through the lookups `first_year_identity` reads.
 
     `propose_plan` reads a pinned dataset's first year
     (`read_full_history`) when a requirement rolls from its start and
@@ -1876,7 +1877,7 @@ def first_year_reads(state: SessionState) -> list[Mapping[str, Any]]:
             continue
         recorded = identity_on_record(pin, shown=held, definition_lookup=definition_lookup)
         if recorded is not None:
-            reads.append(recorded.identity)
+            reads.append((pin, recorded.identity))
     return reads
 
 

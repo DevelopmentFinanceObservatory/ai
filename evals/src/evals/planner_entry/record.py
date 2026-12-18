@@ -210,8 +210,8 @@ async def _first_year_results(
     (`validate.served_state`), and those are read."""
     shown = await served_state(task, recording)
     surface = _RecordingSurface(client, recording["tools"])
-    for identity in first_year_reads(cast(SessionState, shown.state)):
-        await read_full_history(surface, identity, deadline_s=RECORDING_READ_SECONDS)
+    for spec_id, identity in first_year_reads(cast(SessionState, shown.state)):
+        await read_full_history(surface, spec_id, identity, deadline_s=RECORDING_READ_SECONDS)
     return surface.results
 
 

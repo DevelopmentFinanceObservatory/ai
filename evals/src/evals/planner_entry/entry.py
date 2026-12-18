@@ -571,9 +571,9 @@ async def first_year_gaps(state: Mapping[str, Any], recording: Mapping[str, Any]
     (`harness.agents.planner.submit.chain.first_year_reads`) that `recording` holds no answer for,
     by the key `RecordedSurface` looks each up under."""
     surface = RecordedSurface(recording["tools"])
-    for identity in first_year_reads(cast(SessionState, state)):
+    for spec_id, identity in first_year_reads(cast(SessionState, state)):
         with contextlib.suppress(DefinitionNotResolvedError):
-            await read_full_history(surface, identity)
+            await read_full_history(surface, spec_id, identity)
     return surface.misses
 
 
