@@ -3,9 +3,10 @@
 A version 1 resolve envelope's spec block states what Search resolved under `resolved`
 and the identity its spec is hashed from under `definition.identity`. Studio reads `/v2`
 parts only. These readers serve the conversion of stored records
-(`harness.turn.conversation.store.convert`) and the frozen part key the stored price
-decisions were written under (`harness.db.price_key_rewrite.old_part_key`), the two
-modules an import-linter contract lets import this one.
+(`harness.turn.conversation.store.convert`), the frozen part key the stored price
+decisions were written under (`harness.db.price_key_rewrite.old_part_key`) and the
+cited-frame export (`harness.cited_frames_export`), the three modules an import-linter
+contract lets import this one.
 
 A block is untrusted input from another service. A block that does not carry what a
 source needs raises `ValueError`. What it merely leaves out (`has_data`, a

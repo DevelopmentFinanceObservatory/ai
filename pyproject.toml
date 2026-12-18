@@ -148,6 +148,7 @@ exhaustive_ignores = [
     "settings",
     "wiring",
     "langfuse_export",
+    "cited_frames_export",
 ]
 
 [[tool.importlinter.contracts]]
@@ -171,14 +172,16 @@ forbidden_modules = [
     "harness.wiring",
     "harness.cli",
     "harness.langfuse_export",
+    "harness.cited_frames_export",
 ]
 
 [[tool.importlinter.contracts]]
-name = "only the conversion of stored records reads version 1 blocks"
+name = "only the conversion and export of stored records read version 1 blocks"
 type = "forbidden"
 source_modules = ["harness"]
 forbidden_modules = ["harness.db.version_1"]
 ignore_imports = [
+    "harness.cited_frames_export -> harness.db.version_1",
     "harness.db.price_key_rewrite -> harness.db.version_1",
     "harness.turn.conversation.store.convert -> harness.db.version_1",
 ]
