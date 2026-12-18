@@ -25,7 +25,7 @@ CATALOGUE_ROUTE = "/api/search/catalogue"
 # What a model reads in place of the counts when the catalogue could not be read.
 COUNTS_UNAVAILABLE = (
     "DFO's counts of what it holds (indicators, datasets, publishers, countries, aid donors, "
-    "recipients and years) are unavailable on this deployment just now. Quote no count."
+    "recipients and years) are unavailable on this deployment just now."
 )
 
 

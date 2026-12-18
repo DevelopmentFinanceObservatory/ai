@@ -187,11 +187,8 @@ _GET_DATA_OPTION_ARGUMENTS = {"groupby": "breakdown"}
 
 def argument_pointer(pointer: str, *, tool: str) -> str | None:
     """Upstream `pointer` as a pointer into `tool`'s own arguments, or `None` when
-    it names none of them. The export body's `frame` is `export_data`'s `frame_ref`.
-    A mint's `options` are `get_data`'s arguments by other names, and its
+    it names none of them. A mint's `options` are `get_data`'s arguments by other names, and its
     `definition` sidecar is what the caller's `spec_id` stands for."""
-    if tool == "export_data" and (pointer == "/frame" or pointer.startswith("/frame/")):
-        return "/frame_ref" + pointer.removeprefix("/frame")
     if tool == "get_data" and pointer.startswith("/options/"):
         argument = _GET_DATA_OPTION_ARGUMENTS.get(pointer.split("/")[2])
         return None if argument is None else f"/{argument}"

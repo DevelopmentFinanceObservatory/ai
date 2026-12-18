@@ -22,7 +22,6 @@ from common.mcp.meta_keys import (
     HOST_KEYS,
     MOVES_META_KEY,
     SEARCH_ANSWER_META_KEY,
-    SEARCH_SKILL_DESCRIPTIONS_META_KEY,
     SEARCH_YEARS_ASKED_META_KEY,
 )
 from common.mcp.public_shape import PublicShape
@@ -103,10 +102,9 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     from the tool's declaration, and a new app tool needs no change here. A refusal
     carries no `structuredContent` from any tool, an app tool's included. `search` puts its
     `/v2` answer in its result's `_meta` under `SEARCH_ANSWER_META_KEY` for the harness's
-    own readers, which call data-mcp in process, with its guides' descriptions under
-    `SEARCH_SKILL_DESCRIPTIONS_META_KEY` and, per part, whether the request named a closed
-    range of years under `SEARCH_YEARS_ASKED_META_KEY`, and the digest is rendered again
-    from those. `get_data`
+    own readers, which call data-mcp in process, with, per part, whether the request named
+    a closed range of years under `SEARCH_YEARS_ASKED_META_KEY`, and the digest is
+    rendered again from those. `get_data`
     names its frame in `_meta` (`FRAME_REF_META_KEY`), and the line a model copies the
     pair from is written here, last in the digest, before the `Next:` line
     `NextLine` appends.
@@ -134,16 +132,14 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
 
 def _public_search_digest(meta: Mapping[str, Any]) -> str | None:
     """`search`'s digest from its result's `_meta`, with `PUBLIC_SOURCES_POINTER` as its
-    pointer to what DFO holds: from the `/v2` answer and its guides' descriptions; `None`
-    when `meta` holds no answer."""
+    pointer to what DFO holds: from the `/v2` answer; `None` when `meta` holds no
+    answer."""
     answer = meta.get(SEARCH_ANSWER_META_KEY)
     if not isinstance(answer, Mapping):
         return None
-    descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
     asked = meta.get(SEARCH_YEARS_ASKED_META_KEY)
     return render_answer_digest(
         answer,
-        skill_descriptions=descriptions if isinstance(descriptions, Mapping) else None,
         years_asked=[a is True for a in asked] if isinstance(asked, list) else None,
         sources_pointer=PUBLIC_SOURCES_POINTER,
     )

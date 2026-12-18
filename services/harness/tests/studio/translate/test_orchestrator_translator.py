@@ -1810,7 +1810,7 @@ def test_tool_call_labels_come_from_the_arguments():
     )
     assert tool_call_label("sources", {}) == "Checking the datasets DFO holds"
     # A tool with no label is never shown by its machine name.
-    assert tool_call_label("export_data", {}) == "Working on your request"
+    assert tool_call_label("download_data", {}) == "Working on your request"
 
 
 def test_a_card_line_names_its_kind_and_title_and_repeats_neither_in_its_detail():

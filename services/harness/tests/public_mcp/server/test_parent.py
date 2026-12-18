@@ -42,7 +42,7 @@ from data_mcp.upstream.client import UpstreamClient
 from dfo_frame_grammar import Frame, frame_sha256
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
-from harness.public_mcp.catalogue import PASSTHROUGH_TOOLS, compact_json
+from harness.public_mcp.catalogue import PASSTHROUGH_TOOLS, RENAMED_TOOLS, compact_json
 from harness.public_mcp.combined import PUBLIC_TOOLS, build_combined_mcp
 from harness.public_mcp.server.admission import (
     AdmissionCost,
@@ -160,18 +160,25 @@ async def test_mcp_lists_its_seven_tools_and_serves_no_other(
     listed = [tool["name"] for tool in surface["tools"]]
     assert sorted(listed) == sorted(PUBLIC_TOOLS)
     # Each child tool is listed under its own name, title, annotations and arguments,
-    # with shorter descriptions.
+    # with shorter descriptions, but a renamed one, listed under its own name and title
+    # with its child's hints and arguments.
     passed = [tool for tool in surface["tools"] if tool["name"] in PASSTHROUGH_TOOLS]
     assert sorted(tool["name"] for tool in passed) == sorted(PASSTHROUGH_TOOLS)
+    assert "get_skill" not in listed
     for tool in passed:
-        child = declared[tool["name"]]
-        for key in ("title", "annotations"):
-            assert tool.get(key) == child.get(key), (tool["name"], key)
+        child = declared[RENAMED_TOOLS.get(tool["name"], tool["name"])]
+        if tool["name"] in RENAMED_TOOLS:
+            assert tool["title"] != child["title"], tool["name"]
+            assert tool["annotations"] == {**child["annotations"], "title": tool["title"]}
+        else:
+            for key in ("title", "annotations"):
+                assert tool.get(key) == child.get(key), (tool["name"], key)
         assert _without_descriptions(tool["inputSchema"]) == _without_descriptions(
             child["inputSchema"]
         )
         assert len(tool["description"]) < len(child["description"]), tool["name"]
-        assert len(json.dumps(tool["inputSchema"])) < len(json.dumps(child["inputSchema"]))
+        # A schema whose field descriptions are each one sentence already lists unchanged.
+        assert len(json.dumps(tool["inputSchema"])) <= len(json.dumps(child["inputSchema"]))
     # A field the child's public shape describes is listed with that text whole.
     for tool in passed:
         shape = DATA_PUBLIC_SHAPES.get(tool["name"])
@@ -398,10 +405,17 @@ class _HoldingPlatform(StubPlatform):
 
     @override
     async def create_component(
-        self, *, intent: dict[str, Any], caller: Caller, rebuild_lost_frames: bool = False
+        self,
+        *,
+        intent: dict[str, Any],
+        caller: Caller,
+        rebuild_lost_frames: bool = False,
+        content_keyed: bool = False,
     ) -> WriteReply:
         self.intent = intent
-        return await super().create_component(intent=intent, caller=caller)
+        return await super().create_component(
+            intent=intent, caller=caller, content_keyed=content_keyed
+        )
 
     async def get_frame_view(self, *, frame_ref: Mapping[str, Any], **_: Any) -> dict[str, Any]:
         return {

@@ -3,8 +3,7 @@
 `get_data` mints a manifest from apis' mint route
 (`datasets_api.manifest_models.Manifest`). That manifest's `artifacts`
 entries carry `url`: a stable, root-relative download link that redirects to
-the underlying bytes. A model gets the link through the artifact resource
-(`export/artifact_resource.py`) when it needs one, so this module re-validates the
+the underlying bytes. No model-facing surface carries it, so this module re-validates the
 raw mint payload against a model this service owns rather than reusing
 apis'. Reuse isn't an option regardless: upstream's `ArtifactEntryModel`
 requires `url` with no default and sets `extra="forbid"`, so there is no way
@@ -32,22 +31,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-
-# The templated URI a caller reads to get the download link for one
-# artifact. The constant `artifact` host segment is deliberate: `AnyUrl`
-# normalisation lowercases the host position but preserves path segments, so
-# every variable -- `subject_id`, `content_version`, `artifact_digest` --
-# lives in the path, where a mixed-case `spec_` id or a `sha256:`
-# digest survives verbatim.
-ARTIFACT_URI_TEMPLATE = "dfo://artifact/{subject_id}/{content_version}/{artifact_digest}"
-
-
-def artifact_resource_uri(*, subject_id: str, content_version: str, artifact_digest: str) -> str:
-    """Build the resource URI for one artifact, per `ARTIFACT_URI_TEMPLATE`."""
-    return ARTIFACT_URI_TEMPLATE.format(
-        subject_id=subject_id, content_version=content_version, artifact_digest=artifact_digest
-    )
-
 
 # Applied to every model in this tree instead of the house `extra="forbid"`
 # (see `search/tool.py`). `forbid` would mean any new field apis adds to
@@ -270,11 +253,6 @@ class SeriesStatisticsModel(BaseModel):
 class ArtifactEntry(BaseModel):
     """One artifact, minus its download link.
 
-    `resource_uri` is a model's replacement for the stripped link: read it to
-    pull the link at fetch time. `Manifest._attach_artifact_resource_uris` derives and
-    overwrites it after validation, so the default here only has to satisfy
-    an already-stripped document that predates the field.
-
     `enrichment_stamp` is the digest of the code-index facts behind the file's
     `{role}_party_kind`, `{role}_party_class` and `{role}_party_whole` cells (apis'
     `CodeIndex.enrichment_digest`). apis sends
@@ -294,7 +272,6 @@ class ArtifactEntry(BaseModel):
     media_type: str
     created_at: str
     tier: str
-    resource_uri: str | None = None
     enrichment_stamp: str | None = Field(default=None, exclude_if=_is_none)
 
 
@@ -400,22 +377,6 @@ class Manifest(BaseModel):
                 "held_back": valid_entries(HeldBack, entries, field="held_back", label=label),
             }
         return out
-
-    @model_validator(mode="after")
-    def _attach_artifact_resource_uris(self) -> Manifest:
-        """Derive every artifact's `resource_uri`, overwriting whatever the input carried.
-
-        The artifact list is only ever at this top level, so every artifact
-        shares this manifest's own `content_version` and is keyed on the
-        definition's `spec_id`.
-        """
-        for artifact in self.artifacts:
-            artifact.resource_uri = artifact_resource_uri(
-                subject_id=self.definition.spec_id,
-                content_version=self.content_version,
-                artifact_digest=artifact.artifact_digest,
-            )
-        return self
 
 
 def strip_manifest(payload: Mapping[str, Any]) -> Manifest:

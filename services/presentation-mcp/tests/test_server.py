@@ -101,6 +101,7 @@ from presentation_mcp.projection.projection import delta_projection, text_projec
 from presentation_mcp.server import mcp
 from presentation_mcp.settings import Settings
 from presentation_mcp.tools import ViewSupport
+from presentation_mcp.views import assets
 from presentation_mcp.views.app_view import app_data, app_shell, notice_view, view_state
 from presentation_mcp.views.theme import (
     THEME_CSS,
@@ -110,6 +111,7 @@ from presentation_mcp.views.theme import (
     renderer_uri,
     theme_url,
 )
+from starlette.applications import Starlette
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from .support.stub_assembler import StubAssembler, load_release, resolved_revision
@@ -597,6 +599,7 @@ async def test_frame_store_install_failure_fails_startup_when_release_is_require
             frame_store_bucket="test-bucket",
             frame_store_verify_content_version=True,
             presentation_release_required=True,
+            dfo_caller_principal="caller-principal",
         ),
     )
 
@@ -710,7 +713,9 @@ async def test_an_unmountable_release_fails_startup_when_release_is_required(
 ) -> None:
     release, reason = _UNMOUNTABLE_RELEASES[case]
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(release))
-    server.settings.set(Settings(presentation_release_required=True))
+    server.settings.set(
+        Settings(presentation_release_required=True, dfo_caller_principal="caller-principal")
+    )
 
     with pytest.raises(RuntimeError, match=reason):
         async with Client(mcp):
@@ -730,6 +735,7 @@ def _required(*, base_s: float = 0.01, max_s: float = 0.02, deadline_s: float = 
     shortened so a test runs in well under a second."""
     return Settings(
         presentation_release_required=True,
+        dfo_caller_principal="caller-principal",
         release_retry_base_s=base_s,
         release_retry_max_s=max_s,
         release_startup_deadline_s=deadline_s,
@@ -1218,8 +1224,9 @@ async def test_a_write_forwards_the_caller_type_and_no_session(
     await _call("write_component", {"intent": intent})
 
     assert len(seen) == 1
-    assert set(seen[0]) == {"intent", "caller", "rebuild_lost_frames"}
+    assert set(seen[0]) == {"intent", "caller", "rebuild_lost_frames", "content_keyed"}
     assert seen[0]["rebuild_lost_frames"] is False
+    assert seen[0]["content_keyed"] is False
     assert seen[0]["caller"] is Caller.EXTERNAL
 
 
@@ -1409,7 +1416,7 @@ async def test_the_two_component_tools_list_as_prefab_apps_without_an_output_sch
     assert tools["describe_frame"].output_schema is None
 
 
-async def test_the_renderer_is_prefabs_cdn_page_pinned_to_the_installed_version(
+async def test_the_renderer_loads_the_vendored_prefab_files_from_the_public_url(
     stub_platform: None,
 ) -> None:
     uri = _RENDERER_URI
@@ -1425,7 +1432,7 @@ async def test_the_renderer_is_prefabs_cdn_page_pinned_to_the_installed_version(
     assert isinstance(read, mcp_types.TextResourceContents)
     assert read.text == renderer_html(_BASE_URL)
     assert read.text.lstrip().lower().startswith("<!doctype html>")
-    base = f"https://cdn.jsdelivr.net/npm/@prefecthq/prefab-ui@{version('prefab-ui')}/dist/app"
+    base = f"{_BASE_URL}/prefab-{version('prefab-ui')}"
     assert _asset_urls(read.text) == [f"{base}/renderer.css", f"{base}/renderer.js"]
 
 
@@ -2869,6 +2876,69 @@ async def test_the_theme_url_a_payload_names_resolves_to_the_route() -> None:
     response = await _get_theme(path)
 
     assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+# --- renderer and font routes ----------------------------------------------------
+
+
+async def _get_assets(*paths: str) -> list[httpx2.Response]:
+    app = Starlette(routes=server.asset_routes())
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://testserver") as http_client:
+        return [await http_client.get(path) for path in paths]
+
+
+async def test_every_file_the_page_and_theme_name_is_served_open_and_immutable() -> None:
+    """The page's renderer files and the theme's fonts, by the URLs they carry, under
+    both the MCP server's own routes and `asset_routes`, which the harness mounts.
+    No `Authorization` header: the view's iframe cannot send the bearer. Its origin is
+    opaque, so every file carries `Access-Control-Allow-Origin: *`."""
+    page = renderer_html(_BASE_URL)
+    fonts = [f"/fonts/{name}" for name in re.findall(r'url\("fonts/([^"]+)"\)', THEME_CSS)]
+    paths = [url.removeprefix(_BASE_URL) for url in _asset_urls(page)] + fonts
+    expected = {
+        f"/prefab-{version('prefab-ui')}/renderer.css": ("text/css; charset=utf-8", "renderer.css"),
+        f"/prefab-{version('prefab-ui')}/renderer.js": (
+            "text/javascript; charset=utf-8",
+            "renderer.js",
+        ),
+    } | dict.fromkeys(fonts, ("font/woff2", None))
+
+    mounted = await _get_assets(*paths)
+    own = [await _get_theme(path) for path in paths]
+
+    assert len(fonts) == 6
+    assert list(expected) == paths
+    for path, response in zip(paths * 2, mounted + own, strict=True):
+        content_type, name = expected[path]
+        assert response.status_code == 200, path
+        assert response.headers["content-type"] == content_type
+        assert response.headers["access-control-allow-origin"] == "*"
+        assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+        if name is not None:
+            assert response.content == assets.prefab_file(version("prefab-ui"), name)
+        else:
+            assert response.content[:4] == b"wOF2"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/prefab-0.0.0/renderer.js",
+        f"/prefab-{version('prefab-ui')}/missing.js",
+        f"/prefab-{version('prefab-ui')}/package.json",
+        f"/prefab-{version('prefab-ui')}/..%2Fpackage.json",
+        f"/prefab-{version('prefab-ui')}/index.html",
+        "/fonts/OFL-Outfit.txt",
+        "/fonts/missing.woff2",
+        "/fonts/..%2F..%2Fassets.py",
+    ],
+)
+async def test_a_file_outside_the_allowlist_is_not_found(path: str) -> None:
+    (mounted,) = await _get_assets(path)
+
+    assert mounted.status_code == 404
+    assert (await _get_theme(path)).status_code == 404
 
 
 async def _platform_refusal(error: PlatformError) -> Refusal:

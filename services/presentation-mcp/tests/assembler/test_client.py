@@ -12,7 +12,7 @@ import dataclasses
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Generator, Iterator, Mapping
 from typing import Any
 
 import httpx2
@@ -43,7 +43,7 @@ from common.service.caller import (
 )
 from fastmcp.server.http import set_http_request
 from presentation_mcp import tools
-from presentation_mcp.assembler import client, refusals
+from presentation_mcp.assembler import client, content_key, refusals
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import (
     FRAME_NOTE_KEY,
@@ -2841,3 +2841,185 @@ async def test_the_pair_a_lost_spec_frame_is_read_at_gets_a_mint_record_of_the_d
         assert not isinstance(view, Refusal)
 
     assert await _bare_record_written(materialisation_store, lookup, rebuild) is written
+
+
+# --- a content-keyed create -------------------------------------------------
+
+_CHART_PRINCIPAL = "caller-principal"
+_LIMITS = ChartLimits(
+    line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
+)
+
+
+@contextlib.contextmanager
+def _admitted(assembler: PlatformAssembler, catalog_version: str = "2026.8.0") -> Generator[None]:
+    """`assembler` held under a release admitted as `catalog_version`, as the lifespan
+    holds it."""
+    set_assembler(assembler, AdmittedRelease(catalog_version=catalog_version, limits=_LIMITS))
+    try:
+        yield
+    finally:
+        set_assembler(None)
+
+
+async def _keyed_tokens(
+    *intents: Mapping[str, Any],
+    principal: str = _CHART_PRINCIPAL,
+    catalog_version: str = "2026.8.0",
+) -> list[str]:
+    """The write token each content-keyed create of `intents` sends, in order."""
+    requests, handler = _counting_handler(httpx2.Response(201, json=WRITE_BODY))
+    settings = _settings(dfo_caller_principal=principal)
+    async with _assembler(handler, settings=settings) as assembler:
+        with _admitted(assembler, catalog_version):
+            for intent in intents:
+                reply = await assembler.create_component(
+                    intent=intent, caller=Caller.EXTERNAL, content_keyed=True
+                )
+                assert isinstance(reply, WriteReply)
+    return [json.loads(request.content)["write_token"] for request in requests]
+
+
+async def test_identical_content_keyed_creates_send_one_token() -> None:
+    first, second = await _keyed_tokens(INTENT, json.loads(json.dumps(INTENT)))
+
+    assert first == second
+    assert refusals.WRITE_TOKEN_PATTERN.fullmatch(first)
+    assert _CREATE_TOKEN_PATTERN.fullmatch(first)
+
+
+@pytest.mark.parametrize(
+    ("intent", "principal", "catalog_version"),
+    [
+        pytest.param({**INTENT, "title": "Health aid"}, _CHART_PRINCIPAL, "2026.8.0", id="intent"),
+        pytest.param(
+            {**INTENT, "frame_ref": {**FRAME_REF, "content_version": "cv_5b02f3"}},
+            _CHART_PRINCIPAL,
+            "2026.8.0",
+            id="frame",
+        ),
+        pytest.param(INTENT, _CHART_PRINCIPAL, "2026.9.0", id="release"),
+        pytest.param(INTENT, "another-principal", "2026.8.0", id="key"),
+    ],
+)
+async def test_a_content_keyed_token_changes_with_the_create_release_and_key(
+    intent: Mapping[str, Any], principal: str, catalog_version: str
+) -> None:
+    (baseline,) = await _keyed_tokens(INTENT)
+    (changed,) = await _keyed_tokens(intent, principal=principal, catalog_version=catalog_version)
+
+    assert changed != baseline
+    assert _CREATE_TOKEN_PATTERN.fullmatch(changed)
+
+
+def test_a_content_keyed_token_changes_with_the_composition_id() -> None:
+    key = content_key.chart_key(_CHART_PRINCIPAL)
+    tokens = {
+        content_key.content_keyed_token(
+            key, release="2026.8.0", composition_id=composition_id, intent=INTENT
+        )
+        for composition_id in (None, "comp_1", "comp_2")
+    }
+
+    assert len(tokens) == 3
+
+
+async def test_an_unkeyed_create_sends_a_new_token_each_time() -> None:
+    requests, handler = _counting_handler(httpx2.Response(201, json=WRITE_BODY))
+    settings = _settings(dfo_caller_principal=_CHART_PRINCIPAL)
+    async with _assembler(handler, settings=settings) as assembler:
+        with _admitted(assembler):
+            for _ in range(2):
+                await assembler.create_component(intent=INTENT, caller=Caller.FIRST_PARTY)
+
+    first, second = (json.loads(request.content)["write_token"] for request in requests)
+    assert first != second
+
+
+async def _keyed_rebuild_tokens(newest: FrameRef) -> list[str]:
+    """The write token of each create a content-keyed rebuild of the lost `_DERIVED_REF`
+    sends when apis reads its Spec's newest version as `newest`: the refused create's,
+    then the rebuilt one's, which names `newest` as its frame."""
+    requests, handler = _sequence_handler(
+        httpx2.Response(404, content=_VERSION_LOST),
+        httpx2.Response(200, json={**newest.model_dump(), "dimensions": {}}),
+        httpx2.Response(201, json=WRITE_BODY),
+    )
+    settings = _settings(dfo_caller_principal=_CHART_PRINCIPAL)
+    async with _assembler(handler, settings=settings) as assembler:
+        with _admitted(assembler):
+            reply = await assembler.create_component(
+                intent={**INTENT, "frame_ref": _DERIVED_REF.model_dump()},
+                caller=Caller.EXTERNAL,
+                rebuild_lost_frames=True,
+                content_keyed=True,
+            )
+    assert isinstance(reply, WriteReply)
+    assert reply.frame_note is not None
+    assert f"{newest.spec_id}, {newest.content_version}" in reply.frame_note
+    lost, view, rebuilt = requests
+    assert view.url.path == f"/api/presentation/frames/{_DERIVED_REF.spec_id}"
+    assert json.loads(rebuilt.content)["intent"] == {**INTENT, "frame_ref": newest.model_dump()}
+    return [json.loads(request.content)["write_token"] for request in (lost, rebuilt)]
+
+
+async def test_a_content_keyed_rebuild_is_keyed_on_the_newest_version_it_draws(
+    materialisation_store: InMemoryMaterialisationStore,
+) -> None:
+    """A lost frame a content-keyed create rebuilds at its Spec's newest version names
+    that version's pair, read before the create: identical rebuilds drawing the same
+    version send one token, and a newer version another."""
+    await materialisation_store.put_mint_record(
+        MintRecord(frame=_DERIVED_REF, dataset=_DERIVED_REF, options={})
+    )
+    newer = FrameRef(spec_id=_ROOT_REF.spec_id, content_version="cv_" + "8" * 32)
+
+    lost, rebuilt = await _keyed_rebuild_tokens(_NEWEST_REF)
+    lost_again, rebuilt_again = await _keyed_rebuild_tokens(_NEWEST_REF)
+    _, rebuilt_newer = await _keyed_rebuild_tokens(newer)
+
+    assert (lost_again, rebuilt_again) == (lost, rebuilt)
+    assert len({lost, rebuilt, rebuilt_newer}) == 3
+    assert _CREATE_TOKEN_PATTERN.fullmatch(rebuilt)
+
+
+@pytest.mark.parametrize(
+    ("intent", "pointer_id"),
+    [
+        pytest.param({**INTENT, "frame_ref": {"spec_id": "spec_7c2f91"}}, "spec_7c2f91", id="bare"),
+        pytest.param(
+            {**INTENT, "frame_ref": {"spec_id": "spec_7c2f91", "content_version": None}},
+            "spec_7c2f91",
+            id="null-version",
+        ),
+        pytest.param({k: v for k, v in INTENT.items() if k != "frame_ref"}, None, id="absent"),
+    ],
+)
+async def test_a_content_keyed_create_without_a_whole_pair_refuses_before_any_call(
+    intent: Mapping[str, Any], pointer_id: str | None
+) -> None:
+    requests, handler = _counting_handler(httpx2.Response(201, json=WRITE_BODY))
+    settings = _settings(dfo_caller_principal=_CHART_PRINCIPAL)
+    async with _assembler(handler, settings=settings) as assembler:
+        with _admitted(assembler):
+            reply = await assembler.create_component(
+                intent=intent, caller=Caller.EXTERNAL, content_keyed=True
+            )
+
+    assert isinstance(reply, Refusal)
+    assert reply.error == "frame_ref_incomplete"
+    assert reply.retry is RetryMode.CORRECT_AND_RETRY
+    assert reply.pointer == "/frame_ref/content_version"
+    assert (pointer_id or "frame_ref") in reply.detail
+    assert requests == []
+
+
+async def test_a_content_keyed_create_with_no_caller_principal_raises_before_any_call() -> None:
+    requests, handler = _counting_handler(httpx2.Response(201, json=WRITE_BODY))
+    async with _assembler(handler) as assembler:
+        with _admitted(assembler), pytest.raises(RuntimeError, match="DFO_CALLER_PRINCIPAL"):
+            await assembler.create_component(
+                intent=INTENT, caller=Caller.EXTERNAL, content_keyed=True
+            )
+
+    assert requests == []

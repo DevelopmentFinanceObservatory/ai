@@ -24,7 +24,6 @@ from common.moves import jev
 from data_mcp import server
 from data_mcp.definitions.caching import CachingDefinitionStore
 from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.server import mcp
 from data_mcp.settings import Settings
 from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
@@ -43,7 +42,7 @@ async def test_server_exposes_its_eight_tools() -> None:
         "describe",
         "get_skill",
         "sources",
-        "export_data",
+        "download_data",
         "resolve_definition",
         "read_version_types",
     ]
@@ -64,7 +63,7 @@ async def test_every_tool_declares_a_version() -> None:
         "describe": "1",
         "get_skill": "1",
         "sources": "1",
-        "export_data": "1",
+        "download_data": "1",
         "resolve_definition": "1",
         "read_version_types": "1",
     }
@@ -78,7 +77,7 @@ _CATALOGUE_TOOLS = (
     "describe",
     "get_skill",
     "sources",
-    "export_data",
+    "download_data",
 )
 
 
@@ -120,11 +119,11 @@ async def test_a_catalogue_tool_declares_a_plain_inline_schema(
     assert [s for s, count in Counter(sentences).items() if count > 1] == []
 
 
-async def test_server_registers_the_artifact_and_skill_file_templates() -> None:
+async def test_server_registers_only_the_skill_file_template() -> None:
     async with Client(mcp) as client:
         templates = await client.list_resource_templates()
 
-    assert [t.uri_template for t in templates] == [ARTIFACT_URI_TEMPLATE, SKILL_FILE_TEMPLATE]
+    assert [t.uri_template for t in templates] == [SKILL_FILE_TEMPLATE]
 
 
 async def test_healthz_custom_route() -> None:

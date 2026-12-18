@@ -31,7 +31,6 @@ from ...support.resolved_revision import resolved_revision
 
 _COMPONENT = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
 _FRAME = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "2" * 32}
-_STORED_INTENT = {"type": "line_chart", "frame_ref": _FRAME, "select": {}, "title": "Aid"}
 _VIEW = {
     "dimensions": [
         {"name": "stat_var", "values": ["dcid:Oda"], "total_count": 1},
@@ -53,20 +52,6 @@ async def _written() -> ToolResult:
     )
     return await presentation_tools._component_reply(
         reply, tool="write_component", views=ViewSupport.DECLARED, include_projection="auto"
-    )
-
-
-async def _described() -> ToolResult:
-    """describe_component's read of the component `_written` stored, at revision 2."""
-    body = {
-        "component_id": _COMPONENT,
-        "revision": 2,
-        "stored_intent": _STORED_INTENT,
-        "fact_summary": {"window": {"start": "2015", "end": "2024"}},
-        "resolved_payload": resolved_revision("line_chart", component_id=_COMPONENT, revision=2),
-    }
-    return await presentation_tools._component_reply(
-        body, tool="describe_component", views=ViewSupport.DECLARED, include_projection="auto"
     )
 
 
@@ -102,9 +87,6 @@ def _frame_view(result: OpResult) -> Any:
 
 _READERS: list[tuple[str, Callable[[], Any], str, Callable[[OpResult], Any]]] = [
     ("component_of", _written, "write_component", revise.component_of),
-    ("stored_body", _described, "describe_component", revise.stored_body),
-    ("stored_intent", _described, "describe_component", revise.stored_intent),
-    ("stored_revision", _described, "describe_component", revise.stored_revision),
     ("drawn_periods", _written, "write_component", chart_run._drawn_periods),
     ("frame_view", _frame_described, "describe_frame", _frame_view),
     ("macros_view", _frame_described, "describe_frame", macros._view),

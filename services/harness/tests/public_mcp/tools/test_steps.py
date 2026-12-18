@@ -344,6 +344,33 @@ async def test_a_chart_step_takes_a_null_show_as_the_chart_tool_does(catalogue: 
     assert problems == []
 
 
+@pytest.mark.parametrize(
+    ("argument", "value"),
+    [("component_id", "cmp_1"), ("write_token", "cmw_Su0XPAJuAnbLHSi2OA4haA")],
+)
+async def test_a_chart_step_naming_a_component_to_change_is_refused_before_any_runs(
+    argument: str, value: str, catalogue: Catalogue
+) -> None:
+    """A chart step draws a new chart, as `chart` does, and takes no handle to change one
+    in place: a step naming either is refused with the plan, before any step writes."""
+    plan = {"steps": [{"id": "c", "op": "chart", "args": {"frame_ref": PAIR, argument: value}}]}
+    executor = _NoExecutor()
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"chart": _Held("").handler()},
+        executor=executor,
+    )
+
+    envelope = _envelope(result)
+    assert envelope["code"] == "steps_invalid"
+    assert [(p["step"], p["field"], p["code"]) for p in envelope["fix"]["problems"]] == [
+        ("c", f"args.{argument}", "request_invalid")
+    ]
+    assert executor.calls == []
+
+
 @pytest.mark.parametrize("argument", ["frame_ref", "show"])
 async def test_a_step_reading_a_chart_step_as_a_frame_is_refused_before_any_runs(
     argument: str, catalogue: Catalogue
@@ -576,12 +603,6 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
     assert result.is_error is True
 
 
-_REVISE = {
-    "component_id": "cmp_01ABCDEFGHJKMNPQRSTVWXYZ00",
-    "write_token": "cmw_abcdefghijklmnopqrstuv",
-}
-
-
 @pytest.mark.parametrize("cut", ["refused", "deadline"])
 async def test_each_step_of_a_failed_plan_says_how_it_ended(cut: str, catalogue: Catalogue) -> None:
     """Each step's entry of a failed plan carries its own refusal's retry mode and
@@ -641,16 +662,15 @@ def _writing(
     *,
     now: list[float],
     released: asyncio.Event,
-    sent: Any,
+    sent: bool,
     refuse: str | None = None,
 ) -> OpHandler:
-    """A chart handler that sends the write `sent` names (`(kind, component_id)`, or
-    `None` for none), then refuses with the code `refuse` names or, past the deadline it
+    """A chart handler that sends a write when `sent` is set, then refuses with the code `refuse` names or, past the deadline it
     moves the clock to, never answers, releasing the plan's other step."""
 
     async def chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-        if sent is not None:
-            note_write(sent[0], component_id=sent[1])
+        if sent:
+            note_write()
         if refuse is not None:
             return refused_op(
                 "chart",
@@ -667,31 +687,20 @@ def _writing(
     return chart
 
 
-# Each row: the chart step's args, the write it sends before the deadline cuts it,
-# its entry's `may_have_written` and `may_have_patched`, and the top level's retry mode
-# and `fix`.
-_CUT_WRITES: dict[str, tuple[dict[str, Any], Any, Any, Any, str, dict[str, Any]]] = {
+# Each row: the chart step's args, whether it sends its write before the deadline cuts
+# it, its entry's `may_have_written`, and the top level's retry mode and `fix`.
+_CUT_WRITES: dict[str, tuple[dict[str, Any], bool, Any, str, dict[str, Any]]] = {
     "a create cut before its write": (
         {"frame_ref": PAIR},
-        None,
-        None,
+        False,
         None,
         "correct_and_retry",
         {"resend": ["c"]},
     ),
     "a create cut after its write": (
         {"frame_ref": PAIR},
-        ("create", None),
         True,
-        None,
-        "do_not_retry",
-        {"resend": []},
-    ),
-    "a patch cut after its write": (
-        _REVISE,
-        ("patch", _REVISE["component_id"]),
-        None,
-        _REVISE["component_id"],
+        True,
         "do_not_retry",
         {"resend": []},
     ),
@@ -703,9 +712,9 @@ async def test_a_chart_the_deadline_cuts_may_have_written_only_once_it_sent_a_cr
     row: str, catalogue: Catalogue
 ) -> None:
     """A chart step may have written only when the deadline cut it after it sent a
-    create; a sent patch may have landed on its component, and is sent again. A plan
-    with a finished step names the steps to resend, and none that may have written."""
-    args, sent, may_have_written, may_have_patched, mode, fix = _CUT_WRITES[row]
+    create. A plan with a finished step names the steps to resend, and none that may
+    have written."""
+    args, sent, may_have_written, mode, fix = _CUT_WRITES[row]
     now = [0.0]
     held = _Held("f")
     plan = {"steps": [_step("f", PAIR), {"id": "c", "op": "chart", "args": args}]}
@@ -725,7 +734,6 @@ async def test_a_chart_the_deadline_cuts_may_have_written_only_once_it_sent_a_cr
     [entry] = envelope["steps"]
     assert entry["state"] == "not_run"
     assert entry.get("may_have_written") is may_have_written
-    assert entry.get("may_have_patched") == may_have_patched
     assert (envelope["retry_mode"], envelope["fix"]) == (mode, fix)
 
 
@@ -751,7 +759,7 @@ async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_c
             catalogue=_NoteSchema.of(catalogue),
             handlers={
                 "filter": held.handler(),
-                "chart": _writing(now=now, released=held.release["f"], sent=("create", None)),
+                "chart": _writing(now=now, released=held.release["f"], sent=True),
             },
             executor=_NoExecutor(),
         )
@@ -761,49 +769,6 @@ async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_c
     assert states == {"c": ("not_run", True), "n": ("not_run", None)}
     assert (envelope["retry_mode"], envelope["fix"]) == ("correct_and_retry", {"resend": ["n"]})
     assert "fewer" not in envelope["message"]
-
-
-async def test_a_patch_whose_reply_was_lost_is_not_resent_over_a_later_edit(
-    catalogue: Catalogue,
-) -> None:
-    """A patch whose reply was lost may have landed, and a later patch of the same chart
-    did: resending the first would put its old title back over the second. So it is
-    left out of `fix.resend`, and its entry says to read the component first."""
-    held = _Held("")
-
-    async def patching(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-        note_write("patch", component_id=_REVISE["component_id"])
-        if arguments["title"] == "first":
-            return refused_op(
-                "chart",
-                code="transient_unavailable",
-                retry_mode=RetryMode.RETRY_AFTER_DELAY,
-                message="The platform call failed before a response arrived.",
-                fix={},
-            )
-        return OpResult(op="chart", content=[TextContent(type="text", text="patched")])
-
-    plan = {
-        "steps": [
-            {"id": "p", "op": "chart", "args": {**_REVISE, "title": "first"}},
-            {"id": "q", "op": "chart", "args": {**_REVISE, "title": "second"}},
-        ]
-    }
-
-    result = await run_steps(
-        plan,
-        catalogue=catalogue,
-        handlers={"filter": held.handler(), "chart": patching},
-        executor=_NoExecutor(),
-    )
-
-    envelope = _envelope(result)
-    [entry] = envelope["steps"]
-    assert (entry["id"], entry["may_have_patched"]) == ("p", _REVISE["component_id"])
-    # The step is not resent, so its entry says not to retry it, beside the refusal.
-    assert entry["retry_mode"] == "do_not_retry"
-    assert entry["upstream"]["retry_mode"] == "retry_after_delay"
-    assert (envelope["retry_mode"], envelope["fix"]) == ("do_not_retry", {"resend": []})
 
 
 @pytest.mark.parametrize(
@@ -836,9 +801,7 @@ async def test_a_refused_create_may_have_written_unless_refused_before_its_write
         catalogue=_NoteSchema.of(catalogue),
         handlers={
             "filter": held.handler(),
-            "chart": _writing(
-                now=[0.0], released=asyncio.Event(), sent=("create", None), refuse=code
-            ),
+            "chart": _writing(now=[0.0], released=asyncio.Event(), sent=True, refuse=code),
         },
         executor=_NoExecutor(),
     )
@@ -877,7 +840,6 @@ _OUTCOMES: tuple[tuple[str, RetryMode | None, float | None], ...] = (
     ("skipped", None, None),
     ("not_run", None, None),
     ("may_have_written", None, None),
-    ("may_have_patched", None, None),
 )
 # The plan's `return`, which a retry keeps to the ids it resends.
 _RETURN = ["a", "c"]
@@ -910,16 +872,7 @@ def _outcome(step: str, op: str, outcome: tuple[str, Any, Any]) -> StepResult:
             id=step, op=op, state="refused", result=OpResult(op=op, content=[], refusal=refusal)
         )
     if state == "may_have_written":
-        return StepResult(id=step, op=op, state="not_run", started=True, write="create")
-    if state == "may_have_patched":
-        return StepResult(
-            id=step,
-            op=op,
-            state="not_run",
-            started=True,
-            write="patch",
-            write_component=f"cmp_{step}",
-        )
+        return StepResult(id=step, op=op, state="not_run", started=True, wrote=True)
     return StepResult(id=step, op=op, state=state, reason="r")
 
 
@@ -933,7 +886,7 @@ def _feasible(
         state = outcomes[step][0]
         dep_state = None if dep is None else outcomes[dep][0]
         if dep_state is not None and dep_state != "ok":
-            cut = dep_state in ("not_run", "may_have_written", "may_have_patched")
+            cut = dep_state in ("not_run", "may_have_written")
             if state != "skipped" and not (cut and state == "not_run"):
                 return False
         elif state == "skipped":
@@ -957,7 +910,7 @@ async def _ok_chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpRes
     return OpResult(
         op="chart",
         content=[TextContent(type="text", text="drawn")],
-        component={"component_id": "cmp_r", "write_token": "cmw_r"},
+        component={"component_id": "cmp_r"},
     )
 
 
@@ -965,7 +918,7 @@ def _closing_plan(
     catalogue: Catalogue, firsts: Sequence[str], *, failed: bool
 ) -> tuple[Plan, list[StepResult]]:
     """A plan of a chart step per line in `firsts`, each its step's first line and its
-    component's handles `cmp_<n>` and `cmw_<n>`, then a filter that ran or refused."""
+    component `cmp_<n>`, then a filter that ran or refused."""
     ids = [f"s{index}" for index in range(len(firsts))]
     steps = [{"id": step, "op": "chart", "args": {"frame_ref": PAIR}} for step in ids] + [
         {"id": "c", "op": "filter", "args": {"frame_ref": PAIR, "predicates": []}}
@@ -982,7 +935,7 @@ def _closing_plan(
             result=OpResult(
                 op="chart",
                 content=[TextContent(type="text", text=first)],
-                component={"component_id": f"cmp_{index}", "write_token": f"cmw_{index}"},
+                component={"component_id": f"cmp_{index}"},
             ),
         )
         for index, (step, first) in enumerate(zip(ids, firsts, strict=True))
@@ -991,49 +944,36 @@ def _closing_plan(
     return plan, [*results, _outcome("c", "filter", outcome)]
 
 
-_MADE = "Line chart made (component_id=`cmp_{n}`, private write_token=cmw_{n}). {state}"
-_REVISED = "Line chart revised (component_id=`cmp_{n}`). {state}"
+_MADE = "Line chart made (component_id=`cmp_{n}`). {state}"
 
 
 @pytest.mark.parametrize("failed", [False, True], ids=["ran", "failed"])
 @pytest.mark.parametrize(
     ("views", "show"),
     [
-        (
-            ViewSupport.DECLARED,
-            "To show a chart, pass its component_id and write_token alone to chart.",
-        ),
-        (
-            ViewSupport.UNDECLARED,
-            "To show a chart, pass its component_id and write_token alone to chart.",
-        ),
-        (
-            ViewSupport.UNKNOWN,
-            "To show a chart where views draw, pass its component_id and write_token alone "
-            "to chart; otherwise describe it.",
-        ),
+        (ViewSupport.DECLARED, chart_reply.SHOW_INSTRUCTION),
+        (ViewSupport.UNDECLARED, chart_reply.SHOW_INSTRUCTION),
+        (ViewSupport.UNKNOWN, chart_reply.SHOW_INSTRUCTION_UNKNOWN),
     ],
     ids=["views", "png", "unknown"],
 )
 @pytest.mark.parametrize(
-    ("firsts", "shows", "tokens"),
+    ("firsts", "shows"),
     [
-        ([], False, False),
-        ([_MADE.format(n=0, state=chart_reply.STEP_NOT_SHOWN)], True, True),
+        ([], False),
+        ([_MADE.format(n=0, state=chart_reply.STEP_NOT_SHOWN)], True),
         (
             [
                 _MADE.format(n=0, state=chart_reply.STEP_NOT_SHOWN),
-                _REVISED.format(n=1, state=chart_reply.STEP_NOT_SHOWN),
+                _MADE.format(n=1, state=chart_reply.STEP_NOT_SHOWN),
             ],
             True,
-            True,
         ),
-        ([_REVISED.format(n=0, state=chart_reply.STEP_NOT_SHOWN)], True, False),
-        ([_MADE.format(n=0, state=chart_reply.STEP_NO_VIEW)], False, True),
+        ([_MADE.format(n=0, state=chart_reply.STEP_NO_VIEW)], False),
     ],
-    ids=["no-chart", "one-made", "made-and-revised", "revised", "no-view"],
+    ids=["no-chart", "one-made", "two-made", "no-view"],
 )
-def test_a_plan_closes_once_with_how_to_show_its_charts_and_keep_tokens_private(
+def test_a_plan_closes_once_with_how_to_show_its_charts(
     monkeypatch: pytest.MonkeyPatch,
     catalogue: Catalogue,
     views: ViewSupport,
@@ -1041,24 +981,20 @@ def test_a_plan_closes_once_with_how_to_show_its_charts_and_keep_tokens_private(
     failed: bool,
     firsts: list[str],
     shows: bool,
-    tokens: bool,
 ) -> None:
-    """Chart step lines state a fact, not shown yet or no view, and mark a token
-    private; the plan's answer closes with one line: how to show a chart on this client
-    where a step's is not shown yet, and to keep write tokens out of replies where a
-    step names one. Each sentence comes once, however many steps call for it."""
+    """Chart step lines state a fact, not shown yet or no view; the plan's answer closes
+    with how to show a chart on this client where a step's is not shown yet, once
+    however many steps call for it, and names no write token."""
     monkeypatch.setattr(run_module, "current_view_support", lambda: views)
     plan, results = _closing_plan(catalogue, firsts, failed=failed)
 
     text = render_plan(plan, results, catalogue=catalogue).content[0].text
 
-    closing = " ".join(
-        [*([show] if shows else []), *(["Keep write tokens out of replies."] if tokens else [])]
-    )
-    if closing:
-        assert text.endswith(f"\n\n{closing}"), text
-    assert text.count("To show a chart") == int(shows)
-    assert text.count("Keep write tokens out of replies.") == int(tokens)
+    if shows:
+        assert text.endswith(f"\n\n{show}"), text
+    assert text.count("To show a step's chart") == int(shows)
+    assert "cmw_" not in text
+    assert "write_token" not in text
 
 
 async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
@@ -1073,7 +1009,7 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
     `steps_not_run`; its mode is `do_not_retry` exactly when `fix.resend` is empty, and
     every resent step's mode agrees with it unless it is `correct_and_retry`; its
     `retry_after_s` is the largest of the resent steps'. `fix.resend` holds no finished
-    step, none that may have written or patched, no `do_not_retry` step, and no
+    step, none that may have written, no `do_not_retry` step, and no
     `refresh_then_retry` step reading a finished step. The retry it describes, each read
     of a finished step replaced by that step's frame and `return` kept to resent ids,
     runs through the plan runner with every op answering, and every step finishes."""
@@ -1713,24 +1649,23 @@ def test_a_step_lead_cut_at_its_bound_reads_as_cut(first: str, lead: str) -> Non
     assert run_module._lead(outcome) == lead
 
 
-def test_a_chart_step_lead_keeps_its_handles_and_clause_whole() -> None:
-    """Ids as long as the grammar allows push a chart's handles and the clause naming
-    the call that shows it past `LEAD_CHARS`; the chart bounds its own line, so the
-    step keeps it whole."""
-    component_id, write_token = "cmp_" + "a" * 64, "cmw_" + "b" * 64
+def test_a_chart_step_lead_keeps_its_handle_and_clause_whole() -> None:
+    """A chart bounds its own line, cutting only what it shows, so an id as long as the
+    grammar allows and the clause naming whether it is shown stay whole, and the step
+    keeps the line as the chart wrote it."""
+    component_id = "cmp_" + "a" * 64
     first = chart_reply._step_lead(
         kind="Line chart",
-        action="create",
         component_id=component_id,
-        write_token=write_token,
-        tail="It shows disbursements for Ethiopia, 2015 to 2024.",
+        tail="It shows disbursements for Ethiopia, 2015 to 2024, " + "x" * 120 + ".",
     )
-    assert len(first) > LEAD_CHARS
+    assert len(first) <= LEAD_CHARS
     outcome = OpResult(
         op="chart",
         content=[TextContent(type="text", text=f"{first}\nmore")],
-        component={"component_id": component_id, "write_token": write_token},
+        component={"component_id": component_id},
     )
 
     assert run_module._lead(outcome) == first
-    assert first.endswith(chart_reply.STEP_NOT_SHOWN)
+    assert f"component_id=`{component_id}`). {chart_reply.STEP_NOT_SHOWN}" in first
+    assert first.endswith(" ...")

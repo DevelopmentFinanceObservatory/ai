@@ -357,15 +357,17 @@ def argument_pointer_of(pointer: str) -> str:
 
 async def skill_descriptions(answer: Mapping[str, Any]) -> dict[str, str]:
     """Each guide the answer names mapped to its description, from the Skills API list
-    route. Empty when the answer names none or the list cannot be read, which leaves the
-    digest's skill lines without descriptions."""
+    route, for `_meta` (`SEARCH_SKILL_DESCRIPTIONS_META_KEY`), where Studio's answer
+    digest reads them (`harness.studio.clients.resolver`); the digest `search` writes
+    lists the guides by id alone. Empty when the answer names none or the list cannot be
+    read."""
     if not answer.get("guides"):
         return {}
     try:
         catalogue = await fetch_skill_list()
     except SkillReadRefused as refused:
         logger.warning(
-            "search: the Skills API list read failed, so the skills show no descriptions: %s",
+            "search: the Skills API list read failed, so _meta carries no guide descriptions: %s",
             refused.refusal.message,
         )
         return {}
@@ -390,7 +392,7 @@ def answer_result(
     `_meta` for the digest (`years_asked`)."""
     answer = _with_role_warnings(answer, unrecognised_role_warnings(parts))
     asked = years_asked(parts)
-    content = render(collect_v2(answer, skill_descriptions=descriptions, years_asked=asked))
+    content = render(collect_v2(answer, years_asked=asked))
     meta: dict[str, Any] = {SEARCH_ANSWER_META_KEY: dict(answer)}
     if parts:
         meta[SEARCH_YEARS_ASKED_META_KEY] = asked

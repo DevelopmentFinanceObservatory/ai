@@ -17,7 +17,14 @@ from common.service.caller import (
     set_supplied_end_caller,
 )
 from presentation_mcp.assembler.client import _COMPONENTS_ROUTE, PlatformAssembler
-from presentation_mcp.assembler.contract import Caller, Refusal, WriteReply
+from presentation_mcp.assembler.contract import (
+    AdmittedRelease,
+    Caller,
+    ChartLimits,
+    Refusal,
+    WriteReply,
+)
+from presentation_mcp.assembler.holder import set_assembler
 from presentation_mcp.settings import Settings
 from presentation_mcp.tools import ViewSupport, _component_reply
 from pydantic import SecretStr
@@ -332,3 +339,82 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
         _COMPONENTS_ROUTE,
         "/api/datasets/frames/refresh",
     ]
+
+
+async def _public_creates(
+    intent: dict[str, Any], *, times: int = 1
+) -> tuple[list[httpx2.Request], list[WriteReply | Refusal]]:
+    """The requests and replies of `times` content-keyed creates of `intent`, the form
+    `/mcp`'s `chart` sends, from one outside client."""
+    requests: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if request.url.path == "/v2/components":
+            return httpx2.Response(201 if len(requests) == 1 else 200, json=_chart())
+        return httpx2.Response(
+            201, json={"component_id": "cmp_old", "revision": 1, "fact_summary": {}}
+        )
+
+    limits = ChartLimits(
+        line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
+    )
+    async with _client(reply) as client:
+        set_assembler(client, AdmittedRelease(catalog_version="2026.8.0", limits=limits))
+        set_supplied_caller("ip:" + "a" * 32)
+        try:
+            replies = [
+                await client.create_component(
+                    intent=json.loads(json.dumps(intent)),
+                    caller=Caller.EXTERNAL,
+                    rebuild_lost_frames=True,
+                    content_keyed=True,
+                )
+                for _ in range(times)
+            ]
+        finally:
+            set_supplied_caller(None)
+            set_assembler(None)
+    return requests, replies
+
+
+async def test_identical_public_creates_post_one_native_request_under_one_caller() -> None:
+    """dfo-apis replays a native create on its caller and body, so the two creates must
+    differ in neither. No write token goes out or comes back."""
+    (first, second), replies = await _public_creates(_INTENT, times=2)
+
+    assert first.url.path == second.url.path == "/v2/components"
+    assert first.content == second.content
+    assert first.headers["x-dfo-caller"] == second.headers["x-dfo-caller"]
+    assert json.loads(first.content)["source"] == {"dataset": _DATASET, "version": _VERSION}
+    assert b"cmw_" not in first.content
+    for reply in replies:
+        assert isinstance(reply, WriteReply)
+        assert (reply.component_id, reply.revision) == (_COMPONENT, 1)
+        assert reply.write_token is None
+
+
+async def test_a_public_create_the_native_route_cannot_hold_keeps_its_content_key() -> None:
+    derived = {"spec_id": "ops_" + "8" * 32, "content_version": "ocv_" + "9" * 32}
+    requests, _ = await _public_creates({**_INTENT, "frame_ref": derived}, times=2)
+
+    assert [request.url.path for request in requests] == [_COMPONENTS_ROUTE] * 2
+    first, second = (json.loads(request.content)["write_token"] for request in requests)
+    assert first == second
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        pytest.param({**_INTENT, "frame_ref": {"spec_id": _DATASET}}, id="bare"),
+        pytest.param({"kind": "line", "source": {"dataset": _DATASET}}, id="native-body"),
+    ],
+)
+async def test_a_public_create_with_no_fixed_version_refuses_before_any_call(
+    intent: dict[str, Any],
+) -> None:
+    requests, (reply,) = await _public_creates(intent)
+
+    assert isinstance(reply, Refusal)
+    assert reply.error == "frame_ref_incomplete"
+    assert requests == []

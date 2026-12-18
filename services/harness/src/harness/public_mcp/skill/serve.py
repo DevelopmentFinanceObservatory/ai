@@ -5,10 +5,9 @@ kept while the server reads the same catalogue. Every way a client reads a skill
 the `dfo` id here
 and passes any other id to data-mcp, which reads apis' Skills API:
 
-- `get_skill` (`DfoGetSkill`, a parent middleware): `get_skill(skill_id="dfo")` loads
-  `SKILL.md` and lists its other files; with `path`, one file, paged as data-mcp pages.
 - `describe("skill:dfo")` (`DfoSkillExecutor`, around the executor `describe` runs
-  its child calls through).
+  its child calls through) loads `SKILL.md` and lists its other files, each read with
+  `describe("skill:dfo/<path>")`.
 - `skill://dfo/...` resources (`DfoSkillResources`, a server transform): `resources/list`
   names `skill://dfo/SKILL.md` and `skill://dfo/_manifest` after the Skills API's
   skills, and a read of any `skill://dfo/` path is answered here.
@@ -16,12 +15,17 @@ and passes any other id to data-mcp, which reads apis' Skills API:
   then the Skills API's advertised skills; `skills/get` answers `dfo`'s entry.
 
 Each read logs one `skill.read` line (`data_mcp.skills.read_log`), as data-mcp's do.
+
+`get_methodology`, data-mcp's `get_skill` as `/mcp` lists it, reads the methodology
+guides alone: `MethodologyCalls` refuses it the `dfo` id and names `get_methodology` in
+place of `get_skill` in what a guide read through it or through `describe` prints.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import cache
 from typing import Any, override
@@ -65,7 +69,7 @@ from mcp.server.context import ServerRequestContext
 from mcp.types import ResourceLink, TextContent
 from pydantic import AnyUrl, BaseModel, PrivateAttr
 
-from harness.public_mcp.catalogue import Catalogue
+from harness.public_mcp.catalogue import DESCRIBE, GET_METHODOLOGY, Catalogue
 from harness.public_mcp.ops.executor import OpExecutor, OpResult, op_result
 from harness.public_mcp.skill.generate import (
     DESCRIPTION,
@@ -74,10 +78,14 @@ from harness.public_mcp.skill.generate import (
     SkillBundle,
     build_skill,
 )
+from harness.public_mcp.tools.describe import SKILL_PREFIX
 
 logger = logging.getLogger(__name__)
 
 GET_SKILL = "get_skill"
+# The tool name in a call line or pointer data-mcp prints for a skill, `get_skill`
+# alone, which `/mcp` lists as `get_methodology`.
+_GET_SKILL_NAME = re.compile(r"\bget_skill\b")
 # The warning a listing logs when the Skills API advertises a skill with the id `dfo`,
 # which the parent's own skill hides from the listing.
 SOURCE_SKILL_SHADOWED = "dfo_skill_source_skill_shadowed"
@@ -211,7 +219,7 @@ def _render(bundle: SkillBundle) -> str:
     if others:
         files = "\n".join(
             [
-                f'Files in this skill; read one with get_skill(skill_id="{SKILL_ID}", path=…):',
+                f'Files in this skill; read one with describe(ref="{SKILL_PREFIX}{SKILL_ID}/…"):',
                 *(f"- {file.path} ({_file_size(file.size)})" for file in others),
             ]
         )
@@ -289,11 +297,13 @@ def _read_file(bundle: SkillBundle, *, path: str, offset: int, digest: str | Non
     )
 
 
-class DfoGetSkill(Middleware):
-    """Answers a `get_skill` call for the `dfo` skill; every other call passes on."""
-
-    def __init__(self, *, skill: DfoSkill) -> None:
-        self._skill = skill
+class MethodologyCalls(Middleware):
+    """`get_methodology` on `/mcp`: a call for the `dfo` id refuses `request_invalid`
+    naming `describe("skill:dfo")`, which reads the guide to the tools, and each guide a
+    call of `get_methodology`, or of `describe` on a `skill:` reference, returns names
+    `get_methodology` wherever data-mcp's result names `get_skill`,
+    as does the error a `skill://` read raises for the caller. Every other call passes
+    on unchanged."""
 
     @override
     async def on_call_tool(
@@ -301,10 +311,67 @@ class DfoGetSkill(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        message = context.message
-        if is_dfo_call(message.name, message.arguments):
-            return await get_dfo_skill(self._skill, message.arguments or {})
-        return await call_next(context)
+        name, arguments = context.message.name, context.message.arguments or {}
+        if name == GET_METHODOLOGY and arguments.get("skill_id") == SKILL_ID:
+            refused = ToolRefusal.request_invalid(
+                tool=GET_SKILL,
+                pointer="/skill_id",
+                detail=(
+                    f'"{SKILL_ID}" is the guide to these tools, which '
+                    f'describe(ref="{SKILL_PREFIX}{SKILL_ID}") returns; '
+                    "get_methodology returns a methodology guide a search result lists"
+                ),
+            )
+            return _naming_get_methodology(to_tool_result(refused))
+        result = await call_next(context)
+        ref = arguments.get("ref")
+        if name == GET_METHODOLOGY or (
+            name == DESCRIBE and isinstance(ref, str) and ref.startswith(SKILL_PREFIX)
+        ):
+            return _naming_get_methodology(result)
+        return result
+
+    @override
+    async def on_read_resource(
+        self,
+        context: MiddlewareContext[mt.ReadResourceRequestParams],
+        call_next: CallNext[mt.ReadResourceRequestParams, ResourceResult],
+    ) -> ResourceResult:
+        try:
+            return await call_next(context)
+        except ResourceError as exc:
+            # An error with a cause is one fastmcp wrapped, which the parent answers
+            # with fixed text (`RefuseRaisedErrors`).
+            if exc.__cause__ is not None or parse_skill_uri(str(context.message.uri)) is None:
+                raise
+            raise ResourceError(_GET_SKILL_NAME.sub(GET_METHODOLOGY, str(exc))) from None
+
+
+def _naming_get_methodology(result: ToolResult) -> ToolResult:
+    """`result` with `get_methodology` in place of each `get_skill` its text blocks,
+    structured content and `_meta`, where a refusal's envelope sits, name."""
+    content = [
+        block.model_copy(update={"text": _GET_SKILL_NAME.sub(GET_METHODOLOGY, block.text)})
+        if isinstance(block, TextContent)
+        else block
+        for block in result.content
+    ]
+    return ToolResult(
+        content=content,
+        structured_content=_renamed(result.structured_content),
+        meta=_renamed(result.meta),
+        is_error=result.is_error,
+    )
+
+
+def _renamed(value: Any) -> Any:
+    if isinstance(value, str):
+        return _GET_SKILL_NAME.sub(GET_METHODOLOGY, value)
+    if isinstance(value, Mapping):
+        return {key: _renamed(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_renamed(item) for item in value]
+    return value
 
 
 class DfoSkillExecutor:
@@ -348,7 +415,8 @@ class _DfoSkillResource(Resource):
             code = ToolErrorCode.SKILL_RESOURCE_NOT_FOUND
             log_skill_read(via="resource", kind=kind, outcome=code, skill_id=SKILL_ID, path=None)
             raise ResourceError(
-                f"{code}: Skill {SKILL_ID!r} has no file {self.path!r}; get_skill lists its files."
+                f"{code}: Skill {SKILL_ID!r} has no file {self.path!r}; "
+                f'describe(ref="{SKILL_PREFIX}{SKILL_ID}") lists its files.'
             )
         log_skill_read(via="resource", kind=kind, outcome="ok", skill_id=SKILL_ID, path=file.path)
         return ResourceResult([ResourceContent(file.text, mime_type=MEDIA_TYPE)])

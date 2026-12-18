@@ -17,10 +17,11 @@ from common.mcp.meta_keys import (
     EXPORT_META_KEY,
     HOST_KEYS,
     MOVES_META_KEY,
+    REFUSAL_META_KEY,
     SEARCH_ANSWER_META_KEY,
     Audience,
 )
-from data_mcp.export.tool import export_data
+from data_mcp.export.tool import download_data
 from data_mcp.search.answer_route import answer_result
 from data_mcp.search.digest import SOURCES_POINTER, render
 from data_mcp.search.digest_v2 import collect_v2
@@ -89,8 +90,8 @@ _NO_DATA_ANSWER = {
 
 async def test_a_v2_search_digest_points_at_describe_on_mcp() -> None:
     """`search` read through the `/v2` answer route renders its digest again from the
-    answer and its guides' descriptions, with the pointer at `describe` in place of
-    data-mcp's pointer at `sources`."""
+    answer, its guides by id, with the pointer at `describe` in place of data-mcp's
+    pointer at `sources`."""
     descriptions = {"oda-concepts": "Core ODA concepts.", "unnamed": "Not in the answer."}
     child = answer_result(_NO_DATA_ANSWER, descriptions=descriptions)
 
@@ -99,11 +100,21 @@ async def test_a_v2_search_digest_points_at_describe_on_mcp() -> None:
     (block,) = shaped.content
     assert isinstance(block, TextContent)
     assert SOURCES_POINTER in child.content[0].text  # type: ignore[union-attr]
-    expected = collect_v2(_NO_DATA_ANSWER, skill_descriptions=descriptions)
+    expected = collect_v2(_NO_DATA_ANSWER)
     assert block.text == render(expected, sources_pointer=PUBLIC_SOURCES_POINTER)
     assert PUBLIC_SOURCES_POINTER in block.text
-    assert "- oda-concepts: Core ODA concepts." in block.text
+    assert block.text.endswith("Methodology guides: oda-concepts")
     assert shaped.meta is None or SEARCH_ANSWER_META_KEY not in shaped.meta
+
+
+async def test_a_bare_spec_download_refuses_frame_ref_incomplete_on_mcp() -> None:
+    child = await download_data(frame_ref={"spec_id": _RESOLVED["spec_id"]})
+
+    shaped = shape_result(child, tool=await data_mcp.get_tool("download_data"))
+
+    assert shaped.meta is not None
+    assert shaped.meta[REFUSAL_META_KEY]["code"] == "frame_ref_incomplete"
+    assert EXPORT_META_KEY not in shaped.meta
 
 
 async def test_a_v2_search_digest_names_the_served_years_of_a_part_that_sent_no_time() -> None:
@@ -136,27 +147,40 @@ _EXPORT_PATH = f"{_VERSION_PATH}/data?format=csv"
 
 @pytest.fixture
 def _exports_door() -> Iterator[None]:
-    """dfo-apis's version request (route 8), which answers a bare `spec_id` with the
-    facts of its latest version, `_RESOLVED`."""
+    """dfo-apis serving the version `_RESOLVED` on its version facts (route 10) and its
+    version list (route 9); any other request fails the test."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
+        if (request.method, request.url.path) == ("GET", _VERSION_PATH):
+            return httpx2.Response(
+                200,
+                json={
+                    "id": _RESOLVED["content_version"],
+                    "dataset": _RESOLVED["spec_id"],
+                    "coverage": {"rows": 2},
+                    "citation": [{"source": "OECD", "licence": "OECD Terms and Conditions"}],
+                    "files": {
+                        "csv": {
+                            "href": _EXPORT_PATH,
+                            "bytes": 100,
+                            "sha256": "f" * 64,
+                            "state": "stored",
+                        }
+                    },
+                },
+            )
         assert (request.method, request.url.path) == (
-            "POST",
+            "GET",
             f"/v2/datasets/{_RESOLVED['spec_id']}/versions",
         )
-        facts = {
-            "id": _RESOLVED["content_version"],
-            "dataset": _RESOLVED["spec_id"],
-            "coverage": {"rows": 2},
-            "citation": [{"source": "OECD", "licence": "OECD Terms and Conditions"}],
-            "files": {
-                "csv": {"href": _EXPORT_PATH, "bytes": 100, "sha256": "f" * 64, "state": "stored"}
-            },
+        entry = {
+            "version": _RESOLVED["content_version"],
             "kept": False,
             "permanent": False,
             "expires_at": "2027-01-15T11:00:41Z",
+            "href": _VERSION_PATH,
         }
-        return httpx2.Response(200, json=facts)
+        return httpx2.Response(200, json={"items": [entry]})
 
     set_store(InMemoryMaterialisationStore())
     client_holder.set_client(
@@ -171,12 +195,12 @@ def _exports_door() -> Iterator[None]:
 
 
 @pytest.mark.usefixtures("_exports_door")
-async def test_a_bare_spec_export_names_its_version_and_keeps_its_link_on_mcp() -> None:
-    """A bare `spec_id` export, as `/mcp` answers it, names the version dfo-apis resolved
-    in its text, with the link once, and keeps the link and the pair in `_meta`."""
-    child = await export_data(frame_ref={"spec_id": _RESOLVED["spec_id"]})
+async def test_a_download_names_its_version_and_keeps_its_link_on_mcp() -> None:
+    """A download of a full pair, as `/mcp` answers it, names the version in its text,
+    with the link once, and keeps the link and the pair in `_meta`."""
+    child = await download_data(frame_ref=dict(_RESOLVED))
 
-    shaped = shape_result(child, tool=await data_mcp.get_tool("export_data"))
+    shaped = shape_result(child, tool=await data_mcp.get_tool("download_data"))
 
     assert shaped.structured_content is None
     (block,) = shaped.content

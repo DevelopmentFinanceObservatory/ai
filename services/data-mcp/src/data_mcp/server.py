@@ -21,12 +21,13 @@ from common.materialisation.stores.holder import aclose_store as aclose_frame_st
 from common.mcp.bootstrap import add_healthz, install_middleware, serve, start_process
 from common.mcp.declaration import declared_tool
 from common.mcp.public_shape import PublicShape
-from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
+from common.mcp.tool_annotations import READ_ONLY_CATALOGUE, STORES_PUBLIC_COPIES
 from common.moves.jev import aclose_jev_client
 from common.service.auth import BearerTokenVerifier
 from common.service.lifecycle import LIFECYCLE
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
+from mcp.types import ToolAnnotations
 
 from data_mcp.definitions.caching import CachingDefinitionStore
 from data_mcp.definitions.gcs import GCSDefinitionStore
@@ -35,9 +36,7 @@ from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStore
 from data_mcp.definitions.resolve_tool import resolve_definition
 from data_mcp.describe.tool import describe
-from data_mcp.export.artifact_resource import serve_artifact
-from data_mcp.export.tool import export_data
-from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
+from data_mcp.export.tool import download_data
 from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
 from data_mcp.get_data.version_types_tool import read_version_types
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
@@ -138,11 +137,17 @@ mcp.add_middleware(ResultBoundMiddleware())
 healthz = add_healthz(mcp)
 
 
-def _add_declared(fn: Callable[..., object], *, title: str, description: str | None = None) -> None:
+def _add_declared(
+    fn: Callable[..., object],
+    *,
+    title: str,
+    description: str | None = None,
+    annotations: ToolAnnotations = READ_ONLY_CATALOGUE,
+) -> None:
     """Register `fn` as a tool whose listed schema is `declared_tool`'s, described by its
     docstring unless `description` is given."""
     tool = Tool.from_function(
-        fn, version="1", title=title, description=description, annotations=READ_ONLY_CATALOGUE
+        fn, version="1", title=title, description=description, annotations=annotations
     )
     mcp.add_tool(declared_tool(tool))
 
@@ -158,11 +163,11 @@ def _add_declared(fn: Callable[..., object], *, title: str, description: str | N
 _add_declared(
     search_tool.search, title="Search DFO data", description=search_tool.search_description()
 )
-_add_declared(get_data, title="Get data")
+_add_declared(get_data, title="Get data", annotations=STORES_PUBLIC_COPIES)
 _add_declared(describe, title="Explain a data identifier")
-_add_declared(get_skill, title="Load a skill")
+_add_declared(get_skill, title="Get a DFO guide")
 _add_declared(sources, title="List data sources")
-_add_declared(export_data, title="Export data as a file")
+_add_declared(download_data, title="Download data")
 mcp.tool(resolve_definition, version="1")
 mcp.tool(read_version_types, version="1")
 
@@ -170,7 +175,9 @@ mcp.tool(read_version_types, version="1")
 # server's own (`common.mcp.public_shape`). Every public `get_data` frame carries the type
 # columns, and the harness asks for them per call. The combined server lists each field
 # description cut to its first sentence; where the cut would drop the clause that
-# carries an argument's rule, `fields` gives a short public text that keeps it.
+# carries an argument's rule, `fields` gives a short public text that keeps it. The
+# combined server lists `get_skill` as `get_methodology`, with texts of its own
+# (`harness.public_mcp.combined`).
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "search": PublicShape(
         fields={
@@ -223,29 +230,7 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
             ),
         },
     ),
-    "get_skill": PublicShape(
-        fields={
-            "skill_id": '"dfo", or a skill id a search result names.',
-            "digest": "The digest a page's closing line names.",
-        },
-    ),
 }
-
-# A templated resource, not a tool -- it surfaces only via
-# `resources/templates/list` discovery, not `resources/list`, so the harness's
-# MCP client cannot reach it (see `export/artifact_resource.py`'s module docstring). A
-# raw MCP client that already has the URI, from a `get_data` result's resource
-# link, can still read it.
-mcp.resource(
-    ARTIFACT_URI_TEMPLATE,
-    name="artifact",
-    mime_type="application/json",
-    description=(
-        "Read this to obtain the download URL for one artifact. The URL does not "
-        "expire: a GET on it answers 302 to a download link that lasts a few minutes, "
-        "so follow redirects and fetch the bytes when you need them."
-    ),
-)(serve_artifact)
 
 # Every skill file as a `skill://` resource (`skills/resources.py`). The
 # Skills over MCP extension that reads through the same client is registered

@@ -4,6 +4,10 @@
 # Run all files:     uv run pre-commit run --all-files
 # Skip once:         git commit --no-verify
 
+# Vendored third-party bytes (Prefab's renderer dist and the view fonts) are
+# served byte for byte, so no hook rewrites them.
+exclude: ^services/presentation-mcp/src/presentation_mcp/views/vendor/(prefab-ui|fonts)/
+
 repos:
   # ---------------------------------------------------------------------------
   # Ruff: fast linter + formatter

@@ -2,9 +2,11 @@
 
 `build_combined_mcp` builds a public parent (`harness.public_mcp.server.parent`) over
 data-mcp's, analysis-mcp's and presentation-mcp's server objects, and lists only the
-tools in `PUBLIC_TOOLS`: `search`, `get_data`, `get_skill` and `export_data` as the
-children serve them, and `run_steps`, `chart` and `describe`, which the parent
-registers itself (`harness.public_mcp`). The analysis verbs and the presentation
+tools in `PUBLIC_TOOLS`: `search`, `get_data`, `get_methodology` and `download_data` as
+the children serve them, and `run_steps`, `chart` and `describe`, which the parent
+registers itself (`harness.public_mcp`). `get_methodology` is data-mcp's `get_skill`,
+which the parent's mount renames (`_rename_data_mcp_tools`) and which reads the
+methodology guides alone (`harness.public_mcp.skill.serve.MethodologyCalls`). The analysis verbs and the presentation
 tools are listed nowhere: Studio calls them in process, and an outside client
 reaches their work through `run_steps` and `chart`.
 
@@ -29,7 +31,7 @@ ready steps (`harness.public_mcp.tools.steps.next_projection`): after `get_data`
 parent's `harness.public_mcp.server.next_line.NextLine`, and after `run_steps` once per
 returned frame, each over the facts the macros read (`harness.public_mcp.tools.steps.macros.stated_facts`).
 
-`search`, `get_data`, `get_skill` and `export_data` are listed shorter than their
+`search`, `get_data`, `get_methodology` and `download_data` are listed shorter than their
 children declare them (`PassthroughListing`): each description cut to its first
 sentence, at most `PASSTHROUGH_DESCRIPTION_WORDS` words, and each schema description
 to its first sentence, with names, types, `required`, enums and bounds unchanged.
@@ -38,7 +40,7 @@ after the transform, so a shape's paragraphs, such as `get_data`'s type columns,
 public field texts, such as `get_data`'s `scope.facets`, are listed whole.
 
 The parent serves the `dfo` skill (`harness.public_mcp.skill`), its plan reference
-generated from the catalogue: through `get_skill`, `describe("skill:dfo")`, the `skill://dfo/...`
+generated from the catalogue: through `describe("skill:dfo")`, the `skill://dfo/...`
 resources and the Skills over MCP extension. Every other skill id reads the Skills
 API.
 
@@ -63,7 +65,7 @@ from fastmcp import FastMCP
 from fastmcp.server.providers.fastmcp_provider import FastMCPProvider
 from fastmcp.server.transforms import ToolTransform, Transform
 from fastmcp.tools.base import Tool
-from fastmcp.tools.tool_transform import ToolTransformConfig
+from fastmcp.tools.tool_transform import ArgTransformConfig, ToolTransformConfig
 from presentation_mcp.assembler.holder import held_release
 from presentation_mcp.server import mcp as presentation_mcp
 
@@ -71,7 +73,9 @@ from harness.cards.rolling.cards import RollingCards
 from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE,
+    GET_METHODOLOGY,
     PASSTHROUGH_TOOLS,
+    RENAMED_TOOLS,
     VERBS,
     Catalogue,
     chart_schema,
@@ -90,11 +94,11 @@ from harness.public_mcp.server.middleware import MergedName, public_tool
 from harness.public_mcp.server.next_line import NextLine
 from harness.public_mcp.server.parent import build_public_parent
 from harness.public_mcp.skill.serve import (
-    DfoGetSkill,
     DfoSkill,
     DfoSkillExecutor,
     DfoSkillResources,
     DfoSkillsExtension,
+    MethodologyCalls,
 )
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool
@@ -118,18 +122,18 @@ COMBINED_MCP_INSTRUCTIONS = (
     "coverage, source, and for each line of data its first, latest, lowest and highest "
     "value and its change. The rows stay on the server. `run_steps` computes rankings, "
     "totals, shares and growth over frames, so no figure needs working out by hand. To "
-    "show values, `chart` draws a chart or table the user sees, and `export_data` gives "
-    "a file of every row. `describe` explains any id a result prints, or an operation. "
-    '`get_skill` loads the "dfo" guide to these tools, and a source skill a `search` '
-    "result names."
+    "show values, `chart` draws a chart or table the user sees, and `download_data` links "
+    "a file of every row of a dataset version DFO holds. `describe` explains any id a "
+    'result prints, or an operation; with ref "skill:dfo" it returns the guide to these '
+    "tools. `get_methodology` returns a methodology guide a result names."
 )
 
 # Every tool the server lists, with its admission cost.
 PUBLIC_TOOLS: dict[str, ToolCost] = {
     "search": UNIT_TOOL_COST,
     "get_data": UNIT_TOOL_COST,
-    "get_skill": UNIT_TOOL_COST,
-    "export_data": UNIT_TOOL_COST,
+    GET_METHODOLOGY: UNIT_TOOL_COST,
+    "download_data": UNIT_TOOL_COST,
     RUN_STEPS: RUN_STEPS_COST,
     CHART: UNIT_TOOL_COST,
     DESCRIBE: UNIT_TOOL_COST,
@@ -152,13 +156,38 @@ PASSTHROUGH_DESCRIPTION_WORDS = 30
 # The name data-mcp's `describe` takes on this parent, where it is never listed.
 _DATA_MCP_DESCRIBE = "data_mcp_describe"
 
-# Each name no tool carries whose work a listed tool does: `get_skill` reads one file
-# of a skill when `path` is set, and `run_steps`, `chart` and `describe` do the work of
-# the tools `/mcp` once listed.
+# data-mcp's `get_skill` as this parent lists it: a methodology guide by id, since
+# `describe("skill:dfo")` reads the guide to the tools. Each text is one sentence, so the
+# listing (`PassthroughListing`) keeps it whole.
+_METHODOLOGY = ToolTransformConfig(
+    name=GET_METHODOLOGY,
+    title="Get a methodology guide",
+    description=(
+        "Returns a DFO methodology guide by the id a search result lists: its SKILL.md "
+        "verbatim and its file list, or one file when `path` is given."
+    ),
+    arguments={
+        "skill_id": ArgTransformConfig(
+            description="A methodology guide id, exactly as a search result lists it."
+        ),
+        "digest": ArgTransformConfig(description="The digest a page's closing line names."),
+    },
+)
+
+# Each name no tool carries whose work a listed tool does: `get_methodology` does the
+# work of data-mcp's `get_skill` and reads one file of a guide when `path` is set, and
+# `run_steps`, `chart` and `describe` do the work of the tools `/mcp` once listed.
 _MERGED_NAMES: dict[str, MergedName] = {
+    "get_skill": MergedName(
+        call=(
+            "Call get_methodology with the same skill_id for a methodology guide a search "
+            'result lists, or describe with ref "skill:dfo" for the guide to these tools.'
+        ),
+        fix={"tool": GET_METHODOLOGY, "argument": "skill_id"},
+    ),
     "get_skill_file": MergedName(
-        call="Call get_skill with the same skill_id, path, offset and digest.",
-        fix={"tool": "get_skill", "argument": "path"},
+        call="Call get_methodology with the same skill_id, path, offset and digest.",
+        fix={"tool": GET_METHODOLOGY, "argument": "path"},
     ),
     "rank": MergedName(
         call=(
@@ -176,10 +205,17 @@ _MERGED_NAMES: dict[str, MergedName] = {
     ),
     "write_component": MergedName(
         call=(
-            "Call chart with frame_ref, the frame to draw, and a recipe; to revise a chart, "
-            "pass its component_id and write_token."
+            "Call chart with frame_ref, the frame to draw, and a recipe; to change a chart, "
+            "call chart again with the changed arguments."
         ),
         fix={"tool": "chart"},
+    ),
+    "export_data": MergedName(
+        call=(
+            "Call download_data with frame_ref, the {spec_id, content_version} pair of a "
+            "dataset get_data fetched."
+        ),
+        fix={"tool": "download_data", "argument": "frame_ref"},
     ),
     "describe_frame": MergedName(
         call="Call describe with ref set to the frame's {spec_id, content_version} pair.",
@@ -246,7 +282,9 @@ def build_combined_mcp(
         next_line=NextLine(offer=fetched_offer(catalogue, facts_of=stated_facts)),
         call_limit_s=call_limit_s,
         skills_extension=lambda guard: DfoSkillsExtension(skill=skill, guard=guard),
-        imported_tools=frozenset(PASSTHROUGH_TOOLS),
+        # download_data reads only a file a version already holds and refuses a bare
+        # `spec_` id itself, so a call to it imports nothing to `/v2` first.
+        imported_tools=frozenset(PASSTHROUGH_TOOLS) - {"download_data"},
         lifespan=chart.lifespan,
     )
     parent.add_tool(
@@ -268,9 +306,9 @@ def build_combined_mcp(
             catalogue=catalogue, executor=DfoSkillExecutor(skill=skill, inner=executor)
         )
     )
-    _hide_data_mcp_describe(parent)
+    _rename_data_mcp_tools(parent)
     parent.add_middleware(RunStepsListing(catalogue=catalogue))
-    parent.add_middleware(DfoGetSkill(skill=skill))
+    parent.add_middleware(MethodologyCalls())
     parent.add_transform(DfoSkillResources(skill=skill))
     parent.add_transform(PassthroughListing())
     # An allowlist, since presentation-mcp mounts its tools at startup.
@@ -279,11 +317,18 @@ def build_combined_mcp(
     return parent
 
 
-def _hide_data_mcp_describe(parent: FastMCP) -> None:
-    """Rename data-mcp's `describe` on `parent`'s mount of it to a name the allowlist
-    leaves out, so the parent's own `describe` is the only one listed and called. The
-    parent's `describe` still reaches data-mcp's for graph ids, on the child itself."""
-    rename = ToolTransform({DESCRIBE: ToolTransformConfig(name=_DATA_MCP_DESCRIBE)})
+def _rename_data_mcp_tools(parent: FastMCP) -> None:
+    """Rename data-mcp's tools on `parent`'s mount of it: `describe` to a name the
+    allowlist leaves out, so the parent's own `describe` is the only one listed and
+    called, and `get_skill` to `get_methodology` (`_METHODOLOGY`). The parent's
+    `describe` still reaches data-mcp's `describe` for graph ids and its `get_skill` for
+    skills, on the child itself, and Studio calls both under their own names."""
+    rename = ToolTransform(
+        {
+            DESCRIBE: ToolTransformConfig(name=_DATA_MCP_DESCRIBE),
+            RENAMED_TOOLS[GET_METHODOLOGY]: _METHODOLOGY,
+        }
+    )
     for provider in parent.providers:
         if isinstance(provider, FastMCPProvider) and provider.server is data_mcp:
             provider.add_transform(rename)

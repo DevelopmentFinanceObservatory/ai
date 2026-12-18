@@ -30,6 +30,7 @@ from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import row_budget
 from data_mcp.definitions.holder import set_store
+from data_mcp.export.tool import download_data
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY, background_outcome
@@ -1442,6 +1443,7 @@ async def test_derived_dataset_builds_from_the_fetched_version(
             ],
             ("GET", f"/v2/jobs/{_JOB}"): [httpx2.Response(200, json=done)],
             ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=facts)],
+            ("GET", _VERSIONS): [httpx2.Response(200, json={"items": [{"version": _CV}]})],
             **_STORED_FILE,
         }
     )
@@ -1463,6 +1465,12 @@ async def test_derived_dataset_builds_from_the_fetched_version(
         *([f"GET /v2/jobs/{_JOB}", f"GET {_VERSIONS}/{_CV}"] if queued else []),
         f"GET {_ROWS}",
     ]
+
+    # `download_data` links the file of the ranked version, like any fetched frame's.
+    linked = await download_data(frame_ref={**result.ref.model_dump()}, format="parquet")
+    assert linked.structured_content is not None, text_of(linked)
+    assert linked.structured_content["exported_frame_ref"] == result.ref.model_dump()
+    assert linked.structured_content["url"].endswith(f"{_ROWS}?format=parquet")
 
 
 @pytest.mark.parametrize(

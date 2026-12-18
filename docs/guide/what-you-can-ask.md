@@ -77,9 +77,9 @@ To get one figure per entity, such as aid per head for each of several recipient
 
 ## Skills
 
-A `search` result can name skills that apply to it, each with an id and a one-line description, beneath the part blocks: "Skills for these results; get_skill loads one by id:". `get_skill(skill_id)` loads one as a SKILL.md document, front matter followed by its body, then lists the skill's other files. With `path`, `get_skill` reads one of those files, and text past 32,000 characters comes in pages, each closing with the call that reads on. An id no skill carries refuses `skill_not_found`.
+A `search` result can name the methodology guides that apply to it, as one line of ids beneath the part blocks: "Methodology guides: oda-dac1, debt-ids". `get_methodology(skill_id)` returns one as a SKILL.md document, front matter followed by its body, then lists the skill's other files. With `path`, `get_methodology` reads one of those files, and text past 32,000 characters comes in pages, each closing with the call that reads on. An id no skill carries refuses `skill_not_found`.
 
-The server lists only skills marked for every conversation, so the catalogue stays out of a model's context until a result names a skill. `resources/list` and the Skills over MCP `skills/list` name those skills alone. Every skill reads by id, listed or not, through `get_skill`, `skills/get`, or `resources/read` on `skill://{skill_id}/SKILL.md`, `skill://{skill_id}/_manifest` and `skill://{skill_id}/{path}`.
+The server lists only skills marked for every conversation, so the catalogue stays out of a model's context until a result names a skill. `resources/list` and the Skills over MCP `skills/list` name those skills alone. Every skill reads by id, listed or not, through `get_methodology`, `skills/get`, or `resources/read` on `skill://{skill_id}/SKILL.md`, `skill://{skill_id}/_manifest` and `skill://{skill_id}/{path}`.
 
 ## Limits and refusals
 

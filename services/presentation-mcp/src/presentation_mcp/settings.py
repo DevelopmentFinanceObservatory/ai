@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from typing import Self
 from urllib.parse import urlsplit
 
 from common.service.settings import BaseServiceSettings, SettingsAccessor, blank_is_unset
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 
 # Letters, digits, and hyphens in dot-separated labels. The origin goes into a
 # Content-Security-Policy source list, where a space, `;`, quote, or `*` would
@@ -125,6 +126,13 @@ class Settings(BaseServiceSettings):
     against that client's allowance. Unset or blank, or for a caller named any
     other way, the write carries neither header, and dfo-apis counts it against
     the address it sees for this service, one allowance every such caller shares.
+    It also keys the write token of a content-keyed create, the public `chart`'s
+    (`assembler.content_key`), so the same create draws the same chart and no
+    one without it can derive the token that revises it. A deployment, one with
+    `presentation_release_required` set, refuses to start without it, since the
+    public `chart` cannot draw a chart without the key. With
+    `presentation_release_required` unset (local development and tests) it may
+    be unset, and a content-keyed create then raises.
 
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the principal apis grants
     `refresh`, the value `harness.settings.Settings` reads from the same env var, since
@@ -191,6 +199,20 @@ class Settings(BaseServiceSettings):
         "live_refresh_principal",
         mode="before",
     )(blank_is_unset)
+
+    @model_validator(mode="after")
+    def _deployment_keys_its_charts(self) -> Self:
+        """Refuse a deployment with no `DFO_CALLER_PRINCIPAL` at startup: the public
+        `chart` keys its write tokens with it, and fails every call without it."""
+        if self.presentation_release_required and self.dfo_caller_principal is None:
+            msg = (
+                "DFO_CALLER_PRINCIPAL must be set when PRESENTATION_RELEASE_REQUIRED is on: "
+                "the public chart tool derives each chart's write token from a key made "
+                "from it. Infra mounts it on the Cloud Run service. A local run sets it "
+                "to any non-blank value, or sets PRESENTATION_RELEASE_REQUIRED=false."
+            )
+            raise ValueError(msg)
+        return self
 
     @field_validator("presentation_public_url")
     @classmethod

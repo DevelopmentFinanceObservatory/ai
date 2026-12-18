@@ -66,7 +66,6 @@ A foreground call that asks for the dataset as stored reads its latest version t
 Returns a `ToolResult` with the following items.
 
 - Text content with a digest of retrieved series, coverage details, and the frame reference pair `{spec_id, content_version}`. The coverage line states the requested window beside the served one when they differ, and a coverage-scope warning renders before the frame reference and the statistics. A recognised unit code (the SDG price-basis family, or this deployment's own currency and constant-price refs) reads in plain words beside its code, for example `SDG_CU_USD_M` as "current prices, US dollars, millions". A frame whose `stat_var` column holds the family ref `dcid:<spec_id>` summed its family: the acknowledgement line names the family, by the version description's title, else by the cited sources, and says its StatVars were summed into one total series per provider, recipient, or entity, read from the role columns in `coverage.dimensions`. Each statistics block for the `dcid:<spec_id>` series is headed as the family's summed total. The result's `summed_stat_var_count` counts the trace's StatVars with rows, and `summed_stat_var_label` is the description's title, or `null`. The result's `entity_labels` maps each place dcid the call's `scope.entities` resolved to its name, empty for a call that resolved none; the harness labels a card's places by it. A stored version's `stat_vars_summed` warning renders outside the five-warning budget.
-- Resource links pointing to artifact resources for download URLs.
 - Structured content containing the stripped manifest model, with the frame reference beside it as `frame_ref`. The manifest's own `{spec_id, content_version}` names apis' materialisation, which its artifacts are read under. A frame read with `place_types` is held under a `content_version` of its own (see Frame materialisation), so callers take the frame reference from `frame_ref`.
 
 A mint over the coverage ceiling refuses `over_ceiling`, whose `fix.ceiling_kind` says whether narrowing `scope` can help. A `rows`, `bytes` or `requests` ceiling narrows with `scope`. A `member_cardinality` or `candidate_window` ceiling is fixed by the spec_id and calls for a narrower `search` instead, which `fix.remedy` tells the end user. A `candidate_window` ceiling is a family too broad for the mint to enumerate unaided, and its message gives the narrower `search`. A refusal that names no kind data-mcp maps states no `fix.ceiling_kind`. A stored definition that cannot be rebuilt because it binds an entity role the source no longer declares refuses `request_invalid`, names those roles in `fix.roles`, and offers a retry with them left out of `scope.entities` or a fresh `search`. A `stat_vars` `"sum"` mint over StatVars apis cannot add into one total refuses `rollup_not_summable` (`do_not_retry`). Its `fix.axes` names each axis the sum failed on, and its `fix.remedy` is a sentence for the end user. A mint over a definition whose StatVars the graph defines inconsistently refuses `member_not_resolvable` (`do_not_retry`): `fix.members` names each unresolved StatVar, or the spec_id when the identity as a whole did not resolve, and `fix.remedy` tells the end user the dataset holds indicators the platform cannot confirm.
@@ -153,25 +152,25 @@ Returns a `ToolResult` with the following items.
 
 A ref the deployment does not hold refuses `node_not_held`; a ref that names a node that is not a source refuses `request_invalid` with the door's own detail; a malformed ref is refused before any read. A deployment that does not mount the Graph API's source doors refuses `capability_unavailable`.
 
-### export_data
+### download_data
 
-The `export_data` tool turns a frame into a file the user keeps and returns a public link to it. It asks dfo-apis to prepare the export (`POST /api/datasets/exports`), which renders the exact frame version, copies the file to the pinned tier and answers the file's facts with the link's path. The tool puts that path on `DFO_SITE_ORIGIN`, so the link reads `https://developmentfinance.org/api/datasets/exports/exp_<32 hex>`. A GET on the link answers 302 to a storage URL signed for five minutes. The tool never calls it, so no signed URL reaches its result. A `spec_` pair exports the dataset version its mint record names, a summed frame included. A pair with no readable record refuses `rendering_not_recorded`, since its file might hold other rows (a bare `spec_` export writes the record of the pair it resolved, so that pair exports by name), and a failed read of the record refuses `service_unavailable`. A new file spends one unit of the caller's daily pin allowance, and a repeat call for the same frame and options returns the same file and spends nothing. When `DFO_CALLER_PRINCIPAL` is set and the website named the caller by address (`x-dfo-caller: ip:<digest>`) or by account (`user:<digest>`), the prepare carries the principal and the caller, with `x-dfo-surface: mcp`, the client's `User-Agent` as `x-dfo-user-agent` and its `clientInfo` name as `x-dfo-mcp-client` (absent when the call carries none), as every data-mcp call to dfo-apis does, so dfo-apis spends that client's or account's allowance. For a Studio `conversation:<digest>` caller it carries the principal, the caller and the turn's id as `x-dfo-turn`.
+The `download_data` tool returns the link to a file a dfo-apis `/v2` dataset version already holds. It only reads: it never asks dfo-apis to build a version, pin a file or render an export, and it spends no allowance. The tool reads the version's facts (`GET /v2/datasets/{id}/versions/{cv}`, route 10), which name each file's link, and its retention from the version list (`GET /v2/datasets/{id}/versions?version=`, route 9). It puts the link's path on `DFO_SITE_ORIGIN`, so the link reads `https://developmentfinance.org/v2/datasets/<spec_id>/versions/<content_version>/data?format=csv`. A GET on the link answers 302 to a storage URL signed for five minutes once the file is stored. The CSV and Parquet are stored at build, and the version's facts give their bytes and SHA-256. The xlsx and the bundle are written after the build, so for those the tool asks the link first without following its redirect: a `503 file_pending` refuses `operation_still_processing` with the wait dfo-apis states, and the result links nothing. No signed URL reaches its result. The link needs no key and opens until the version's `expires_at`, about 30 days after the version is built, or while DFO keeps the version.
 
 #### Parameters
 
-- `frame_ref`: `{spec_id, content_version}` from a `get_data` or verb result, fetched (`spec_`) or derived (`ops_`). A bare `spec_` id goes to dfo-apis alone, which exports the newest version it holds and answers the pair it resolved; the result names that pair. A bare `ops_` id refuses `frame_ref_incomplete` and sends nothing. A `spec_` pair `get_data` fetched with options, such as the type columns, is held under a pair of its own that dfo-apis never stored. Its mint record in the frame store names the dataset version dfo-apis holds (`MintRecord.dataset`), and the tool exports that version.
+- `frame_ref`: the `{spec_id, content_version}` pair of a `get_data` result. A pair `get_data` fetched with options, such as the type columns, is held under a pair of its own; its record in the frame store names the version, and the tool links that version's file. A bare `spec_` id refuses `frame_ref_incomplete` before any read, since the newest version of a dataset can need a build.
 - `format`: `csv` (default), `xlsx` or `parquet`.
-- `bundle`: Optional, default `false`. `true` wraps the file in a zip with `README.md`, `datapackage.json` and `CITATION.cff`.
+- `bundle`: Optional, default `false`. `true` links the zip that holds the CSV with `README.md`, `datapackage.json`, `CITATION.cff`, `SOURCES.md` and `codes.csv`.
 
 #### Return format
 
 Returns a `ToolResult` with the following items.
 
-- Text content with the file name, format, rows and columns of the data table, size, SHA-256, link, citation, one line per source with its licence (or "licence not stated") and terms URL, how long the file is kept (permanently, since it is pinned), the `{spec_id, content_version}` pair named, the stored version exported when that differs, and which columns it holds: a fetched frame's long layout with a `_label` column beside each code, or a derived frame's own columns, which carry no labels.
+- Text content with the file name, format, rows, size, SHA-256, link, how long the link opens, the `{spec_id, content_version}` pair of the version the file holds as a `Frame:` line, the sources and the licence.
 - A `resource_link` block to the link, with the file's media type and size.
-- Structured content `{url, file_name, media_type, bytes, rows, columns, sha256, frame_ref, exported_frame_ref, citation, licences, pinned}`, each licence `{source, label, licence, url}`. `frame_ref` is the pair the caller passed, or the one dfo-apis resolved a bare `spec_id` to. `exported_frame_ref` is the version dfo-apis exported.
+- Structured content `{url, file_name, media_type, bytes, rows, sha256, licences, kept, permanent, expires_at, frame_ref, exported_frame_ref}`. `frame_ref` is the pair the caller passed and `exported_frame_ref` the version the file holds.
 
-Refusals use the shared envelope. A CSV or xlsx request over 250,000 rows refuses `over_ceiling` with `correct_and_retry` and `fix` `{"format": "parquet"}`. A spent allowance refuses `allowance_exhausted` with `do_not_retry` and `retry_after_s` to the next UTC midnight, from dfo-apis' `Retry-After`. Backpressure or a spent daily pin budget refuses `service_unavailable` with `retry_after_delay` and dfo-apis' `Retry-After` as `retry_after_s`. A derived frame stored without a recipe refuses `provenance_unavailable`, and a source on dfo-apis' licence deny-list `licence_not_redistributable`, both `do_not_retry`. A frame dfo-apis cannot find or read back (`snapshot_not_found`, `artifact_expired`, `spec_not_found`) refuses `frame_unavailable` with `refresh_then_retry`, the upstream code in `upstream_code`, `fix` `{"next_step": "get_data"}` for a `spec_` frame, and a message naming the call that makes the frame again. The tool never exports another version in place of the one named. A `not_found` from the prepare path means the deployment serves no exports route, and refuses `capability_unavailable` with `do_not_retry`. Every other code maps as it does for `get_data`.
+Refusals use the shared envelope. A computed frame (an `ops_` id), and a `spec_` pair no `/v2` version holds, such as one fetched before the `/v2` cutover, refuse `frame_not_held` with `correct_and_retry`; the message names the next step, and `fix` is `{"kind": "computed"}` or `{"kind": "no_version", "next_step": "get_data"}`. A version dfo-apis held and no longer serves (`version_expired`, `version_replaced`, `version_withdrawn`) or no longer holds refuses `frame_unavailable` with `refresh_then_retry`, the upstream code in `upstream_code`. A frame store or dfo-apis read that fails refuses `service_unavailable`. Every other code maps as it does for `get_data`.
 
 ### resolve_definition
 
@@ -189,28 +188,6 @@ The request posts one `identity` entry, and Search derives the population from t
 Returns a `ToolResult` whose structured content is `{"spec_id": ..., "status": ...}`, the envelope's status, and whose `_meta["org.one.dfo/search_envelope"]` holds the upstream envelope, after every definition it carries was stored as `search` stores them. A `definite` part whose spec carries the same spec_id is the identity resolving as it did; the caller judges any other answer. An identity that does not hash to its spec_id, is past the cap, or has no RFC 8785 form refuses `request_invalid` at `/identity` and posts nothing. An upstream refusal or an unusable envelope refuses as `search` does, and a store that cannot take the write refuses `service_unavailable` with `retry_after_delay`. An identity that holds open a role the StatVars Search elects do not declare refuses `open_role_unavailable` with `correct_and_retry`, `fix.pointer` at the identity's `open_roles` and `fix.next_step` `search`. The same identity refuses every time, and a fresh `search` asking for the role elects a source that breaks the measure down by it where one exists.
 
 ## Exposed resources
-
-### dfo://artifact/{subject_id}/{content_version}/{artifact_digest}
-
-The artifact resource provides the stable download URL for a generated dataset artifact. It is a URI template, listed by `resources/templates/list` and absent from `resources/list`.
-
-The URL does not expire: a GET on it answers 302 to a URL signed for at most five minutes, so a client follows redirects. A `410` (`artifact_expired`, `snapshot_revoked`) means the artifact is gone.
-
-#### Parameters
-
-- `subject_id`: The specification identifier.
-- `content_version`: The content version token.
-- `artifact_digest`: The SHA-256 digest of the artifact payload.
-
-#### Return format
-
-Returns a JSON document with the following fields.
-
-- `url`: The absolute download URL, the artifact's root-relative link resolved against `DFO_APIS_URL`.
-- `media_type`: MIME type of the artifact.
-- `bytes`: Integer byte size of the artifact.
-- `rendering`: Dictionary describing artifact format and layout.
-- `tier`: Storage tier of the artifact.
 
 ### skill://{skill_id}/...
 
@@ -286,7 +263,7 @@ Settings load from environment variables using `data_mcp.settings.Settings`.
 | `MAX_FRAME_ROWS`                     | `250000`                | Maximum row count accepted during frame materialisation                    |
 | `ARTIFACT_FETCH_BUDGET_S`            | `60.0`                  | Wall-clock budget for artifact retrieval                                   |
 | `GET_DATA_DEADLINE_S`                | `165.0`                 | Wall-clock deadline for a `get_data` call under `DIRECT_CALL_BUDGET`       |
-| `DFO_SITE_ORIGIN`                    | `None`                  | Public site origin for artifact and export links; required on Cloud Run    |
+| `DFO_SITE_ORIGIN`                    | `None`                  | Public site origin for download links; required on Cloud Run               |
 | `DFO_CALLER_PRINCIPAL`               | `None`                  | Secret sent beside an `ip:`, `user:` or `conversation:` caller to dfo-apis |
 | `PORT`                               | `8080`                  | Port for the streamable HTTP transport                                     |
 

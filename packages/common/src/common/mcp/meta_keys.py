@@ -105,9 +105,9 @@ COMPONENT_META_KEY = "org.one.dfo/component"
 # model copies from it (`harness.public_mcp.server.middleware.shape_result`).
 FRAME_REF_META_KEY = "org.one.dfo/frame_ref"
 
-# `export_data`'s file: `{link, frame_ref, exported_frame_ref}`, the link as an MCP
-# `resource_link` block, the pair the caller passed or a bare `spec_id` resolved to, and
-# the stored version exported (`data_mcp.export.tool`).
+# `download_data`'s file: `{link, frame_ref, exported_frame_ref}`, the link as an MCP
+# `resource_link` block, the pair the caller passed, and the
+# stored version it names (`data_mcp.export.tool`).
 EXPORT_META_KEY = "org.one.dfo/export"
 
 # The caveat lines an analysis verb's digest lists under `warnings:`

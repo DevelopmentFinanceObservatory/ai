@@ -1,31 +1,28 @@
-"""`export_data` on a dfo-apis `/v2` dataset version: the link to the version's stored file.
+"""`download_data`: the link to a file a dfo-apis `/v2` dataset version already holds.
 
-A `/v2` version stores its files at build, and the rows route
-(`GET /v2/datasets/{id}/versions/{cv}/data?format=`, route 11) answers any caller with
-`302` to a storage URL signed for five minutes, so the route itself is the link a user
-keeps. The tool reads the version's facts, which name each file's link, and puts that
-link on the public site (`UpstreamClient.public_url`). It never calls the link, so no
-signed URL reaches its result and no file is pinned. A version lives until its
-`expires_at` unless something keeps it, and the result says so.
+The rows route (`GET /v2/datasets/{id}/versions/{cv}/data?format=`, route 11) answers
+any caller with `302` to a storage URL signed for five minutes once the file is stored,
+so the route itself is the link a user keeps. The tool reads the version's facts, which
+name each file's link, and puts that link on the public site
+(`UpstreamClient.public_url`). A version stores its CSV and Parquet at build, and its
+facts state each one's bytes and SHA-256. Its xlsx and bundle are written by file jobs
+after the build, and its facts list their links whatever those jobs' state, with no
+bytes or SHA-256. For a file whose facts state no bytes and SHA-256, the tool asks the
+rows route first without following its redirect (`_file_ready`): a `302` links the file,
+a `503 file_pending` refuses `operation_still_processing` with the route's wait, and any
+other refusal maps as `refusal_for_v2_error` maps it. No signed URL reaches its result,
+and it makes only reads: no file is pinned and no version is built. A version lives
+until its `expires_at` unless it is kept, and the result says which.
 
-`data_mcp.export.tool` asks this for a bare `spec_id` and for a `spec_` pair no mint
-record names, the store's or dfo-apis' (`Verdict.SEND_AS_GIVEN`). Which version holds
-the frame:
+The frame is a `spec_` pair. It is a `/v2` version's frame when `holder.version_of`
+names its version: the mark on the trace the store keeps with a frame `get_data` read
+from one (`data_mcp.get_data.version_path`), or dfo-apis' version route (route 10) for a
+legacy trace or a pair the store does not hold. A pair `version_of` names no version of
+is read as a version pair. The facts are the version read (route 10), and the retention
+the version list's entry for it (route 9, `version=`).
 
-- a `spec_` pair is a `/v2` version's frame when `holder.version_of` names its
-  version: the mark on the trace the store keeps with a frame
-  `get_data` read from one (`data_mcp.get_data.version_path`), or dfo-apis' version
-  route for a legacy trace or a pair the store does not hold. Its facts are the version
-  read (route 10), and its retention the version list's entry for it (route 9,
-  `version=`);
-- a `spec_` pair `version_of` names no version of is read as a version pair on routes 10
-  and 9;
-- a bare `spec_id` is the dataset's latest version, from the version request
-  (`POST /v2/datasets/{id}/versions`, route 8), followed through its job as `get_data`
-  follows it. Its facts state whether each file is stored or still being written.
-
-`version_export` answers `None` for a pair or id dfo-apis holds no `/v2` version or
-dataset under, which the version 1 exports door serves. A pair the store holds under a
+`version_export` answers `None` for an id that is no `spec_` id and for a pair dfo-apis
+holds no `/v2` version under, which the tool refuses. A pair the store holds under a
 version dfo-apis no longer serves refuses `frame_unavailable` with dfo-apis' code.
 """
 
@@ -72,8 +69,8 @@ _NOT_HELD_CODES = frozenset({"not_found", "dataset_unknown", "dataset_not_carrie
 _GONE_CODES = frozenset({"version_expired", "version_replaced", "version_withdrawn"})
 
 
-class _NotAVersion(Exception):  # noqa: N818 -- a branch to the version 1 door, not an error
-    """dfo-apis holds no `/v2` version under the pair or id."""
+class _NotAVersion(Exception):  # noqa: N818 -- a branch to the tool's refusal, not an error
+    """dfo-apis holds no `/v2` version under the pair."""
 
 
 def _problem_code(exc: UpstreamError) -> str | None:
@@ -88,7 +85,7 @@ def _refusal(exc: UpstreamError, *, spec_id: str) -> ToolRefusal:
     code = _problem_code(exc)
     if code in _NOT_HELD_CODES | _GONE_CODES:
         return ToolRefusal.frame_unavailable(spec_id=spec_id, upstream_code=code)
-    return refusal_for_v2_error(exc, tool="export_data")
+    return refusal_for_v2_error(exc, tool="download_data")
 
 
 async def _pair_facts(version: FrameRef, *, deadline: CallDeadline, stored: bool) -> dict[str, Any]:
@@ -132,21 +129,6 @@ async def _pair_facts(version: FrameRef, *, deadline: CallDeadline, stored: bool
     return facts
 
 
-async def _latest_facts(spec_id: str, *, deadline: CallDeadline) -> dict[str, Any]:
-    """The facts of the latest version of the dataset `spec_id` (route 8).
-
-    Raises:
-        _NotAVersion: dfo-apis holds no `/v2` dataset under the id.
-        UpstreamError: A dfo-apis call failed.
-    """
-    try:
-        return await version_path.request_version(get_client(), spec_id, deadline=deadline)
-    except UpstreamError as exc:
-        if _problem_code(exc) in _NOT_HELD_CODES:
-            raise _NotAVersion from exc
-        raise
-
-
 def _size(n: int) -> str:
     """A byte count as a reader scans it: `812 B`, `5.5 KB`, `3.2 MB`."""
     if n < 1024:
@@ -181,27 +163,38 @@ def _licences(facts: Mapping[str, Any]) -> list[dict[str, str | None]]:
 
 
 def _retention(facts: Mapping[str, Any]) -> str:
-    """How long the link opens, from the version's retention members."""
+    """How long the link opens, from the version's retention members: a permanent
+    version's link has no expiry, a kept version's opens while DFO keeps it, and any
+    other's until its `expires_at`."""
     if facts.get("permanent") is True:
         return "no key needed, no expiry"
+    if facts.get("kept") is True:
+        return "no key needed; it opens while DFO keeps this version"
     expires_at = facts.get("expires_at")
     if isinstance(expires_at, str) and expires_at:
         return f"no key needed; it opens until the version expires on {expires_at[:10]}"
-    return "no key needed"
+    return "no key needed; the version states no expiry date"
 
 
 def _digest(
     *,
     facts: Mapping[str, Any],
     version: FrameRef,
+    named: Mapping[str, str],
     file_key: str,
     file_name: str,
     entry: Mapping[str, Any],
     url: str,
 ) -> str:
     """The digest: the file with its shape and size, its link and how long it opens,
-    whether it is still being written, the version the file holds (`frame_line`), the
-    sources and their licences, and the columns the file holds."""
+    the frame as the caller passed it (`frame_line`), the dataset version the file
+    holds when that is another pair, the sources and their licences, and the columns the
+    file holds.
+
+    A frame `get_data` read with extra columns is a rendering of a version and has a
+    `content_version` of its own, so the version's id differs from the frame's. The
+    frame line keeps the caller's pair, which a later call passes back, and the version
+    is named under its own label."""
     coverage = facts.get("coverage")
     rows = _int(coverage.get("rows")) if isinstance(coverage, Mapping) else None
     size = _int(entry.get("bytes"))
@@ -222,11 +215,13 @@ def _digest(
         f"File: {file_name}{f' ({shape})' if shape else ''}",
         f"Link: {url} ({_retention(facts)})",
     ]
-    ready_in = _int(entry.get("ready_in"))
-    if entry.get("state") == "pending":
-        wait = f" in about {ready_in} s" if ready_in is not None else " shortly"
-        lines.append(f"The file is still being written; the link serves it{wait}.")
-    lines.append(frame_line(spec_id=version.spec_id, content_version=version.content_version))
+    lines.append(frame_line(spec_id=named["spec_id"], content_version=named["content_version"]))
+    if dict(named) != version.model_dump():
+        lines.append(
+            f"Dataset version: spec_id={version.spec_id}, "
+            f"content_version={version.content_version} (the version this file holds; "
+            "the frame is a rendering of it)"
+        )
     if (source := version_path.source_line(facts)) is not None:
         lines.append(source)
     licences = _licences(facts)
@@ -248,15 +243,58 @@ def _digest(
     return "\n".join(lines)
 
 
-def _result(
+async def _file_ready(
+    path: str, *, entry: Mapping[str, Any], file_name: str, deadline: CallDeadline
+) -> ToolRefusal | None:
+    """`None` when the file at the rows route `path` is stored, else the refusal of the
+    call. A file whose facts `entry` states its bytes and SHA-256 was stored at build.
+    Any other is asked of the rows route once, unretried, with its redirect returned
+    unfollowed, so no signed URL is read.
+
+    Raises:
+        version_path.Refused: The rows route answered outside the contract.
+    """
+    if _int(entry.get("bytes")) is not None and isinstance(entry.get("sha256"), str):
+        return None
+    try:
+        response = await get_client().request(
+            "GET",
+            path,
+            route=version_path.ROWS_ROUTE,
+            retry=False,
+            deadline=deadline,
+            redirects=True,
+        )
+    except UpstreamError as exc:
+        problem = problem_of(exc)
+        if problem is not None and problem.get("cause") == "file_pending":
+            wait = problem.get("retry_after")
+            if not isinstance(wait, int | float) or isinstance(wait, bool):
+                wait = (
+                    exc.retry_after_s if exc.retry_after_s is not None else DEADLINE_RETRY_AFTER_S
+                )
+            return ToolRefusal.file_pending(file_name=file_name, retry_after_s=float(wait))
+        return refusal_for_v2_error(exc, tool="download_data")
+    if response.status_code in (200, 302):
+        return None
+    raise version_path.Refused(
+        ToolRefusal.upstream_response_unusable(
+            detail=f"the rows route answered {response.status_code} for {file_name}"
+        )
+    )
+
+
+async def _result(
     facts: Mapping[str, Any],
     *,
-    named: Mapping[str, str] | None,
+    named: Mapping[str, str],
     export_format: str,
     bundle: bool,
+    deadline: CallDeadline,
 ) -> ToolResult:
     """The result for the version `facts` state, or a refusal for facts outside the
-    contract. `named` is the pair the caller passed, `None` for a bare `spec_id`."""
+    contract or for a file not yet stored (`_file_ready`). `named` is the pair the
+    caller passed."""
     try:
         version = FrameRef.model_validate(
             {"spec_id": facts.get("dataset"), "content_version": facts.get("id")}
@@ -275,15 +313,18 @@ def _result(
                 detail=f"the version facts link no {file_key} file"
             )
         )
-    client = get_client()
+    file_name = f"{version.content_version}.{_EXTENSIONS[file_key]}"
     try:
-        url = client.public_url(version_path.api_path(href, what=f"{file_key} link"))
+        path = version_path.api_path(href, what=f"{file_key} link")
+        pending = await _file_ready(path, entry=entry, file_name=file_name, deadline=deadline)
     except version_path.Refused as refused:
         return to_tool_result(refused.refusal)
-    file_name = f"{version.content_version}.{_EXTENSIONS[file_key]}"
+    if pending is not None:
+        return to_tool_result(pending)
+    url = get_client().public_url(path)
     media_type = _MEDIA_TYPES[file_key]
     exported = version.model_dump()
-    frame_ref = dict(named) if named is not None else exported
+    frame_ref = dict(named)
     size = _int(entry.get("bytes"))
     sha256 = entry.get("sha256")
     coverage = facts.get("coverage")
@@ -295,7 +336,6 @@ def _result(
         "bytes": size,
         "rows": rows,
         "sha256": sha256 if isinstance(sha256, str) else None,
-        "state": entry.get("state") if isinstance(entry.get("state"), str) else None,
         "licences": _licences(facts),
         "kept": facts.get("kept") is True,
         "permanent": facts.get("permanent") is True,
@@ -312,7 +352,13 @@ def _result(
         "exported_frame_ref": exported,
     }
     text = _digest(
-        facts=facts, version=version, file_key=file_key, file_name=file_name, entry=entry, url=url
+        facts=facts,
+        version=version,
+        named=named,
+        file_key=file_key,
+        file_name=file_name,
+        entry=entry,
+        url=url,
     )
     return ToolResult(
         content=[TextContent(type="text", text=text)],
@@ -323,22 +369,20 @@ def _result(
 
 
 async def _held_facts(
-    spec_id: str, content_version: str | None, *, deadline: CallDeadline
+    spec_id: str, content_version: str, *, deadline: CallDeadline
 ) -> dict[str, Any] | ToolRefusal:
     """The facts of the version holding the frame, or the refusal of a frame the store
     could not read. See the module docstring.
 
     Raises:
-        _NotAVersion: dfo-apis holds no `/v2` version under the pair or id.
+        _NotAVersion: dfo-apis holds no `/v2` version under the pair.
         version_path.Refused: A dfo-apis answer is outside the contract.
         UpstreamError: A dfo-apis call failed.
     """
-    if content_version is None:
-        return await _latest_facts(spec_id, deadline=deadline)
     try:
         pair = FrameRef(spec_id=spec_id, content_version=content_version)
     except ValidationError as exc:
-        # No version's pair; the version 1 door answers it.
+        # No version's pair.
         raise _NotAVersion from exc
     version = await version_of(pair, logger=logger)
     if isinstance(version, StoreUnread):
@@ -362,13 +406,14 @@ async def _held_facts(
 async def version_export(
     *,
     spec_id: str,
-    content_version: str | None,
+    content_version: str,
     export_format: str,
     bundle: bool,
     deadline: CallDeadline,
 ) -> ToolResult | None:
-    """`export_data`'s result for a frame a `/v2` version holds, its refusal, or `None`
-    for a frame the version 1 exports door serves. See the module docstring."""
+    """`download_data`'s result for the frame `{spec_id, content_version}` a `/v2` version
+    holds, its refusal, or `None` for a frame no `/v2` version holds. See the module
+    docstring."""
     if not spec_id.startswith("spec_"):
         return None
     try:
@@ -381,9 +426,7 @@ async def version_export(
         return to_tool_result(_refusal(exc, spec_id=spec_id))
     if isinstance(facts, ToolRefusal):
         return to_tool_result(facts)
-    named = (
-        None
-        if content_version is None
-        else {"spec_id": spec_id, "content_version": content_version}
+    named = {"spec_id": spec_id, "content_version": content_version}
+    return await _result(
+        facts, named=named, export_format=export_format, bundle=bundle, deadline=deadline
     )
-    return _result(facts, named=named, export_format=export_format, bundle=bundle)

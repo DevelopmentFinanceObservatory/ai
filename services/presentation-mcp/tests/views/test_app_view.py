@@ -26,7 +26,7 @@ from presentation_mcp.views.app_view import (
     plots_as_chart,
     view_state,
 )
-from presentation_mcp.views.theme import FONTS_URL, theme_url
+from presentation_mcp.views.theme import theme_url
 
 from ..support.stub_assembler import resolved_revision
 
@@ -1080,14 +1080,14 @@ def test_an_unknown_member_draws_its_description_and_back_of_card_only() -> None
 
 
 def _assert_carries_the_theme(view: dict[str, Any]) -> None:
-    assert view["stylesheets"] == [FONTS_URL, theme_url(BASE_URL)]
-    assert view["stylesheets"][1].startswith(f"{BASE_URL}/theme-")
+    assert view["stylesheets"] == [theme_url(BASE_URL)]
+    assert view["stylesheets"][0].startswith(f"{BASE_URL}/theme-")
     assert "css" not in view
     assert view["mode"] == "light"
 
 
 @pytest.mark.parametrize("member", MEMBERS)
-def test_every_shell_names_the_fonts_and_theme_by_url_in_light_mode(member: str) -> None:
+def test_every_shell_names_the_theme_by_url_in_light_mode(member: str) -> None:
     """Members with data (the charts, table, and stat card) and without
     (`note_narration`, `source_card`) build their `PrefabApp` alike."""
     _assert_carries_the_theme(_shell(resolved_revision(member)))

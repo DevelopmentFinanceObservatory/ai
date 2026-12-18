@@ -226,14 +226,13 @@ _DATA_MESSAGES: dict[str, str | Row] = {
         "frame_ref_incomplete",
         "frame_integrity_failed",
         "frame_unavailable",
-        "rendering_not_recorded",
-        "allowance_exhausted",
         "over_ceiling",
         "spec_not_exportable",
         "member_not_resolvable",
         "facet_not_available",
         "default_facet_undefined",
     ),
+    "frame_not_held": f"A frame passed to {{name}} is not held. {_FETCH_AGAIN}",
     "entity_not_found": "A name {name} was given matches no entity DFO holds.",
     "entity_ambiguous": Row(
         template=(
@@ -256,12 +255,6 @@ _DATA_MESSAGES: dict[str, str | Row] = {
     "skill_resource_not_found": "The skill publishes no file at this path.",
     "rollup_not_summable": "The data does not add up across the groups asked for.",
     "open_role_unavailable": _DEFINITION,
-    "provenance_unavailable": (
-        "The origins of this frame and their licences cannot be named, so no file is served."
-    ),
-    "licence_not_redistributable": (
-        "A licence behind this frame forbids redistribution, so no file is served."
-    ),
     "derived_dataset_unavailable": (
         "{name} asked for a sum, a breakdown, a cut of totals or a changed scope, which "
         "needs a derived dataset this deployment cannot build yet. Call get_data with the "
@@ -528,10 +521,9 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "The chart would break a rule of its type, such as mixing units across series. "
         "Narrow what it draws."
     ),
-    "edit_conflict": (
-        "The chart changed since its revision was read. Read it again with describe, "
-        "then revise it."
-    ),
+    # `edit_conflict` and `write_refused` answer a patch, which a public chart never
+    # sends; the rows cover every code `write_component` emits.
+    "edit_conflict": "The chart changed while it was written.",
     "release_mismatch": (
         "The chart was stored under a release this deployment does not read. Create it again."
     ),
@@ -562,12 +554,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     "unsupported_schema_version": (
         "The chart was stored in a form this deployment does not read. Create it again."
     ),
-    "write_refused": (
-        "The write_token sent does not grant revising this component: it is not the "
-        "token its create returned, or the component predates write tokens. Call chart "
-        "without component_id to create a new one; describe on this component_id "
-        "returns the chart to start from."
-    ),
+    "write_refused": "The chart service refused to store this chart.",
 }
 
 
@@ -697,11 +684,11 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
     }
 
 
-# The rows of every refusal `harness.cards.rolling.cards.RollingCards.admit` raises, as `chart`
-# holds each write to the rules for a card whose period follows the latest data
-# (`harness.public_mcp.tools.chart.run._Run.write`), with the retry mode each states there
-# (`harness.public_mcp.tools.chart.readers._WITHHELD_RETRY`). The refusals of a window that is not stated
-# are in `_CHART_WINDOW_ROWS`.
+# The rows of every refusal `harness.cards.rolling.cards.RollingCards.admit` raises for a
+# create, as `chart` holds each write to the rules for a card whose period follows the
+# latest data (`harness.public_mcp.tools.chart.run._Run.write`), with the retry mode each
+# states there (`harness.public_mcp.tools.chart.readers._WITHHELD_RETRY`). The refusals of
+# a window that is not stated are in `_CHART_WINDOW_ROWS`.
 _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
     ("write_component", "rolling_replay_pending"): Row(
         template=(
@@ -727,14 +714,7 @@ _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
             "chart will move past it when newer data arrives. Give {name} a title that "
             "leaves that period out."
         ),
-        data=("period", "component_id", "write_token"),
-    ),
-    ("write_component", "rolling_select_needs_new_frame"): Row(
-        template=(
-            "The series now selected have another latest period than the chart's data was "
-            "computed for, so {name} cannot change it in place. Call {name} without "
-            "component_id to draw a new chart."
-        )
+        data=("period",),
     ),
     ("write_component", "relative_period_on_closed_window"): Row(
         template=(
@@ -742,8 +722,7 @@ _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
             "the latest data would never move on it. Call get_data "
             'again with a scope window {"kind": "range", "start_year": Y} and no end_year '
             "(for a frame an analysis verb made, run the steps again on that new get_data "
-            "frame), then pass that frame to {name} without component_id, since a revise "
-            "keeps the stored chart's frame."
+            "frame), then pass that frame to {name}."
         ),
         data=("end_year",),
     ),
@@ -1476,17 +1455,6 @@ def _whole(d: Mapping[str, Any], _: str) -> str:
     return f"{said}, and {beside} beside it may be part of it, so a sum would count them twice."
 
 
-def _stored_chart(d: Mapping[str, Any], name: str) -> str:
-    said = ""
-    if "component_id" in d:
-        said += f" The chart is stored as {_literal(d['component_id'])}."
-    if "write_token" in d:
-        said += f" Its write_token is {_literal(d['write_token'])}."
-    if said:
-        said += f" Call {name} with both and the new title to patch it."
-    return said
-
-
 def _matches(d: Mapping[str, Any], _: str) -> str:
     """The entities a name matches: each, when the child lists them all, else their
     count (`_whole_lists`) and how to narrow the name."""
@@ -1567,7 +1535,6 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
     (("filters",), _filters),
     (("whole_total", "whole_class", "member_count", "example_members"), _whole),
     (("period",), lambda d, _: f" The title names {_literal(d['period'])}."),
-    (("component_id", "write_token"), _stored_chart),
     (("end_year",), lambda d, _: f" The data ends in {_literal(d['end_year'])}."),
 )
 

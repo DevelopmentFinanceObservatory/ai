@@ -57,6 +57,12 @@ from presentation_mcp.views.app_view import app_shell, notice_view, plots_as_cha
 
 logger = logging.getLogger(__name__)
 
+# The `write_component` argument that keys a create's write token on the body it
+# posts (`PlatformAssembler.create_component`), so an identical create returns the
+# component the first one stored. The public form forces it on
+# (`presentation_mcp.server.PUBLIC_SHAPES`); Studio's calls leave it off.
+CONTENT_KEYED = "content_keyed"
+
 
 def _transport_caller() -> Caller:
     """Who is writing, read from the transport the request arrived on.
@@ -543,6 +549,7 @@ async def write_component(
     write_token: str | None = None,
     include_projection: IncludeProjection = "auto",
     rebuild_lost_frames: bool = False,
+    content_keyed: bool = False,
 ) -> ToolResult:
     """Write a component: one of the platform's six typed members, line_chart, stat_card, bar_chart, table, note_narration, or source_card.
 
@@ -585,7 +592,10 @@ async def write_component(
     if component_id is None:
         reply = await _safely(
             assembler.create_component(
-                intent=intent, caller=caller, rebuild_lost_frames=rebuild_lost_frames
+                intent=intent,
+                caller=caller,
+                rebuild_lost_frames=rebuild_lost_frames,
+                content_keyed=content_keyed,
             )
         )
     elif write_token is None and not (

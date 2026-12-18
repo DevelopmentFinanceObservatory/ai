@@ -15,7 +15,10 @@ intent's type (`resolved_revision`), restamped with the revision's ids and
 frame, and with the intent's title where it sets one. The data in it is the
 fixture's, whatever the intent selects. A create mints a write token,
 `cmw_<n>`, and a revise naming any other token is refused `write_refused`,
-as the platform refuses it.
+as the platform refuses it. A content-keyed create of an intent a content-keyed
+create stored already returns that component at revision 1, as the platform
+replays a create whose derived token it holds, and one whose `frame_ref` is not a
+whole pair refuses `frame_ref_incomplete`, as `PlatformAssembler` does.
 
 `aclose()` is a no-op, present only so a test can substitute an instance of
 this class wherever `server.py`'s lifespan expects a `PlatformAssembler`.
@@ -34,6 +37,7 @@ from common.mcp.refusal import RetryMode
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 from presentation_mcp.assembler.contract import Caller, Refusal, WriteReply
+from presentation_mcp.assembler.refusals import frame_pair_required
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -142,6 +146,8 @@ class StubAssembler:
         self._release = dict(release) if release is not None else load_release()
         self._components: dict[str, list[_Revision]] = {}
         self._write_tokens: dict[str, str] = {}
+        # Canonical JSON of each content-keyed create's intent -> its component id.
+        self._keyed: dict[str, str] = {}
         self._minted_components = 0
 
     async def aclose(self) -> None:
@@ -214,9 +220,31 @@ class StubAssembler:
         intent: Mapping[str, Any],
         caller: Caller,
         rebuild_lost_frames: bool = False,
+        content_keyed: bool = False,
     ) -> WriteReply | Refusal:
         """Check completeness and bounds, then store the intent as revision 1.
-        The stub holds every frame, so `rebuild_lost_frames` changes nothing."""
+        The stub holds every frame, so `rebuild_lost_frames` changes nothing.
+        A content-keyed create of an intent stored already returns it."""
+        key = None
+        if content_keyed:
+            frame_ref = intent.get("frame_ref")
+            spec_id = frame_ref.get("spec_id") if isinstance(frame_ref, Mapping) else None
+            if not (
+                isinstance(frame_ref, Mapping)
+                and isinstance(spec_id, str)
+                and isinstance(frame_ref.get("content_version"), str)
+            ):
+                return frame_pair_required(spec_id if isinstance(spec_id, str) else None)
+            key = json.dumps(intent, sort_keys=True, separators=(",", ":"))
+            if (stored_id := self._keyed.get(key)) is not None:
+                first = self._components[stored_id][0]
+                return WriteReply(
+                    component_id=stored_id,
+                    revision=1,
+                    fact_summary={},
+                    resolved_payload=copy.deepcopy(first.resolved_payload),
+                    write_token=self._write_tokens[stored_id],
+                )
         refusal = self._validate_create(intent)
         if refusal is not None:
             return refusal
@@ -226,6 +254,8 @@ class StubAssembler:
         self._components[component_id] = [stored]
         write_token = f"cmw_{self._minted_components}"
         self._write_tokens[component_id] = write_token
+        if key is not None:
+            self._keyed[key] = component_id
         return WriteReply(
             component_id=component_id,
             revision=1,

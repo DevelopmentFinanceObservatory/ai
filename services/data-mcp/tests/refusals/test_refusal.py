@@ -838,8 +838,7 @@ async def test_request_invalid_maps_and_surfaces_the_pointer() -> None:
 @pytest.mark.parametrize(
     ("tool", "pointer", "problem"),
     [
-        ("export_data", "/frame/content_version", "frame_ref.content_version: because"),
-        ("export_data", "/format", "format: because"),
+        ("download_data", "/format", "format: because"),
         ("get_data", "/options/groupby/levels/crsPurpose", "breakdown: because"),
         ("get_data", "/options/columns", "because"),
         ("get_data", "/options/layout", "because"),
@@ -861,10 +860,10 @@ _LONG_ID = "ops_" + "x" * 5000
     "refusal",
     [
         ToolRefusal.frame_ref_incomplete(argument="frame_ref", spec_id=_LONG_ID),
-        ToolRefusal.provenance_unavailable(spec_id=_LONG_ID),
+        ToolRefusal.frame_not_held(spec_id=_LONG_ID, content_version="ocv_1"),
         ToolRefusal.frame_unavailable(spec_id=_LONG_ID, upstream_code="spec_not_found"),
     ],
-    ids=["frame_ref_incomplete", "provenance_unavailable", "frame_unavailable"],
+    ids=["frame_ref_incomplete", "frame_not_held", "frame_unavailable"],
 )
 def test_a_refusal_caps_the_spec_id_it_echoes(refusal: ToolRefusal) -> None:
     assert "...(truncated)" in refusal.message
@@ -1748,9 +1747,9 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         {"tool": "describe", "pointer": "/ids/0", "detail": "the upstream detail"},
     ),
     "spec_not_registered": (
-        "export_data",
+        "download_data",
         {
-            "tool": "export_data",
+            "tool": "download_data",
             "spec_id": "spec_" + "1" * 32,
             "upstream_code": "spec_id_mismatch",
             "detail": "differs",
@@ -1773,21 +1772,12 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
             "retry_after_s": 1.0,
         },
     ),
+    "file_pending": ("download_data", {"file_name": "cv_1.xlsx", "retry_after_s": 8.0}),
     "row_budget_full": ("get_data", {"requested": 10, "free": 1, "max_rows": 5}),
-    "frame_ref_incomplete": ("export_data", {"argument": "frame_ref", "spec_id": "ops_1"}),
-    "export_over_ceiling": ("export_data", {"export_format": "csv", "count": 9, "cap": 5}),
-    "allowance_exhausted": (
-        "export_data",
-        {"retry_after_s": 60.0, "detail": "the upstream detail"},
-    ),
-    "provenance_unavailable": ("export_data", {"spec_id": _SPEC}),
-    "licence_not_redistributable": ("export_data", {"detail": "the upstream detail"}),
+    "frame_ref_incomplete": ("download_data", {"argument": "frame_ref", "spec_id": "ops_1"}),
     "derived_dataset_unavailable": ("get_data", {"asks": ["scope", "stat_vars"]}),
-    "rendering_not_recorded": (
-        "export_data",
-        {"spec_id": _SPEC, "content_version": "cv_1", "options": ["currency"]},
-    ),
-    "frame_unavailable": ("export_data", {"spec_id": _SPEC, "upstream_code": "artifact_expired"}),
+    "frame_not_held": ("download_data", {"spec_id": _SPEC, "content_version": "cv_1"}),
+    "frame_unavailable": ("download_data", {"spec_id": _SPEC, "upstream_code": "artifact_expired"}),
     "skill_not_found": ("get_skill", {"skill_id": "oda-concepts"}),
     "skill_resource_not_found": (
         "get_skill",

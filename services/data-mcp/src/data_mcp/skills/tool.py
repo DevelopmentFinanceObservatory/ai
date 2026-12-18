@@ -107,7 +107,7 @@ async def get_skill(
         Field(
             min_length=1,
             max_length=SKILL_ID_MAX_CHARS,
-            description="A skill id named in a search result.",
+            description="A guide id: `dfo`, or a methodology guide a search result names.",
         ),
     ],
     path: Annotated[
@@ -136,8 +136,8 @@ async def get_skill(
         ),
     ] = None,
 ) -> ToolResult:
-    """Returns a skill's SKILL.md verbatim and the list of its other files, or one of
-    those files verbatim when `path` is given. Text past 32,000 characters comes in
+    """Returns a DFO guide by id: its SKILL.md verbatim and the list of its other files,
+    or one of those files verbatim when `path` is given. Text past 32,000 characters comes in
     pages; a page that stops short closes with the call that reads on, carrying its
     `offset` and `digest`.
     """
