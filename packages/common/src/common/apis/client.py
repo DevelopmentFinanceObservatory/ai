@@ -68,7 +68,7 @@ from typing import Any, Self
 
 import httpx2
 
-from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
     ApisRouteGroupAbsent,
@@ -803,7 +803,9 @@ class LiveApisClient:
             auth = await self._auth() if self._auth else {}
         except ApisAuthError as exc:
             raise LiveApisTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
-        return {**(headers or {}), **auth}
+        principal = headers is not None and PRINCIPAL_HEADER in headers
+        proof = service_token_headers(auth) if principal else {}
+        return {**(headers or {}), **auth, **proof}
 
     async def _attempt(
         self,
