@@ -73,7 +73,12 @@ from common.reading.lists import joined
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
 from common.service.logging import JSON_FIELDS
-from dfo_analysis_engine.vocabulary.place_type import UNTYPED, enrichment_role
+from dfo_analysis_engine.vocabulary.place_type import (
+    TYPED_ROLES,
+    UNTYPED,
+    enrichment_role,
+    type_column,
+)
 from dfo_frame_grammar import (
     STATUS_COLUMN,
     Frame,
@@ -87,6 +92,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
 
+from data_mcp.frames.fetch import FLOW_PARTY_ROLE_COLUMNS, kind_columns_refusal
 from data_mcp.frames.parse import observed_shape
 from data_mcp.frames.register import (
     DegradedReason,
@@ -589,8 +595,9 @@ def with_place_types(frame: Frame, data: bytes) -> tuple[Frame, tuple[str, ...]]
     `UNTYPED`, as `data_mcp.frames.parse` reads a v1 artifact's.
 
     Raises:
-        Refused: `upstream_response_unusable` when the CSV does not parse, or its rows
-            do not line up with the frame's.
+        Refused: `upstream_response_unusable` when the CSV does not parse, lacks
+            required type or kind columns for populated roles, or its rows do not line up
+            with the frame's.
     """
     roles = list(observed_shape(frame)[0])
     try:
@@ -598,6 +605,19 @@ def with_place_types(frame: Frame, data: bytes) -> tuple[Frame, tuple[str, ...]]
     except (StopIteration, UnicodeDecodeError, csv.Error) as exc:
         raise _unusable(f"the CSV file's header did not parse: {exc}") from exc
     columns = tuple(name for name in header if enrichment_role(name, roles=roles) is not None)
+    if frame.num_rows:
+        required_types = {
+            type_column(role)
+            for role in roles
+            if role in TYPED_ROLES or role in FLOW_PARTY_ROLE_COLUMNS
+        }
+        missing_types = sorted(required_types.difference(columns))
+        if missing_types:
+            raise _unusable(
+                f"the version's CSV lacks place type columns: {', '.join(missing_types)}"
+            )
+        if refusal := kind_columns_refusal((*roles, *columns), frame="the version's CSV"):
+            raise Refused(refusal)
     if not columns:
         return frame, ()
     read = [*roles, *columns]

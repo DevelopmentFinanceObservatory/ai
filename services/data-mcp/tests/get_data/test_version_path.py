@@ -748,14 +748,15 @@ _FLOW_ROWS = [
 _CSV_URL = "https://storage.test/working/data.csv?ttl=300"
 
 
-def _flow_csv(rows: list[list[str]] = _FLOW_ROWS) -> bytes:
+def _flow_csv(rows: list[list[str]] = _FLOW_ROWS, *, omit: tuple[str, ...] = ()) -> bytes:
     """The CSV apis writes: Python's default dialect, minimal quoting, CRLF line ends."""
+    kept = [index for index, name in enumerate(_FLOW_HEADER) if name not in omit]
     text = io.StringIO()
-    csv.writer(text).writerows([_FLOW_HEADER, *rows])
+    csv.writer(text).writerows([[row[index] for index in kept] for row in [_FLOW_HEADER, *rows]])
     return text.getvalue().encode()
 
 
-def _flow_apis(csv_bytes: bytes) -> _Apis:
+def _flow_apis(csv_bytes: bytes, *, pinned: bool = False) -> _Apis:
     facts = _facts(
         rows_sha256=frame_sha256(frame_from_verified_parquet_bytes(_FLOW_PARQUET)),
         files={
@@ -781,7 +782,8 @@ def _flow_apis(csv_bytes: bytes) -> _Apis:
                 return httpx2.Response(302, headers={"Location": location})
             return super().__call__(request)
 
-    return _ByFormat({("POST", _VERSIONS): [httpx2.Response(200, json=facts)]}, lambda: None)
+    route = ("GET", f"{_VERSIONS}/{_CV}") if pinned else ("POST", _VERSIONS)
+    return _ByFormat({route: [httpx2.Response(200, json=facts)]}, lambda: None)
 
 
 def _serve_files(monkeypatch: pytest.MonkeyPatch, csv_bytes: bytes) -> None:
@@ -846,6 +848,51 @@ async def test_place_types_are_read_from_the_version_csv(
     canonical = await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV))
     assert canonical is not None
     assert not set(columns) & set(canonical[0].columns)
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        pytest.param((), id="typed"),
+        pytest.param(tuple(_FLOW_HEADER[len(_FLOW.columns) :]), id="no-enrichment"),
+        pytest.param(
+            ("financingRecipient_type", "financingProvider_type"),
+            id="no-place-types",
+        ),
+        pytest.param(("financingRecipient_type",), id="missing-one-type"),
+        pytest.param(("financingProvider_party_kind",), id="missing-party-kind"),
+    ],
+)
+async def test_read_version_types_checks_the_pinned_versions_type_columns(
+    frame_store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: tuple[str, ...],
+) -> None:
+    csv_bytes = _flow_csv(omit=missing)
+    _serve_files(monkeypatch, csv_bytes)
+    apis = _flow_apis(csv_bytes, pinned=True)
+    client_holder.set_client(_client(apis))
+
+    result = await version_path.read_typed_version(
+        dataset_id=_DATASET, content_version=_CV, deadline=CallDeadline.after(60.0)
+    )
+
+    assert result.structured_content is not None
+    assert apis.routes()[0] == f"GET {_VERSIONS}/{_CV}"
+    if missing:
+        assert result.is_error is True
+        assert result.structured_content["code"] == "upstream_error"
+        assert result.structured_content["retry_mode"] == "do_not_retry"
+        assert "lacks" in result.structured_content["message"]
+        assert "frame_ref" not in result.structured_content
+    else:
+        assert result.is_error is False
+        held = await frame_store.get(
+            FrameRef.model_validate(result.structured_content["frame_ref"])
+        )
+        assert held is not None
+        assert held[0].table["financingRecipient_type"].to_pylist() == ["Country", "Country"]
+        assert held[0].table["financingProvider_type"].to_pylist() == ["Country", "untyped"]
 
 
 async def test_the_csv_and_parquet_files_are_fetched_at_once(
