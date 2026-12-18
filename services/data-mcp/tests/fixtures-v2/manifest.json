@@ -1,9 +1,9 @@
 {
-  "apis_commit": "4504a4e2faa32b3d398e7bd300e9b20c784dbd8f",
+  "apis_commit": "2d479b5dc60a8662d61f1257b27383a295f3d059",
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "ai",
-  "contract_sha256": "f615d7ce07cbd59922f91311dc22999bcc743224cf1756a187100e0e158b419c",
+  "contract_sha256": "218af21027903ed58dd83ee41de7143944920334825983d51f5e2caaaf8eca48",
   "counts": {
     "valid": 230
   },
@@ -2341,7 +2341,7 @@
     "dataset--series-population-three--recording.searches_0_envelope.json": "9dd7ce04c37e751db700fd5783f26af85dbb1d398d1875bdc1dea29538613cc6",
     "dataset--series-zambia-debt-to-china--answers--ffc4fcdee1d52a7a.answer_meta_org_one_dfo_1search_envelope.json": "5453983a1af6ee5646fea3b1547ad135f1058f2cde857347c8d748051cb2cadc",
     "dataset--series-zambia-debt-to-china--recording.searches_0_envelope.json": "44b59293e3df59d423d6a5b4070a02620930690d18ec7816634bde58ad1bbabd",
-    "equality.json": "0434e31f429237ab29d22bb7afe5ddd1955f5ef1fda84a8b676914f7118970fb",
+    "equality.json": "e40a3e75be306b35a7e53f7179fec6b2b4ad744edfc0bf74d7db84e1e8cd5057",
     "filter--filter-donors-above-10b-2021--answers--8ee6ffec777e3b4b.answer_meta_org_one_dfo_1search_envelope.json": "f7b69ea12365e75a0cf1f900931ffa74fd8d04801757cb816ba5f9f768f27618",
     "filter--filter-donors-above-10b-2021--recording.searches_0_envelope.json": "0114cc3a121c41cc458be94950474f25152aea341562cb3301fd05e4bafe2e33",
     "filter--filter-donors-above-200m-kenya--recording.searches_0_envelope.json": "86f5bbfc26e728159c169702db9c845b40d8b9f52740fa146599e68f352722ac",
@@ -2365,7 +2365,7 @@
     "growth--growth-uk-oda-kenya--recording.searches_0_envelope.json": "66db41b316e168db351c4dd72cea400bfef3a9f0ac3b586afb22d99049a542fd",
     "growth--growth-uk-total-oda-2010-2025--answers--51d4a330c22c1db2.answer_meta_org_one_dfo_1search_envelope.json": "853ecd46675d110f0079ffd39c755f74b666de90be9acc9fc56b16dae066d21d",
     "growth--growth-uk-total-oda-2010-2025--recording.searches_0_envelope.json": "b7f9c3c00bdcff67f2f92002639425c7ff0d996e68fba14c692a80e0898357a3",
-    "imports.json": "28c98b436d7ca617d7f5fbd7c4b9ee5497673b6df2917b926f5d2ec7d38ea74a",
+    "imports.json": "52b28cfe34b9c9433a300fc0049f935d58a63626971f81312630d3473ddf58fb",
     "join--join-gdp-debt-service-ghana--answers--57d03ff61f8b85b4.answer_meta_org_one_dfo_1search_envelope.json": "00d65b1dd1e57155e19afdcf3ab489b69541637ab8b134bd55ad4455c9eb7a3f",
     "join--join-gdp-debt-service-ghana--answers--adc9b86609c195a0.answer_meta_org_one_dfo_1search_envelope.json": "4f7b5a992d55f8002dea86376127548ceb82f9f57de26aa651d6e0eecdc8f857",
     "join--join-gdp-debt-service-ghana--recording.searches_0_envelope.json": "386fb071066ce449c0e8133912f067b0b7875348658e05665269d992b31da251",

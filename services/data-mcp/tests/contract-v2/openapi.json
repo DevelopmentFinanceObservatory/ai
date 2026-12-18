@@ -3331,7 +3331,7 @@
      "components"
     ],
     "summary": "Route 19. Revise",
-    "description": "application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. A source component revised with cite true is a citation. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted.",
+    "description": "application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item would remain live. A retry of a strict fix after a later page revision answers 412 edit_conflict. A source component revised with cite true is a citation. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted.",
     "x-route": 19,
     "x-cache-class": "no-store",
     "x-caller": "owner",
@@ -11299,6 +11299,11 @@
    "ComponentPatch": {
     "type": "object",
     "additionalProperties": false,
+    "dependentRequired": {
+     "require_snapshot": [
+      "fix"
+     ]
+    },
     "description": "A merge patch of a revision's editing state, with fix. listed is changed only by a first-party token. A revise cannot change kind, and a patch that sends a different kind answers 400 request_invalid at /kind. The chart tool sends no kind.",
     "properties": {
      "kind": {
@@ -11345,6 +11350,10 @@
      "fix": {
       "const": true,
       "description": "Turns a live component into a fixed one on the version it draws. On a page it does the same, in one request and one transaction, to every item the caller owns."
+     },
+     "require_snapshot": {
+      "const": true,
+      "description": "Use with fix true on a page to require a fixed revision for every item. Unavailable items with saved revisions still count as fixed."
      }
     }
    },
