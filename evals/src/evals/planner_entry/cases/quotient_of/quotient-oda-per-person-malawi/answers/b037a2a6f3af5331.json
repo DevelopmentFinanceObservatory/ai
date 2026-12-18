@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Malawi's total population, 1960 to 2025. World Development Indicators.",
+      "spec_id": "spec_eb6e65c6c3ad634d996ccd6689a8be36",
+      "status": "definite"
+    },
+    "text": "spec_eb6e65c6c3ad634d996ccd6689a8be36: Malawi's total population, 1960 to 2025. World Development Indicators."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_9e98f1a0480188b0c550082bc71b5a61\"}"
+}

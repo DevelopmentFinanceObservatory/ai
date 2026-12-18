@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from common.canonical import canonical_digest
-from dfo_analysis_engine.hashed_fields import revision_content
+from dfo_analysis_engine.spec.hashed_fields import revision_content
 
 from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.translation.discovery.deadline import canonical
@@ -40,8 +40,7 @@ def compact_source(source: SelectedSource, *, selectable: bool = True) -> dict[s
     `open_entity_axes`, present only when
     the source leaves an entity axis open, names each one and how many members
     it holds, the population a requirement's `across` covers. `definition` carries
-    whatever `fetch_definitions` has already fetched for this source --
-    `None` until it has, never fetched here.
+    the source's recorded StatVar description (`SelectedSource.definition`).
     """
     open_entity_axes = [
         {"column": axis.column, "members": axis.member_count}

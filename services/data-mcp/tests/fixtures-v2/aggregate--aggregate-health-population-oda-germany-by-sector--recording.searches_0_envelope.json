@@ -1,0 +1,309 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-crs"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_e26c2dd25c39965fb16e26a6a13abff2",
+            "id": "spec_e26c2dd25c39965fb16e26a6a13abff2"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 657,
+          "rows_exact": true
+        },
+        {
+          "about": "financial obligation, amount, nominal, commitment",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_5ab58487f94014df5389845016448a18",
+            "id": "spec_5ab58487f94014df5389845016448a18"
+          },
+          "label": "commitments",
+          "relation": "measure",
+          "rows": 657,
+          "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_05ef9128f896b1ba7dd7d24b8fc8277b",
+            "set": {
+              "unit": {
+                "currency": "EUR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current euros",
+          "params": {
+            "unit": {
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_05ef9128f896b1ba7dd7d24b8fc8277b",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "EUR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 euros",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "EUR",
+              "noun": "euros",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "assumptions": [
+        {
+          "about": "how:crsPurpose",
+          "code": "expanded_to_children",
+          "value": [
+            {
+              "id": "CRSPurposeCode13010",
+              "label": "population policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode13020",
+              "label": "reproductive health care"
+            },
+            {
+              "id": "CRSPurposeCode13030",
+              "label": "family planning"
+            },
+            {
+              "id": "CRSPurposeCode13040",
+              "label": "sexually transmitted disease control"
+            },
+            {
+              "id": "CRSPurposeCode13081",
+              "label": "personnel development for population and reproductive health"
+            }
+          ]
+        }
+      ],
+      "dataset": {
+        "href": "/v2/datasets/spec_05ef9128f896b1ba7dd7d24b8fc8277b",
+        "id": "spec_05ef9128f896b1ba7dd7d24b8fc8277b"
+      },
+      "departures": [
+        {
+          "asked": "programmes",
+          "code": "measure_not_applied"
+        }
+      ],
+      "guides": [
+        "oda-crs"
+      ],
+      "index": 0,
+      "members": {
+        "count": 27,
+        "digest": "4fefb82bf2bc909c22b8fc143a0654811fbc7d6292694a8ee883e79685ee34d3",
+        "exact": true,
+        "served": 87
+      },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Germany",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "76 recipients",
+          "role": "asked"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "population policy, programme, and reproductive health",
+          "node": "CRSPurposeCode130",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2018 to 2023",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
+      "question": "total gross ODA disbursements for health including population policy, programmes and reproductive health",
+      "refusal": {
+        "action": "fix",
+        "code": "qualifier_not_bound",
+        "detail": "DFO elected 27 readings. \"programmes\" names a category the search could not apply to this query. No other dataset serves this.",
+        "params": {
+          "elected_count": 27
+        }
+      },
+      "sentence": "Germany's gross ODA disbursements to 76 recipients for population policy, programme, and reproductive health, 2018 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "status": "no_data",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/DEU",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Germany"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "gross ODA disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "76 recipients"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "node": "CRSPurposeCode130",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "population policy, programme, and reproductive health"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2018 to 2023"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD Creditor Reporting System (CRS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "no recipient was named; the answer was resolved across the 76 recipients with data from Germany.",
+          "severity": "warn"
+        },
+        {
+          "code": "skills_not_matchable",
+          "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "Total gross ODA disbursements for health including population policy, programmes and reproductive health, from Germany, 2018 to 2023",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "\"programmes\" names a category the search could not apply to this query.",
+  "status": "no_data"
+}

@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Grant equivalents from 51 providers for official development assistance, 2015 to 2025. Current US dollars \u00b7 OECD DAC1.",
+      "spec_id": "spec_6bd6d9a0e8096d8db3cde52c084a18af",
+      "status": "definite"
+    },
+    "text": "spec_6bd6d9a0e8096d8db3cde52c084a18af: Grant equivalents from 51 providers for official development assistance, 2015 to 2025. Current US dollars \u00b7 OECD DAC1."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_01554bab475def916b7ce176a2f9870c\"}"
+}

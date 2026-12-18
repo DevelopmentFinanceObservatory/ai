@@ -1011,6 +1011,7 @@ async def _write(conn: Any, shared: _Pass, pk: int, read: _Read) -> None:
     the conversation and of each cursor whose state changes, and clears a lapsed
     lease, so a stalled holder's renewal and fenced writes fail."""
     selection = read.selection
+    await plan_rewrite.ensure_tables(conn)
     await plan_rewrite.record(
         conn, pk=pk, revisions={}, rewrite_id=shared.rewrite_id, targets=TARGETS_NAME
     )

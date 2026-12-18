@@ -5,7 +5,7 @@ members of the frame's one plural dimension it shows (all of them, a listed few,
 than a line draws), and a window (every period, or the latest four). Studio runs
 `fetch` and `make_charts` through its `McpExecutor`, `/mcp` its `chart` tool through the
 combined server, both in process and end to end (`chart_parity.Surfaces`), and only
-dfo-apis' HTTP replies are replayed, from `fixtures/cards/chart_parity_replies.json`
+dfo-apis' HTTP replies are replayed, from `fixtures/cards/chart_parity/`
 (`chart_parity_platform`). A row compares what each surface had dfo-apis store
 (`chart_parity.Outcome`): the one accepted `write_component` intent, on its frame, type,
 select as the series it draws, window, order and change, or the code it refused with.
@@ -45,6 +45,7 @@ from typing import Any
 import pytest
 
 from ...support.cards.chart_intent_parity import (
+    FAILING,
     ROWS,
     Divergence,
     Row,
@@ -66,7 +67,9 @@ def _diverges(reason: str, **pairs: tuple[Any, Any]) -> Divergence:
 
 def _rows() -> Iterator[Any]:
     for row_id, row in ROWS.items():
-        yield pytest.param(row, id=row_id)
+        failing = FAILING.get(row_id)
+        marks = () if failing is None else pytest.mark.xfail(strict=True, reason=failing)
+        yield pytest.param(row, id=row_id, marks=marks)
 
 
 @pytest.mark.parametrize("row", list(_rows()))

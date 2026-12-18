@@ -9,9 +9,9 @@ model does not hold, such as a frame, is left out.
 frames, replayed from `fixtures/digest_engine_facts.json`, keyed by the verb, the
 grammar's `frame_sha256` of each frame and the RFC 8785 form of the arguments. The
 fixture's `recorded_with` entry names the dfo-apis revision that computed it. To
-record facts a test asks for and the fixture lacks, run the tests with
+record every request, including those already in the fixture, run the tests with
 `DIGEST_FACTS_RECORD=<path>`. Each request is written there with its frames as
-base64 Parquet, and the test fails. Compute the facts in a dfo-apis checkout with
+base64 Parquet. A missing reply fails the test. Compute the facts in a dfo-apis checkout with
 `runner_record/engine_facts.py`, which writes them into the fixture with that
 checkout's revision, and run again.
 """
@@ -110,7 +110,10 @@ def facts[T: BaseModel](
 
 
 def _key(verb: str, frames: tuple[Frame, ...], arguments: Mapping[str, Any]) -> str:
-    body = {"frames": [frame_sha256(frame) for frame in frames], "arguments": _json(arguments)}
+    body: dict[str, Any] = {
+        "frames": [frame_sha256(frame) for frame in frames],
+        "arguments": _json(arguments),
+    }
     return f"{verb} {rfc8785.dumps(body).decode()}"
 
 
@@ -134,9 +137,9 @@ def computed_json(verb: str, *frames: Frame, **arguments: Any) -> dict[str, Any]
     facts model holds only the entries a digest shows."""
     key = _key(verb, frames, arguments)
     recorded = json.loads(FACTS_PATH.read_text()) if FACTS_PATH.exists() else {}
+    if os.environ.get("DIGEST_FACTS_RECORD"):
+        _record(key, verb, frames, arguments)
     if key not in recorded:
-        if os.environ.get("DIGEST_FACTS_RECORD"):
-            _record(key, verb, frames, arguments)
         pytest.fail(f"no engine facts are recorded for {key}")
     return recorded[key]
 

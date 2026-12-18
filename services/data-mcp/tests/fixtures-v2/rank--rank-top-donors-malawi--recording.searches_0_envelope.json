@@ -1,0 +1,299 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-dac2a"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_3a8fb3f3d5464fc7a891644287ccc83a",
+            "id": "spec_3a8fb3f3d5464fc7a891644287ccc83a"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 3029,
+          "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_5620a71d7e0ecac900dda6ef6fb85124",
+            "set": {
+              "unit": {
+                "currency": "MWK",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Malawian kwachas",
+          "params": {
+            "unit": {
+              "currency": "MWK",
+              "noun": "Malawian kwachas",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "years": [
+            [
+              1980,
+              2024
+            ]
+          ]
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_5620a71d7e0ecac900dda6ef6fb85124",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "MWK",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Malawian kwachas",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "MWK",
+              "noun": "Malawian kwachas",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "kind": "exact",
+        "places": 85,
+        "rows": 2976,
+        "rows_exact": true,
+        "series": 122,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_5620a71d7e0ecac900dda6ef6fb85124",
+        "id": "spec_5620a71d7e0ecac900dda6ef6fb85124"
+      },
+      "entity_axes": [
+        {
+          "members": 122,
+          "role": "provider"
+        }
+      ],
+      "guides": [
+        "oda-dac2a"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Malawi",
+          "node": "country/MWI",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "122 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        }
+      ],
+      "question": "official development assistance",
+      "sentence": "Gross disbursements to Malawi from 122 providers for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "Gross disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/MWI",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Malawi"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "122 providers"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "node": "DAC2aAidType206",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1960 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC2A",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        },
+        {
+          "code": "role_scope_defaulted",
+          "detail": "no provider was named; the answer was resolved across every provider with data.",
+          "severity": "warn"
+        },
+        {
+          "code": "whole_total_available",
+          "dataset": {
+            "href": "/v2/datasets/spec_5620a71d7e0ecac900dda6ef6fb85124",
+            "id": "spec_5620a71d7e0ecac900dda6ef6fb85124"
+          },
+          "detail": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors includes private donors and differs from it.",
+          "params": {
+            "total": "DACOfficialDonors",
+            "total_label": "official donors (DAC)",
+            "whole_of": "official"
+          },
+          "severity": "info"
+        },
+        {
+          "code": "time_window_defaulted",
+          "detail": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "Which donors give the most to Malawi?",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Gross disbursements to Malawi from 122 providers for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+  "status": "definite"
+}

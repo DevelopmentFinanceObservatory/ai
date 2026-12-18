@@ -22,9 +22,7 @@ any read or replay it starts, and answers closed when it is false. A task that r
 past its caller is handed to `keep`, so nothing collects it mid-flight and `close` ends
 it. A caller that awaits such a task's result waits through
 `common.service.flight.wait_within`, which gives it `FlightClosedError` when the drain
-ended the task; data-mcp's mint POSTs are the exception, waited on with `asyncio.wait`
-(`data_mcp.get_data.mint._OpenPost.wait` and `posted_in_background`), which read a
-cancelled POST themselves.
+ended the task.
 """
 
 from __future__ import annotations

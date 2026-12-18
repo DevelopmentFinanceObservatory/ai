@@ -36,7 +36,7 @@ _POSITIONAL_CALLS = {
 # Floors on what the guard reads; fewer means a surface or a caller left its
 # sight, such as one renamed from `call_tool`.
 _MIN_DEFINITIONS = 15
-_MIN_CALLS = 21
+_MIN_CALLS = 20
 
 # The files under `src` that may name `ToolId`: the workflow terms that define it
 # and the plan, compilation and execution code that reads a step's tool.

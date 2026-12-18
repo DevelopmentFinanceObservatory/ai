@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
+from common.apis.identity_view import is_version_2
 from common.mcp.refusal import RetryMode
 from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from fastapi.responses import JSONResponse
@@ -50,6 +51,7 @@ from harness.cards.units.price_decisions import (
 from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.tool_surface import SpecUse
 from harness.plan.model.decisions import PlanStatus
+from harness.plan.search.dataset_definition import HeldCurrencies, held_currency_map
 from harness.settings import DIGEST_HISTORY, HistorySettings
 from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.approval import ApprovalRecord
@@ -386,6 +388,15 @@ class ConversationState:
     # turn that assigned it, the first to begin under `split`. None until
     # then. A forced `STUDIO_HISTORY` leaves it as it is (`fix_history`).
     history_assignment: dict[str, Any] | None = None
+    # Each version 1 dataset the conversation's records held, by its id, to the
+    # `/v2` dataset its conversion replaced it with
+    # (`harness.turn.conversation.store.convert.converted`). Read only where an id enters
+    # from outside the harness's state (`harness.turn.conversation.store.convert.canonical_id`).
+    aliases: dict[str, str] = field(default_factory=dict)
+    # Whether the conversation's records hold `/v2` datasets only: set by its
+    # conversion, and on a conversation this release creates, which holds none
+    # other. `StudioStore.load` converts a conversation stored without it.
+    converted: bool = True
     # The open turn's record-in-progress, replaced by `begin_turn`.
     turn: TurnDraft = field(default_factory=TurnDraft)
 
@@ -909,6 +920,8 @@ class ConversationState:
         record["price_decisions"] = lasting(self.turn.price_decisions)
         if self.turn.unit_defaults:
             record["unit_defaults"] = dict(self.turn.unit_defaults)
+        if self.turn.currencies:
+            record["currencies"] = dict(self.turn.currencies)
         if new_question:
             record["ended_by"] = NEW_QUESTION
             record["new_question"] = new_question
@@ -995,7 +1008,7 @@ class ConversationState:
         # conversation, so no other is kept but the block of each retrieval a
         # card change drew (`turn.identities`), and of the part each card's
         # default series stood for.
-        identities = turn_identities(self.turn.specs, plans, held=self._held_identities())
+        identities = turn_identities(plans, held=self._held_identities())
         copied = copied_sources(
             [source for plan in plans for source in plan.sources],
             {**self._earlier_identities(), **identities},
@@ -1089,9 +1102,7 @@ class ConversationState:
         change it.
         """
         plans = validated(PlanRecord, self.turn.plans, reader="identity", what="plan record")
-        recorded = turn_identities(self.turn.specs, plans, held=self._held_identities()).get(
-            spec_id
-        )
+        recorded = turn_identities(plans, held=self._held_identities()).get(spec_id)
         if recorded is not None:
             return recorded
         for turn in reversed(self.turns):
@@ -1122,7 +1133,9 @@ class ConversationState:
         reads one through `earlier_block`. `price_decisions` holds those
         turns' lasting decisions on prices and `unit_defaults` the links of
         each series a fetch or a card change served by default
-        (`earlier_decisions`), each left out when empty.
+        (`earlier_decisions`), and `currencies` route 7's currencies
+        of each dataset those turns read them for (`earlier_currencies`), each left out
+        when empty.
         `prices_before_decisions` is `True` in a conversation holding a turn
         recorded before then (`prices_before_decisions`), left out otherwise.
         `skills`, present when any is stored, holds the description of each
@@ -1131,7 +1144,8 @@ class ConversationState:
         readings, blocks, warnings = self._earlier_ledger()
         decisions, defaults = self.earlier_decisions()
         before = self.prices_before_decisions()
-        if not readings and not decisions and not defaults and not before:
+        currencies = self.earlier_currencies()
+        if not (readings or decisions or defaults or before or currencies):
             return None
         kept = newest_per_spec_id(readings)
         named = {skill for reading in kept for skill in reading.skills}
@@ -1144,6 +1158,7 @@ class ConversationState:
             "spec_ids": list(blocks),
             **({"price_decisions": decisions} if decisions else {}),
             **({"unit_defaults": defaults} if defaults else {}),
+            **({"currencies": currencies} if currencies else {}),
             **({PRICES_BEFORE_DECISIONS: True} if before else {}),
         }
         if skills := {s: d for s, d in described.items() if s in named}:
@@ -1168,6 +1183,22 @@ class ConversationState:
             defaults = merged_links(defaults, turn.get("unit_defaults") or {})
         return decisions, defaults
 
+    def earlier_currencies(self) -> dict[str, list[dict[str, Any]]]:
+        """Route 7's currencies of each dataset the earlier turns read them for, by
+        dataset id (`TurnDraft.currencies`), the newest turn's deciding."""
+        currencies: dict[str, list[dict[str, Any]]] = {}
+        for turn in self.turns:
+            held = turn.get("currencies")
+            if isinstance(held, Mapping):
+                currencies.update({str(k): list(v) for k, v in held.items() if isinstance(v, list)})
+        return currencies
+
+    def held_currencies(self) -> HeldCurrencies:
+        """Route 7's currencies of each dataset the conversation read them for, the
+        earlier turns' and the open turn's (`earlier_currencies`, `turn.currencies`), as
+        `harness.turn.slots.units.held_currency_offers` reads them in a turn."""
+        return held_currency_map({**self.earlier_currencies(), **self.turn.currencies})
+
     def prices_before_decisions(self) -> bool:
         """Whether the conversation holds a turn record with no
         `price_decisions`: what such a turn served its parts in is not
@@ -1188,6 +1219,22 @@ class ConversationState:
                 return block
         return None
 
+    def held_definition(self, spec_id: str) -> dict[str, Any] | None:
+        """The identity version 2 definition on record for the dataset `spec_id`, which
+        a part's decisions on prices are keyed by
+        (`harness.cards.units.price_decisions.part_key`), as
+        `harness.turn.slots.units.definitions_on_record` looks one up in a turn: the
+        version 2 identity a search or plan of the conversation recorded for it
+        (`recorded_identity`), the definition a stored version 1 dataset was converted
+        to among them (`harness.turn.conversation.store.convert`). A version 1 id the
+        conversion moved reads the definition of the `/v2` dataset it became
+        (`aliases`), as a converted card's stored version names its dataset by its
+        version 1 id. `None` when none did."""
+        recorded = self.recorded_identity(self.aliases.get(spec_id, spec_id))
+        if recorded is None or not is_version_2(recorded.identity):
+            return None
+        return dict(recorded.identity)
+
     def unit_defaults(self) -> dict[str, list[dict[str, Any]]]:
         """The links of each series a `fetch` or a card change served by
         default, over the conversation: the earlier turns' and the open turn's
@@ -1200,12 +1247,16 @@ class ConversationState:
         as `harness.turn.slots.units.spec_price_decision` reads a turn's, by
         the one read rule (`harness.cards.units.price_decisions.read_decision`)."""
         earlier = self.earlier_decisions()[0]
-        for key in decision_keys([spec_id], self._held_block, self.unit_defaults()):
+        for key in decision_keys(
+            [spec_id], self._held_block, self.unit_defaults(), definition_of=self.held_definition
+        ):
             held = read_decision(
                 self.turn.price_decisions,
                 earlier,
                 keys=[key, spec_id],
-                key_of=lambda raw: part_key(raw, block=self._held_block(raw)),
+                key_of=lambda raw: part_key(
+                    raw, block=self._held_block(raw), definition_of=self.held_definition
+                ),
             )
             if held is not None:
                 return held[0]
@@ -1216,7 +1267,9 @@ class ConversationState:
         for this turn (`turn.price_decisions`,
         `harness.cards.units.price_decisions.decision_keys`), as
         `harness.turn.slots.units.user_prices` writes a turn's own."""
-        keys = decision_keys(spec_ids, self._held_block, self.unit_defaults())
+        keys = decision_keys(
+            spec_ids, self._held_block, self.unit_defaults(), definition_of=self.held_definition
+        )
         self.turn.price_decisions = merged_decisions(
             self.turn.price_decisions, {key: decided(unit, source="user") for key in keys}
         )

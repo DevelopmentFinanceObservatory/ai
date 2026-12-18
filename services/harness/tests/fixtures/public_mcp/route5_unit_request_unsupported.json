@@ -1,0 +1,23 @@
+{
+  "code": "unit_request_unsupported",
+  "status": 422,
+  "action": "fix",
+  "detail": "A share of GNI is not a unit this dataset has. Get Germany's GNI as a dataset and divide with run_steps (share, operation quotient).",
+  "pointer": "/set/unit",
+  "alternatives": [
+    {
+      "relation": "edit",
+      "label": "Gross national income of Germany, 2022",
+      "ask": {
+        "question": "Gross national income of Germany in 2022"
+      }
+    }
+  ],
+  "next": [
+    {
+      "tool": "run_steps",
+      "method": "POST",
+      "href": "/v2/datasets"
+    }
+  ]
+}

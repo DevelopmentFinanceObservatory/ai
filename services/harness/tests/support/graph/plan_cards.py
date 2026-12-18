@@ -1,7 +1,7 @@
 """Plans, planners and surfaces the plan-path tests share.
 
 `_planner_plan` is a real, translated plan over the real servers' schemas
-(`real_schemas` in each test module), `_scoped_plan` the same plan pinned to
+(`real_schemas` in each test module), `scoped_plan` the same plan pinned to
 a scope's compiled source, and `_row_id` a scope row's id on its card.
 `_Planner` hands back scripted plans, `_fixture_surface` answers the plan's
 `get_data` and analysis steps, and `ScriptedExecutor` describes the plan's
@@ -22,6 +22,7 @@ from harness.pipeline.surface.tool_surface import (
 from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import AggregateRequirement, DatasetRequirement, Entity
+from harness.plan.search.answer import spec_block_view
 from harness.plan.state.plan_slots import PinSource
 from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
 from harness.plan.terms.records import GroupBy, Period, Reduction
@@ -33,23 +34,20 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 
+from ..agents.route5_wholes import described
+from ..pipeline.version_results import version_facts, version_result
+
 SPEC_A = "spec_" + "a" * 32
 
 
 def _get_data_manifest(*, spec_id: str = SPEC_A) -> dict[str, Any]:
-    """A minimal valid `get_data` manifest. The hand-built workflows below
-    carry no `evidence_bindings`, so only its shape (a definition manifest and
-    the `frame_ref` beside it, which `extract_frame_ref` reads) matters."""
-    return {
-        "schema_version": 1,
-        "definition": {"schema_version": 1, "spec_id": spec_id, "identity": {}},
-        "content_version": "cv_" + "1" * 32,
-        "coverage": {"rows": 10, "dimensions": []},
-        "citation": {"text": "Test source", "sources": []},
-        "trace": {},
-        "artifacts": [],
-        "frame_ref": {"spec_id": spec_id, "content_version": "cv_" + "1" * 32},
-    }
+    """A minimal valid `get_data` version result. The hand-built workflows below
+    carry no `evidence_bindings`, so only its shape (the version and the `frame_ref`
+    beside it, which `extract_frame_ref` reads) matters."""
+    facts = version_facts(
+        dataset=spec_id, version="cv_" + "1" * 32, citation=[{"source": "Test source"}]
+    )
+    return version_result(facts)
 
 
 def _analysis_result(*, spec_id: str = "ops_" + "2" * 32) -> dict[str, Any]:
@@ -223,18 +221,24 @@ class _Planner:
         return self._plans[index]
 
 
-# The window the plan of `_scoped_plan` reads its dataset over.
-_PLAN_WINDOW = {"kind": "range", "start_year": 2015, "end_year": 2024}
+def _row_id(plan: PlannerPlan, axis: str) -> str:
+    """The plan card's id for the row of `plan`'s one dataset's choice on `axis`
+    (`harness.cards.plan_card.display.choice_id`)."""
+    (dataset,) = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
+    return f"{dataset.id}:{axis}"
 
 
-def _scoped_plan(
+def scoped_plan(
     pin: str, scope: dict[str, Any], *, schemas: list[ToolSchema], version: int = 1
 ) -> PlannerPlan:
-    """`_planner_plan` with its dataset pinned to `pin`, citing the scope
-    decisions a pin of `scope`'s part states."""
+    """`_planner_plan` with its dataset pinned to `pin`, citing the scope decisions a pin
+    of `scope`'s part states, read off the `/v2` part route 4 describes it with
+    (`harness.agents.planner.submit.chain.scope_choice_decisions` over
+    `route5_wholes.described`)."""
     plan = _planner_plan(schemas=schemas)
-    block = {"spec_id": pin, "resolved": {"scope_choices": scope}}
-    scoped = scope_choice_decisions({pin: PinSource(block=block, settled=True)})[pin]
+    part = described({"spec_id": pin, "resolved": {"scope_choices": scope}})
+    source = PinSource(block=spec_block_view(part), answer=part, settled=True)
+    scoped = scope_choice_decisions({pin: source})[pin]
     return PlannerPlan.model_validate(
         {
             **plan.model_dump(),
@@ -254,10 +258,3 @@ def _scoped_plan(
             ],
         }
     )
-
-
-def _row_id(plan: PlannerPlan, axis: str) -> str:
-    """The plan card's id for the row of `plan`'s one dataset's choice on `axis`
-    (`harness.cards.plan_card.display.choice_id`)."""
-    (dataset,) = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
-    return f"{dataset.id}:{axis}"

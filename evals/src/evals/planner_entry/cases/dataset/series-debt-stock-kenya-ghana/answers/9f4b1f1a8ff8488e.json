@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Outstanding external debt of Ghana and Kenya owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+      "spec_id": "spec_f6f841a558ea203d29b1ab18274ed48f",
+      "status": "definite"
+    },
+    "text": "spec_f6f841a558ea203d29b1ab18274ed48f: Outstanding external debt of Ghana and Kenya owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_27d78339bd2b09042154c3dae46f4da7\"}"
+}

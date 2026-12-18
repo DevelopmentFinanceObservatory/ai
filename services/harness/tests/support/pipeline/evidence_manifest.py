@@ -2,25 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-
 import pyarrow as pa
-from data_mcp.frames.series_statistics import series_statistics_table
+from data_mcp.frames.series_statistics import series_index, series_statistics_table
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
-from harness.plan.search.families import member_digest
+from harness.pipeline.evidence.entities import RetrievalEvidence
+from harness.pipeline.evidence.series import evidence_from_retrieved
+from harness.pipeline.surface.retrieved import Retrieved
 
 from ..agents.planner_translation import SPEC_KENYA as SPEC
+
+
+def _continuing_method(manifest: Manifest) -> str | None:
+    """The method `manifest.trace.continuations` names, `None` when it names none."""
+    continuations = manifest.trace.get("continuations") or []
+    return next((entry["method"] for entry in continuations), None)
 
 
 def _trace(*refs: str) -> dict[str, object]:
     """A manifest `trace` binding the spec to `refs`, in the shape `trace.resolved_stat_vars` sends."""
     return {"resolved_stat_vars": [{"ref": f"dcid:{ref}", "roles": ["recipient"]} for ref in refs]}
-
-
-def _family_trace(family: Iterable[str]) -> dict[str, object]:
-    """The trace fields stating the family the mint admitted before reducing it."""
-    members = list(family)
-    return {"family_member_digest": member_digest(members), "family_member_count": len(members)}
 
 
 def _stat(stat_var: str, **overrides: object) -> dict[str, object]:
@@ -69,8 +69,58 @@ def _manifest(**overrides: object) -> Manifest:
         "content_version": "cv_" + "1" * 32,
         "coverage": {"rows": 10, "dimensions": []},
         "citation": {"text": "World Bank", "sources": []},
-        "trace": _trace("DebtServicePaid") | _family_trace(["DebtServicePaid"]),
+        "trace": _trace("DebtServicePaid"),
         "warnings": [],
         "artifacts": [],
     }
     return Manifest.model_validate(fields | overrides)
+
+
+def _retrieved_of(manifest: Manifest) -> Retrieved:
+    """The version result `get_data` answers in place of `manifest`: the same dataset,
+    rows and column axes, its citation's sources named in `version.citation` and their
+    refs listed in `version.trace.sources`."""
+    spec_id = manifest.definition.spec_id
+    sources = manifest.citation.sources
+    return Retrieved.model_validate(
+        {
+            "version": {
+                "id": manifest.content_version,
+                "dataset": spec_id,
+                "built_at": "2026-12-14T10:00:00Z",
+                "coverage": {"rows": manifest.coverage.rows},
+                "citation": [{"source": source.label} for source in sources],
+                "dimensions": [
+                    {"name": dimension.label, "axis": dimension.axis}
+                    for dimension in manifest.coverage.dimensions
+                ],
+                "trace": {"sources": [{"source": source.ref} for source in sources]},
+            },
+            "frame_ref": {"spec_id": spec_id, "content_version": manifest.content_version},
+            "role_keys": [],
+            "stat_var_count": 1,
+        }
+    )
+
+
+def evidence_from_manifest(
+    manifest: Manifest, *, series_stats: pa.Table | None = None
+) -> RetrievalEvidence:
+    """The run-time evidence of a retrieval `manifest` describes, with the identity it
+    states, for tests of the checks that read it.
+
+    A version result states no identity: `evidence_from_retrieved` reads the version, and
+    the identity and the series the estimates continue (`trace.continuations`) are added
+    from `manifest`, so a check of drift, scope or a continued series has what it reads.
+    """
+    evidence = evidence_from_retrieved(_retrieved_of(manifest), series_stats=series_stats)
+    return evidence.model_copy(
+        update={
+            "identity": dict(manifest.definition.identity) or None,
+            "series": None
+            if series_stats is None
+            else series_stats.append_column(
+                "series", series_index(series_stats, continuing=_continuing_method(manifest))
+            ),
+        }
+    )

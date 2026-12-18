@@ -27,6 +27,7 @@ from data_mcp.server import mcp as data_mcp
 from fastmcp import Client, FastMCP
 from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
+from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
     DuplicateToolNameError,
@@ -40,18 +41,17 @@ from harness.pipeline.surface.tool_surface import (
     schema_hash_error,
     transient,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 
 from ...support.pipeline.unreachable_surface import refusing_data_mcp, unreachable_surface
 
 
 def _real_surface() -> ParentSurface:
-    return ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+    return ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
 
 
 def _surface(*servers: FastMCP, **kwargs: Any) -> ParentSurface:
     """`ParentSurface` over `servers`, under the vouched profile Studio calls with."""
-    return ParentSurface(servers=servers, executor=vouched_executor, **kwargs)
+    return ParentSurface(servers=servers, executor=child_executor, **kwargs)
 
 
 async def test_the_real_surface_covers_retrieval_and_the_analysis_verbs() -> None:
@@ -69,6 +69,7 @@ async def test_the_real_surface_covers_retrieval_and_the_analysis_verbs() -> Non
         "join",
         "quotient_of",
         "rank",
+        "read_version_types",
         "resolve_anchor",
         "resolve_definition",
         "search",

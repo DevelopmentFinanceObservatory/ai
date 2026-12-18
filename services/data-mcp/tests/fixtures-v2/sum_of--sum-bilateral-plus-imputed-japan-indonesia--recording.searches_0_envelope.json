@@ -1,0 +1,590 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-channels",
+    "oda-dac2a",
+    "oda-dataset-selection"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_167e452535afbcb87aaf443770966326",
+            "id": "spec_167e452535afbcb87aaf443770966326"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 7,
+          "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1586dded7ed3ac3f2e79ae41497c5c2d",
+            "set": {
+              "unit": {
+                "currency": "IDR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Indonesian rupiahs",
+          "params": {
+            "unit": {
+              "currency": "IDR",
+              "noun": "Indonesian rupiahs",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1586dded7ed3ac3f2e79ae41497c5c2d",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "IDR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Indonesian rupiahs",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "IDR",
+              "noun": "Indonesian rupiahs",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1586dded7ed3ac3f2e79ae41497c5c2d",
+            "set": {
+              "unit": {
+                "currency": "JPY",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Japanese yen",
+          "params": {
+            "unit": {
+              "currency": "JPY",
+              "noun": "Japanese yen",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1586dded7ed3ac3f2e79ae41497c5c2d",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "JPY",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Japanese yen",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "JPY",
+              "noun": "Japanese yen",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2015,
+        "kind": "exact",
+        "places": 1,
+        "rows": 7,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2021
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_1586dded7ed3ac3f2e79ae41497c5c2d",
+        "id": "spec_1586dded7ed3ac3f2e79ae41497c5c2d"
+      },
+      "guides": [
+        "oda-dac2a"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Japan",
+          "node": "country/JPN",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Indonesia",
+          "node": "country/IDN",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2021",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        }
+      ],
+      "question": "bilateral ODA",
+      "sentence": "Japan's gross disbursements to Indonesia for official development assistance, 2015 to 2021. Current US dollars · OECD DAC2a.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/JPN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Japan"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "gross disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/IDN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Indonesia"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "node": "DAC2aAidType206",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2021"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC2A",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1b72d4480643f7711ee5186f06e75ea4",
+            "set": {
+              "unit": {
+                "currency": "IDR",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Indonesian rupiahs",
+          "params": {
+            "unit": {
+              "currency": "IDR",
+              "noun": "Indonesian rupiahs",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1b72d4480643f7711ee5186f06e75ea4",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "IDR",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Indonesian rupiahs",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "IDR",
+              "noun": "Indonesian rupiahs",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1b72d4480643f7711ee5186f06e75ea4",
+            "set": {
+              "unit": {
+                "currency": "JPY",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Japanese yen",
+          "params": {
+            "unit": {
+              "currency": "JPY",
+              "noun": "Japanese yen",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_1b72d4480643f7711ee5186f06e75ea4",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "JPY",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Japanese yen",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "JPY",
+              "noun": "Japanese yen",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2015,
+        "kind": "exact",
+        "places": 1,
+        "rows": 7,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2021
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_1b72d4480643f7711ee5186f06e75ea4",
+        "id": "spec_1b72d4480643f7711ee5186f06e75ea4"
+      },
+      "departures": [
+        {
+          "code": "modelled_values",
+          "detail": "These values are modelled estimates.",
+          "served": "modelled"
+        }
+      ],
+      "guides": [
+        "oda-dataset-selection",
+        "oda-channels",
+        "oda-dac2a"
+      ],
+      "index": 1,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "842cf54e9b2262ec6c455fc1f1d269ae518e052e52b84f91206dcace3376b719",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Japan",
+          "node": "country/JPN",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "imputed multilateral ODA",
+          "node": "attributedAmount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Indonesia",
+          "node": "country/IDN",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2021",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "method",
+          "label": "modelled",
+          "node": "Modelled",
+          "role": "assumed"
+        }
+      ],
+      "question": "imputed multilateral ODA",
+      "sentence": "Japan's imputed multilateral ODA to Indonesia, 2015 to 2021. Current US dollars · OECD DAC2a. These values are modelled estimates.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/JPN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Japan"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "attributedAmount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "imputed multilateral ODA"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/IDN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Indonesia"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2021"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC2A",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " These values are modelled estimates."
+        }
+      ]
+    }
+  ],
+  "question": "What was Japan's total ODA to Indonesia in each year from 2015 to 2021, counting both its bilateral aid and its imputed share of multilateral aid?",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Japan's gross disbursements to Indonesia for official development assistance and imputed multilateral ODA to Indonesia, 2015 to 2021. Current US dollars · OECD DAC2a. These values are modelled estimates.",
+  "status": "definite"
+}

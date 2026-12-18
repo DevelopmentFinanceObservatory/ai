@@ -1,49 +1,56 @@
-"""The resubmits the planner posts to compile a pin on another basis or to ask for a
-declared whole (`harness.agents.planner.reads.source_reads.compile_on_basis`,
-`harness.agents.planner.reads.source_reads.compile_whole`), where what a resubmit posts of the
-part's named
-sets cannot be read, or reads though the rest of the set does not, or where the part
-has nothing on record to post."""
+"""The resubmits the planner posts to compile a pin on another basis
+(`harness.agents.planner.reads.source_reads.compile_on_basis`), where what a resubmit
+posts of the part's named sets cannot be read, or reads though the rest of the set does
+not, and the route 5 whole requests it posts for a declared whole
+(`harness.agents.planner.reads.source_reads.compile_whole`)."""
 
 from __future__ import annotations
 
 import json
 from typing import Any, cast
 
+import httpx2
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.apis.client import LiveApisClient
+from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from harness.agents.planner.reads import source_reads as planner_source_reads
-from harness.agents.planner.submit.alignment.pins import Realignment
+from harness.agents.planner.submit.alignment.pins import Realignment, WindowWanted
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
+from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, planner_axes
 from harness.plan.state.plan_slots import (
+    MINTED_WINDOWS_SLOT,
     PIN_SOURCES_SLOT,
-    PinSource,
     aligned_pins,
+    drop_release_tied_wholes,
 )
 from harness.plan.state.slot import SessionState
+from testkit import identity_v2
 
 from ....support.agents.basis_alignment import (
     TOTAL,
     BasisCompiles,
-    WholeCompiles,
     basis_block,
     derived_answer,
     us_2023_block,
 )
+from ....support.agents.route5_wholes import (
+    WHOLE_ANSWER_META_KEY,
+    definition_of,
+    held_part,
+    route5_wholes,
+    through_route5,
+)
 
 _WHOLE = "whole"
 
-# A named set stating a registry id that is not text, so what a resubmit posts of it
-# does not read.
+# A named set stating a registry id that is not text.
 _UNREADABLE = {"label": "Africa", "ref": "africa", "group_id": 7}
-# A named set stating no label, which names nothing a resubmit can post.
+# A named set stating no label.
 _UNLABELLED = {"ref": "africa", "total": "DACAfricaTotal"}
-# A named set stating a class of party outside `dfo_analysis_engine.place_type.PartyClass`: the
-# set does not read, but what a resubmit posts of it does.
+# A named set stating a class of party outside `dfo_analysis_engine.vocabulary.place_type.PartyClass`.
 _UNKNOWN_CLASS = {"label": "Africa", "ref": "africa", "whole_of": ["sovereign_fund"]}
-_POSTED = {"label": "Africa", "ref": "africa"}
 
 
 def _with_groups(block: dict[str, Any], groups: dict[str, Any]) -> dict[str, Any]:
@@ -54,111 +61,42 @@ def _with_groups(block: dict[str, Any], groups: dict[str, Any]) -> dict[str, Any
 
 
 @pytest.mark.parametrize(
-    ("axis", "role", "group", "posted"),
+    "group",
     [
-        # The set's registry id is not text, so the whole would be posted without it.
-        pytest.param("provider", "destination", _UNREADABLE, None, id="group-id-not-text"),
-        # The set sits on the side the whole widens, which posts no set there.
-        pytest.param("donor", "origin", _UNREADABLE, {}, id="widened-side"),
-        # The set states no label, so it names nothing to post.
-        pytest.param("provider", "destination", _UNLABELLED, {}, id="no-label"),
-        # The set's class is unknown, but the whole posts all it needs of it.
-        pytest.param(
-            "provider", "destination", _UNKNOWN_CLASS, {"destination": _POSTED}, id="unknown-class"
-        ),
+        pytest.param(_UNREADABLE, id="group-id-not-text"),
+        pytest.param(_UNLABELLED, id="no-label"),
+        pytest.param(_UNKNOWN_CLASS, id="unknown-class"),
     ],
 )
-async def test_a_whole_whose_sets_cannot_be_read_is_refused_unposted(
-    axis: str, role: str, group: dict[str, Any], posted: dict[str, Any] | None
-) -> None:
-    """US health aid whose block names a set whose posted identity this release cannot
-    read. Its whole is refused under `groups_unreadable` with no call to Search, since
-    posting the part without the set lets Search count another population. A whole
-    widening the side the set sits on posts no set there, so it is asked for, as is
-    one beside a set stating no label, which names nothing to post. A set naming a
-    class of party this release does not know is posted by its label and ref, which
-    is all the resubmit sends."""
-    surface = WholeCompiles()
-    state = cast(SessionState, {})
-    block = _with_groups(us_2023_block("health"), {role: group})
-    PIN_SOURCES_SLOT.write(state, {block["spec_id"]: PinSource(block=block, settled=True)})
-
-    read = await planner_source_reads.compile_whole(
-        cast(ToolSurface, surface),
-        Realignment(block["spec_id"], (), _WHOLE, _WHOLE, whole_axis=axis),
-        state=state,
-    )
-    refused = read(state)
-
-    if posted is not None:
-        (call,) = surface.calls
-        assert (call.get("entity_groups", {}), call["whole"]) == (posted, {"axis": axis})
-        assert refused is None
-        return
-    assert surface.calls == []
-    assert refused is not None
-    assert refused["code"] == ProblemCode.SHARE_WHOLE_UNDERIVABLE.value
-    assert cast(dict[str, Any], refused["detail"])["whole"]["cause"] == "groups_unreadable"
-
-
-async def test_a_whole_whose_part_has_no_definition_on_record_is_refused_unposted() -> None:
-    """A whole whose part's pin has no block on record has nothing to post: it is
-    refused under `part_unread` with no call to Search."""
-    surface = WholeCompiles()
-    state = cast(SessionState, {})
-
-    read = await planner_source_reads.compile_whole(
-        cast(ToolSurface, surface),
-        Realignment(us_2023_block("health")["spec_id"], (), _WHOLE, _WHOLE, whole_axis="provider"),
-        state=state,
-    )
-    refused = read(state)
-
-    assert surface.calls == []
-    assert refused is not None
-    assert cast(dict[str, Any], refused["detail"])["whole"]["cause"] == "part_unread"
-
-
-@pytest.mark.parametrize(
-    ("group", "posted"),
-    [
-        pytest.param(_UNREADABLE, None, id="group-id-not-text"),
-        pytest.param(_UNLABELLED, {}, id="no-label"),
-        pytest.param(_UNKNOWN_CLASS, {"origin": _POSTED}, id="unknown-class"),
-    ],
-)
-async def test_a_basis_compile_whose_sets_cannot_be_read_is_refused_unposted(
-    group: dict[str, Any], posted: dict[str, Any] | None
+async def test_a_basis_compile_posts_the_dataset_whatever_sets_its_block_names(
+    group: dict[str, Any],
 ) -> None:
     """The US donor total, counted in grant equivalents, is wanted gross for a share,
-    and its block names a set whose posted identity this release cannot read. The
-    compile is refused as an unsupported ask with no call to Search, since posting
-    the identity without the set lets Search count another population. A set naming
-    a class of party this release does not know is posted by its label and ref, and
-    one stating no label, which names nothing to post, is left out of the post."""
+    and its block names a set this release cannot read. The compile posts the dataset's
+    id and the scope option alone (route 5's `{base, options}` through data-mcp's
+    `resolve_definition`): the parties it counts, the set's among them, are the ones the
+    definition dfo-apis stores for the dataset holds, so no set is posted and none
+    that does not read refuses the compile."""
     surface = BasisCompiles()
     state = cast(SessionState, {})
     block = _with_groups(
         basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"),
         {"origin": group},
     )
-    PIN_SOURCES_SLOT.write(state, {TOTAL: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {TOTAL: held_part(block)})
 
-    read = await planner_source_reads.compile_on_basis(
-        cast(ToolSurface, surface),
-        Realignment(TOTAL, ("measure_basis:gross",), "total", "share"),
-        state=state,
+    read = await through_route5(
+        surface,
+        state,
+        planner_source_reads.compile_on_basis(
+            cast(ToolSurface, surface),
+            Realignment(TOTAL, ("measure_basis:gross",), "total", "share"),
+            state=state,
+        ),
     )
-    refused = read(state)
 
-    if posted is not None:
-        (call,) = surface.calls
-        assert call.get("entity_groups", {}) == posted
-        return
-    assert surface.calls == []
-    assert refused is not None
-    assert refused["code"] == ProblemCode.OPERATION_UNSUPPORTED.value
-    assert cast(dict[str, Any], refused["detail"])["basis"]["requirement_id"] == "total"
+    assert surface.calls == [{"spec_id": TOTAL, "scope_options": ["measure_basis:gross"]}]
+    assert read(state) is None
 
 
 # A recipient region choice as Search states it on a DAC2a part naming Africa
@@ -214,7 +152,7 @@ class _RegionWhole:
         whole["resolved"]["scope_choices"]["choices"][-1]["provenance"] = "default"
         answer = derived_answer(self.part, whole, axis=arguments["whole"]["axis"])
         envelope = {"parts": [{"status": "definite", "spec": answer}]}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+        return ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: envelope})
 
 
 async def test_a_whole_reads_as_the_planners_only_where_it_holds_the_parts_option() -> None:
@@ -225,14 +163,293 @@ async def test_a_whole_reads_as_the_planners_only_where_it_holds_the_parts_optio
     part = _with_region(us_2023_block("health"), "region:members_and_residuals")
     part[PLANNER_AXES_BLOCK_KEY] = ["region", "sector"]
     state = cast(SessionState, {})
-    PIN_SOURCES_SLOT.write(state, {part["spec_id"]: PinSource(block=part, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {part["spec_id"]: held_part(part)})
 
-    read = await planner_source_reads.compile_whole(
-        cast(ToolSurface, _RegionWhole(part)),
-        Realignment(part["spec_id"], (), _WHOLE, _WHOLE, whole_axis="recipient"),
-        state=state,
-    )
+    async with route5_wholes(_RegionWhole(part), state):
+        read = await planner_source_reads.compile_whole(
+            cast(ToolSurface, None),
+            Realignment(part["spec_id"], (), _WHOLE, _WHOLE, whole_axis="recipient"),
+            state=state,
+        )
 
     assert read(state) is None
     (held,) = aligned_pins(state)
     assert planner_axes(held.digest["spec_block"]) == {"sector"}
+
+
+# The whole route 5 mints of US health aid over every donor, and the part route 4
+# describes it with.
+_WHOLE_ID = f"spec_{'w' * 32}"
+_MINTED = {
+    "axis": "donor",
+    "kind": "sum_of_members",
+    "option": {"id": "donor:every", "label": "every donor"},
+}
+_WHOLE_PART = {
+    "status": "definite",
+    "dataset": {"id": _WHOLE_ID, "href": f"/v2/datasets/{_WHOLE_ID}"},
+    "sentence": "Health aid to Kenya from every donor",
+    "alternatives": [],
+}
+_RELEASE = "r" * 64
+_DEFINITION = identity_v2.made(
+    shape={"measure": "amount", "population_type": "FinancialFlow"},
+    roles={"recipient": ["country/KEN"]},
+    window={"kind": "range", "from": 2022, "to": 2022},
+)
+
+
+class _Route5:
+    """dfo-apis answering route 5 with `minted`, or `refused` (a `/v2` problem), route
+    4's describe of the dataset with `part` (`_WHOLE_PART` unless set), and route 6 with
+    `_DEFINITION`, or `definition_refused` (a `/v2` problem), recording each request."""
+
+    def __init__(
+        self,
+        *,
+        refused: dict[str, Any] | None = None,
+        definition_refused: dict[str, Any] | None = None,
+    ) -> None:
+        self.refused = refused
+        self.definition_refused = definition_refused
+        self.requests: list[tuple[str, Any]] = []
+        self.part: dict[str, Any] = _WHOLE_PART
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content) if request.content else None
+        self.requests.append((request.url.path, body))
+        if request.method == "GET" and self.definition_refused is not None:
+            refused = self.definition_refused
+            return httpx2.Response(refused["status"], json=refused)
+        if request.method == "GET":
+            dataset = request.url.path.removeprefix("/v2/datasets/")
+            return httpx2.Response(200, json={"id": dataset, "definition": _DEFINITION})
+        if request.url.path == "/v2/datasets":
+            if self.refused is not None:
+                return httpx2.Response(self.refused["status"], json=self.refused)
+            return httpx2.Response(201, json={"id": _WHOLE_ID, "kind": "base", "whole": _MINTED})
+        return httpx2.Response(200, json={"release": _RELEASE, "parts": [self.part]})
+
+
+async def _whole_of(
+    block: dict[str, Any],
+    apis: _Route5,
+    *,
+    axis: str = "donor",
+    definition: dict[str, Any] | None = None,
+) -> tuple[SessionState, dict[str, object] | None]:
+    """The state holding `block` as a shown `/v2` part, with `definition` as the one
+    route 6 stores for its dataset where given, once its whole over every `axis` is
+    compiled against `apis`, and the refusal the compile answers."""
+    state = cast(SessionState, {})
+    PIN_SOURCES_SLOT.write(state, {block["spec_id"]: held_part(block, definition=definition)})
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
+        )
+    )
+    try:
+        read = await planner_source_reads.compile_whole(
+            cast(ToolSurface, None),
+            Realignment(block["spec_id"], (), _WHOLE, _WHOLE, whole_axis=axis),
+            state=state,
+        )
+    finally:
+        await reset_record_lookup()
+    return state, read(state)
+
+
+def _windowed(kind: str | None) -> dict[str, Any]:
+    """The definition route 6 stores for US health aid's dataset, requesting a window of
+    `kind`, or none."""
+    definition = definition_of(us_2023_block("health"))
+    if kind is None:
+        definition.pop("window", None)
+    else:
+        definition["window"] = {**definition.get("window", {}), "kind": kind}
+    return definition
+
+
+@pytest.mark.parametrize(
+    ("window", "tied"),
+    [("latest", True), ("range", False), (None, True)],
+    ids=["latest", "range", "unstated"],
+)
+async def test_a_whole_posts_its_part_and_axis_alone_and_pins_route_5s_whole(
+    window: str | None, tied: bool
+) -> None:
+    """US health aid as a share of its whole over every donor: the compile posts the
+    part and the axis alone to route 5, describes the dataset it stores, and pins
+    that dataset holding route 5's statement of the whole and the definition route 6
+    stores for it. The whole of a part over
+    the latest year, or one whose window is unknown, is tied to the release it was
+    described under, and a new planner entry drops it; one over a fixed range is
+    kept."""
+    block = us_2023_block("health")
+    apis = _Route5()
+
+    state, refused = await _whole_of(block, apis, definition=_windowed(window))
+
+    assert refused is None
+    assert apis.requests == [
+        ("/v2/datasets", {"base": block["spec_id"], "whole": {"axis": "donor"}}),
+        ("/v2/search/resolve", {"base": _WHOLE_ID}),
+        (f"/v2/datasets/{_WHOLE_ID}", None),
+    ]
+    (held,) = aligned_pins(state)
+    assert (held.origin, held.spec_id, held.whole_axis) == (block["spec_id"], _WHOLE_ID, "donor")
+    assert held.whole == DatasetWhole.of(_MINTED)
+    assert held.definition == _DEFINITION
+    assert held.release == (_RELEASE if tied else None)
+
+    drop_release_tied_wholes(state)
+    assert [pin.spec_id for pin in aligned_pins(state)] == ([] if tied else [_WHOLE_ID])
+
+
+async def test_a_whole_route_5_refuses_offers_its_alternatives_edits_unposted() -> None:
+    """Route 5 refuses US health aid's whole over every donor, the part being its own
+    whole, and offers official donors' total in its place: the refusal states the
+    cause and the alternative with its ready edit, and nothing past the refused
+    request is posted."""
+    block = us_2023_block("health")
+    edit = {"base": block["spec_id"], "whole": {"axis": "donor", "option": "donor:official"}}
+    apis = _Route5(
+        refused={
+            "code": "requested_option_unavailable",
+            "action": "fix",
+            "status": 422,
+            "detail": "The whole of this part cannot be derived.",
+            "cause": "part_is_whole",
+            "alternatives": [{"relation": "edit", "label": "official donors", "edit": edit}],
+        }
+    )
+
+    state, refused = await _whole_of(block, apis)
+
+    assert refused is not None
+    assert refused["code"] == ProblemCode.SHARE_WHOLE_UNDERIVABLE.value
+    stated = cast(dict[str, Any], refused["detail"])["whole"]
+    assert stated["cause"] == "part_is_whole"
+    assert stated["alternatives"] == [
+        {"ref": "donor:official", "label": "official donors", "edit": edit}
+    ]
+    assert [path for path, _ in apis.requests] == ["/v2/datasets"]
+    assert aligned_pins(state) == ()
+
+
+_COPY_ID = f"spec_{'c' * 32}"
+
+
+@pytest.mark.parametrize(
+    ("refused", "party_totals"),
+    [(False, None), (True, None), (False, "left_out")],
+    ids=["copied", "refused", "party-totals-left-out"],
+)
+async def test_a_window_copy_posts_route_5s_window_edit_and_holds_the_dataset_it_stores(
+    refused: bool, party_totals: str | None
+) -> None:
+    """A `/v2` dataset read over other years is copied by dfo-apis: route 5's edit sets
+    its window, and `party_totals` where the copy is wanted without the group totals,
+    and the copy held is the dataset route 5 stored, with the route 4
+    describe of it as its block and its stored definition as its identity. A refused
+    edit holds no copy, and why, so the pin keeps its window and is not asked again."""
+    apis = _Route5(
+        refused={"status": 422, "code": "requested_option_unavailable", "action": "fix"}
+        if refused
+        else None
+    )
+    part = {**_WHOLE_PART, "dataset": {"id": _COPY_ID, "href": f"/v2/datasets/{_COPY_ID}"}}
+    apis.part = part
+    window = {"kind": "range", "from": 2022, "to": 2022}
+    state = cast(SessionState, {})
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
+        )
+    )
+    try:
+        read = await planner_source_reads.mint_window(
+            WindowWanted(
+                spec_id=_ORIGIN_ID,
+                requirement_id="whole",
+                window=window,
+                party_totals=party_totals,
+            )
+        )
+    finally:
+        await reset_record_lookup()
+    assert read(state) is None
+
+    edit_set: dict[str, Any] = {"window": window}
+    if party_totals is not None:
+        edit_set["party_totals"] = party_totals
+    assert apis.requests[0] == ("/v2/datasets", {"base": _ORIGIN_ID, "set": edit_set})
+    (held,) = MINTED_WINDOWS_SLOT.read(state).values()
+    assert (held.origin, held.window, held.party_totals) == (_ORIGIN_ID, window, party_totals)
+    if refused:
+        assert held.windowed is None
+        assert held.reason is not None and "requested_option_unavailable" in held.reason
+        return
+    assert held.windowed is not None
+    assert (held.windowed.spec_id, held.windowed.windowed_from) == (_COPY_ID, _ORIGIN_ID)
+    assert held.windowed.identity == _DEFINITION
+    assert held.windowed.block is not None
+    assert held.windowed.block["spec_id"] == _COPY_ID
+
+
+_UNAVAILABLE = {"status": 503, "code": "upstream_unavailable", "action": "retry"}
+
+
+@pytest.mark.parametrize(
+    ("refused", "definition_refused", "code"),
+    [
+        (_UNAVAILABLE, None, "upstream_unavailable"),
+        (None, _UNAVAILABLE, "upstream_unavailable"),
+        ({"status": 404, "code": "not_found", "action": "stop"}, None, "route_group_absent"),
+    ],
+    ids=["edit-unavailable", "definition-unavailable", "route-group-absent"],
+)
+async def test_a_window_copy_not_stored_just_now_or_on_this_deployment_is_not_held(
+    refused: dict[str, Any] | None,
+    definition_refused: dict[str, Any] | None,
+    code: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Route 5 or route 6 is unavailable just now, or the deployment mounts no route 5.
+    The proposal is refused `surface_unavailable` naming the requirement and
+    dfo-apis' code, and no copy is held, so a later proposal asks for it again. The
+    deployment's fault is logged as an error, and its refusal asks for another plan."""
+    apis = _Route5(refused=refused, definition_refused=definition_refused)
+    apis.part = {**_WHOLE_PART, "dataset": {"id": _COPY_ID, "href": f"/v2/datasets/{_COPY_ID}"}}
+    state = cast(SessionState, {})
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
+        )
+    )
+    try:
+        read = await planner_source_reads.mint_window(
+            WindowWanted(
+                spec_id=_ORIGIN_ID,
+                requirement_id="whole",
+                window={"kind": "range", "from": 2022, "to": 2022},
+            )
+        )
+    finally:
+        await reset_record_lookup()
+
+    refusal = read(state)
+
+    assert refusal is not None
+    assert refusal["code"] == ProblemCode.SURFACE_UNAVAILABLE.value
+    stated = cast(dict[str, Any], refusal["detail"])["window"]
+    assert (stated["requirement_id"], stated["code"]) == ("whole", code)
+    assert MINTED_WINDOWS_SLOT.read(state) == {}
+    errors = [record for record in caplog.records if record.levelname == "ERROR"]
+    assert bool(errors) == (code == "route_group_absent")
+    # A deployment fault meets the same refusal on every proposal, so only a
+    # refusal that can pass later invites the same plan again.
+    assert ("propose it again" in str(refusal["message"])) == (code != "route_group_absent")
+
+
+_ORIGIN_ID = f"spec_{'0' * 32}"

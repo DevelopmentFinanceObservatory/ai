@@ -1,0 +1,30 @@
+{
+  "family": "@Person|lifeExpectancy|measuredValue||",
+  "identity_version": 2,
+  "roles": {
+    "place": [
+      "country/KEN"
+    ]
+  },
+  "shape": {
+    "measure": "lifeExpectancy",
+    "population_type": "Person",
+    "slots": {
+      "age": {
+        "absent": true
+      },
+      "gender": {
+        "absent": true
+      },
+      "residentStatus": {
+        "absent": true
+      }
+    },
+    "stat_type": "measuredValue"
+  },
+  "window": {
+    "from": 1960,
+    "kind": "range",
+    "to": 2023
+  }
+}

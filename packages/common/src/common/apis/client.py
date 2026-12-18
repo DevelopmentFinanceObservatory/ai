@@ -3,19 +3,24 @@
 Four consumers share it: the harness refresh endpoint and replayer,
 presentation-mcp's rebuild of a lost summed or cut frame, the planner's read of
 the provider scope the user's words state (`read_stated_scopes`), and the harness's
-read of a dataset version's definition its own store misses
-(`read_version_definition`). Each call is one apis
-route and returns a small typed result or raises `LiveApisError`.
+reads of a dataset version's definition its own store misses
+(`read_version_definition`) and of a `/v2` dataset's stored definition
+(`read_dataset_definition`), the planner's and plan card's scope switches, which
+post an answer's ready edit (`post_dataset_edit`) and describe the dataset it stores
+(`describe_dataset`), and the planner's declared wholes (`post_dataset_whole`). Each call is one apis route and returns a small typed result or
+raises `LiveApisError`.
 
 Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
 
 - `datasets_principal` (`DATASETS_FIRST_PARTY_PRINCIPAL`, the publish door's own)
-  on the recipe routes: `read_recipe`, `find_replay`.
+  on the recipe routes: `read_recipe`, `find_replay`, and on
+  `read_stated_scopes` when it is called `first_party`.
 - `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`,
   `render` and `stream_render_data`.
 
-`read_component`, `read_version_definition`, `list_versions`, `read_rendering_name`,
-`analysis_execution_identity`, `read_stated_scopes` and `read_search_doors` need neither.
+`read_component`, `read_version_definition`, `read_dataset_definition`,
+`post_dataset_edit`, `post_dataset_whole`, `describe_dataset`, `list_versions`, `read_rendering_name`, `analysis_execution_identity`,
+`read_stated_scopes` (unless `first_party`) and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
 request is made. Neither value appears in an exception message, an attribute or a
 `repr`.
@@ -29,6 +34,10 @@ dfo-apis does.
 Every wire path and body is built in this module, in the `_*_PATH` constants and
 the method that uses each. A refusal is an RFC 9457 problem body; `LiveApisError`
 carries its `code` and `constraint_id`.
+
+A 404 from a `/v2` route whose group dfo-apis does not mount raises
+`ApisRouteGroupAbsent`, code `route_group_absent`, naming the setting that mounts it
+(`common.apis.errors.absent_route_group`), which no retry mends.
 
 A call that ends in a transport failure (`httpx2.TransportError`) raises
 `LiveApisTransportError`, which is retried. One whose body does not decode or whose
@@ -54,18 +63,22 @@ import random
 import re
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from typing import Any, Self
 
 import httpx2
 
 from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
+from common.apis.edit import DatasetEdit
 from common.apis.errors import (
+    ApisRouteGroupAbsent,
     LiveApisError,
     LiveApisNotConfigured,
     LiveApisTransportError,
     LiveApisUnreadableAnswerError,
+    absent_route_group,
 )
+from common.apis.identity_view import is_version_2
 from common.apis.models import (
     ComponentRead,
     Current,
@@ -102,6 +115,13 @@ _RECIPE_PATH = "/api/datasets/frames/{spec_id}/{content_version}/recipe"
 _REPLAY_PATH = "/api/datasets/recipes/replays/{replay_key}"
 _VERSION_DEFINITION_PATH = "/api/datasets/{spec_id}/{content_version}/definition"
 _VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
+_DATASET_PATH = "/v2/datasets/{dataset_id}"
+_DATASETS_PATH = "/v2/datasets"
+_DATASET_OPTIONS_PATH = "/v2/datasets/{dataset_id}/options"
+_DATASET_VERSION_PATH = "/v2/datasets/{dataset_id}/versions/{content_version}"
+# The most options route 7 lists a page.
+_OPTIONS_PAGE_SIZE = 500
+_ANSWER_PATH = "/v2/search/resolve"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
 _COMPONENT_PATH = "/api/presentation/components/{component_id}"
@@ -109,8 +129,8 @@ _RENDER_PATH = "/api/presentation/components/{component_id}/revisions/{revision}
 _RENDER_DATA_PATH = f"{_RENDER_PATH}/data"
 _CAPABILITIES_PATH = "/api/datasets/capabilities"
 _STATED_SCOPE_PATH = "/api/search/stated-scope"
+_STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
 _SEARCH_CAPABILITIES_PATH = "/api/search/capabilities"
-_SEARCH_OPTIONS_PATH = "/api/search/options"
 
 # The capabilities field naming the engine apis' analysis runner computes with.
 _EXECUTION_IDENTITY_FIELD = "analysis_execution_identity"
@@ -347,6 +367,225 @@ class LiveApisClient:
             raise invalid(response, "version definition")
         return definition
 
+    async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
+        """The stored definition of the dataset `dataset_id`, read from its `/v2` route
+        (`GET /v2/datasets/{id}`, route 6), which answers the dataset with its
+        `definition`: a base definition or a derived one, each stating
+        `"identity_version": 2`. An identity version 1 id the id map holds answers 308
+        to its version 2 dataset, which the call follows. The route reads the stored
+        dataset alone, so the call starts no work on apis.
+
+        Raises:
+            LiveApisError: apis refused the call, `dataset_unknown`, `not_found` or
+                `dataset_not_carried_over` for an id it holds no dataset under included,
+                or answered a body outside the contract (`response_invalid`).
+        """
+        path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
+        response = await self._send("GET", path, follow_redirects=True)
+        definition = json_object(response, "dataset").get("definition")
+        if not isinstance(definition, dict) or not is_version_2(definition):
+            raise invalid(response, "dataset")
+        return definition
+
+    async def read_dataset_version(
+        self, *, dataset_id: str, content_version: str
+    ) -> dict[str, Any]:
+        """The facts of the `/v2` dataset version `content_version` of `dataset_id`
+        (`GET /v2/datasets/{id}/versions/{cv}`, route 10), which name the version by its
+        `id` and its `dataset`. A redirect raises with its status: a `cv_` the id map
+        has as a pinned version's answers 308. The route reads the stored version alone,
+        so the call starts no work on apis.
+
+        Raises:
+            LiveApisError: apis refused the call, `not_found` or `dataset_unknown` for a
+                pair it holds no version under included, answered a redirect, or answered
+                a body outside the contract (`response_invalid`).
+        """
+        path = _DATASET_VERSION_PATH.format(
+            dataset_id=segment(dataset_id), content_version=segment(content_version)
+        )
+        response = await self._send("GET", path)
+        facts = json_object(response, "dataset version")
+        if text(facts.get("id")) is None or text(facts.get("dataset")) is None:
+            raise invalid(response, "dataset version")
+        return facts
+
+    async def import_dataset(self, *, definition: Mapping[str, Any]) -> dict[str, Any]:
+        """The identity version 2 dataset dfo-apis imports the identity version 1
+        `definition` to, posted to `/v2` route 5 as `{"import": definition}`, which answers
+        the dataset with its `id` and its `definition`, stating `"identity_version": 2`:
+        200 for a version 1 id its id map holds, and for one already imported, else 201.
+        The import runs dfo-apis' cutover importer and makes no model call.
+
+        Raises:
+            LiveApisError: apis refused the import, a 422 `no_family`, `placement_error`,
+                `pinned_variable` or `merge_unverified` for a definition its importer
+                holds included, or answered a body outside the contract
+                (`response_invalid`).
+        """
+        response = await self._send("POST", _DATASETS_PATH, json={"import": dict(definition)})
+        dataset = json_object(response, "dataset")
+        imported = dataset.get("definition")
+        if (
+            text(dataset.get("id")) is None
+            or not isinstance(imported, dict)
+            or not is_version_2(imported)
+        ):
+            raise invalid(response, "dataset")
+        return dataset
+
+    async def read_currency_options(self, *, dataset_id: str) -> list[dict[str, Any]]:
+        """Each currency dfo-apis' unit conversion converts the dataset `dataset_id` to,
+        read from `/v2` route 7 (`GET /v2/datasets/{id}/options?role=currency`), every
+        page of it: each item is `{id, label}`, the ISO 4217 code and its plural noun,
+        with `roles` naming the roles whose one bound entity has it as national
+        currency, and `current` and `constant`, its conversion at each price basis
+        (`coverage`, at constant prices `base_years` and `base_year`, and the `edit`
+        stating it), where it converts. An identity version 1 id the id map holds
+        answers 308 to its version 2 dataset, which the call follows.
+
+        Raises:
+            LiveApisError: apis refused the call, `not_found` for a derived dataset
+                included, or answered a body outside the contract (`response_invalid`):
+                a page with no `items` list or an item that is no object.
+        """
+        return await self._read_options(dataset_id, {"role": "currency"})
+
+    async def read_base_year_options(
+        self, *, dataset_id: str, currency: str
+    ) -> list[dict[str, Any]]:
+        """Each base year a constant-price request for the dataset `dataset_id` in
+        `currency` converts at, read from `/v2` route 7
+        (`GET /v2/datasets/{id}/options?role=base_year&currency=`), every page of it: each
+        item is `{id, label}`, both the year, with `edit`, the route 5 edit stating
+        constant prices in `currency` at that base year, absent where route 5 refuses
+        it, and `active`, true on the base year of the unit in force. An identity
+        version 1 id the id map has answers 308 to its version 2 dataset, which the call
+        follows.
+
+        Raises:
+            LiveApisError: apis refused the call, `request_invalid` for a currency the
+                dataset does not convert to included, or answered a body outside the
+                contract (`response_invalid`).
+        """
+        return await self._read_options(dataset_id, {"role": "base_year", "currency": currency})
+
+    async def read_place_options(
+        self, *, dataset_id: str, role: str, limit: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """The places the dataset `dataset_id` can bind on `role` (`provider`, `recipient`
+        or `place`), read from `/v2` route 7 (`GET /v2/datasets/{id}/options?role=`) page
+        by page until `limit` are read, and whether more were listed. Each item is
+        `{id, label}`, the node and its label, with `coverage` (`from`, `to`) over the
+        dataset's window and the route 5 `edit` that picks it with the dataset as base;
+        route 7 lists only places with data there. A version 1 id the id map holds
+        answers 308 to its version 2 dataset, which the call follows.
+
+        Raises:
+            LiveApisError: apis refused the call, `request_invalid` for a role the
+                dataset does not take and `not_found` for a derived dataset included,
+                or answered a body outside the contract (`response_invalid`).
+        """
+        items: list[dict[str, Any]] = []
+        async with aclosing(self._option_pages(dataset_id, {"role": role})) as pages:
+            async for page, more in pages:
+                items.extend(page)
+                if len(items) > limit or not more:
+                    return items[:limit], len(items) > limit or more
+        return items[:limit], False
+
+    async def _read_options(
+        self, dataset_id: str, query: Mapping[str, str]
+    ) -> list[dict[str, Any]]:
+        """Every item of route 7 for `dataset_id` asked with `query`, page by page."""
+        return [item async for page, _ in self._option_pages(dataset_id, query) for item in page]
+
+    async def _option_pages(
+        self, dataset_id: str, query: Mapping[str, str]
+    ) -> AsyncGenerator[tuple[list[dict[str, Any]], bool]]:
+        """Each page of route 7 for `dataset_id` asked with `query`, in order, with
+        whether another follows it. A page naming a page token an earlier page named is
+        outside the contract, since reading on would ask for the same pages without end."""
+        path = _DATASET_OPTIONS_PATH.format(dataset_id=segment(dataset_id))
+        token: str | None = None
+        seen: set[str] = set()
+        while True:
+            params: dict[str, Any] = {**query, "page_size": _OPTIONS_PAGE_SIZE}
+            if token is not None:
+                params["page_token"] = token
+            response = await self._send("GET", path, params=params, follow_redirects=True)
+            page = json_object(response, "options page")
+            listed = page.get("items")
+            if not isinstance(listed, list) or not all(isinstance(i, dict) for i in listed):
+                raise invalid(response, "options page")
+            token = text(page.get("next_page_token"))
+            if token is not None:
+                if token in seen:
+                    raise invalid(response, "options page")
+                seen.add(token)
+            yield listed, token is not None
+            if token is None:
+                return
+
+    async def post_dataset_edit(self, *, edit: DatasetEdit) -> dict[str, Any]:
+        """The dataset `edit` stores, posted to `/v2` route 5 (`POST /v2/datasets`) as
+        `DatasetEdit.body` writes it, which answers the dataset with its `id`: 201 when
+        stored now, 200 when already stored. A route 4 answer's ready edit
+        (`{base, options}` or `{base, set, clear}`) is validated into a `DatasetEdit`
+        before it is posted. An edit of scope options makes no model call on apis.
+
+        Raises:
+            LiveApisError: apis refused the edit, `requested_option_unavailable` or
+                `conflicting_requested_options` for options it cannot apply included,
+                or answered a body outside the contract (`response_invalid`).
+        """
+        response = await self._send("POST", _DATASETS_PATH, json=edit.body())
+        dataset = json_object(response, "dataset")
+        if text(dataset.get("id")) is None:
+            raise invalid(response, "dataset")
+        return dataset
+
+    async def post_dataset_whole(self, *, base: str, whole: Mapping[str, Any]) -> dict[str, Any]:
+        """The dataset counting the whole of the dataset `base` on one axis, posted to
+        `/v2` route 5 (`POST /v2/datasets`) as `{"base": base, "whole": whole}` and
+        nothing else, which answers the dataset with its `id` and the `whole` it
+        minted (`axis`, `kind`, `option`, and `rebind` where another side moved): 201
+        when stored now, 200 when already stored. `whole` is `{axis}`, or
+        `{axis, option}` as a refusal's alternative edit names it. It makes no model
+        call on apis.
+
+        Raises:
+            LiveApisError: apis refused the whole, a 422 `requested_option_unavailable`
+                or `conflicting_requested_options` with its `cause` and the edits it
+                offers in its place (`alternatives`) included, or answered a body
+                outside the contract (`response_invalid`): one with no `id` or no
+                `whole`.
+        """
+        response = await self._send(
+            "POST", _DATASETS_PATH, json={"base": base, "whole": dict(whole)}
+        )
+        dataset = json_object(response, "dataset")
+        if text(dataset.get("id")) is None or not isinstance(dataset.get("whole"), dict):
+            raise invalid(response, "dataset")
+        return dataset
+
+    async def describe_dataset(self, *, dataset_id: str) -> dict[str, Any]:
+        """The one-part answer describing the dataset `dataset_id`, read from `/v2`
+        route 4 with a base body (`POST /v2/search/resolve`, `{"base": dataset_id}`),
+        which makes no model call. A base the engine cannot serve answers 200 with
+        one `unsupported` part.
+
+        Raises:
+            LiveApisError: apis refused the call, `dataset_unknown` for an id it holds no
+                dataset under included, or answered a body outside the contract
+                (`response_invalid`): one holding no `parts` list.
+        """
+        response = await self._send("POST", _ANSWER_PATH, json={"base": dataset_id})
+        answer = json_object(response, "answer")
+        if not isinstance(answer.get("parts"), list):
+            raise invalid(response, "answer")
+        return answer
+
     async def list_versions(self, *, spec_id: str) -> tuple[DatasetVersion, ...]:
         """Every stored version of the dataset, newest first, each with its own
         `enrichment_stamp`, read page by page.
@@ -468,19 +707,35 @@ class LiveApisClient:
             raise invalid(response, "search capabilities document")
         return frozenset(door["name"] for door in doors if door.get("live") is True)
 
-    async def read_stated_scopes(self, *, texts: Sequence[str]) -> tuple[StatedScopeReading, ...]:
+    async def read_stated_scopes(
+        self, *, texts: Sequence[str], first_party: bool = False
+    ) -> tuple[StatedScopeReading, ...]:
         """The scope each of `texts` states, in order, as Search's reader reads it.
 
         One call for every text. apis takes at most 64 texts, each at most its
         `max_query_chars` (apis' capabilities document), and refuses more with
         `request_invalid`, which the caller keeps its texts under.
 
+        With `first_party`, the call goes to `POST /api/search/stated-scope-read`
+        with the datasets principal, which apis admits only from the publish
+        principal (any other caller gets 403 `forbidden`) and serves only when it
+        runs its v2 search mount (otherwise 404). The body and answer are the same.
+
         Raises:
+            LiveApisNotConfigured: `first_party` and the datasets principal is unset.
             LiveApisError: apis refused the call, or answered a reading count other
                 than one per text or a reading outside the contract
                 (`response_invalid`).
         """
-        response = await self._send("POST", _STATED_SCOPE_PATH, json={"texts": list(texts)})
+        if first_party:
+            response = await self._send(
+                "POST",
+                _STATED_SCOPE_FIRST_PARTY_PATH,
+                headers=self._datasets_headers(),
+                json={"texts": list(texts)},
+            )
+        else:
+            response = await self._send("POST", _STATED_SCOPE_PATH, json={"texts": list(texts)})
         readings = json_object(response, "stated scope answer").get("readings")
         if not isinstance(readings, list) or len(readings) != len(texts):
             raise invalid(response, "stated scope answer")
@@ -488,67 +743,6 @@ class LiveApisClient:
         if any(reading is None for reading in read):
             raise invalid(response, "stated scope answer")
         return tuple(reading for reading in read if reading is not None)
-
-    async def read_entity_options(
-        self, *, identity: Mapping[str, Any], role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        """The places of the same kind Search lists for role `role` of
-        `identity` (`POST /api/search/options`, `for: {role, scope: peers}`),
-        each as `(ref, label)`, in the order Search lists them, and whether
-        Search capped the list (`truncated`). Search lists every place with
-        data at any date, so when `identity`'s `requested_window` is a range
-        the call asks for each place's coverage (`include_coverage`), which
-        Search counts over that range, and a place whose coverage says it
-        holds no data there is left out. One listed with no coverage, which
-        Search answers when its coverage read fails, is kept. Under any other
-        window every listed place holds data in it, so the call asks for no
-        coverage. Asking for it adds up to about 1 s to a first read. A listed
-        entry whose value names no ref is left out, and so is one outside the
-        contract (an item or `value` that is no object, or a `ref` that is no
-        object naming a ref with a text label), which is logged, so one bad
-        entry leaves the rest of the list readable.
-
-        Raises:
-            LiveApisError: apis refused the call, or answered a body with no
-                `options.items` list (`response_invalid`).
-        """
-        window = identity.get("requested_window")
-        ranged = isinstance(window, Mapping) and window.get("kind") == "range"
-        response = await self._send(
-            "POST",
-            _SEARCH_OPTIONS_PATH,
-            json={
-                "schema_version": 1,
-                "identity": dict(identity),
-                "for": {"role": role, "scope": "peers"},
-                "include_coverage": ranged,
-            },
-        )
-        options = json_object(response, "options answer").get("options")
-        items = options.get("items") if isinstance(options, dict) else None
-        if not isinstance(items, list):
-            raise invalid(response, "options answer")
-        listed = []
-        for index, item in enumerate(items):
-            value = item.get("value") if isinstance(item, dict) else None
-            if isinstance(value, dict) and value.get("ref") is None:
-                continue
-            coverage = item.get("coverage") if isinstance(item, dict) else None
-            if isinstance(coverage, dict) and coverage.get("has_data") is False:
-                continue
-            ref: object = value.get("ref") if isinstance(value, dict) else None
-            named = ref.get("ref") if isinstance(ref, dict) else None
-            label = ref.get("label") if isinstance(ref, dict) else None
-            if not isinstance(named, str) or not named or not isinstance(label, str | None):
-                logger.warning(
-                    "options answer item %d is outside the contract and is left out: %.200r",
-                    index,
-                    item,
-                )
-                continue
-            listed.append((named, label or named))
-        assert isinstance(options, dict)
-        return tuple(listed), options.get("truncated") is True
 
     # Wire.
 
@@ -566,6 +760,7 @@ class LiveApisClient:
         headers: Mapping[str, str] | None = None,
         json: Any | None = None,
         params: Mapping[str, Any] | None = None,
+        follow_redirects: bool = False,
     ) -> httpx2.Response:
         """Issue one call, retrying a transport failure, a `retryable` 5xx, or a
         `retryable` 408, 425 or 429 (`TRANSIENT_STATUSES`), each after a jittered
@@ -577,7 +772,14 @@ class LiveApisClient:
         attempt = 0
         while True:
             attempt += 1
-            error = await self._attempt(method, path, headers=headers, json=json, params=params)
+            error = await self._attempt(
+                method,
+                path,
+                headers=headers,
+                json=json,
+                params=params,
+                follow_redirects=follow_redirects,
+            )
             if isinstance(error, httpx2.Response):
                 return error
             transient = isinstance(error, LiveApisTransportError) or (
@@ -613,16 +815,30 @@ class LiveApisClient:
         headers: Mapping[str, str],
         json: Any | None,
         params: Mapping[str, Any] | None,
+        follow_redirects: bool,
     ) -> httpx2.Response | LiveApisError:
         try:
             response = await self._client.request(
-                method, path, headers=headers, json=json, params=params
+                method,
+                path,
+                headers=headers,
+                json=json,
+                params=params,
+                follow_redirects=follow_redirects,
             )
         except httpx2.TransportError as exc:
             return LiveApisTransportError(detail=type(exc).__name__)
         except (httpx2.DecodingError, httpx2.TooManyRedirects) as exc:
             return LiveApisUnreadableAnswerError(detail=type(exc).__name__)
-        return response if response.is_success else error_from(response)
+        if response.is_success:
+            return response
+        error = error_from(response)
+        setting = absent_route_group(method, path, status=error.status, code=error.code)
+        if setting is None:
+            return error
+        absent = ApisRouteGroupAbsent(method=method, path=path, setting=setting)
+        logger.error("%s", absent.detail)
+        return absent
 
 
 def _principal_headers(principal: str | None, setting: str) -> dict[str, str]:

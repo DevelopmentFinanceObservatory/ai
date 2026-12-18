@@ -8,7 +8,11 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any, Literal, NoReturn
 
-from common.mcp.meta_keys import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import (
+    SEARCH_ANSWER_META_KEY,
+    SEARCH_CONTEXT_META_KEY,
+    SEARCH_SKILL_DESCRIPTIONS_META_KEY,
+)
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from common.telemetry.tracing import root_if_span_ended, start_telemetry_flush, turn_call_meta
 from data_mcp.search.tool import SearchContext
@@ -18,12 +22,13 @@ from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.server import mcp as presentation_mcp
 
-from harness.agents.host.surface import studio_deadlines
-from harness.pipeline.contracts import HarnessCode, ResolverError, resolver_digest
+from harness.agents.host.surface import child_executor, studio_deadlines
+from harness.pipeline.answer_digest import recorded_answer_digest
+from harness.pipeline.contracts import HarnessCode, ResolverError
 from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.parent import CallDeadlines, ChildCaller, ChildCallError, call_child
 from harness.pipeline.surface.tool_surface import ProgressCallback
-from harness.pipeline.surface.vouched import vouched_executor
+from harness.plan.search.dataset_definition import PartRecords
 from harness.settings import Settings
 
 # Whether the `get_data` attempt `_retried` is running under its deadline has
@@ -151,7 +156,7 @@ class InProcessCalls:
     refusal is the child's whole result."""
 
     def __init__(self, name: _ChildName, *, deadlines: CallDeadlines) -> None:
-        self._executor: ChildCaller = vouched_executor(_child_server(name))
+        self._executor: ChildCaller = child_executor(_child_server(name))
         self._deadlines = deadlines
 
     async def call(
@@ -201,8 +206,13 @@ class McpResolver:
         *,
         parts: list[dict[str, Any]],
         context: SearchContext | None = None,
+        held: PartRecords | None = None,
     ) -> dict[str, Any]:
-        """Call data-mcp `search` and digest the envelope it returns.
+        """Call data-mcp `search` and digest what it returns: the `/v2` answer
+        (`harness.pipeline.answer_digest.recorded_answer_digest`), with the definition and
+        the currencies dfo-apis stores for each definite part's dataset, two calls a
+        dataset. A dataset `held` holds a record of is not read again. A success that
+        carries no answer is refused.
 
         `context` rides in the request's `_meta` under
         `SEARCH_CONTEXT_META_KEY`, where data-mcp reads it and the tool's
@@ -230,11 +240,21 @@ class McpResolver:
         if result.is_error:
             refusal = result.structured_content or {}
             raise ResolverError(f"search refused: {refusal}", refusal=refusal)
-        # `structuredContent` is the small answer a host may show a model.
-        # The upstream envelope this reads rides in `_meta`.
-        envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
-        if not isinstance(envelope, dict):
+        # `structuredContent` is the small answer a host may show a model. What
+        # this reads rides in `_meta`: the `/v2` answer.
+        meta = result.meta or {}
+        answer = meta.get(SEARCH_ANSWER_META_KEY)
+        if not isinstance(answer, dict):
             raise ResolverError(
-                f"search succeeded but carried no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}]"
+                f"search succeeded but carried no answer under _meta[{SEARCH_ANSWER_META_KEY!r}]"
             )
-        return resolver_digest(envelope)
+        descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
+        try:
+            return await recorded_answer_digest(
+                answer,
+                skill_descriptions=descriptions if isinstance(descriptions, dict) else {},
+                request_parts=parts,
+                held=held,
+            )
+        except ValueError as exc:
+            raise ResolverError(f"search answered unreadably: {exc}") from exc

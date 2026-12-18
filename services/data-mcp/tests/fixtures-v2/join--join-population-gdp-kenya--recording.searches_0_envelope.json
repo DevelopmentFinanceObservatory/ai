@@ -1,0 +1,303 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "imf-weo"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_f3ed4dfd94f1e738b1d0847343d33eac",
+            "id": "spec_f3ed4dfd94f1e738b1d0847343d33eac"
+          },
+          "label": "Rate of Population Growth",
+          "reason": "Demographics",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_4fdde4d95bc2859b9a1cf85d33422d9f",
+            "id": "spec_4fdde4d95bc2859b9a1cf85d33422d9f"
+          },
+          "label": "Life Expectancy",
+          "reason": "Demographics",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_0839569d01d592d67972e43e440c1399",
+            "id": "spec_0839569d01d592d67972e43e440c1399"
+          },
+          "label": "Population Density",
+          "reason": "Demographics",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2010,
+        "kind": "exact",
+        "rows": 13,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2022
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_9b43428c92e20ff720106ceea923a2d4",
+        "id": "spec_9b43428c92e20ff720106ceea923a2d4"
+      },
+      "index": 0,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 4,
+        "exact": false,
+        "served": 1
+      },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Kenya",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2010 to 2022",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        }
+      ],
+      "question": "population",
+      "sentence": "Kenya's total population, 2010 to 2022. World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "count",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "total population"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2010 to 2022"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_08831757d62037c34f7c580ba027f09b",
+            "id": "spec_08831757d62037c34f7c580ba027f09b"
+          },
+          "label": "Gross domestic product growth rate",
+          "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2010,
+        "kind": "exact",
+        "rows": 13,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2022
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_3da38110e888d273e43821111c0c1b1c",
+        "id": "spec_3da38110e888d273e43821111c0c1b1c"
+      },
+      "index": 1,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 41,
+        "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
+        "exact": false,
+        "served": 1
+      },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Kenya",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2010 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "USDollar",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        }
+      ],
+      "question": "GDP",
+      "sentence": "Kenya's GDP, 2010 to 2022. Current US dollars · World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "GDP"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2010 to 2022"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "USDollar",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "question": "Put Kenya's population and GDP side by side for each year from 2010 to 2022.",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Kenya's total population, 2010 to 2022. World Development Indicators. Kenya's GDP, 2010 to 2022. Current US dollars · World Development Indicators.",
+  "status": "definite"
+}

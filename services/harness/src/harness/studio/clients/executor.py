@@ -25,9 +25,9 @@ dfo-apis. presentation-mcp ignores both: a component id grants reads, and the
 (`common.telemetry.mcp_middleware.WRITE_TOKEN_KEY`).
 
 Context discipline: what these return into session state and node payloads
-is digest-sized. The resolver maps the search envelope down to its digest
-(`harness.pipeline.contracts.resolver_digest`); the full envelope, with its
-dozens of unbound definition slots, never leaves this module. The executor
+is digest-sized. The resolver maps the search answer down to its digest
+(`harness.pipeline.answer_digest.answer_digest`); the full answer never leaves
+this module. The executor
 returns frame REFERENCES; rows stay in the materialisation store.
 
 Refusal grammar: every service refusal arrives as an MCP tool error whose
@@ -84,13 +84,13 @@ from common.mcp.meta_keys import (
     RESOLVED_PAYLOAD_META_KEY,
 )
 from common.mcp.refusal import RetryMode as WireRetryMode
-from common.reading.period_note import period_note
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from data_mcp.get_data.admission import BACKGROUND_ADMISSION, background_outcome
 from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.assembler.contract import period_members
 
 from harness.agents.host.surface import studio_deadlines
+from harness.cards.charts.rows import VERSION_TYPES_TOOL
 from harness.cards.frames.derived import derived_recipe
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,
@@ -99,10 +99,8 @@ from harness.cards.frames.provenance import (
     CardLineages,
     Lineage,
     ProvenanceStore,
-    manifest_with_stat_vars,
     merged_manifest,
-    retrieval_frame_ref,
-    summed_stat_var_count,
+    retrieval_stat_var_count,
 )
 from harness.cards.rolling.cards import (
     AdmittedWrite,
@@ -118,6 +116,7 @@ from harness.pipeline.contracts import PRESENTATION_TOOLS, HarnessCode, harness_
 from harness.pipeline.execution.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from harness.pipeline.execution.completion import FramePublished, PublishFault
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
+from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
     ProgressReport,
@@ -125,9 +124,7 @@ from harness.pipeline.surface.tool_surface import (
     note_spec_use,
     record_tool_failure,
     record_tool_result,
-    stated_spec_id,
 )
-from harness.plan.search.scope_choices import served_facts
 from harness.settings import Settings
 from harness.studio.clients.resolver import (
     DESCRIBE_PENDING_MESSAGE,
@@ -146,14 +143,13 @@ from harness.studio.clients.summaries import (
     derived_frame_warnings,
     envelope_partial_period,
     envelope_title,
-    manifest_stat_vars,
-    manifest_summary,
     presentation_refusal_outcome,
     refusal_of,
     refusal_outcome,
     requested_spec,
     resolved_frame,
     result_text,
+    retrieval_summary,
     safe_to_repeat,
     served_spec_ids,
     wire_fact_summary,
@@ -448,25 +444,20 @@ class McpExecutor:
         return outcome
 
     async def get_data_in_background(self, args: dict[str, Any]) -> str:
-        """One `get_data` call with `args`, its mint marked background, and the
-        outcome as a word (`data_mcp.get_data.admission.background_outcome`):
-        data-mcp's `"minted"`, `"queued"`, `"posted"` or `"joined"` (a POST of
-        the same request was already open), `"declined"` when apis had no room
-        for it, or another refusal's code. data-mcp answers `"posted"` as soon as the mint POST is
-        written out, so apis' own answer, a decline included, mostly arrives
-        after this returns; data-mcp logs it (`background mint answered`).
+        """One `get_data` call with `args`, marked background, and the outcome as a
+        word (`data_mcp.get_data.admission.background_outcome`): data-mcp's `"minted"`
+        when dfo-apis stores the dataset's latest version, `"queued"` when a job builds
+        it, or a refusal's code. data-mcp sends the version request with
+        `Prefer: wait=0` and answers once dfo-apis has answered it
+        (`data_mcp.get_data.version_path.request_in_background`).
 
-        The mark rides the request `_meta` (`data_mcp.get_data.admission`), so apis
-        admits the mint only while it has room and declines it at once
-        otherwise, and data-mcp answers once the mint POST has been written
-        out, keeping the POST itself open until apis answers. Sent
-        once, without `_retried`, and nothing is
-        written to the provenance store: the call only warms the frame
-        execution will ask for (`harness.pipeline.early_mint`). It adds one
-        `dfo.tool_result` marked background, inside a `turn.early_mint` root
+        The mark rides the request `_meta` (`data_mcp.get_data.admission`). Sent
+        once, without `_retried`, and nothing is written to the provenance store: the
+        call only starts the build execution will read (`harness.pipeline.early_mint`).
+        It adds one `dfo.tool_result` marked background, inside a `turn.early_mint` root
         on the turn's trace when it ends after the segment that offered it
-        (`record_get_data`), and the turn hears no fetched spec from it. A
-        failed call raises, as `InProcessCalls.call` does.
+        (`record_get_data`), and the turn hears no fetched spec from it. A failed call
+        raises, as `InProcessCalls.call` does.
         """
         result = await self._recorded_get_data(args, background=True)
         return background_outcome(result.structured_content)
@@ -649,6 +640,8 @@ class McpExecutor:
         """One call of `tool`, in the outcome grammar."""
         if tool == "get_data":
             return await self._get_data(args, on_progress=on_progress)
+        if tool == VERSION_TYPES_TOOL:
+            return await self._version_types(args, on_progress=on_progress)
         if tool in PRESENTATION_TOOLS and tool != "write_component":
             return await self._presentation(tool, args, on_progress=on_progress)
         return {
@@ -711,13 +704,30 @@ class McpExecutor:
         attempt_recorded.set(True)
         return result
 
+    async def _version_types(
+        self, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
+    ) -> dict[str, Any]:
+        """A kinds read of one stored version (`VERSION_TYPES_TOOL`): the pair data-mcp
+        registered the typed frame under, as both its frame and store ref."""
+        result = await self._data_calls.call(VERSION_TYPES_TOOL, args, on_progress=on_progress)
+        if result.is_error:
+            return refusal_outcome(result.structured_content, fallback_text=result_text(result))
+        pair = (result.structured_content or {}).get("frame_ref")
+        if not isinstance(pair, Mapping):
+            return refusal_outcome(None, fallback_text=f"{VERSION_TYPES_TOOL} named no frame")
+        return {"outcome": "ok", "frame_refs": [dict(pair)], "store_refs": [dict(pair)]}
+
     async def _get_data(
         self, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
         result = await self._recorded_get_data(args, on_progress=on_progress)
         if result.is_error:
             return refusal_outcome(result.structured_content, fallback_text=result_text(result))
-        manifest = await manifest_with_stat_vars(result.structured_content or {})
+        manifest = dict(result.structured_content or {})
+        try:
+            retrieved = parse_retrieved(manifest)
+        except RetrievedError as exc:
+            return refusal_outcome(None, fallback_text=f"get_data answered {exc}")
         # The frame goes straight to describe_frame and charts, which read it from
         # apis under the pair `put_retrieval` returns. The materialisation
         # store holds it under the pair the result states as its `frame_ref`.
@@ -726,29 +736,17 @@ class McpExecutor:
             manifest=manifest,
             requested_spec_id=requested_spec(args),
         )
-        store_ref = retrieval_frame_ref(manifest)
-        coverage = manifest.get("coverage") or {}
-        if None in store_ref.values():
-            logger.warning(
-                "get_data for spec_id=%r states no complete frame_ref; the frame will be "
-                "opened in the materialisation store by the pair dfo-apis serves it under",
-                (manifest.get("definition") or {}).get("spec_id"),
-            )
-        # `served` is how the frame was counted (`served_facts`), which the
-        # `fetch` tool keeps on the readings of the spec_id; no model reads it.
         outcome = {
             "outcome": "ok",
             "frame_refs": [ref],
-            "store_refs": [store_ref],
-            "summary": manifest_summary(manifest),
-            "rows": coverage.get("rows"),
-            "warnings": manifest.get("warnings") or [],
-            **({"period_note": note} if (note := period_note(coverage)) else {}),
-            **({"served": served} if (served := served_facts(manifest)) is not None else {}),
+            "store_refs": [retrieved.frame_ref.model_dump(mode="json")],
+            "summary": retrieval_summary(manifest),
+            "rows": retrieved.version.coverage.rows,
+            "warnings": [dict(warning) for warning in retrieved.version.warnings],
         }
         # Only a built outcome counts as the attempt's result: a retry the
         # budget cancels before this tells the turn of no fetched spec.
-        note_spec_use("fetched", stated_spec_id(manifest))
+        note_spec_use("fetched", retrieved.version.dataset)
         return outcome
 
     async def _described_frame(
@@ -900,9 +898,8 @@ class McpExecutor:
 
         `indicator_count` counts the StatVars of the frame the card draws
         from, which is the count the step that produced the frame declared
-        (`ProvenanceStore.stat_var_count`), or, for a
-        retrieval's frame held without one, the StatVars its manifest
-        summed or, for an unsummed one, resolved.
+        (`ProvenanceStore.stat_var_count`), or, for a retrieval's frame, the
+        StatVars its version result states (`retrieval_stat_var_count`).
 
         Returns `None`, refusing to assemble, when the frame has no lineage.
         It was never linked
@@ -962,7 +959,7 @@ class McpExecutor:
                 indicator_count=(
                     frame_stat_var_count
                     if frame_stat_var_count is not None
-                    else summed_stat_var_count(manifest) or len(manifest_stat_vars(manifest))
+                    else retrieval_stat_var_count(lineage) or 0
                 ),
             ),
             "provenance": wire_provenance(

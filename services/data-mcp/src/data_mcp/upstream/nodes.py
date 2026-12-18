@@ -20,11 +20,10 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 import httpx2
 from common.apis.dcid import bare_dcid, is_dcid
-from pydantic import ValidationError
 
 from data_mcp.upstream.client import GRAPH_PREFIX
 from data_mcp.upstream.graph_wire import (
@@ -140,16 +139,6 @@ def variable_text(node: StatVarNode) -> str | None:
     """The line that stands for `node` in planner text: its `description`, else one line
     composed from its definition; `None` when it has neither."""
     return node.description or definition_line(node.stat_var.definition)
-
-
-def described_variable_text(entry: Mapping[str, object]) -> str | None:
-    """`variable_text` of one entry of a `describe` answer's `nodes`, which the tool dumps
-    from the envelopes `describe_nodes` returns; `None` for an entry that is no variable."""
-    try:
-        node = StatVarNode.model_validate(entry)
-    except ValidationError:
-        return None
-    return variable_text(node)
 
 
 def definition_line(definition: VariableDefinition) -> str | None:

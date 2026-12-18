@@ -35,7 +35,7 @@ from common.service.caller import (
     set_supplied_caller,
     set_supplied_turn,
 )
-from data_mcp.upstream.operations import QueuedOperation
+from data_mcp.get_data.version_path import VersionPending
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from harness.cards.rolling.recipe_replay import Pending, Refused, Replayed
@@ -264,7 +264,7 @@ async def test_a_queued_root_mint_is_pending_and_no_verb_runs(scene: Scene) -> N
     _, recipe = await scene.fixed()
     scene.dataset.move(SECOND_VALUES)
     scene.dataset.answers = [
-        QueuedOperation(operation_id="op_" + "0" * 64, status="pending", retry_after_s=1.5)
+        VersionPending(job_id="job_" + "0" * 26, status="queued", retry_after_s=1.5)
     ]
 
     queued = await scene.replay(recipe)
@@ -430,7 +430,7 @@ async def test_a_stored_tree_the_engine_cannot_walk_is_refused_at_the_anchor(
 ) -> None:
     """A predicate that is no object or a rolling reference without an integer offset
     is refused whichever way the period's roots are found; any other exception the
-    engine's walk of the tree (`dfo_analysis_engine.rolling.rolling_roots`) raises
+    engine's walk of the tree (`dfo_analysis_engine.spec.rolling.rolling_roots`) raises
     is refused too, logged at error as an engine fault or unreadable stored tree.
     `op_spec_invalid` comes before any tool is called."""
     _, recipe = await scene.rolling_beside_fixed()

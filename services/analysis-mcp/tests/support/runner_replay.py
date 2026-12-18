@@ -14,12 +14,12 @@ run_analysis` and its door's refusal bodies) over the frames these tests seed,
 under the pairs they seed them at. To record new ones, run the tests with
 `RUNNER_RECORD=<path>`: each request with no recorded answer is written there
 with the frames its roots name, as base64 Parquet under the root's pair and the
-columns it is read with, and answers 409 `unrecorded`. `runner_record/record.py`
+rendering it is read with, and answers 409 `unrecorded`. `runner_record/record.py`
 drives those runs and computes the answers in a dfo-apis checkout.
 
 A replies file holds only what dfo-apis answered, under `recorded_with`: the
-dfo-apis commit the answers came from and the spec-kit commit that commit pins.
-`test_fixtures` refuses a file whose commits are not the engine and spec-kit pins
+dfo-apis commit the answers came from.
+`test_fixtures` refuses a file whose revision differs from the engine and contract pins
 in its package's pyproject, so a pin move re-records every reply and no reply is
 edited by hand.
 """
@@ -30,7 +30,7 @@ import base64
 import hashlib
 import json
 import os
-import tomllib
+import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -42,19 +42,29 @@ from analysis_mcp.runner import derived
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_codec import frame_to_parquet_bytes
+from common.materialisation.frame_name import KIND_COLUMNS
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.rendering import root_rendering
 from common.materialisation.stores.holder import get_store
 from common.reading.breakdown_labels import NODES_PATH
+from dfo_analysis_engine.vocabulary.place_type import (
+    IDENTITY_KEY_AXES,
+    PARTY_ROLES,
+    TYPED_ROLES,
+    type_column,
+)
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 
 REPLIES_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "runner_replies.json"
+# The path of a `/v2` dataset read (route 6).
+_V2_DATASET = re.compile(r"/v2/datasets/[^/]+")
 RUNNER_URL = "http://runner.test"
 # The member of a replies file naming the revisions its replies were recorded at
 # (`runner_record/record.py` writes it); no request key takes this form.
 RECORDED_WITH = "recorded_with"
 
 
-def request_key(path: str, body: object) -> str:
+def request_key(path: str, body: dict[str, Any]) -> str:
     """The key of a request: its path and the RFC 8785 form of its body."""
     return f"{path} {rfc8785.dumps(body).decode()}"
 
@@ -66,35 +76,21 @@ def read_key(path: str, query: str) -> str:
 
 def recorded_replies(path: Path = REPLIES_PATH) -> dict[str, Any]:
     """The replies recorded at `path`, by request key, without `recorded_with`."""
-    if not path.exists():
-        return {}
-    replies = json.loads(path.read_text())
+    replies = json.loads(path.read_text()) if path.exists() else {}
     replies.pop(RECORDED_WITH, None)
+    # Bootstrap the examples from staged replies if no fixture exists yet.
+    if (
+        not replies
+        and path == REPLIES_PATH
+        and os.getenv("RUNNER_RECORD_PACKAGE") == "analysis_mcp"
+    ):
+        return recorded_replies(Path(os.environ["RUNNER_STAGED_REPLIES"]))
     return replies
 
 
-def recorded_with(path: Path) -> dict[str, str]:
-    """The revisions the replies at `path` were recorded at: `dfo_apis` and
-    `dfo_spec_kit` commits, or nothing for a file `record.py` did not write."""
+def recorded_with(path: Path) -> dict[str, object]:
+    """The recording revision, or nothing for a file `record.py` did not write."""
     return json.loads(path.read_text()).get(RECORDED_WITH, {})
-
-
-def _sources(pyproject: Path) -> dict[str, Any]:
-    return tomllib.loads(pyproject.read_text())["tool"]["uv"]["sources"]
-
-
-def engine_pin(pyproject: Path) -> str:
-    """The dfo-apis commit the package at `pyproject` pins its analysis engine at."""
-    return _sources(pyproject)["dfo-analysis-engine"]["rev"]
-
-
-def spec_kit_pins(pyproject: Path) -> set[str]:
-    """The spec-kit commits the package at `pyproject` pins its spec-kit packages at."""
-    return {
-        source["rev"]
-        for source in _sources(pyproject).values()
-        if isinstance(source, dict) and source.get("git", "").endswith("/spec-kit.git")
-    }
 
 
 def _roots(body: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
@@ -111,24 +107,55 @@ def _roots(body: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
             yield node
 
 
-async def _held_root(ref: FrameRef, columns: list[str] | None) -> Frame | None:
-    """The frame the store holds for the root `ref` read with `columns`: under the
-    frame pair of a mint record naming `ref` as its dataset with those columns, as
-    `get_data` holds a frame of enrichment columns, else under `ref` itself. A root
-    sends its columns as the record lists them (`analysis_mcp.runner.tree.root_node`), so both
-    are compared sorted. One dataset version read with and without columns is two frames."""
+def _default_columns(frame: Frame) -> list[str]:
+    """Mirror the pinned API's default enrichment of a version's roles."""
+    roles = set(frame.table.column_names)
+    columns = {type_column(role) for role in roles.intersection(TYPED_ROLES)}
+    if roles.intersection(PARTY_ROLES):
+        columns.update(KIND_COLUMNS)
+    return sorted(columns)
+
+
+def _checked_frame(frame: Frame, columns: list[str]) -> Frame:
+    """A mint must actually carry its type columns and each party's fields."""
+    names = set(frame.table.column_names)
+    expected = set(columns) - set(KIND_COLUMNS)
+    parties = {role for role in names if IDENTITY_KEY_AXES.get(role) in {"origin", "destination"}}
+    for field in set(columns).intersection(KIND_COLUMNS):
+        expected.update(f"{role}_{field}" for role in parties)
+    if missing := expected - names:
+        raise ValueError(f"Missing recorded rendering columns {sorted(missing)}")
+    return frame
+
+
+async def _held_root(ref: FrameRef, rendering: Mapping[str, Any]) -> Frame | None:
+    """Resolve omitted columns against the dataset before choosing its mint."""
     store = get_store()
+    dataset = await store.get(ref)
+    expected: dict[str, Any] = {"without_party_totals": False, **rendering}
+    if expected.get("columns") is not None:
+        expected["columns"] = sorted(set(expected["columns"]))
+    elif dataset is not None:
+        expected["columns"] = _default_columns(dataset[0])
     for listing in await store.list_frames():
         record = await store.get_mint_record(listing.ref)
-        if (
-            record is not None
-            and record.dataset == ref
-            and sorted(set(record.options.get("columns") or [])) == sorted(set(columns or []))
-            and (held := await store.get(listing.ref)) is not None
-        ):
-            return held[0]
-    held = await store.get(ref)
-    return None if held is None else held[0]
+        if record is None or record.dataset != ref:
+            continue
+        held = await store.get(listing.ref)
+        if held is None:
+            continue
+        # A store can hold only the mint. In that case the version's
+        # roles are the ones in that mint's frame.
+        requested = expected
+        if expected.get("columns") is None:
+            requested = {**expected, "columns": _default_columns(held[0])}
+        if root_rendering(record) == requested:
+            return _checked_frame(held[0], requested["columns"])
+    if expected["without_party_totals"] or expected.get("groupby") or dataset is None:
+        return None
+    # A bare Spec can leave a mint record after its materialised frame was
+    # flushed. The pinned runner checks all physical columns before indexing.
+    return _checked_frame(dataset[0], expected["columns"])
 
 
 async def _newest(spec_id: str) -> FrameRef | None:
@@ -145,7 +172,7 @@ async def _newest(spec_id: str) -> FrameRef | None:
 
 async def _record(key: str, entry: dict[str, Any]) -> None:
     """Write the unrecorded request `entry` under `key` to `RUNNER_RECORD`, with the
-    frames its roots name, each under its pair and the columns it is read with. A
+    frames its roots name, each under its pair and the full rendering. A
     Spec root's frame is recorded under the version `_newest` finds, which the
     answering runner reads as the Spec's newest."""
     frames: dict[str, str] = {}
@@ -156,12 +183,12 @@ async def _record(key: str, entry: dict[str, Any]) -> None:
             ref = newest
         else:
             continue
-        columns = (root.get("rendering") or {}).get("columns")
-        held = await _held_root(ref, columns)
+        rendering = root.get("rendering") or {}
+        held = await _held_root(ref, rendering)
         if held is not None:
-            frames[f"{ref.spec_id} {ref.content_version} {json.dumps(columns or [])}"] = (
-                base64.b64encode(frame_to_parquet_bytes(held)).decode()
-            )
+            frames[
+                f"{ref.spec_id} {ref.content_version} {json.dumps(rendering, sort_keys=True)}"
+            ] = base64.b64encode(frame_to_parquet_bytes(held)).decode()
     # Each pytest-xdist worker writes a file of its own beside the named one.
     worker = os.environ.get("PYTEST_XDIST_WORKER")
     record = Path(os.environ["RUNNER_RECORD"] + (f".{worker}" if worker else ""))
@@ -179,12 +206,16 @@ class ReplayedRunner:
 
     A graph nodes read (`common.reading.breakdown_labels.NODES_PATH`), which labels a
     digest's breakdown cells, answers every dcid as not held, so each cell keeps
-    its value, and is kept in `node_reads`. An unrecorded request answers 409
-    with the problem code `unrecorded`, which the tools refuse at once and no
-    caller retries."""
+    its value, and is kept in `node_reads`. A `/v2` dataset read (route 6) answers
+    404 `dataset_unknown` for every id, as dfo-apis answers for the version 1
+    datasets these tests seed (`analysis_mcp.runner.tree.bare_spec_refusal`). An
+    unrecorded request answers 409 with the problem code
+    `unrecorded`, which the tools refuse at once and no caller retries."""
 
     def __init__(self, replies_path: Path = REPLIES_PATH) -> None:
-        self.replies = recorded_replies(replies_path)
+        # Record into scratch. Test examples still read the committed file.
+        staged = os.environ.get("RUNNER_STAGED_REPLIES")
+        self.replies = recorded_replies(Path(staged) if staged else replies_path)
         self.requests: list[dict[str, Any]] = []
         self.node_reads: list[list[str]] = []
         self.stored: dict[str, tuple[str, str]] = {}
@@ -196,6 +227,10 @@ class ReplayedRunner:
             self.node_reads.append(dcids)
             held = [{"ref": dcid, "status": "not_held"} for dcid in dcids]
             return httpx2.Response(200, json={"nodes": held})
+        if request.method == "GET" and _V2_DATASET.fullmatch(path):
+            return httpx2.Response(
+                404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
+            )
         if request.method == "GET":
             query = request.url.query.decode()
             key = read_key(path, query)

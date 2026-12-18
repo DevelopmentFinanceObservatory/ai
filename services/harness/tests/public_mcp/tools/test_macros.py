@@ -25,6 +25,7 @@ from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.materialisation.stores.holder import frame_mint_record
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RefusalEnvelope, RetryMode
@@ -1238,6 +1239,29 @@ async def test_a_spec_frame_nothing_names_is_not_held_only_where_dfo_apis_lacks_
     assert requested == [apis_path(RENDERING)]
 
 
+async def test_a_spec_frame_read_from_a_v2_version_states_no_facts_and_reads_no_snapshot(
+    apis: Any, records: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A frame the store holds with no mint record under a trace naming a `/v2` version
+    was read from that version, which no version 1 snapshot route serves, so the facts
+    read asks dfo-apis nothing and states no facts, and the verb refuses it."""
+    requested = apis({})
+
+    async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        return MaterialisationTrace(
+            upstream_trace={},
+            spec_id=ref.spec_id,
+            content_version=ref.content_version,
+            dataset_content_version=ETH["content_version"],
+            v2_version=True,
+        )
+
+    monkeypatch.setattr(records, "get_trace", get_trace)
+
+    assert await stated_facts(RENDERING) is None
+    assert requested == []
+
+
 async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it_never_stored(
     records: InMemoryMaterialisationStore,
 ) -> None:
@@ -1464,6 +1488,10 @@ async def test_share_of_total_reads_a_store_miss_frame_once_per_public_call(
     asked: list[str] = []
 
     def apis_name(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/v2/datasets/"):
+            # The `/v2` version route, asked first of a pair the store lacks, serves no
+            # version under the pair.
+            return httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404})
         asked.append(request.url.path)
         return httpx2.Response(200, json=name)
 

@@ -8,7 +8,6 @@ scripted Gemini client, on Postgres (`testkit.harness.turn_driver.TurnDriver`).
 
 from __future__ import annotations
 
-import copy
 import json
 import logging
 from collections.abc import Callable
@@ -19,9 +18,7 @@ import pytest
 from common.materialisation.frame_ref import FrameRef
 from google.genai import types
 from harness.agents.host.events import AgentStatus
-from harness.agents.planner.call import CallSession
 from harness.agents.planner.entry_ends import PlannerAdapterError
-from harness.agents.planner.session import SessionCall
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.plan_card import steps
 from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
@@ -52,7 +49,6 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_READINGS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
 )
@@ -247,193 +243,6 @@ _SETTLED = "Each answered choice is settled. Do not ask it again."
 def _answers(**answers: dict[str, Any]) -> dict[str, Any]:
     """The clarify interrupt's resume value: one answer per question id."""
     return {"answers": answers}
-
-
-# Search's answer to "Bilateral plus imputed multilateral aid from France to
-# Kenya": gross disbursements in current prices, offering net disbursements.
-_FRANCE_KENYA = json.loads(
-    (
-        Path(__file__).parents[3]
-        / "data-mcp"
-        / "tests"
-        / "fixtures"
-        / "definitions"
-        / "resolve_aid_france_kenya.json"
-    ).read_text()
-)["parts"][0]["spec"]
-_FK_GROSS = _FRANCE_KENYA["spec_id"]
-_FK_NET = "spec_c67524ce5da3bfd4d94994a76c560b28"
-_FK_CONSTANT = "spec_" + "e" * 32
-
-
-def _priced(alternative: dict[str, Any], qualifier: str) -> dict[str, Any]:
-    """`alternative` with its measure in `qualifier` prices."""
-    priced = copy.deepcopy(alternative)
-    priced["definition"]["identity"]["shape"]["measurement_qualifier"] = qualifier
-    for value in priced["measure_axis_values"]:
-        if value["axis"] == "measurementQualifier":
-            value["value"] = {"ref": qualifier, "label": qualifier}
-    return priced
-
-
-def _france_kenya_with_constant_prices(*, net_qualifier: str) -> dict[str, Any]:
-    """The France to Kenya block offering, besides net disbursements in
-    `net_qualifier` prices, the gross count in constant prices as dfo-apis
-    lists it: axis "unit", labelled by its prices."""
-    block = copy.deepcopy(_FRANCE_KENYA)
-    resolved = block["resolved"]
-    (net,) = resolved["alternative_measures"]
-    gross = {
-        "definition": copy.deepcopy(block["definition"]),
-        "measure_axis_values": resolved["measure_axis_values"],
-    }
-    constant = _priced(gross, "RealValue")
-    constant["definition"]["spec_id"] = _FK_CONSTANT
-    resolved["alternative_measures"] = [
-        _priced(net, net_qualifier),
-        {**constant, "label": "constant prices", "axis": "unit"},
-    ]
-    return block
-
-
-_COUNT_AND_PRICES = [
-    {
-        "question": "How should aid be counted?",
-        "options": [
-            {"label": "Gross disbursements", "spec_id": _FK_GROSS},
-            {"label": "Net disbursements", "spec_id": _FK_NET},
-        ],
-    },
-    {
-        "question": "In which prices?",
-        "options": [
-            {"label": "Current US dollars"},
-            {"label": "Constant US dollars", "spec_id": _FK_CONSTANT},
-        ],
-    },
-]
-_NET_LINE = f"1. How should aid be counted? The user chose: Net disbursements ({_FK_NET})"
-_CONSTANT_LINE = f"2. In which prices? The user chose: Constant US dollars ({_FK_CONSTANT})"
-
-
-@pytest.mark.parametrize(
-    ("net_qualifier", "answer", "expected", "elected"),
-    [
-        (
-            "RealValue",
-            _answers(
-                q1={"kind": "option", "spec_id": _FK_NET},
-                q2={"kind": "option", "spec_id": _FK_CONSTANT},
-            ),
-            [
-                _NET_LINE,
-                _CONSTANT_LINE,
-                "Together the answers ask for net disbursements in constant prices. Fetch "
-                f"{_FK_NET}, which this search listed with both.",
-            ],
-            {_FK_NET},
-        ),
-        (
-            "Nominal",
-            _answers(
-                q1={"kind": "option", "spec_id": _FK_NET},
-                q2={"kind": "option", "spec_id": _FK_CONSTANT},
-            ),
-            [
-                _NET_LINE,
-                _CONSTANT_LINE,
-                "Together the answers ask for net disbursements in constant prices, which this "
-                "search did not list. Search once for that reading.",
-            ],
-            {_FK_NET},
-        ),
-        (
-            "Nominal",
-            _answers(
-                q1={"kind": "option", "spec_id": _FK_NET}, q2={"kind": "option", "spec_id": "o1"}
-            ),
-            [_NET_LINE, "2. In which prices? The user chose: Current US dollars"],
-            {_FK_NET},
-        ),
-        (
-            "Nominal",
-            _answers(q1={"kind": "skipped"}, q2={"kind": "option", "spec_id": _FK_CONSTANT}),
-            [
-                "1. How should aid be counted? The user left this to you. Go on with Gross "
-                "disbursements.",
-                _CONSTANT_LINE,
-            ],
-            set(),
-        ),
-        (
-            "Nominal",
-            _answers(
-                q1={"kind": "option", "spec_id": _FK_GROSS},
-                q2={"kind": "option", "spec_id": _FK_CONSTANT},
-            ),
-            [
-                f"1. How should aid be counted? The user chose: Gross disbursements ({_FK_GROSS})",
-                _CONSTANT_LINE,
-                "Together the answers ask for gross disbursements in constant prices. Fetch "
-                f"{_FK_CONSTANT}, which this search listed with both.",
-            ],
-            {_FK_GROSS, _FK_CONSTANT},
-        ),
-        (
-            "RealValue",
-            _answers(
-                q1={"kind": "option", "spec_id": _FK_NET}, q2={"kind": "option", "spec_id": "o1"}
-            ),
-            [
-                _NET_LINE,
-                "2. In which prices? The user chose: Current US dollars",
-                "This search listed net disbursements only in constant prices. For other "
-                "prices, search once for that reading.",
-            ],
-            {_FK_NET},
-        ),
-    ],
-    ids=[
-        "both_resolved",
-        "both_unlisted",
-        "only_count",
-        "only_prices",
-        "elected_picked",
-        "count_only_in_other_prices",
-    ],
-)
-async def test_a_count_and_prices_picked_together_name_the_one_reading_with_both(
-    pg_engine: AsyncEngine,
-    net_qualifier: str,
-    answer: dict[str, Any],
-    expected: list[str],
-    elected: set[str],
-):
-    """A count picked in one answer, search's own reading included, and
-    other prices in another, both of one search result, name the listed
-    reading measuring both, or ask for one search when none is listed. A
-    count listed only at the other price basis is said to be. Any other pair
-    reads answer by answer."""
-    block = _france_kenya_with_constant_prices(net_qualifier=net_qualifier)
-    runner, model = orchestrator_runner(
-        pg_engine, call("ask_user", questions=_COUNT_AND_PRICES), text_part("Done.")
-    )
-    await open_session(runner, **{ORCHESTRATOR_SPECS_KEY: {_FK_GROSS: block}})
-    single_pause(await run_turn(runner, "Aid from France to Kenya?"))
-
-    events = await answer_turn(runner, answer)
-
-    assert not [e for e in events if isinstance(e, TurnFailed)]
-    assert "\n".join(["You asked the user:", *expected, _SETTLED]) in request_text(
-        model.requests[-1]
-    )
-    assert runner.driver is not None and runner.last is not None
-    records = await runner.driver.records(runner.last.cursor)
-    specs = await runner.driver.turns.specs(runner.last.cursor)
-    state = {**turn_state(runner), ORCHESTRATOR_SPECS_KEY: specs}
-    session = SessionCall(records=records, state=state, call_id=None)
-    chosen = CallSession(session).elected_spec_ids()
-    assert {spec_id for spec_id in chosen if spec_id.startswith("spec_")} == elected
 
 
 async def test_a_planner_that_refuses_hands_back_and_the_agent_keeps_the_question(
@@ -1210,7 +1019,6 @@ async def test_the_plan_record_and_every_reading_reach_the_agent_past_wide_step_
     assert f"({SCRIPTED_SPEC}, sum)" in after_plan
     assert "Wide_StatVar_" not in after_plan
     state = turn_state(runner)
-    assert state[ORCHESTRATOR_READINGS_KEY] == {SCRIPTED_SPEC: "sum"}
     (stored,) = state[ORCHESTRATOR_PLAN_RECORDS_KEY]
     record = PlanRecord.model_validate(stored)
     assert record.revision == revision

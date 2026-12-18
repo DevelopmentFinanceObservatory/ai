@@ -1,0 +1,16 @@
+{
+  "capability_version": "dset_a3131a8b05d77abb",
+  "code": "snapshot_not_found",
+  "detail": "the frame spec_8c851d498d3e806d71b21abb3f785f47, cv_ab22ec2f031120bb0e364310b6c2a730 cannot be read: no such version is stored. Run the analysis with latest=True to read its dataset's current version",
+  "fix": {
+    "content_version": "cv_ab22ec2f031120bb0e364310b6c2a730",
+    "latest": true,
+    "spec_id": "spec_8c851d498d3e806d71b21abb3f785f47"
+  },
+  "retry_mode": "correct_and_retry",
+  "retryable": false,
+  "status": 404,
+  "title": "Snapshot Not Found",
+  "trace_id": "f4e0a0ccfd804cecb00018c48ca714a4",
+  "type": "/codes/snapshot_not_found"
+}

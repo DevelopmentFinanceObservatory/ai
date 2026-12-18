@@ -1,0 +1,369 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, gross",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_76f761bee6aff9d84d7037a61821826a",
+            "id": "spec_76f761bee6aff9d84d7037a61821826a"
+          },
+          "label": "gross disbursements",
+          "relation": "measure",
+          "rows": 200,
+          "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_7c3168c2ab0de66325025c37b3c0e924",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "USD",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "reason": "role_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2b",
+          "node": "provenance/OECDDAC2B",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "caveats": [
+            "overlapping_reporters"
+          ],
+          "label": "IATI",
+          "node": "dataset/InternationalAidTransparencyInitiative",
+          "reason": "measure_not_published",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2020,
+        "held_back": [
+          "2025 (partial)"
+        ],
+        "held_back_runs": [
+          {
+            "end_year": 2025,
+            "partial": true,
+            "served": false,
+            "source": "provenance/OECDDAC2A",
+            "start_year": 2025
+          }
+        ],
+        "kind": "exact",
+        "places": 89,
+        "rows": 204,
+        "rows_exact": false,
+        "series": 204,
+        "to": 2020
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_7c3168c2ab0de66325025c37b3c0e924",
+        "id": "spec_7c3168c2ab0de66325025c37b3c0e924"
+      },
+      "departures": [
+        {
+          "code": "closest_match",
+          "detail": "This shows net disbursements (bilateral flows), the closest measure the data holds.",
+          "served": "net disbursements (bilateral flows)"
+        },
+        {
+          "about": "origin:",
+          "code": "official_donors_read",
+          "detail": "This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+          "edit": {
+            "base": "spec_7c3168c2ab0de66325025c37b3c0e924",
+            "clear": [
+              "open_roles.provider"
+            ]
+          },
+          "served": "OECD DAC2a"
+        }
+      ],
+      "entity_axes": [
+        {
+          "members": 74,
+          "role": "provider"
+        }
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Afghanistan",
+          "node": "country/AFG",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "74 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2020",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "recipient",
+          "label": "Haiti",
+          "node": "country/HTI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Somalia",
+          "node": "country/SOM",
+          "role": "asked"
+        }
+      ],
+      "question": "spec_7c3168c2ab0de66325025c37b3c0e924",
+      "sentence": "Net disbursements (bilateral flows) to Afghanistan, Haiti, and Somalia from 74 providers for official development assistance in 2020. Current US dollars · OECD DAC2a. This shows net disbursements (bilateral flows), the closest measure the data holds. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Net disbursements (bilateral flows)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/AFG",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Afghanistan, Haiti, and Somalia"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "74 providers"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "node": "DAC2aAidType206",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "in 2020"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/ONEDAC2aBilateral",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " This shows net disbursements (bilateral flows), the closest measure the data holds. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "No provider was named, so the answer covers all 74 providers with data to Afghanistan, Haiti, or Somalia.",
+          "params": {
+            "axis": "origin"
+          },
+          "severity": "warn"
+        },
+        {
+          "code": "whole_total_available",
+          "dataset": {
+            "href": "/v2/datasets/spec_7c3168c2ab0de66325025c37b3c0e924",
+            "id": "spec_7c3168c2ab0de66325025c37b3c0e924"
+          },
+          "detail": "The source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure.",
+          "params": {
+            "total": "DACOfficialDonors",
+            "total_label": "official donors (DAC)",
+            "whole_of": "official"
+          },
+          "severity": "info"
+        },
+        {
+          "code": "sums_components",
+          "severity": "info"
+        }
+      ]
+    }
+  ],
+  "question": "spec_7c3168c2ab0de66325025c37b3c0e924",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Net disbursements (bilateral flows) to Afghanistan, Haiti, and Somalia from 74 providers for official development assistance in 2020. Current US dollars · OECD DAC2a. This shows net disbursements (bilateral flows), the closest measure the data holds. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+  "status": "definite",
+  "warnings": [
+    {
+      "code": "artifact_pair_stale",
+      "detail": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+      "severity": "warn"
+    }
+  ]
+}

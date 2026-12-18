@@ -1,0 +1,46 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEDAC2aBilateral"
+        },
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "DACOfficialDonors"
+          ],
+          "recipient": [
+            "country/TGO"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2016,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_a19d6ea1550e98cd74ee85569f57a7ee",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_a19d6ea1550e98cd74ee85569f57a7ee/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_a19d6ea1550e98cd74ee85569f57a7ee {\"body\":null}"
+}

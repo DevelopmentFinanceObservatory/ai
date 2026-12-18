@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from common.apis.errors import LiveApisError
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from evals.planner_entry import entry, minimal_entry, recordings, replay_drafts, run_types, validate
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
@@ -34,6 +34,7 @@ from harness.settings import Settings
 from harness.wiring import build_planner
 
 from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, base_program, run_minimal
+from ...support.pipeline.dataset_copies import CopyingSurface
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
@@ -121,7 +122,9 @@ async def test_a_recorded_draft_lowers_to_a_plan_admission_admits(recorded: dict
         projected.append(switch_outcome.program(admitted, call.state) is not None)
         return await replay_drafts.untranslated(call)
 
-    rows = await replay_drafts.replay_record(task, record, recording, translate=translating)
+    # Admission posts route 5 window copies the replay's recorded tools never made.
+    async with CopyingSurface.from_searches(recording).apis():
+        rows = await replay_drafts.replay_record(task, record, recording, translate=translating)
 
     assert rows == [(0, "admission", ("ok",))]
     assert projected == [True]
@@ -161,23 +164,15 @@ _OPEN_READ = {
 _OPEN_READ_WINDOW = {
     "is_error": False,
     "meta": {
-        SEARCH_ENVELOPE_META_KEY: {
-            "kind": "resolution",
+        SEARCH_ANSWER_META_KEY: {
             "parts": [
                 {
+                    "index": 0,
                     "status": "definite",
-                    "spec": {
-                        "definition": {
-                            "identity": {
-                                "requested_window": {
-                                    "kind": "range",
-                                    "start_year": 2015,
-                                    "end_year": 2024,
-                                }
-                            }
-                        },
-                        "resolved": {},
-                    },
+                    "dataset": {"id": "spec_" + "a" * 32, "href": "/v2/datasets/spec_a"},
+                    "coverage": {"kind": "exact", "from": 2015, "to": 2024, "rows": 10},
+                    "names": [],
+                    "alternatives": [],
                 }
             ],
         }

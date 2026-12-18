@@ -9,7 +9,7 @@ so a test can hold them against the recording.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -23,10 +23,8 @@ from harness.agents.orchestrator.run import (
     OrchestratorEvent,
     run_orchestrator,
 )
-from harness.pipeline.contracts import resolver_digest
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import TurnBudget
-from testkit.harness.scripted import SCRIPTED_SPEC
 from testkit.harness.scripted_genai import (
     ScriptedGenai,
     Step,
@@ -35,6 +33,7 @@ from testkit.harness.scripted_genai import (
     text_part,
     thought_part,
 )
+from testkit.harness.scripted_tools import CannedSearch, definite_envelope
 
 RECORDED = Path(__file__).parents[2] / "fixtures" / "agents" / "orchestrator_requests"
 TODAY = date(2026, 11, 17)
@@ -107,48 +106,13 @@ def recorded(scenario: str) -> list[dict[str, Any]]:
     return json.loads((RECORDED / f"hydrogen_{scenario}.json").read_text())
 
 
-def definite_envelope(spec_id: str = SCRIPTED_SPEC) -> dict[str, Any]:
-    """A definite search result for life expectancy in Kenya, read as `spec_id`."""
-    spec = {
-        "spec_id": spec_id,
-        "resolved": {
-            "rendered_sentence": "Life expectancy in Kenya",
-            "confidence": "high",
-            "coverage": {
-                "kind": "exact",
-                "has_data": True,
-                "window": {"start_year": 1960, "end_year": 2023},
-            },
-            "stat_vars": {
-                "member_count": 1,
-                "member_count_exact": True,
-                "served_count": 1,
-                "data_date_range": {"start": "1960", "end": "2023"},
-            },
-            "entities": [{"role": "observationAbout", "label": "Kenya", "ref": "country/KEN"}],
-            "facets": {},
-        },
-        "definition": {
-            "schema_version": 1,
-            "spec_id": spec_id,
-            "identity": {"stat_var": "LifeExpectancy_Person"},
-        },
-    }
-    part = {
-        "status": "definite",
-        "variable_text": "Life expectancy in Kenya",
-        "warnings": [],
-        "spec": spec,
-    }
-    return {"schema_version": 1, "kind": "resolution", "status": "definite", "parts": [part]}
-
-
-class CannedSearch:
-    def __init__(self, *envelopes: Mapping[str, Any]) -> None:
-        self._envelopes = [dict(e) for e in envelopes]
-
-    async def __call__(self, **kwargs: Any) -> dict[str, Any]:
-        return resolver_digest(self._envelopes.pop(0))
+def _life_expectancy() -> dict[str, Any]:
+    """dfo-apis' route 4 answer for life expectancy in Kenya
+    (`testkit.harness.scripted_tools.definite_envelope`), its part stating the words it
+    was asked as, as the recorded search result reads them."""
+    answer = definite_envelope()
+    answer["parts"][0]["question"] = "Life expectancy in Kenya"
+    return answer
 
 
 async def _no_executor(**kwargs: Any) -> Any:
@@ -184,7 +148,7 @@ async def run_scenario(
     the recording showed (`hand_back_of`)."""
     scripted = ScriptedGenai(list(replies))
     tools = build_orchestrator_tools(
-        resolver=CannedSearch(definite_envelope(), definite_envelope()), executor=_no_executor
+        resolver=CannedSearch(_life_expectancy(), _life_expectancy()), executor=_no_executor
     )
     orchestrator = orchestrator_agent(tools)
     state: dict[str, Any] = {"surface": "studio", **DIGESTS}

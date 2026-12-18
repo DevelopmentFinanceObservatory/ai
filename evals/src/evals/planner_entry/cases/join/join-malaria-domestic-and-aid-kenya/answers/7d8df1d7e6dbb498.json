@@ -1,0 +1,165 @@
+{
+  "answer": {
+    "body": {
+      "as_of": "2026-12-16",
+      "parts": [
+        {
+          "alternatives": [
+            {
+              "active": true,
+              "available": true,
+              "axis": "source",
+              "label": "World Health Organization (WHO)",
+              "node": "undata/p/WHO",
+              "relation": "scope"
+            }
+          ],
+          "alternatives_truncated": false,
+          "coverage": {
+            "from": 2015,
+            "gaps_known": true,
+            "kind": "exact",
+            "rows": 10,
+            "rows_exact": true,
+            "series": 1,
+            "to": 2024
+          },
+          "dataset": {
+            "href": "/v2/datasets/spec_a738f2d39eb4edd6645a31e538e3146e",
+            "id": "spec_a738f2d39eb4edd6645a31e538e3146e"
+          },
+          "index": 0,
+          "members": {
+            "count": 1,
+            "digest": "0688845181b5a2167b359c975201119ec7be5b3ff7976f3425687187d532a50c",
+            "exact": true,
+            "served": 1
+          },
+          "names": [
+            {
+              "about": "where:",
+              "kind": "place",
+              "label": "Kenya",
+              "role": "asked"
+            },
+            {
+              "kind": "measure",
+              "label": "domestic expenditure on malaria",
+              "node": "value",
+              "role": "asked"
+            },
+            {
+              "about": "when:",
+              "kind": "period",
+              "label": "2015 to 2024",
+              "role": "asked"
+            },
+            {
+              "about": "unit:",
+              "kind": "unit",
+              "label": "Constant US dollars",
+              "node": "undata/UNIT_MEASURE-CR_USD_K",
+              "role": "asked"
+            },
+            {
+              "kind": "source",
+              "label": "World Health Organization (WHO)",
+              "node": "undata/p/WHO",
+              "role": "served"
+            },
+            {
+              "kind": "place",
+              "label": "Kenya",
+              "node": "country/KEN",
+              "role": "asked"
+            }
+          ],
+          "preview": {
+            "label": "Domestic expenditure on malaria",
+            "period": "2024",
+            "unit": "United States dollars at constant prices",
+            "value": 10729691.0
+          },
+          "question": "spec_a738f2d39eb4edd6645a31e538e3146e",
+          "sentence": "Kenya's domestic expenditure on malaria, 2015 to 2024. Constant US dollars \u00b7 World Health Organization (WHO).",
+          "status": "definite",
+          "tokens": [
+            {
+              "about": "where:",
+              "kind": "place",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "Kenya"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": "'s "
+            },
+            {
+              "kind": "measure",
+              "node": "value",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "domestic expenditure on malaria"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": ", "
+            },
+            {
+              "about": "when:",
+              "kind": "period",
+              "origin": "asked",
+              "segment": "heading",
+              "text": "2015 to 2024"
+            },
+            {
+              "kind": "text",
+              "segment": "heading",
+              "text": "."
+            },
+            {
+              "kind": "text",
+              "segment": "byline",
+              "text": " "
+            },
+            {
+              "about": "unit:",
+              "kind": "unit",
+              "node": "undata/UNIT_MEASURE-CR_USD_K",
+              "origin": "asked",
+              "segment": "byline",
+              "text": "Constant US dollars"
+            },
+            {
+              "kind": "text",
+              "segment": "byline",
+              "text": " \u00b7 "
+            },
+            {
+              "kind": "source",
+              "node": "undata/p/WHO",
+              "origin": "asked",
+              "segment": "byline",
+              "text": "World Health Organization (WHO)"
+            },
+            {
+              "kind": "text",
+              "segment": "byline",
+              "text": "."
+            }
+          ]
+        }
+      ],
+      "question": "spec_a738f2d39eb4edd6645a31e538e3146e",
+      "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+      "sentence": "Kenya's domestic expenditure on malaria, 2015 to 2024. Constant US dollars \u00b7 World Health Organization (WHO).",
+      "status": "definite"
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis POST /v2/search/resolve {\"body\":{\"base\":\"spec_a738f2d39eb4edd6645a31e538e3146e\"}}"
+}

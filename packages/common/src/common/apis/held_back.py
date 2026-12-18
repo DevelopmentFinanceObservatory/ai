@@ -75,6 +75,30 @@ def held_back_of(coverage: Mapping[str, Any], *, label: str | None = None) -> tu
     return tuple(valid_entries(HeldBack, entries, field="held_back", label=label))
 
 
+def held_back_runs_of(
+    coverage: Mapping[str, Any], *, label: str | None = None
+) -> tuple[HeldBack, ...]:
+    """The runs of years a `/v2` `coverage` block states its sources hold back or served
+    (`held_back_runs`), each a partly reported run where it says `partial` and a
+    projected one otherwise; empty when it states none. A run that does not read as one
+    is dropped with a warning naming `label`."""
+    runs = coverage.get("held_back_runs")
+    if not isinstance(runs, list):
+        return ()
+    return tuple(
+        valid_entries(
+            HeldBack,
+            (
+                {**run, "kind": "partial" if run.get("partial") else "projected"}
+                for run in runs
+                if isinstance(run, Mapping)
+            ),
+            field="held_back_runs",
+            label=label,
+        )
+    )
+
+
 def reaches_left_out(start_year: int, *, last_year: int | None) -> bool:
     """Whether a read whose years end in `last_year` reaches a left-out run starting in
     `start_year`: it ends at or after the year before. No last year reaches it."""

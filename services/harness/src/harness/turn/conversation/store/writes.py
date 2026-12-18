@@ -12,6 +12,7 @@ from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from harness.cards.frames.provenance import CardLineage
+from harness.cards.records.plan import RecordedIdentity
 from harness.cards.units.price_decisions import lasting, merged_decisions, merged_links
 from harness.db.best_effort import execute_in_savepoint
 from harness.db.jsonb import json_or_none, to_json_param
@@ -45,6 +46,8 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_APPLIED_SLOT,
     ORCHESTRATOR_CARRIES_SLOT,
     ORCHESTRATOR_CHAIN_RESET_SLOT,
+    ORCHESTRATOR_CURRENCIES_SLOT,
+    ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
@@ -298,7 +301,18 @@ async def write_delta(
     """Write `delta`'s flat keys to their columns and rows (`_delta_write`),
     bump the turn state's version, and return the new version and the
     stored lease expiry. The caller holds the row lock and decided the
-    write is allowed."""
+    write is allowed.
+
+    Every write of a conversation's `turn_state`, turn records and component entries
+    is made here, and bumps `conversations.version` with it; a card lineage is
+    inserted (`insert_card_lineage`) only beside the delta write of the card that
+    lands, and a cursor's state is written only with its own `version` bumped
+    (`harness.turn.store`). `test_every_write_a_restore_puts_back_bumps_a_version`
+    holds the code to this rule. `harness.db.conversion_restore` tells a
+    conversation written since its conversion by `conversations.last_write_xid`,
+    which triggers set on each of these writes and never on `version`
+    (`0008_conversation_last_write_xid.sql`), so the version returned here is the
+    one the next write's compare-and-swap expects."""
     return await _run_delta_write(conn, pk, _delta_write(delta, lease_clock=lease_clock))
 
 
@@ -401,8 +415,11 @@ async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
     """Keep the plan records, search readings, skill descriptions, spec blocks,
-    the turn's lasting decisions on prices and the series its fetches
-    defaulted, and applied chip `state`, a turn's state, holds, for
+    the turn's lasting decisions on prices, the series its fetches
+    defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
+    as `turn.identities`), the currencies route 7 lists for the datasets it read
+    (`ORCHESTRATOR_CURRENCIES_KEY`, as `turn.currencies`), and applied chip `state`, a
+    turn's state, holds, for
     `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
     projections (`TurnDraft.projection_asked`), the
@@ -440,6 +457,23 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     conversation.turn.unit_defaults = merged_links(
         conversation.turn.unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}
     )
+    # The definitions this turn's fetches read are kept as identities the turn
+    # holds with no block (`harness.turn.conversation.digest.turn_identities`).
+    if definitions := ORCHESTRATOR_DEFINITIONS_SLOT.read(state):
+        conversation.turn.identities = {
+            **conversation.turn.identities,
+            **{
+                spec_id: RecordedIdentity(identity=dict(definition)).model_dump(mode="json")
+                for spec_id, definition in definitions.items()
+            },
+        }
+    # The currencies of the datasets the turn read route 7 for only grow: each
+    # dataset's are read once a conversation.
+    if currencies := ORCHESTRATOR_CURRENCIES_SLOT.read(state):
+        conversation.turn.currencies = {
+            **conversation.turn.currencies,
+            **{key: [dict(item) for item in items] for key, items in currencies.items()},
+        }
     if ORCHESTRATOR_APPLIED_KEY in state:
         conversation.turn.applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))
     if reset := ORCHESTRATOR_CHAIN_RESET_SLOT.read(state):

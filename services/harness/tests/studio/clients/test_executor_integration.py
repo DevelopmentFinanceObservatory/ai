@@ -9,11 +9,12 @@ into, so no socket opens (see `test_materialisation_across_services.py`).
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import io
 import json
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Generator, Mapping, Sequence
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -25,37 +26,34 @@ import pyarrow.parquet as pq
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.client import LiveApisClient
-from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
+from common.materialisation.frame_name import KIND_COLUMNS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.service.call_limit import CallDeadline
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.frames import register
-from data_mcp.frames.series_statistics import series_statistics_table
-from data_mcp.get_data.manifest import SeriesStatisticsModel
-from data_mcp.get_data.mint import RootMint
+from data_mcp.get_data.version_path import RootRead
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
+from harness.agents.host.surface import child_executor
 from harness.cards.frames.derived import derived_recipe
-from harness.cards.frames.provenance import ProvenanceStore, data_artifact
+from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.rolling.cards import RollingCards
 from harness.cards.rolling.recipe_replay import Pending, Replayed, replay_recipe
 from harness.cards.rolling.recipe_replay import Refused as ReplayRefused
-from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
+from harness.graph.answer import link_evidence_to_terminal_frames
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.completion import ResultPublisher
 from harness.pipeline.execution.entry import execute_approved_plan
-from harness.pipeline.execution.outcomes import Accepted, MethodChoiceNeeded
+from harness.pipeline.execution.outcomes import Accepted, MethodChoiceNeeded, Refused
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
     ToolCallResult,
     ToolSchema,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
 from harness.plan.model.plan import Plan
@@ -109,13 +107,15 @@ from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.turn.slots.frames import frame_id_for, register_frames
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
+from testkit import identity_v2
 from testkit.env import clean_env
 
 from ...support.replay_support import FakeApis, data_mcp_client
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import result_table
-from ...support.studio.canonical_versions import serve_canonical_frames, version_of
+from ...support.studio.canonical_versions import version_of
 from ...support.studio.stand_in_child import serve_children
+from ...support.studio.stored_versions import StoredVersions, stored_versions
 
 SPEC_ID = "spec_" + "5" * 32
 YEARS = [str(year) for year in range(2015, 2025)]
@@ -131,6 +131,70 @@ IDENTITY: dict[str, Any] = {
 
 
 _clean_env = clean_env(("DATABASE_URL", "PORT"))
+
+# The executor reads each retrieval's `/v2` version result (`harness.pipeline.surface.
+# retrieved.Retrieved`). An analysis step over the version's frame, and a retrieval that
+# sums or breaks down, need a derived dataset (route 5 derive, then the version request):
+# analysis-mcp refuses a `/v2` version's frame `derived_dataset_unavailable`
+# (`analysis_mcp.runner.tree.root_node`), as dfo-apis' v1 analysis door answers 404
+# `snapshot_not_found` for its pair, and the mint door answers 409 `spec_not_exportable`
+# for a `/v2` dataset id.
+_DERIVED_DATASET_UNAVAILABLE = "derived_dataset_unavailable"
+
+
+class _DerivedDatasetRefusedError(Exception):
+    """A test or its fixture failed on a `derived_dataset_unavailable` refusal."""
+
+
+def _failure_names_the_refusal(exc: BaseException) -> bool:
+    """Whether `exc`, or an exception it was raised from, states the refusal's code."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if _DERIVED_DATASET_UNAVAILABLE in str(seen):
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False
+
+
+def _stopped_on_a_derived_dataset(outcome: object) -> None:
+    """Raise `_DerivedDatasetRefusedError` when the run `outcome` stopped on a tool's
+    `derived_dataset_unavailable` refusal."""
+    if (
+        isinstance(outcome, Refused)
+        and outcome.payload is not None
+        and outcome.payload.code == _DERIVED_DATASET_UNAVAILABLE
+    ):
+        raise _DerivedDatasetRefusedError(outcome.detail)
+
+
+@contextmanager
+def _derived_dataset_refused() -> Generator[None]:
+    """Raise `_DerivedDatasetRefusedError` from a failure that states the refusal's code, so
+    the xfail of `_needs_a_derived_dataset` counts it and no other failure."""
+    try:
+        yield
+    except Exception as exc:
+        if _failure_names_the_refusal(exc):
+            raise _DerivedDatasetRefusedError(_DERIVED_DATASET_UNAVAILABLE) from exc
+        raise
+
+
+def _needs_a_derived_dataset[**P](
+    test: Callable[P, Awaitable[None]],
+) -> Callable[P, Awaitable[None]]:
+    """Mark `test` strict xfail on a `derived_dataset_unavailable` refusal alone."""
+
+    @functools.wraps(test)
+    async def run(*args: P.args, **kwargs: P.kwargs) -> None:
+        with _derived_dataset_refused():
+            await test(*args, **kwargs)
+
+    return pytest.mark.xfail(
+        strict=True,
+        raises=_DerivedDatasetRefusedError,
+        reason="derived datasets (route 5 derive): analysis over a /v2 version pair, or a "
+        "sum or breakdown of one, is refused derived_dataset_unavailable",
+    )(run)
 
 
 @pytest.fixture
@@ -149,53 +213,9 @@ async def _reset_data_mcp_client() -> AsyncIterator[None]:
     client_holder.set_client(None)
 
 
-_StatsRegistry = dict[tuple[str, str], list[dict[str, Any]]]
-
-
-@pytest.fixture
-def _stats_registry() -> _StatsRegistry:
-    return {}
-
-
-@pytest.fixture(autouse=True)
-def _stub_fetch_series_statistics(
-    monkeypatch: pytest.MonkeyPatch, _stats_registry: _StatsRegistry
-) -> None:
-    """Stand in for `fetch_series_statistics` and `fetch_series_statistics_table`, reading `_stats_registry`
-    (`_register_statistics` populates it) instead of a real signed-URL Parquet fetch. Two
-    call sites reach it in this suite's real servers, called in process -- the harness's own
-    `harness.pipeline.evidence.series` (the evidence check) and, since `_mint_response`'s own
-    `series_count` makes `get_data`'s digest fetch it too, `data_mcp.get_data.tool` -- so both
-    module
-    bindings are patched, the same way `data_mcp.frames.fetch.fetch_artifact_bytes` already
-    is for the frame artifact. This suite proves the executor's evidence-check wiring across
-    the real child servers, not the artifact-fetch mechanics themselves -- those are
-    `test_series_statistics.py`'s.
-    """
-
-    def _models(subject_id: str, content_version: str) -> list[SeriesStatisticsModel]:
-        rows = _stats_registry.get((subject_id, content_version), [])
-        return [SeriesStatisticsModel.model_validate(row) for row in rows]
-
-    async def _stub(*, subject_id: str, content_version: str, artifact: Any, **_: Any) -> Any:
-        del artifact
-        return _models(subject_id, content_version)
-
-    async def _table_stub(*, subject_id: str, content_version: str, artifact: Any, **_: Any) -> Any:
-        del artifact
-        return series_statistics_table(_models(subject_id, content_version))
-
-    monkeypatch.setattr(
-        "harness.pipeline.execution.statistics.fetch_series_statistics_table", _table_stub
-    )
-    monkeypatch.setattr("data_mcp.get_data.mint.fetch_series_statistics", _stub)
-
-
-def _register_statistics(registry: _StatsRegistry, response: dict[str, Any]) -> dict[str, Any]:
-    """Add a `series_count` and a statistics-artifact reference to `response`, and register
-    its own `statistics` rows into `registry` under `(spec_id, content_version)` for
-    `_stub_fetch_series_statistics` to read back -- the real wire shape, minus the real
-    Parquet round trip. Mutates and returns `response`.
+def _with_statistics_artifact(response: dict[str, Any]) -> dict[str, Any]:
+    """`response`, a mint response, with a `series_count` for its own `statistics` rows and
+    a statistics-artifact reference, as a mint states them. Mutates and returns `response`.
     """
     statistics = response["statistics"]
     response["series_count"] = len(statistics)
@@ -211,8 +231,6 @@ def _register_statistics(registry: _StatsRegistry, response: dict[str, Any]) -> 
             "url": "/links/should-not-be-fetched",
         },
     ]
-    key = (response["definition"]["spec_id"], response["content_version"])
-    registry[key] = statistics
     return response
 
 
@@ -325,33 +343,30 @@ def _approved_plan(
     )
 
 
+@_needs_a_derived_dataset
 async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
     requirement: Callable[..., DatasetRequirement],
     derived_requirement: Callable[..., AggregateRequirement],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _parquet_bytes()
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
-
-    mint_response = _register_statistics(_stats_registry, _mint_response())
+    mint_response = _with_statistics_artifact(_mint_response())
+    versions = stored_versions(monkeypatch)
+    versions.add(spec_id=SPEC_ID, frame_file=_parquet_bytes(), citation=("World Bank",))
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
             return httpx2.Response(200, json=mint_response)
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    client_holder.set_client(data_mcp_client(mint_handler))
+    client_holder.set_client(data_mcp_client(versions.around(mint_handler)))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _approved_plan(decision, requirement, derived_requirement, schemas)
 
@@ -359,6 +374,7 @@ async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
             approved, surface=surface, publisher=publisher
         )
 
+    _stopped_on_a_derived_dataset(outcome)
     assert isinstance(outcome, Accepted), outcome
     assert finished.status is PlanStatus.COMPLETED
     assert [step.step_id for step in outcome.steps] == ["debt", "totals"]
@@ -370,8 +386,87 @@ async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     assert evidence.requirement_id == "annual_debt_service"
     assert evidence.stat_vars == ("DebtServicePaid",)
     assert evidence.window == Period(start=2015, end=2024)
+    # The version's dataset is the approved one, which proves its membership, and the
+    # source's unit states a currency and no price basis.
     assert [gap.code.value for gap in evidence.gaps] == ["unit_price_basis_unverified"]
     assert evidence.citation.startswith("World Bank")
+
+
+async def test_an_approved_retrieval_reads_its_stored_version_through_the_in_process_services(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+    publisher: ResultPublisher,
+    pg_database_url: str,
+) -> None:
+    """A plan that only retrieves: data-mcp reads the dataset's latest version through
+    the `/v2` version routes and registers its frame, and the executor reads the version
+    result as the step's frame, its evidence and its citation."""
+    _with_statistics_artifact(_mint_response())
+    versions = stored_versions(monkeypatch)
+    versions.add(spec_id=SPEC_ID, frame_file=_parquet_bytes(), citation=("World Bank",))
+
+    def unexpected(request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError(f"unexpected call to {request.url.path}")
+
+    client_holder.set_client(data_mcp_client(versions.around(unexpected)))
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
+
+    async with running_lifespan(app):
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
+        schemas = {schema.name: schema for schema in await surface.list_tools()}
+        source = SelectedSource(
+            spec_id=SPEC_ID,
+            sentence="external debt service paid by Kenya, 2015 to 2024",
+            has_data=True,
+            served_count=1,
+            shape_member_digest=member_digest(["DebtServicePaid"]),
+            entities=(ResolvedEntity(role="recipient", ref="country/KEN", label="Kenya"),),
+            unit_ref="USD",
+            unit_label="US dollars",
+            coverage_window=Period(start=2015, end=2024),
+            identity=IDENTITY,
+        )
+        draft = Plan(
+            question="How much has Kenya paid to service its debt each year since 2015?",
+            decisions=[decision()],
+            evidence_requirements=[requirement()],
+            status=PlanStatus.DRAFT,
+        )
+        translation = Translation(
+            operations=[
+                RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC_ID)
+            ],
+            terminal=["debt"],
+        )
+        compiled = compile_plan(
+            plan=draft,
+            translation=translation,
+            schemas=schemas,
+            discovered={"annual_debt_service": source},
+        )
+        assert compiled.workflow is not None, compiled.issues
+        approved = draft.with_translation(
+            translation=translation, workflow=compiled.workflow
+        ).approve(at=datetime.now(UTC))
+
+        finished, outcome = await execute_approved_plan(
+            approved, surface=surface, publisher=publisher
+        )
+
+    _stopped_on_a_derived_dataset(outcome)
+    assert isinstance(outcome, Accepted), outcome
+    assert finished.status is PlanStatus.COMPLETED
+    (step,) = outcome.steps
+    assert (step.frame_ref.spec_id, step.frame_ref.content_version) == (SPEC_ID, CONTENT_VERSION)
+    (evidence,) = outcome.evidence
+    assert evidence.spec_id == SPEC_ID
+    assert evidence.stat_vars == ("DebtServicePaid",)
+    assert evidence.window == Period(start=2015, end=2024)
+    assert evidence.citation == "World Bank"
+    # Only the version routes were called, and the Parquet file read once.
+    assert versions.read == ["parquet"]
 
 
 HEALTH_SPEC = "spec_" + "7" * 32
@@ -603,11 +698,11 @@ def _share_approved_plan(decision: Callable[..., Decision], schemas: dict[str, A
     )
 
 
+@_needs_a_derived_dataset
 async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
@@ -617,28 +712,27 @@ async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_serv
     largest *share* of its own total, so a rank that read the raw values
     instead of the shares would put France last, not first."""
 
-    async def fake_fetch(*, subject_id: str, **_kwargs: Any) -> bytes:
-        values = HEALTH_VALUES if subject_id == HEALTH_SPEC else TOTAL_VALUES
-        return _donor_parquet_bytes(spec_id=subject_id, values=values)
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
+    versions = stored_versions(monkeypatch)
+    for spec_id, values in ((HEALTH_SPEC, HEALTH_VALUES), (TOTAL_SPEC, TOTAL_VALUES)):
+        versions.add(
+            spec_id=spec_id, frame_file=_donor_parquet_bytes(spec_id=spec_id, values=values)
+        )
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path != "/api/datasets":
             raise AssertionError(f"unexpected call to {request.url.path}")
         spec_id = json.loads(request.content)["input"]["spec_id"]
         values = HEALTH_VALUES if spec_id == HEALTH_SPEC else TOTAL_VALUES
-        response = _register_statistics(
-            _stats_registry,
+        response = _with_statistics_artifact(
             _donor_mint_response(spec_id=spec_id, values=values),
         )
         return httpx2.Response(200, json=response)
 
-    client_holder.set_client(data_mcp_client(mint_handler))
+    client_holder.set_client(data_mcp_client(versions.around(mint_handler)))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _share_approved_plan(decision, schemas)
 
@@ -646,6 +740,7 @@ async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_serv
             approved, surface=surface, publisher=publisher
         )
 
+    _stopped_on_a_derived_dataset(outcome)
     assert isinstance(outcome, Accepted), outcome
     assert finished.status is PlanStatus.COMPLETED
     assert [step.step_id for step in outcome.steps] == ["health", "total", "health_share", "ranked"]
@@ -861,11 +956,11 @@ def _rank_approved_plan(decision: Callable[..., Decision], schemas: dict[str, An
     )
 
 
+@_needs_a_derived_dataset
 async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
@@ -876,23 +971,21 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_service
     Kenya between the rank and the growth. A fixture with every entity in
     every period would hide that hole."""
 
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _rank_parquet_bytes()
+    versions = stored_versions(monkeypatch)
+    versions.add(spec_id=RANK_SPEC, frame_file=_rank_parquet_bytes())
 
-    serve_canonical_frames(monkeypatch, fake_fetch)
-
-    rank_response = _register_statistics(_stats_registry, _rank_mint_response())
+    rank_response = _with_statistics_artifact(_rank_mint_response())
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
             return httpx2.Response(200, json=rank_response)
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    client_holder.set_client(data_mcp_client(mint_handler))
+    client_holder.set_client(data_mcp_client(versions.around(mint_handler)))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _rank_approved_plan(decision, schemas)
 
@@ -900,6 +993,7 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_service
             approved, surface=surface, publisher=publisher
         )
 
+    _stopped_on_a_derived_dataset(outcome)
     assert isinstance(outcome, Accepted), outcome
     assert finished.status is PlanStatus.COMPLETED
     assert [step.step_id for step in outcome.steps] == [
@@ -1063,11 +1157,11 @@ def _top_donors_approved_plan(decision: Callable[..., Decision], schemas: dict[s
     )
 
 
+@_needs_a_derived_dataset
 async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
@@ -1075,23 +1169,21 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     holds the three highest donors at their measured amounts, and the three
     cut donors reach the digest and the trace as a `beyond_limit` exclusion."""
 
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _top_donor_parquet_bytes()
+    versions = stored_versions(monkeypatch)
+    versions.add(spec_id=TOP_DONOR_SPEC, frame_file=_top_donor_parquet_bytes())
 
-    serve_canonical_frames(monkeypatch, fake_fetch)
-
-    mint_response = _register_statistics(_stats_registry, _top_donor_mint_response())
+    mint_response = _with_statistics_artifact(_top_donor_mint_response())
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
             return httpx2.Response(200, json=mint_response)
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    client_holder.set_client(data_mcp_client(mint_handler))
+    client_holder.set_client(data_mcp_client(versions.around(mint_handler)))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _top_donors_approved_plan(decision, schemas)
         assert approved.workflow is not None
@@ -1100,6 +1192,7 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
         finished, outcome = await execute_approved_plan(
             approved, surface=surface, publisher=publisher
         )
+        _stopped_on_a_derived_dataset(outcome)
         assert isinstance(outcome, Accepted), outcome
         stored = (await result_table(outcome.results["top_three"])).to_pylist()
 
@@ -1253,11 +1346,11 @@ def _years_apart_approved_plan(decision: Callable[..., Decision], schemas: dict[
     )
 
 
+@_needs_a_derived_dataset
 async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_range(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     runner: Any,
     pg_database_url: str,
 ) -> None:
@@ -1266,11 +1359,9 @@ async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_rang
     `category_match` on `time_period`, and a per-year rank. The run keeps the top three donors in each of the two years and
     no other year, and one chart draws them on the run's own frame."""
 
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _apart_parquet_bytes()
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
-    mint_response = _register_statistics(_stats_registry, _apart_mint_response())
+    versions = stored_versions(monkeypatch)
+    versions.add(spec_id=APART_SPEC, frame_file=_apart_parquet_bytes())
+    mint_response = _with_statistics_artifact(_apart_mint_response())
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
@@ -1289,7 +1380,7 @@ async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_rang
         running_lifespan,
         runner,
         pg_database_url,
-        mint_handler=mint_handler,
+        mint_handler=versions.around(mint_handler),
         plan_of=plan_of,
         result_id="top_three",
         closed_end=[],
@@ -1491,7 +1582,6 @@ def run_rolling_plan(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     pg_database_url: str,
 ) -> Callable[..., Any]:
     """Return a coroutine function running the rolling plan twice over one version of its data.
@@ -1506,40 +1596,41 @@ def run_rolling_plan(
     ) -> tuple[Accepted, dict[str, Any], Accepted, list[tuple[str, dict[str, Any]]]]:
         last_years = _rolling_last_years(reporting_2024=reporting_2024)
 
-        async def fake_fetch(**_kwargs: Any) -> bytes:
-            return _rolling_parquet_bytes(last_years)
-
-        serve_canonical_frames(monkeypatch, fake_fetch)
-        mint_response = _register_statistics(_stats_registry, _rolling_mint_response(last_years))
+        versions = stored_versions(monkeypatch)
+        versions.add(spec_id=ROLLING_SPEC, frame_file=_rolling_parquet_bytes(last_years))
+        mint_response = _with_statistics_artifact(_rolling_mint_response(last_years))
 
         def mint_handler(request: httpx2.Request) -> httpx2.Response:
             if request.url.path == "/api/datasets":
                 return httpx2.Response(200, json=mint_response)
             raise AssertionError(f"unexpected call to {request.url.path}")
 
-        client_holder.set_client(data_mcp_client(mint_handler))
+        client_holder.set_client(data_mcp_client(versions.around(mint_handler)))
         app = create_app(
             settings=Settings(database_url=pg_database_url, mcp_api_token="test-token")
         )
         async with running_lifespan(app):
             surface = _CountingSurface(
-                ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+                ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
             )
             schemas = {schema.name: schema for schema in await surface.list_tools()}
             _, outcome = await execute_approved_plan(
                 _rolling_approved_plan(decision, schemas), surface=surface
             )
+            _stopped_on_a_derived_dataset(outcome)
             assert isinstance(outcome, Accepted), outcome
             recipe = await derived_recipe(outcome.results["change"])
             _, again = await execute_approved_plan(
                 _rolling_approved_plan(decision, schemas), surface=surface
             )
+            _stopped_on_a_derived_dataset(again)
             assert isinstance(again, Accepted), again
         return outcome, recipe, again, surface.calls
 
     return _run
 
 
+@_needs_a_derived_dataset
 async def test_a_rolling_plan_runs_from_the_newest_year_half_of_the_series_hold(
     run_rolling_plan: Callable[..., Any],
 ) -> None:
@@ -1718,7 +1809,6 @@ async def studio(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     runner: Any,
     pg_database_url: str,
 ) -> AsyncIterator[_Studio]:
@@ -1731,11 +1821,9 @@ async def studio(
     """
     last_years = _rolling_last_years(reporting_2024=2)
 
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _rolling_parquet_bytes(last_years)
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
-    mint_response = _register_statistics(_stats_registry, _rolling_mint_response(last_years))
+    versions = stored_versions(monkeypatch)
+    versions.add(spec_id=ROLLING_SPEC, frame_file=_rolling_parquet_bytes(last_years))
+    mint_response = _with_statistics_artifact(_rolling_mint_response(last_years))
 
     closed_end: list[int] = []
 
@@ -1776,18 +1864,23 @@ async def studio(
             base_url="http://apis.test", transport=httpx2.MockTransport(registry_handler)
         )
     )
-    async with _studio_session(
-        monkeypatch,
-        running_lifespan,
-        runner,
-        pg_database_url,
-        mint_handler=mint_handler,
-        plan_of=lambda schemas: _rolling_approved_plan(decision, schemas),
-        result_id="change",
-        closed_end=closed_end,
-    ) as studio:
-        yield studio
-    await reset_record_lookup()
+    try:
+        # Each test on `studio` is `_needs_a_derived_dataset`: the plan's analysis over
+        # the `/v2` frame is refused while the fixture sets up.
+        with _derived_dataset_refused():
+            async with _studio_session(
+                monkeypatch,
+                running_lifespan,
+                runner,
+                pg_database_url,
+                mint_handler=versions.around(mint_handler),
+                plan_of=lambda schemas: _rolling_approved_plan(decision, schemas),
+                result_id="change",
+                closed_end=closed_end,
+            ) as studio:
+                yield studio
+    finally:
+        await reset_record_lookup()
 
 
 @asynccontextmanager
@@ -1812,7 +1905,7 @@ async def _studio_session(
     pending: list[bool] = []
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
 
         async def analysis(*, name: str, arguments: Mapping[str, object]) -> ToolCallResult:
             replay_calls.append(name)
@@ -1824,7 +1917,7 @@ async def _studio_session(
             deadline: CallDeadline,
             surface: str,
             populations: Sequence[Mapping[str, Any]],
-            minted: Sequence[RootMint | None],
+            minted: Sequence[RootRead | None],
         ) -> Replayed | Pending | ReplayRefused:
             replays.append(populations)
             if pending:
@@ -1855,6 +1948,7 @@ async def _studio_session(
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         plan = plan_of(schemas)
         _, outcome = await execute_approved_plan(plan, surface=recording)
+        _stopped_on_a_derived_dataset(outcome)
         assert isinstance(outcome, Accepted), outcome
         assert plan.workflow is not None
         link_evidence_to_terminal_frames(recording, outcome, workflow=plan.workflow)
@@ -1882,6 +1976,7 @@ async def _no_search(**_kwargs: Any) -> dict[str, Any]:
     raise AssertionError("these tests search for nothing")
 
 
+@_needs_a_derived_dataset
 async def test_charts_of_two_donors_are_drawn_on_a_frame_of_their_own_latest_year(
     studio: _Studio,
 ) -> None:
@@ -1922,6 +2017,7 @@ async def test_charts_of_two_donors_are_drawn_on_a_frame_of_their_own_latest_yea
     ] * 2
 
 
+@_needs_a_derived_dataset
 async def test_charts_of_the_plans_own_donors_are_drawn_on_the_runs_frame(
     studio: _Studio,
 ) -> None:
@@ -1932,6 +2028,7 @@ async def test_charts_of_the_plans_own_donors_are_drawn_on_the_runs_frame(
     assert [intent["frame_ref"] for intent in studio.platform.created()] == [studio.run_frame]
 
 
+@_needs_a_derived_dataset
 async def test_a_replay_still_pending_draws_no_chart_on_the_runs_frame(studio: _Studio) -> None:
     usa, germany = (donor.ref for donor in TOP_DONORS[:2])
     studio.pending.append(True)
@@ -1948,6 +2045,7 @@ async def test_a_replay_still_pending_draws_no_chart_on_the_runs_frame(studio: _
     assert len(studio.replays) == 1
 
 
+@_needs_a_derived_dataset
 async def test_a_revise_to_other_donors_is_refused_and_its_card_rebuilt_on_their_frame(
     studio: _Studio,
 ) -> None:
@@ -1987,6 +2085,7 @@ async def test_a_revise_to_other_donors_is_refused_and_its_card_rebuilt_on_their
     assert rebuilt["component"]["provenance"]["inputs"][0] == moved
 
 
+@_needs_a_derived_dataset
 async def test_a_chart_of_fetched_data_counts_its_period_back_from_the_latest_data(
     studio: _Studio,
 ) -> None:
@@ -2031,6 +2130,7 @@ async def test_a_chart_of_fetched_data_counts_its_period_back_from_the_latest_da
     assert studio.replays == []
 
 
+@_needs_a_derived_dataset
 async def test_a_chart_counting_back_on_data_fetched_to_a_stated_end_year_is_refused(
     studio: _Studio,
 ) -> None:
@@ -2225,24 +2325,21 @@ def _top_countries_by_gdp_plan(decision: Callable[..., Decision], schemas: dict[
     )
 
 
+@_needs_a_derived_dataset
 async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
-    """The retrieval asks apis for each place's types, the filter keeps the
-    places typed Country, and the top two are the two largest countries: Earth
-    and the World Bank's high-income group, both larger, are left out."""
+    """The retrieval reads each place's types from the version's CSV file, the filter
+    keeps the places typed Country, and the top two are the two largest countries:
+    Earth and the World Bank's high-income group, both larger, are left out."""
 
-    async def fake_fetch(**_kwargs: Any) -> bytes:
-        return _gdp_parquet_bytes()
+    versions = _stored_gdp(monkeypatch)
 
-    serve_canonical_frames(monkeypatch, fake_fetch)
-
-    mint_response = _register_statistics(_stats_registry, _gdp_mint_response())
+    mint_response = _with_statistics_artifact(_gdp_mint_response())
     options: list[dict[str, Any]] = []
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
@@ -2251,503 +2348,126 @@ async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
             return httpx2.Response(200, json=mint_response)
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    client_holder.set_client(data_mcp_client(mint_handler))
+    client_holder.set_client(data_mcp_client(versions.around(mint_handler)))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _top_countries_by_gdp_plan(decision, schemas)
 
         finished, outcome = await execute_approved_plan(
             approved, surface=surface, publisher=publisher
         )
+        _stopped_on_a_derived_dataset(outcome)
         assert isinstance(outcome, Accepted), outcome
         stored = (await result_table(outcome.results["top_two"])).to_pylist()
 
     assert finished.status is PlanStatus.COMPLETED
     assert [step.step_id for step in outcome.steps] == ["gdp", "countries", "top_two"]
-    assert options[0]["enrichment"] == "default"
+    assert versions.read == ["parquet", "csv"]
     assert {row["observationAbout"]: row["value"] for row in stored} == {
         "country/USA": 27.0,
         "country/CHN": 18.0,
     }
 
 
-def _serve_gdp_in_both_renderings(
-    monkeypatch: pytest.MonkeyPatch, stats_registry: _StatsRegistry
-) -> list[tuple[str, bool]]:
-    """Answer GDP's mint with the type column when `options.enrichment` asks for it, and
-    without otherwise, under one `content_version`. The plain manifest lists both
-    renderings, the typed one first. The typed manifest lists its own alone. Returns
-    the frame fetches as `(content_version, typed)`, in order: the plain read
-    fetches the version's canonical frame, and the typed read its rendering."""
-    renderings = {
-        typed: _register_statistics(stats_registry, _gdp_mint_response(place_types=typed))
-        for typed in (False, True)
-    }
-    data_artifacts = {typed: response["artifacts"][0] for typed, response in renderings.items()}
-    typed_by_digest = {
-        artifact["artifact_digest"]: typed for typed, artifact in data_artifacts.items()
-    }
-    # A plain mint lists the typed rendering first. A mint asking for the default enrichment
-    # lists the rendering it resolved to alone, as apis' mint lists only the requested one.
-    renderings[False]["artifacts"].insert(0, data_artifacts[True])
-    fetched: list[tuple[str, bool]] = []
+def _stored_gdp(monkeypatch: pytest.MonkeyPatch) -> StoredVersions:
+    """GDP's stored version, its CSV file holding each place's types."""
+    versions = stored_versions(monkeypatch)
+    versions.add(
+        spec_id=GDP_SPEC,
+        frame_file=_gdp_parquet_bytes(place_types=False),
+        enrichment={"type": {place: types for place, (types, _) in GDP_BY_PLACE.items()}},
+    )
+    return versions
 
-    async def fake_fetch(*, content_version: str, artifact_digest: str, **_: Any) -> bytes:
-        typed = typed_by_digest[artifact_digest]
-        fetched.append((content_version, typed))
-        return _gdp_parquet_bytes(place_types=typed)
 
-    async def record_canonical(**kwargs: Any) -> bytes | None:
-        data = await fetch_any(**kwargs)
-        if kwargs["link"] is not None:
-            fetched.append((kwargs["content_version"], False))
-        return data
+def _serve_gdp(monkeypatch: pytest.MonkeyPatch) -> StoredVersions:
+    """Serve GDP's stored version alone: every other dfo-apis call fails the test."""
+    versions = _stored_gdp(monkeypatch)
 
-    def mint_handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            typed = "enrichment" in json.loads(request.content)["options"]
-            return httpx2.Response(200, json=renderings[typed])
+    def unexpected(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    serve_canonical_frames(monkeypatch, fake_fetch)
-    fetch_any = register.fetch_artifact_bytes
-    monkeypatch.setattr(register, "fetch_artifact_bytes", record_canonical)
-    client_holder.set_client(data_mcp_client(mint_handler))
-    return fetched
+    client_holder.set_client(data_mcp_client(versions.around(unexpected)))
+    return versions
 
 
 _GET_DATA = "get_data"
+_TYPE_COLUMN = "observationAbout_type"
 
 
-async def test_a_level_filtered_rank_after_a_plain_read_of_the_same_mint_keeps_the_countries(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
-    pg_database_url: str,
+async def test_a_typed_read_after_a_plain_read_of_the_same_version_holds_its_type_column(
+    monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
-    """A plain read of GDP is stored first. The rank's retrieval asks for place types,
-    and apis answers under the same `{spec_id, content_version}`; the typed frame is
-    a frame of its own, so the level filter finds its type column."""
-    fetched = _serve_gdp_in_both_renderings(monkeypatch, _stats_registry)
+    """A plain read of GDP is stored first. A read asking for place types reads the same
+    version's CSV file too, and its frame is a frame of its own holding the type
+    column a level filter reads."""
+    versions = _serve_gdp(monkeypatch)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
         surface = _gdp_surface()
         plain = await surface.call_tool(op=_GET_DATA, arguments={"spec_id": GDP_SPEC})
         assert not plain.is_error, plain.text
-        schemas = {schema.name: schema for schema in await surface.list_tools()}
-        approved = _top_countries_by_gdp_plan(decision, schemas)
+        typed = await surface.call_tool(
+            op=_GET_DATA, arguments={"spec_id": GDP_SPEC, "place_types": True}
+        )
+        assert not typed.is_error, typed.text
+        typed_ref = (typed.structured_content or {})["frame_ref"]
+        held = await get_frame_store().get(FrameRef.model_validate(typed_ref))
 
-        _finished, outcome = await execute_approved_plan(approved, surface=surface)
-        assert isinstance(outcome, Accepted), outcome
-        stored = (await result_table(outcome.results["top_two"])).to_pylist()
+    # The typed read reads the canonical frame the plain read stored, and fetches only
+    # the CSV file.
+    assert versions.read == ["parquet", "csv"]
+    assert typed_ref != (plain.structured_content or {})["frame_ref"]
+    assert held is not None
+    types = dict(
+        zip(
+            held[0].table.column("observationAbout").to_pylist(),
+            held[0].table.column(_TYPE_COLUMN).to_pylist(),
+            strict=True,
+        )
+    )
+    assert types["country/USA"] == GDP_BY_PLACE["country/USA"][0]
+    assert types["Earth"] == GDP_BY_PLACE["Earth"][0]
 
-    assert fetched == [(GDP_CONTENT_VERSION, False), (GDP_CONTENT_VERSION, True)]
-    assert {row["observationAbout"] for row in stored} == {"country/USA", "country/CHN"}
 
-
-async def test_a_plain_total_after_a_level_filtered_rank_of_the_same_mint_reads_no_type_column(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
-    pg_database_url: str,
+@_needs_a_derived_dataset
+async def test_a_plain_total_after_a_typed_read_of_the_same_version_reads_no_type_column(
+    monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
-    """The rank stores GDP's typed frame first. A later plain read of the same mint
-    gets the plain frame, so a period total over it runs: over the typed frame, whose
-    places span several levels, the total refuses `place_levels_mixed`."""
-    fetched = _serve_gdp_in_both_renderings(monkeypatch, _stats_registry)
+    """A read asking for place types stores GDP's typed frame first. A later plain read
+    of the same version gets the plain frame, so a period total over it runs: over the
+    typed frame, whose places span several levels, the total refuses
+    `place_levels_mixed`."""
+    _serve_gdp(monkeypatch)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
+
+    async def total(surface: ParentSurface, frame_ref: object) -> ToolCallResult:
+        return await surface.call_tool(
+            op="aggregate",
+            arguments={"frame_ref": frame_ref, "aggregation": "sum", "group_by": ["time_period"]},
+        )
 
     async with running_lifespan(app):
         surface = _gdp_surface()
-        schemas = {schema.name: schema for schema in await surface.list_tools()}
-        approved = _top_countries_by_gdp_plan(decision, schemas)
-        _finished, outcome = await execute_approved_plan(approved, surface=surface)
-        assert isinstance(outcome, Accepted), outcome
-
+        typed = await surface.call_tool(
+            op=_GET_DATA, arguments={"spec_id": GDP_SPEC, "place_types": True}
+        )
+        assert not typed.is_error, typed.text
         plain = await surface.call_tool(op=_GET_DATA, arguments={"spec_id": GDP_SPEC})
         assert not plain.is_error, plain.text
         plain_content: dict[str, Any] = plain.structured_content or {}
-        total = await surface.call_tool(
-            op="aggregate",
-            arguments={
-                "frame_ref": plain_content["frame_ref"],
-                "aggregation": "sum",
-                "group_by": ["time_period"],
-            },
-        )
+        plain_total = await total(surface, plain_content["frame_ref"])
 
-    assert not total.is_error, total.text
+    assert not plain_total.is_error, plain_total.text
     assert plain_content["role_keys"] == ["observationAbout"]
-    assert fetched == [(GDP_CONTENT_VERSION, True), (GDP_CONTENT_VERSION, False)]
-
-
-@pytest.mark.parametrize("typed", [False, True], ids=["plain", "typed"])
-async def test_a_reads_freshness_date_is_its_own_renderings_beside_a_sibling(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    _stats_registry: _StatsRegistry,
-    typed: bool,
-    pg_database_url: str,
-) -> None:
-    """The harness dates a retrieval by its manifest's data artifact
-    (`harness.cards.frames.provenance.data_artifact`). A plain mint's manifest lists the typed
-    rendering first with its own `created_at`, and get_data's manifest keeps only the
-    requested one."""
-    _serve_gdp_in_both_renderings(monkeypatch, _stats_registry)
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    async with running_lifespan(app):
-        surface = _gdp_surface()
-        read = await surface.call_tool(
-            op=_GET_DATA, arguments={"spec_id": GDP_SPEC, "place_types": typed}
-        )
-
-    assert not read.is_error, read.text
-    artifacts = (read.structured_content or {})["artifacts"]
-    assert data_artifact(artifacts)["created_at"] == _GDP_CREATED_AT[typed]
 
 
 def _gdp_surface() -> ParentSurface:
-    return ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
-
-
-# --- a flow retrieval that ends a plan, served by apis without its group totals ---
-
-# "Aid to Kenya from every donor": the definition binds Kenya and leaves the donors open.
-KENYA_DONORS_IDENTITY: dict[str, Any] = {
-    "identity_version": "spec1",
-    "shape": {"id": "Oda", "kind": "stat_var"},
-    "entities": {"destination": ["country/KEN"]},
-    "open_roles": ["origin"],
-    "facets": {"unit": {"ref": "USD", "state": "value"}},
-    "requested_window": {"kind": "all"},
-    "slots": [],
-}
-KENYA_DONORS_SPEC = spec_id_for(canonicalize(KENYA_DONORS_IDENTITY))
-# Each donor's 2023 aid to Kenya and the kind apis' code index declares for it. The
-# DAC total and the G7 hold the two countries' figures again.
-KENYA_DONORS: dict[str, tuple[str, float]] = {
-    "country/DEU": ("party", 20.0),
-    "country/FRA": ("party", 30.0),
-    "DACTotal": ("total", 50.0),
-    "GroupOfSeven": ("total", 50.0),
-}
-KENYA_DONOR_TOTALS = sorted(ref for ref, (kind, _) in KENYA_DONORS.items() if kind == "total")
-# apis' base version of the frame, and the version its cut of the group totals mints.
-KENYA_DONORS_BASE = "cv_" + "b" * 32
-KENYA_DONORS_CUT = "cv_" + "c" * 32
-
-
-def _kenya_donors(*, cut: bool) -> dict[str, tuple[str, float]]:
-    return {
-        ref: kept for ref, kept in KENYA_DONORS.items() if not (cut and ref in KENYA_DONOR_TOTALS)
-    }
-
-
-def _kenya_donors_parquet_bytes(*, cut: bool) -> bytes:
-    """The frame apis renders with the party kinds, of the base or the cut version."""
-    donors = _kenya_donors(cut=cut)
-    count = len(donors)
-    table = pa.table(
-        {
-            "stat_var": pa.array(["dcid:Oda"] * count, type=pa.string()),
-            "financingProvider": pa.array(list(donors), type=pa.string()),
-            "financingRecipient": pa.array(["country/KEN"] * count, type=pa.string()),
-            "time_period": pa.array(["2023"] * count, type=pa.string()),
-            "value": pa.array([value for _, value in donors.values()], type=pa.float64()),
-            "unit": pa.array(["USD"] * count, type=pa.string()),
-            "financingProvider_party_kind": pa.array([kind for kind, _ in donors.values()]),
-            "financingRecipient_party_kind": pa.array(["party"] * count),
-        }
-    )
-    buf = io.BytesIO()
-    pq.write_table(table, buf)
-    return buf.getvalue()
-
-
-def _kenya_donors_mint_response(*, cut: bool, options: Mapping[str, Any]) -> dict[str, Any]:
-    """apis' answer to a mint with `options`: the base version, or the version of the
-    frame cut of the donors' group totals, whose coverage, statistics and trace are its
-    own."""
-    donors = _kenya_donors(cut=cut)
-    parquet = _kenya_donors_parquet_bytes(cut=cut)
-    trace: dict[str, Any] = {"graph_revision": "g1", "facets": []}
-    if cut:
-        trace["party_totals_left_out"] = [
-            {"role": "financingProvider", "entities": KENYA_DONOR_TOTALS}
-        ]
-    return {
-        "schema_version": 1,
-        "definition": {
-            "schema_version": 1,
-            "spec_id": KENYA_DONORS_SPEC,
-            "identity": KENYA_DONORS_IDENTITY,
-        },
-        "content_version": KENYA_DONORS_CUT if cut else KENYA_DONORS_BASE,
-        "coverage": {
-            "rows": len(donors),
-            "dimensions": [
-                {"label": "financingProvider", "count": len(donors), "axis": "origin"},
-                {"label": "financingRecipient", "count": 1, "axis": "destination"},
-                {"label": "years", "count": 1},
-            ],
-        },
-        "citation": {"text": "OECD DAC2a", "sources": []},
-        "trace": trace,
-        "warnings": [],
-        "artifacts": [
-            {
-                "artifact_digest": f"sha256:{hashlib.sha256(parquet).hexdigest()}",
-                "rendering": dict(options),
-                "bytes": len(parquet),
-                "media_type": "application/vnd.apache.parquet",
-                "created_at": "2026-08-11T00:00:00+00:00",
-                "tier": "working",
-                "url": "/links/should-not-be-fetched",
-            }
-        ],
-        "statistics": [
-            {
-                "stat_var": "dcid:Oda",
-                "entities": [
-                    {"role": "financingProvider", "ref": ref},
-                    {"role": "financingRecipient", "ref": "country/KEN"},
-                ],
-                "facet": {"unit": "USD"},
-                "observations": 1,
-                "first": {"value": value, "period": "2023"},
-                "latest": {"value": value, "period": "2023"},
-                "minimum": {"value": value, "period": "2023"},
-                "maximum": {"value": value, "period": "2023"},
-            }
-            for ref, (_, value) in donors.items()
-        ],
-    }
-
-
-def _kenya_donors_approved_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
-    """A plan whose answer is the retrieval itself: every donor's aid to Kenya in 2023."""
-    source = SelectedSource(
-        spec_id=KENYA_DONORS_SPEC,
-        sentence="ODA to Kenya from every donor, 2023",
-        has_data=True,
-        served_count=1,
-        shape_member_digest=member_digest(["Oda"]),
-        entities=(ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),),
-        open_entity_axes=(OpenEntityAxis(column="origin", member_count=len(KENYA_DONORS)),),
-        unit_ref="USD",
-        unit_label="US dollars",
-        coverage_window=Period(start=2023, end=2023),
-        identity=KENYA_DONORS_IDENTITY,
-    )
-    draft = Plan(
-        question="Which donors gave Kenya aid in 2023?",
-        decisions=[decision()],
-        evidence_requirements=[
-            DatasetRequirement(
-                id="oda_to_kenya",
-                decision_ids=["measure"],
-                measure="ODA to Kenya",
-                entities=[Entity(name="Kenya", role="recipient")],
-                across=("donor",),
-                period=Period(start=2023, end=2023),
-            )
-        ],
-        status=PlanStatus.DRAFT,
-    )
-    translation = Translation(
-        operations=[
-            RetrieveOperation(id="oda", requirement_id="oda_to_kenya", spec_id=KENYA_DONORS_SPEC)
-        ],
-        terminal=["oda"],
-    )
-    compiled = compile_plan(
-        plan=draft,
-        translation=translation,
-        schemas=schemas,
-        discovered={"oda_to_kenya": source},
-    )
-    assert compiled.workflow is not None, compiled.issues
-    return draft.with_translation(translation=translation, workflow=compiled.workflow).approve(
-        at=datetime.now(UTC)
-    )
-
-
-class _ServedFramePlatform:
-    """The presentation tools `McpExecutor` calls, reading each frame as apis serves it:
-    by its pair, from `served` (a `content_version` to the donors its frame holds), as
-    presentation-mcp reads a retrieval's frame from apis. Records the pair of every
-    `describe_frame` and every created component."""
-
-    def __init__(self, served: Mapping[str, Sequence[str]]) -> None:
-        self._served = served
-        self.described: list[dict[str, Any]] = []
-        self.created: list[dict[str, Any]] = []
-
-    async def __aenter__(self) -> _ServedFramePlatform:
-        return self
-
-    async def __aexit__(self, *exc_info: object) -> None:
-        return None
-
-    async def call_tool(self, tool: str, arguments: dict[str, Any], **_: Any) -> SimpleNamespace:
-        if tool == "describe_frame":
-            self.described.append(arguments["frame_ref"])
-            donors = sorted(self._served[arguments["frame_ref"]["content_version"]])
-            view = {
-                "dimensions": [
-                    {"name": "stat_var", "plural": False, "values": ["dcid:Oda"]},
-                    {
-                        "name": "financingProvider",
-                        "plural": True,
-                        "values": donors,
-                        "total_count": len(donors),
-                    },
-                ]
-            }
-            return SimpleNamespace(is_error=False, structured_content=view, content=[], meta=None)
-        assert tool == "write_component", tool
-        intent = arguments["intent"]
-        self.created.append(intent)
-        envelope = resolved_revision(
-            intent["type"], component_id="cmp_1", frame_ref=intent["frame_ref"]
-        )
-        return SimpleNamespace(
-            is_error=False,
-            structured_content=None,
-            content=[],
-            meta={
-                RESOLVED_PAYLOAD_META_KEY: envelope,
-                COMPONENT_REPLY_META_KEY: {
-                    "component_id": "cmp_1",
-                    "revision": 1,
-                    "fact_summary": {},
-                },
-            },
-        )
-
-
-async def test_a_retrieval_that_ends_a_plan_is_described_and_drawn_on_dfo_apis_cut_version(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
-    publisher: ResultPublisher,
-    pg_database_url: str,
-) -> None:
-    """The compiled retrieval asks get_data for the frame without party totals, which
-    data-mcp asks apis for. apis answers with the version of the cut frame, so the
-    frame the answer is described and charted by is that version's pair, holding the two
-    countries alone, and the digest names the totals left out."""
-    minted: list[dict[str, Any]] = []
-
-    async def fake_fetch(*, artifact_digest: str, **_kwargs: Any) -> bytes:
-        for cut in (False, True):
-            parquet = _kenya_donors_parquet_bytes(cut=cut)
-            if artifact_digest == f"sha256:{hashlib.sha256(parquet).hexdigest()}":
-                return parquet
-        raise AssertionError(f"unexpected fetch of {artifact_digest}")
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
-
-    def mint_handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path != "/api/datasets":
-            raise AssertionError(f"unexpected call to {request.url.path}")
-        options = json.loads(request.content)["options"]
-        minted.append(options)
-        response = _kenya_donors_mint_response(
-            cut=options.get("without_party_totals") is True, options=options
-        )
-        return httpx2.Response(200, json=_register_statistics(_stats_registry, response))
-
-    client_holder.set_client(data_mcp_client(mint_handler))
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-    served = {
-        version: list(_kenya_donors(cut=cut))
-        for version, cut in ((KENYA_DONORS_BASE, False), (KENYA_DONORS_CUT, True))
-    }
-    platform = _ServedFramePlatform(served)
-    serve_children(monkeypatch, lambda: platform)
-
-    async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
-        provenance = ProvenanceStore()
-        recording = RecordingSurface(surface, provenance=provenance)
-        schemas = {schema.name: schema for schema in await surface.list_tools()}
-        plan = _kenya_donors_approved_plan(decision, schemas)
-        _, outcome = await execute_approved_plan(plan, surface=recording, publisher=publisher)
-        assert isinstance(outcome, Accepted), outcome
-        assert plan.workflow is not None
-        link_evidence_to_terminal_frames(recording, outcome, workflow=plan.workflow)
-
-        # As `harness.graph.nodes.execute` hands the answer frames to `plan_done`, which
-        # describes each and registers it for `make_charts`.
-        (answer,) = answer_frames(outcome).values()
-        executor = McpExecutor(settings=Settings(), provenance=provenance)
-        described = await executor(
-            tool="describe_frame", args={"frame_ref": answer.presented.model_dump()}
-        )
-        state: dict[str, Any] = {"surface": "studio"}
-        register_frames(
-            state,
-            [(answer.presented.model_dump(), described["view"], answer.store.model_dump())],
-        )
-        tools = {
-            tool.__name__: tool
-            for tool in build_orchestrator_tools(resolver=_no_search, executor=executor)
-        }
-        drawn = await tools["make_charts"](
-            [
-                {
-                    "frame": frame_id_for(answer.presented.model_dump()),
-                    "type": "bar_chart",
-                    "title": "ODA to Kenya by donor, 2023",
-                    "select_json": json.dumps(
-                        {"financingProvider": ["country/DEU", "country/FRA"]}
-                    ),
-                }
-            ],
-            OrchestratorCall(state=state, turn_id="turn-1"),
-        )
-        held = await get_frame_store().get(answer.store)
-        assert held is not None
-
-    cut = FrameRef(spec_id=KENYA_DONORS_SPEC, content_version=KENYA_DONORS_CUT)
-    assert answer.presented == cut
-    cut_file = _kenya_donors_parquet_bytes(cut=True)
-    assert answer.store == frame_ref_for(
-        spec_id=KENYA_DONORS_SPEC,
-        content_version=KENYA_DONORS_CUT,
-        columns=KIND_COLUMNS,
-        without_party_totals=True,
-        artifact_digest=f"sha256:{hashlib.sha256(cut_file).hexdigest()}",
-    )
-    # The frame the answer is described and drawn by is the cut version's.
-    assert platform.described == [cut.model_dump()]
-    assert described["view"]["dimensions"][1]["values"] == ["country/DEU", "country/FRA"]
-    assert "holds" in drawn["charts"][0], drawn
-    assert [intent["frame_ref"] for intent in platform.created] == [cut.model_dump()]
-    # The steps reading the retrieval hold the same rows.
-    assert sorted(held[0].table.column("financingProvider").to_pylist()) == [
-        "country/DEU",
-        "country/FRA",
-    ]
-    # The digest the agent reads names the totals apis left out.
-    (step,) = outcome.steps
-    assert (
-        "Left out of the frame: 2 group totals among providers (DACTotal and GroupOfSeven)"
-        in step.digest
-    )
-    # data-mcp asked apis for the cut, with the kinds.
-    (options,) = minted
-    assert options["without_party_totals"] is True
-    assert options["columns"] == list(KIND_COLUMNS)
+    return ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
 
 
 # --- an outside client's path to the OECD's all-donors figures ---
@@ -2784,9 +2504,8 @@ _WHOLE_TOTAL_IDENTITIES = {
 }
 
 
-def _whole_totals_parquet_bytes(donors: Sequence[str], *, kinds: bool) -> bytes:
-    """Each of `donors`' 2021 aid to Ethiopia as apis renders it, with the party kind,
-    class and whole cells when `kinds`: each donor a total marked whole, of its own class."""
+def _whole_totals_parquet_bytes(donors: Sequence[str]) -> bytes:
+    """Each of `donors`' 2021 aid to Ethiopia as apis stores it."""
     count = len(donors)
     columns: dict[str, Any] = {
         "stat_var": pa.array(["dcid:Oda"] * count, type=pa.string()),
@@ -2796,131 +2515,36 @@ def _whole_totals_parquet_bytes(donors: Sequence[str], *, kinds: bool) -> bytes:
         "value": pa.array([WHOLE_TOTALS[donor] for donor in donors], type=pa.float64()),
         "unit": pa.array(["USD"] * count, type=pa.string()),
     }
-    if kinds:
-        columns["financingProvider_party_kind"] = pa.array(["total"] * count)
-        columns["financingProvider_party_class"] = pa.array(
-            [_WHOLE_TOTAL_CLASSES[donor] for donor in donors]
-        )
-        columns["financingProvider_party_whole"] = pa.array(["true"] * count)
-        columns["financingRecipient_party_kind"] = pa.array(["party"] * count)
-        columns["financingRecipient_party_class"] = pa.array(["official"] * count)
-        columns["financingRecipient_party_whole"] = pa.array(["false"] * count)
     buf = io.BytesIO()
     pq.write_table(pa.table(columns), buf)
     return buf.getvalue()
 
 
-_WHOLE_TOTALS_STAMP = "ens_" + "1" * 16
+# The enrichment cells apis writes in each whole-total version's CSV file: each donor a
+# total marked whole, of its own class, and Ethiopia a country and an official party.
+_WHOLE_TOTALS_ENRICHMENT: dict[str, dict[str, str]] = {
+    "type": {"country/ETH": "Country"},
+    "party_kind": {"country/ETH": "party"} | dict.fromkeys(WHOLE_TOTALS, "total"),
+    "party_class": {"country/ETH": "official"} | _WHOLE_TOTAL_CLASSES,
+    "party_whole": {"country/ETH": "false"} | dict.fromkeys(WHOLE_TOTALS, "true"),
+}
 
 
-def _whole_totals_mint_response(spec_id: str, *, kinds: bool) -> dict[str, Any]:
-    """apis' manifest for `spec_id`: one `content_version` for both renderings, the
-    request's options as the artifact's `rendering`, and on the kind file the stamp of
-    the code index its kind cells come from."""
-    identity, donors = _WHOLE_TOTAL_IDENTITIES[spec_id]
-    parquet = _whole_totals_parquet_bytes(donors, kinds=kinds)
-    rendering: dict[str, Any] = {"bundle": False, "format": "parquet", "layout": "frame"}
-    if kinds:
-        rendering["columns"] = list(KIND_COLUMNS)
-    return {
-        "schema_version": 1,
-        "definition": {"schema_version": 1, "spec_id": spec_id, "identity": identity},
-        "content_version": version_of(_whole_totals_parquet_bytes(donors, kinds=False)),
-        "coverage": {
-            "rows": len(donors),
-            "dimensions": [
-                {"label": "financingProvider", "count": len(donors), "axis": "origin"},
-                {"label": "financingRecipient", "count": 1, "axis": "destination"},
-                {"label": "years", "count": 1},
-            ],
-        },
-        "citation": {"text": "OECD DAC2a", "sources": []},
-        "trace": {"graph_revision": "g1", "facets": []},
-        "warnings": [],
-        "artifacts": [
-            {
-                "artifact_digest": f"sha256:{hashlib.sha256(parquet).hexdigest()}",
-                "rendering": rendering,
-                "bytes": len(parquet),
-                "media_type": "application/vnd.apache.parquet",
-                "created_at": "2026-10-01T00:00:00+00:00",
-                "tier": "working",
-                "url": "/links/should-not-be-fetched",
-                **({"enrichment_stamp": _WHOLE_TOTALS_STAMP} if kinds else {}),
-            }
-        ],
-        "statistics": [
-            {
-                "stat_var": "dcid:Oda",
-                "entities": [
-                    {"role": "financingProvider", "ref": donor},
-                    {"role": "financingRecipient", "ref": "country/ETH"},
-                ],
-                "facet": {"unit": "USD"},
-                "observations": 1,
-                "first": {"value": WHOLE_TOTALS[donor], "period": "2021"},
-                "latest": {"value": WHOLE_TOTALS[donor], "period": "2021"},
-                "minimum": {"value": WHOLE_TOTALS[donor], "period": "2021"},
-                "maximum": {"value": WHOLE_TOTALS[donor], "period": "2021"},
-            }
-            for donor in donors
-        ],
-    }
-
-
-def _serve_whole_totals(
-    monkeypatch: pytest.MonkeyPatch, stats_registry: _StatsRegistry
-) -> list[dict[str, Any]]:
-    """Answer the whole-total specs' mints with the kind columns when `options.columns`
-    or `options.enrichment` asks for them, as apis does, an enrichment resolved to the
-    default enrichment of the frame's role columns. Returns the options of every mint."""
-    renderings = {
-        (spec_id, kinds): _register_statistics(
-            stats_registry, _whole_totals_mint_response(spec_id, kinds=kinds)
+def _serve_whole_totals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serve the whole-total specs' stored versions alone: every other dfo-apis call
+    fails the test."""
+    versions = stored_versions(monkeypatch)
+    for spec_id, (_identity, donors) in _WHOLE_TOTAL_IDENTITIES.items():
+        versions.add(
+            spec_id=spec_id,
+            frame_file=_whole_totals_parquet_bytes(donors),
+            enrichment=_WHOLE_TOTALS_ENRICHMENT,
         )
-        for spec_id in _WHOLE_TOTAL_IDENTITIES
-        for kinds in (False, True)
-    }
-    fetchable = {
-        f"sha256:{hashlib.sha256(data).hexdigest()}": data
-        for spec_id, (_identity, donors) in _WHOLE_TOTAL_IDENTITIES.items()
-        for data in (_whole_totals_parquet_bytes(donors, kinds=True),)
-    }
-    minted: list[dict[str, Any]] = []
 
-    async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
-        return fetchable[artifact_digest]
-
-    def mint_handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            body = json.loads(request.content)
-            minted.append(body["options"])
-            spec_id = body["input"]["spec_id"]
-            columns = body["options"].get("columns")
-            if body["options"].get("enrichment") == "default":
-                # Each whole-total frame holds both party roles.
-                columns = sorted(
-                    {*(columns or ()), "financingProvider_type", "financingRecipient_type"}
-                    | set(KIND_COLUMNS)
-                )
-            answer = renderings[spec_id, columns is not None]
-            if columns is not None:
-                # apis records the columns the mint asked for as the artifact's rendering.
-                answer = {
-                    **answer,
-                    "artifacts": [
-                        {**artifact, "rendering": {**artifact["rendering"], "columns": columns}}
-                        if "columns" in artifact.get("rendering", {})
-                        else artifact
-                        for artifact in answer["artifacts"]
-                    ],
-                }
-            return httpx2.Response(200, json=answer)
+    def unexpected(request: httpx2.Request) -> httpx2.Response:
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    serve_canonical_frames(monkeypatch, fake_fetch)
-    client_holder.set_client(data_mcp_client(mint_handler))
-    return minted
+    client_holder.set_client(data_mcp_client(versions.around(unexpected)))
 
 
 def _flow_surface() -> ParentSurface:
@@ -2928,14 +2552,11 @@ def _flow_surface() -> ParentSurface:
 
 
 async def test_get_data_with_default_flags_on_a_spec_binding_the_official_total_returns_one_row(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    _stats_registry: _StatsRegistry,
-    pg_database_url: str,
+    monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
     """The OECD's figure for every official donor, read by an outside model that sets no
     flag, is the one row it sums."""
-    minted = _serve_whole_totals(monkeypatch, _stats_registry)
+    _serve_whole_totals(monkeypatch)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
@@ -2947,24 +2568,22 @@ async def test_get_data_with_default_flags_on_a_spec_binding_the_official_total_
         )
 
     assert held is not None
-    assert "columns" not in minted[0]
     table = held[0].table
+    assert not any(column.endswith(KIND_COLUMNS) for column in table.column_names)
     assert table.column("financingProvider").to_pylist() == ["DACOfficialDonors"]
     assert table.column("value").to_pylist() == [OFFICIAL_DONORS_2021]
 
 
+@_needs_a_derived_dataset
 async def test_an_outside_client_sums_a_pair_of_whole_totals_after_asking_for_place_types(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    _stats_registry: _StatsRegistry,
-    pg_database_url: str,
+    monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
     """`search` for "all donors including private" returns one spec binding both totals.
     `get_data` with default flags gives two rows, and no kind column says they are
     whole totals, so `aggregate` refuses `place_levels_mixed`. After a retry with
     `place_types`, both are totals whose whole cells are `true`, and the sum is both
     populations."""
-    minted = _serve_whole_totals(monkeypatch, _stats_registry)
+    _serve_whole_totals(monkeypatch)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async def total(surface: ParentSurface, frame_ref: dict[str, Any]) -> Any:
@@ -3001,24 +2620,8 @@ async def test_an_outside_client_sums_a_pair_of_whole_totals_after_asking_for_pl
     assert sum(plain_held[0].table.column("value").to_pylist()) == pytest.approx(4_578_400_000.0)
     assert refused.is_error
     assert (refused.structured_content or {})["code"] == "place_levels_mixed"
-    flow_columns = ("financingProvider_type", "financingRecipient_type", *KIND_COLUMNS)
-    assert [(options.get("columns"), options.get("enrichment")) for options in minted] == [
-        (None, None),
-        (None, "default"),
-    ]
-    # The frame holding the kinds is named apart from the plain one, under its file's stamp
-    # and digest.
-    typed_file = _whole_totals_parquet_bytes(
-        _WHOLE_TOTAL_IDENTITIES[BOTH_TOTALS_SPEC][1], kinds=True
-    )
+    # The frame holding the kinds is named apart from the plain one.
     assert typed_content["frame_ref"] != plain_content["frame_ref"]
-    assert typed_content["frame_ref"] == frame_ref_for(
-        spec_id=BOTH_TOTALS_SPEC,
-        content_version=typed_content["content_version"],
-        columns=flow_columns,
-        enrichment_stamp=_WHOLE_TOTALS_STAMP,
-        artifact_digest=f"sha256:{hashlib.sha256(typed_file).hexdigest()}",
-    ).model_dump(mode="json")
     assert summed_table.column("value").to_pylist() == pytest.approx([4_578_400_000.0])
 
 
@@ -3053,6 +2656,17 @@ def _converted_identity(spec_id: str) -> dict[str, Any]:
         "shape": {"id": _CONVERTED[spec_id][0], "kind": "stat_var"},
         "facets": {"unit": {"state": "value", "request": USD_CONSTANT_2024}},
     }
+
+
+def _converted_definition(spec_id: str) -> dict[str, Any]:
+    """The `/v2` definition of `spec_id`, bound by request to constant 2024 US dollars
+    with no deflation basis."""
+    return identity_v2.made(
+        shape={"measure": f"dcid:{_CONVERTED[spec_id][0]}"},
+        roles={"recipient": ["country/KEN"]},
+        window={"kind": "all"},
+        unit=USD_CONSTANT_2024,
+    )
 
 
 def _converted_parquet_bytes(spec_id: str) -> bytes:
@@ -3110,7 +2724,7 @@ def _converted_sum_plan(
             unit_ref="CurrencyUSD",
             unit_label="US dollars",
             coverage_window=Period(start=2015, end=2024),
-            identity=_converted_identity(spec_id),
+            identity=_converted_definition(spec_id),
         )
         for requirement_id, spec_id in (("aid", DAC2A_SPEC), ("other", right_spec))
     }
@@ -3162,11 +2776,11 @@ def _converted_sum_plan(
 
 
 @pytest.mark.parametrize("right_spec", [CRS_SPEC, IDS_SPEC], ids=["donor-donor", "donor-recipient"])
+@_needs_a_derived_dataset
 async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_two(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     right_spec: str,
     pg_database_url: str,
@@ -3177,19 +2791,18 @@ async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_t
     prices, is refused (`cross_frame_unit_mismatch`), naming each unit with its
     basis. The runner's replies are recorded from dfo-apis' own runner."""
 
-    async def fake_fetch(*, subject_id: str, **_kwargs: Any) -> bytes:
-        return _converted_parquet_bytes(subject_id)
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
+    versions = stored_versions(monkeypatch)
+    for spec_id in (DAC2A_SPEC, right_spec):
+        versions.add(spec_id=spec_id, frame_file=_converted_parquet_bytes(spec_id))
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path != "/api/datasets":
             raise AssertionError(f"unexpected call to {request.url.path}")
         spec_id = json.loads(request.content)["input"]["spec_id"]
-        response = _register_statistics(_stats_registry, _converted_mint_response(spec_id))
+        response = _with_statistics_artifact(_converted_mint_response(spec_id))
         return httpx2.Response(200, json=response)
 
-    client_holder.set_client(data_mcp_client(mint_handler))
+    client_holder.set_client(data_mcp_client(versions.around(mint_handler)))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
@@ -3200,6 +2813,7 @@ async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_t
         (total,) = [step for step in approved.workflow.steps if step.id == "total"]
         _, outcome = await execute_approved_plan(approved, surface=surface, publisher=publisher)
 
+    _stopped_on_a_derived_dataset(outcome)
     assert "left_unit" not in total.args
     assert "right_unit" not in total.args
     if right_spec == CRS_SPEC:

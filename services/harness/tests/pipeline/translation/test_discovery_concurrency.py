@@ -3,9 +3,8 @@
 The planner's agent runs a model response's several function calls
 concurrently over one shared session state dict.
 `discovery_lock` serialises only the budget check, the reservation it makes,
-and the log's own read-modify-write; the `search` call itself, and
-`fetch_definitions`'s own `describe` round trip, both run with the lock
-released, so several concurrent calls overlap in flight while the budget
+and the log's own read-modify-write; the `search` call itself runs with the
+lock released, so several concurrent calls overlap in flight while the budget
 they draw on stays exact and no sibling's record is lost to another's write.
 
 `_slow_server` stands in for the `data_server` fixture with a `search` that
@@ -24,10 +23,9 @@ from typing import Any
 import pytest
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
+from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
-from harness.pipeline.surface.vouched import vouched_executor
-from harness.pipeline.translation.discovery.definitions import DESCRIBE, fetch_definitions
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
     DISCOVERY_CALL_BUDGET,
@@ -35,7 +33,7 @@ from harness.pipeline.translation.discovery.discover_source import (
     SEARCH,
     build_discover_source,
 )
-from harness.pipeline.translation.discovery.log import DiscoveryRecord, load_log, save_log
+from harness.pipeline.translation.discovery.log import load_log
 from harness.plan.model.decisions import Decision, PlanStatus, ResolvedBy
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
@@ -44,13 +42,11 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     Unit,
 )
-from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.terms.records import GroupBy, Period
-from harness.plan.terms.workflow import SelectedSource
 
-from ...support.pipeline.described_nodes import stat_var_node
 from ...support.plan.requirement_builders import aggregate_of
 from ...support.search_results import search_result_parts
+from .conftest import answer, answer_part
 
 SPEC = "spec_" + "a" * 32
 
@@ -61,27 +57,9 @@ ContextHolding = Callable[[Plan], Any]
 N_CONCURRENT = 12
 
 
-def _spec() -> dict[str, Any]:
-    return {
-        "spec_id": SPEC,
-        "resolved": {
-            "rendered_sentence": "debt service paid by Kenya",
-            "confidence": "high",
-            "coverage": {
-                "kind": "exact",
-                "has_data": True,
-                "window": {"start_year": 2010, "end_year": 2024},
-            },
-            "stat_vars": {"member_count": 1, "member_count_exact": True, "served_count": 1},
-            "entities": [{"role": "recipient", "label": "Kenya", "ref": "country/KEN"}],
-            "facets": {"unit": {"basis": "declared_default", "ref": "usd", "label": "US dollars"}},
-        },
-        "definition": {
-            "schema_version": 1,
-            "spec_id": SPEC,
-            "identity": {"shape": {"kind": "stat_var", "id": "DebtServicePaid"}},
-        },
-    }
+def _answer() -> dict[str, Any]:
+    """Route 4's answer naming `SPEC`, debt service paid by Kenya."""
+    return answer(answer_part(SPEC, "debt service paid by Kenya"))
 
 
 def _slow_server(*, calls: list[dict[str, Any]], concurrency: list[int]) -> FastMCP:
@@ -102,19 +80,7 @@ def _slow_server(*, calls: list[dict[str, Any]], concurrency: list[int]) -> Fast
         concurrency.append(in_flight)
         await asyncio.sleep(0.02)
         in_flight -= 1
-        envelope = {
-            "schema_version": 1,
-            "status": "definite",
-            "parts": [
-                {"status": "definite", "variable_text": "asked", "warnings": [], "spec": _spec()}
-            ],
-        }
-        return ToolResult(content="digest", **search_result_parts(envelope))
-
-    @server.tool(name="describe")
-    async def describe(ids: list[str]) -> ToolResult:
-        nodes = [stat_var_node(dcid, label=dcid, description="d", roles=()) for dcid in ids]
-        return ToolResult(content="nodes", structured_content={"nodes": nodes})
+        return ToolResult(content="digest", **search_result_parts(_answer()))
 
     return server
 
@@ -155,7 +121,7 @@ def _discover_source(surface: ParentSurface) -> Any:
 
 
 def _never_answers_server() -> FastMCP:
-    """A `data-mcp` stand-in whose `search` and `describe` never return.
+    """A `data-mcp` stand-in whose `search` never returns.
 
     Slow rather than down: every call reaches the server and hangs, so the
     only thing that ever ends the call is the surface's own deadline turning
@@ -165,34 +131,6 @@ def _never_answers_server() -> FastMCP:
 
     @server.tool(name="search")
     async def search(parts: list[dict[str, Any]]) -> ToolResult:
-        await asyncio.sleep(3600)
-        raise AssertionError("never reached: the deadline should have cut this off first")
-
-    @server.tool(name="describe")
-    async def describe(ids: list[str]) -> ToolResult:
-        await asyncio.sleep(3600)
-        raise AssertionError("never reached: the deadline should have cut this off first")
-
-    return server
-
-
-def _fast_search_hangs_describe_server() -> FastMCP:
-    """A `data-mcp` stand-in whose `search` answers at once and whose `describe` never does."""
-    server = FastMCP(name="data-mcp")
-
-    @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]]) -> ToolResult:
-        envelope = {
-            "schema_version": 1,
-            "status": "definite",
-            "parts": [
-                {"status": "definite", "variable_text": "asked", "warnings": [], "spec": _spec()}
-            ],
-        }
-        return ToolResult(content="digest", **search_result_parts(envelope))
-
-    @server.tool(name="describe")
-    async def describe(ids: list[str]) -> ToolResult:
         await asyncio.sleep(3600)
         raise AssertionError("never reached: the deadline should have cut this off first")
 
@@ -210,7 +148,7 @@ async def test_concurrent_discovery_keeps_the_budget(context_holding: ContextHol
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     context = context_holding(_plan(_FOUR_REQUIREMENTS))
@@ -236,7 +174,7 @@ async def test_concurrent_discovery_keeps_every_record(context_holding: ContextH
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     plan = _plan(_FOUR_REQUIREMENTS)
@@ -263,7 +201,7 @@ async def test_concurrent_discovery_across_distinct_requirements_all_land(
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     requirement_ids = [f"requirement_{i}" for i in range(5)]  # within DISCOVERY_CALL_BUDGET
@@ -294,7 +232,7 @@ async def test_concurrent_searches_overlap_within_the_budget(
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     context = context_holding(_plan(_FOUR_REQUIREMENTS))
@@ -310,76 +248,6 @@ async def test_concurrent_searches_overlap_within_the_budget(
 
     assert len(calls) == DISCOVERY_CALL_BUDGET
     assert max(concurrency) > 1
-
-
-async def test_a_concurrent_search_and_fetch_definitions_both_land_in_the_log(
-    context_holding: ContextHolding,
-) -> None:
-    """A concurrent `discover_source` search and a concurrent `fetch_definitions`
-    commit -- the read-release-await-reload-save shape `propose_operations`
-    and `_enrich_candidates` both apply -- write to the same log at once.
-    Both land: the search's own record and the describe's own enrichment
-    each survive the other's write, rather than one replacing the other.
-    """
-    from harness.pipeline.translation.discovery.log import discovery_lock  # noqa: PLC0415
-
-    calls: list[dict[str, Any]] = []
-    concurrency: list[int] = []
-    surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
-    )
-    discover_source = _discover_source(surface)
-    plan = _plan(["annual_debt_service", "already_found"])
-    context = context_holding(plan)
-    revision = plan_revision(plan)
-    requirement = plan.requirement("already_found")
-    assert isinstance(requirement, DatasetRequirement)
-    key = requirement_revision(requirement)
-    known_source = SelectedSource(
-        spec_id=SPEC,
-        sentence="s",
-        has_data=True,
-        served_count=1,
-        identity={"shape": {"kind": "stat_var", "id": "DebtServicePaid"}},
-    )
-    seed = DiscoveryRecord(
-        revision=revision,
-        tool="search",
-        requirement_id="already_found",
-        requirement_key=key,
-        status=DiscoveryStatus.DEFINITE,
-        spec_ids=(SPEC,),
-    )
-    async with discovery_lock(context.state):
-        save_log(context.state, load_log(context.state).with_record(seed, (known_source,)))
-
-    async def _describe_already_found() -> None:
-        async with discovery_lock(context.state):
-            log = load_log(context.state)
-        pairs = await fetch_definitions(
-            surface,
-            log,
-            revision=revision,
-            requirement_keys={"already_found": key},
-            sources={"already_found": known_source},
-        )
-        async with discovery_lock(context.state):
-            log = load_log(context.state)
-            for record, sources in pairs:
-                log = log.with_record(record, sources)
-            save_log(context.state, log)
-
-    await asyncio.gather(
-        discover_source(requirement_id="annual_debt_service", state=context.state),
-        _describe_already_found(),
-    )
-
-    log = load_log(context.state)
-    assert any(
-        r.requirement_id == "annual_debt_service" and r.tool == "search" for r in log.records
-    )
-    assert any(r.requirement_id == "already_found" and r.tool == "describe" for r in log.records)
-    assert log.sources["already_found"][SPEC].definition == "d"
 
 
 class _RaisesNTimesThenAnswers:
@@ -404,14 +272,7 @@ class _RaisesNTimesThenAnswers:
         self.calls += 1
         if self.calls <= self._n:
             raise RuntimeError("boom")
-        envelope = {
-            "schema_version": 1,
-            "status": "definite",
-            "parts": [
-                {"status": "definite", "variable_text": "asked", "warnings": [], "spec": _spec()}
-            ],
-        }
-        return ToolCallResult(is_error=False, **search_result_parts(envelope))
+        return ToolCallResult(is_error=False, **search_result_parts(_answer()))
 
 
 async def test_a_reservation_is_released_when_the_search_raises(
@@ -490,8 +351,8 @@ async def test_a_timed_out_search_is_counted_against_the_budget(
     # the total-budget half of this behaviour.
     surface = ParentSurface(
         servers=(_never_answers_server(),),
-        executor=vouched_executor,
-        call_timeouts={SEARCH: 0.02, DESCRIBE: 0.02},
+        executor=child_executor,
+        call_timeouts={SEARCH: 0.02},
     )
     discover_source = _discover_source(surface)
     plan = _plan(["annual_debt_service"])
@@ -521,51 +382,6 @@ async def test_a_timed_out_search_is_counted_against_the_budget(
     assert log.sources == {}
 
 
-async def test_fetch_definitions_records_a_timed_out_describe_without_raising(
-    context_holding: ContextHolding,
-) -> None:
-    # A real search finds `DebtServicePaid`, so there is a source to
-    # describe; only `describe` hangs, and only its deadline ends the call.
-    # `fetch_definitions` runs as plain code, so this exercises the deadline
-    # alone.
-    surface = ParentSurface(
-        servers=(_fast_search_hangs_describe_server(),),
-        executor=vouched_executor,
-        call_timeouts={DESCRIBE: 0.02},
-    )
-    discover_source = _discover_source(surface)
-    plan = _plan(["annual_debt_service"])
-    context = context_holding(plan)
-    revision = plan_revision(plan)
-    requirement = plan.requirement("annual_debt_service")
-    assert isinstance(requirement, DatasetRequirement)
-    key = requirement_revision(requirement)
-
-    await discover_source(requirement_id="annual_debt_service", state=context.state)
-    log = load_log(context.state)
-    source = log.sources["annual_debt_service"][SPEC]
-
-    pairs = await fetch_definitions(
-        surface,
-        log,
-        revision=revision,
-        requirement_keys={"annual_debt_service": key},
-        sources={"annual_debt_service": source},
-    )
-
-    # The timed-out describe is returned for the caller to record. Only the
-    # search spends the budget, though both records end up kept once the
-    # caller applies this pair.
-    ((describe_record, described_sources),) = pairs
-    assert describe_record.tool == "describe"
-    assert describe_record.transport_failed is True
-    assert described_sources == ()
-    enriched = log.with_record(describe_record, described_sources)
-    assert len(enriched.records) == 2
-    assert enriched.calls(revision) == 1
-    assert enriched.sources["annual_debt_service"][SPEC].definition is None
-
-
 async def test_a_sibling_check_between_release_and_commit_cannot_overspend_the_budget(
     context_holding: ContextHolding, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -588,7 +404,7 @@ async def test_a_sibling_check_between_release_and_commit_cannot_overspend_the_b
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     context = context_holding(_plan(_FOUR_REQUIREMENTS))

@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Kenya's financial flow from 49 creditors and 3 unspecified creditors for disbursement, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS).",
+      "spec_id": "spec_d509c4cb1654cc9181126fe8ceaad8ae",
+      "status": "definite"
+    },
+    "text": "spec_d509c4cb1654cc9181126fe8ceaad8ae: Kenya's financial flow from 49 creditors and 3 unspecified creditors for disbursement, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS)."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_bede217fd52e9e085ff026ab9d2f80e0\"}"
+}

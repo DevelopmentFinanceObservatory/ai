@@ -1,0 +1,6 @@
+This branch holds Studio's /v2 reads, which convert stored conversations to /v2
+datasets on load. The `v2-hold` job in .github/workflows/ci.yml
+(.github/scripts/v2_hold.sh) fails any pull request into dev or main, and every
+deploy run, a push to dev or main or a dispatch from any branch, while this file
+exists, so the branch reaches dev and prod only with the turn-on release. That
+release deletes this file.

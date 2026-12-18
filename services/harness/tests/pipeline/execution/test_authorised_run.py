@@ -851,10 +851,11 @@ async def test_a_carried_on_run_registers_its_growth_as_the_change_of_its_value(
     await ledger.store_plan(plan.approved_revision, plan.model_dump_json())
     surface = ScriptedSurface(
         schemas=real_schemas,
-        # Growth keeps its input's role column, which the plan expects of it.
+        # Growth keeps its input's role column, the `recipient` column on the destination
+        # axis the plan names.
         responses={
             "get_data": [ok(manifest())],
-            "growth": [ok({**RESULT_FRAME, "role_keys": ["destination"]})],
+            "growth": [ok({**RESULT_FRAME, "role_keys": ["recipient"]})],
         },
     )
     _, outcome = await execute_approved_plan(

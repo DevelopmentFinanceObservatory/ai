@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
 from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
+from common.apis.identity_view import (
+    definition_window,
+    engine_view,
+    identity_window,
+    is_version_2,
+    without_window,
+)
 from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
+from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field
 
 from harness.plan.model.asks import AskBreakdown
@@ -19,7 +27,9 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     open_window,
 )
-from harness.plan.search.envelope import source_from_spec_block, warning_code
+from harness.plan.search.alternatives import DatasetWhole, answered_part
+from harness.plan.search.answer import served_years, source_mentions, whole
+from harness.plan.search.envelope import warning_code
 from harness.plan.state.slot import (
     SessionState,
     Slot,
@@ -195,6 +205,12 @@ PIN_SOURCES_SLOT: Final[Slot[dict[str, PinSource], Mapping[str, PinSource]]] = S
 # rejects, one a release with other fields wrote, is left out, and the omission
 # is logged; a requirement pinned to it is then discovered through `search`.
 WINDOWED_PINS_STATE_KEY = "planner:windowed_pins"
+# The session-state slot holding each `MintedWindow`, dfo-apis' answer to a route 5
+# edit setting the window of a `/v2` dataset a plan pins
+# (`harness.agents.planner.reads.source_reads.mint_window`), by `MintedWindow.key`, so a
+# dataset is copied over one window once a session, and a refused copy is asked once.
+# Unset until a plan pins a `/v2` dataset over another window than its own.
+MINTED_WINDOWS_STATE_KEY = "planner:minted_windows"
 WINDOWED_PINS_SLOT: Final[Slot[dict[str, WindowedPin], Iterable[WindowedPin]]] = Slot(
     WINDOWED_PINS_STATE_KEY,
     load=lambda raw: {
@@ -202,6 +218,16 @@ WINDOWED_PINS_SLOT: Final[Slot[dict[str, WindowedPin], Iterable[WindowedPin]]] =
         for pin in valid_entries(raw, WindowedPin, logger=logger, state_key=WINDOWED_PINS_STATE_KEY)
     },
     dump=lambda pins: [pin.model_dump(mode="json") for pin in pins],
+)
+MINTED_WINDOWS_SLOT: Final[Slot[dict[str, MintedWindow], Iterable[MintedWindow]]] = Slot(
+    MINTED_WINDOWS_STATE_KEY,
+    load=lambda raw: {
+        minted.key: minted
+        for minted in valid_entries(
+            raw, MintedWindow, logger=logger, state_key=MINTED_WINDOWS_STATE_KEY
+        )
+    },
+    dump=lambda minted: [entry.model_dump(mode="json") for entry in minted],
 )
 
 # The session-state slot holding each pin compiled to put a calculation's
@@ -415,39 +441,48 @@ def _whole_year(value: object) -> int | None:
 
 
 def full_history(block: Mapping[str, Any]) -> FullHistory | None:
-    """What Search's answer `block` states about every year its dataset holds.
-
-    Only an answer for a definition over no window (`requested_window` of
-    kind `all`) states it: any other answer reads the years inside the
-    window it was asked for. The first year is `resolved.download.window`'s,
-    the first year of the points a mint writes, or else
-    `resolved.stat_vars.data_date_range`'s, as `harness.pipeline.contracts`
-    reads the `window` the planner is shown. The rows are
-    `resolved.download.rows`, which counts through any projection years the
-    definition holds, so they bound the rows of the same years retrieved up
-    to the current one. `None` when the answer is over a window or states no
-    first year.
+    """What Search's answer `block` states about every year its dataset holds: the
+    `/v2` part it keeps (`answered_part`) read with the version 2 definition a search in
+    the conversation recorded for its dataset (`recorded_identity`), as
+    `answer_full_history` reads it. `None` when the block keeps no part, none is on
+    record, or the definition is over a window.
     """
-    identity = block_identity(block)
-    requested = identity.get("requested_window") if identity is not None else None
-    if not isinstance(requested, Mapping) or requested.get("kind") != "all":
+    part = answered_part(block)
+    if part is None:
         return None
-    resolved = block.get("resolved")
-    if not isinstance(resolved, Mapping):
+    spec_id = block.get("spec_id")
+    recorded = recorded_identity(spec_id) if isinstance(spec_id, str) else None
+    if recorded is None or not is_version_2(recorded.identity):
         return None
-    download = resolved.get("download")
-    download = download if isinstance(download, Mapping) else {}
-    window = download.get("window")
-    first_year = _whole_year(window.get("start_year")) if isinstance(window, Mapping) else None
-    if first_year is None:
-        stat_vars = resolved.get("stat_vars")
-        dates = stat_vars.get("data_date_range") if isinstance(stat_vars, Mapping) else None
-        first_year = _whole_year(dates.get("start")) if isinstance(dates, Mapping) else None
-    if first_year is None:
+    return answer_full_history(part, recorded.identity)
+
+
+def answer_full_history(
+    part: Mapping[str, Any], definition: Mapping[str, Any] | None
+) -> FullHistory | None:
+    """What the `/v2` part `part`, whose dataset's stored definition is `definition`,
+    states about every year its dataset holds.
+
+    Only a part over a definition with no window (`window` of kind `all`) states it:
+    the first year is its coverage's `from`, the rows its coverage's `rows`. `None`
+    when the definition is not read, is over a window, or the coverage states no first
+    year.
+    """
+    window = identity_window(definition) if definition is not None else None
+    if window is None or window.get("kind") != "all":
         return None
-    rows = download.get("rows")
-    counted = isinstance(rows, int) and not isinstance(rows, bool)
-    return FullHistory(first_year=first_year, rows=rows if counted else None)
+    return coverage_history(part)
+
+
+def coverage_history(part: Mapping[str, Any]) -> FullHistory | None:
+    """What the `/v2` part `part`, describing a dataset over every year it holds,
+    states about those years: the first year is its coverage's `from`, the rows its
+    coverage's `rows`. `None` when the coverage states no first year."""
+    years = served_years(part)
+    if years is None:
+        return None
+    rows = (part.get("coverage") or {}).get("rows")
+    return FullHistory(first_year=years[0], rows=rows if whole(rows) else None)
 
 
 class RecordedDefinition(Protocol):
@@ -467,12 +502,17 @@ class RecordedDefinition(Protocol):
 class WindowedPin(StrictModel):
     """A pinned dataset whose identity is on record, copied over a requirement's window.
 
-    `spec_id` and `identity` are the recorded identity of `windowed_from`
-    over that window (`data_mcp.definitions.writes.windowed_identity`), the
-    ones `get_data`'s `scope.window` would mint (`windowed_pin`). The window
-    is the requirement's period, or a range with no end year for a
-    requirement stating `period_end_open`. `groups` are the sets its places
-    were asked for as, posted again beside the copy.
+    The copy is the dataset dfo-apis' route 5 stores for the edit setting the window of
+    `windowed_from` (`dataset_window`): `spec_id` is its id, `identity` the definition
+    dfo-apis stores for it, and `block` the spec block of the route 4 answer describing
+    it (`harness.plan.search.answer.spec_block_view`), from which discovery reads its
+    source with no further call. The window is the requirement's period, or a range
+    with no end year for a requirement stating `period_end_open`.
+
+    A copy a conversation stored before route 5 copied windows was built in the
+    harness from its origin's identity (`data_mcp.definitions.writes.windowed_identity`):
+    it holds no `block`, and `groups` are the sets its places were asked for as, posted
+    again beside the copy.
     """
 
     spec_id: SpecId
@@ -482,6 +522,72 @@ class WindowedPin(StrictModel):
         default=(), exclude_if=lambda mentions: not mentions
     )
     groups: tuple[ResolvedGroup, ...] = Field(default=(), exclude_if=lambda groups: not groups)
+    block: dict[str, Any] | None = Field(default=None, exclude_if=lambda block: block is None)
+
+
+class MintedWindow(StrictModel):
+    """dfo-apis' answer to the route 5 edit setting the window of the `/v2` dataset
+    `origin` to `window` (`dataset_window`), and its `party_totals` where it is set:
+    the copy it stored (`windowed`), or, where dfo-apis refused the edit or its describe
+    or definition could not be read, no copy and the `reason`. A dataset with no copy
+    over a window alone keeps its own window, as a pin with no identity on record
+    does, and a plan wanting one without its party totals is refused
+    (`harness.agents.planner.submit.chain._window_pins`)."""
+
+    origin: SpecId
+    window: dict[str, Any]
+    party_totals: str | None = Field(default=None, exclude_if=lambda totals: totals is None)
+    windowed: WindowedPin | None = None
+    reason: str | None = None
+
+    @property
+    def key(self) -> str:
+        """The key the edit is held under (`minted_window_key`)."""
+        return minted_window_key(self.origin, self.window, party_totals=self.party_totals)
+
+
+def minted_window_key(
+    origin: str, window: Mapping[str, Any], *, party_totals: str | None = None
+) -> str:
+    """The key `MINTED_WINDOWS_SLOT` holds the copy of `origin` over `window` under,
+    with `party_totals` where the edit sets it."""
+    key = f"{origin} {json.dumps(dict(window), sort_keys=True)}"
+    return key if party_totals is None else f"{key} party_totals={party_totals}"
+
+
+def dataset_window(window: Mapping[str, Any]) -> dict[str, Any]:
+    """`window`, a window of the engine form (`period_window`,
+    `common.apis.identity_view.identity_window`), as the `window` of a `/v2`
+    definition, which route 5's `set` replaces whole: a range from its start year to
+    its end year, with no end year where it states none, any other kind by its kind,
+    and either with the held-back classes it opts into."""
+    kind = window.get("kind") or "all"
+    stated: dict[str, Any] = {"kind": kind}
+    if kind == "range":
+        stated["from"] = window.get("start_year")
+        if window.get("end_year") is not None:
+            stated["to"] = window["end_year"]
+    if include := window.get("include"):
+        stated["include"] = list(include)
+    return stated
+
+
+def requested_window(window: object) -> dict[str, Any] | None:
+    """`window`, the `window` of a `/v2` definition, in the engine form
+    (`common.apis.identity_view.definition_window`), the inverse of `dataset_window`.
+    `None` for a window that is not a mapping stating its kind."""
+    if not isinstance(window, Mapping) or not isinstance(window.get("kind"), str):
+        return None
+    return definition_window(window)
+
+
+def definition_unit_request(definition: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """The unit `definition`, a source's `/v2` definition, binds by request, as its engine
+    view states it (`common.apis.identity_view.engine_view`, `facets.unit.request`);
+    `None` when it binds its unit by ref or binds none."""
+    unit = (engine_view(definition or {}).get("facets") or {}).get("unit")
+    request = unit.get("request") if isinstance(unit, Mapping) else None
+    return request if isinstance(request, Mapping) else None
 
 
 def save_full_history(state: SessionState, spec_id: str, history: FullHistory | None) -> None:
@@ -490,27 +596,6 @@ def save_full_history(state: SessionState, spec_id: str, history: FullHistory | 
     stored = dict(state.get(FULL_HISTORIES_STATE_KEY) or {})
     stored[spec_id] = _stored_history(history)
     state[FULL_HISTORIES_STATE_KEY] = stored
-
-
-def block_identity(block: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """The identity `block`'s definition carries; `None` when either is not a mapping."""
-    definition = block.get("definition")
-    identity = definition.get("identity") if isinstance(definition, Mapping) else None
-    return identity if isinstance(identity, Mapping) else None
-
-
-def windowed_pin(
-    spec_id: str, recorded: RecordedDefinition, window: Mapping[str, Any]
-) -> WindowedPin:
-    """The dataset `spec_id`, whose definition is `recorded`, over `window` in place of its own years."""
-    copy_id, copied = windowed_identity(recorded.identity, window)
-    return WindowedPin(
-        spec_id=copy_id,
-        identity=copied,
-        windowed_from=spec_id,
-        groups=recorded.groups,
-        resolved_sources=getattr(recorded, "resolved_sources", ()),
-    )
 
 
 def windowed_origins(state: SessionState) -> dict[str, str]:
@@ -582,8 +667,9 @@ def recorded_identity(spec_id: str) -> RecordedDefinition | None:
 
 
 class _ShownDefinition(NamedTuple):
-    """The definition of a dataset the planner was shown, as its block carries it,
-    with the sets its places were asked for as."""
+    """The definition of a dataset the planner was shown, the one dfo-apis stores for
+    its `/v2` dataset, with the sets its places were asked for as and the sources its
+    part was asked for or to leave out."""
 
     identity: Mapping[str, Any]
     groups: tuple[ResolvedGroup, ...] = ()
@@ -594,7 +680,7 @@ class DefinitionOnRecord(NamedTuple):
     """Whether a dataset's definition can be put on record, and if not, why.
 
     `definition` is the definition on record. `reason` says why none is when
-    a block carries a definition that cannot be put on record. Both are
+    a pin source holds a definition that cannot be put on record. Both are
     `None` when no definition is on record and none is refused.
     """
 
@@ -602,29 +688,26 @@ class DefinitionOnRecord(NamedTuple):
     reason: str | None = None
 
 
-def shown_definition(spec_id: str, block: Mapping[str, Any]) -> DefinitionOnRecord:
-    """The definition `block`, a spec block for `spec_id`, puts on record.
+def answer_definition(
+    spec_id: str, part: Mapping[str, Any], definition: Mapping[str, Any] | None
+) -> DefinitionOnRecord:
+    """The definition a pin source holding `part`, the `/v2` part that settled on
+    `spec_id`, puts on record: `definition`, the one dfo-apis stores for the dataset
+    (`PinSource.definition`), with the sources the part was asked for or to leave out.
 
-    Neither field is set when the block carries no definition. `reason` is
-    set when it carries one that cannot be put on record: data-mcp's refusal
-    (`caller_definition`: it does not hash to `spec_id`, has no RFC 8785
-    form, or its compact JSON is past `MAX_IDENTITY_BYTES`;
-    `harness.turn.conversation.digest.turn_identities` leaves such an identity off the
-    record too), or the named sets of a block that is not readable as a
-    source (`harness.plan.search.envelope.source_from_spec_block`).
+    Neither field is set when no definition was read. `reason` is set when data-mcp
+    would refuse the definition (`caller_definition`).
     """
-    identity = block_identity(block)
-    if identity is None:
+    if definition is None:
         return DefinitionOnRecord()
     try:
-        caller_definition({"schema_version": 1, "spec_id": spec_id, "identity": identity})
+        caller_definition({"schema_version": 1, "spec_id": spec_id, "identity": definition})
     except (IdentityMismatch, IdentityUnusable) as exc:
         return DefinitionOnRecord(reason=str(exc))
-    try:
-        source = source_from_spec_block(block)
-    except ValueError:
-        return DefinitionOnRecord(reason="its named sets cannot be read")
-    return DefinitionOnRecord(_ShownDefinition(identity, source.groups, source.resolved_sources))
+    mentions = tuple(
+        ResolvedSourceMention.model_validate(mention) for mention in source_mentions(part)
+    )
+    return DefinitionOnRecord(_ShownDefinition(definition, (), mentions))
 
 
 def identity_or_refusal(
@@ -633,31 +716,35 @@ def identity_or_refusal(
     shown: Mapping[str, PinSource],
     definition_lookup: Callable[[str], RecordedDefinition | None] | None = None,
 ) -> DefinitionOnRecord:
-    """The definition on record for `pin`, and why none is when `pin`'s block in `shown` carries one that cannot be.
+    """The definition on record for `pin`, and why none is when `pin`'s source in `shown`
+    holds one that cannot be.
 
     The definition is the one a search in the conversation recorded
     (`recorded_identity`), else the one `definition_lookup` answers:
     `harness.agents.planner.submit.chain.admit` and the translator pass the discovery log's
     (`harness.pipeline.translation.discovery.log.DiscoveryLog.recorded_definition`), which holds
-    each source the translator offered. Otherwise it is the one `pin`'s
-    block in `shown` carries, when data-mcp would take it
-    (`shown_definition`). A pin compiled in code is on record through that
-    block alone. A scope choice switched on the plan card
-    (`harness.graph.nodes.switch`) or an input put on its calculation's basis
-    (`harness.agents.planner.reads.source_reads.compile_on_basis`,
-    `harness.agents.planner.reads.source_reads.compile_whole`) is held in `held_sources` and in no
-    search record.
+    each source the translator offered. Otherwise it is, for a pin whose source in
+    `shown` holds a `/v2` part (`PinSource.answer`, else the part its block keeps),
+    the one dfo-apis stores for its dataset (`answer_definition`). A scope choice
+    switched on the plan card (`harness.graph.nodes.switch`) or an input put on its
+    calculation's basis (`harness.agents.planner.reads.source_reads.compile_on_basis`,
+    `harness.agents.planner.reads.source_reads.compile_whole`) is held in `held_sources`
+    and in no search record.
 
     The reason is `None` with a definition, and when none is on record
-    because no search recorded one and `pin`'s block, if any, carries none.
+    because no search recorded one and `pin`'s source holds none.
     """
     recorded: RecordedDefinition | None = recorded_identity(pin)
     if recorded is None and definition_lookup is not None:
         recorded = definition_lookup(pin)
     if recorded is not None or pin not in shown:
         return DefinitionOnRecord(recorded)
-    block = shown[pin].spec_block(pin)
-    return shown_definition(pin, block) if block is not None else DefinitionOnRecord()
+    source = shown[pin]
+    block = source.spec_block(pin)
+    part = source.answer or answered_part(block)
+    if part is not None:
+        return answer_definition(pin, part, source.definition)
+    return DefinitionOnRecord()
 
 
 def identity_on_record(
@@ -666,11 +753,7 @@ def identity_on_record(
     shown: Mapping[str, PinSource],
     definition_lookup: Callable[[str], RecordedDefinition | None] | None = None,
 ) -> RecordedDefinition | None:
-    """The definition on record for `pin`; `None` when none is (`identity_or_refusal`).
-
-    A shown block that cannot be put on record, or is not readable as a
-    source (`harness.plan.search.envelope.source_from_spec_block`), puts none on record.
-    """
+    """The definition on record for `pin`; `None` when none is (`identity_or_refusal`)."""
     return identity_or_refusal(pin, shown=shown, definition_lookup=definition_lookup).definition
 
 
@@ -704,16 +787,24 @@ class PinSource(StrictModel):
     is the spec_id of the source that offered this one as another way of
     counting its flow, when only a `fetch` of it settled it
     (`harness.cards.records.text.SearchReading.other_count_of`): its block then
-    names its own measure, which search did not elect. A source offered as
-    the same count in other prices has none: its block elects the count
-    search elected for the source that offered it. `asked_roles` are the
+    names its own measure, which search did not elect. `asked_roles` are the
     flow parties the search part that settled on it asked for, each a
     `harness.plan.terms.parties.PARTY_ROLES` word, empty when it named none.
+    `answer` is the `/v2` part that settled on it when data-mcp's `search` reads the
+    `/v2` answer, held in place of `block`; `None` for a source of the resolve route.
+    `definition` is the definition dfo-apis stores for that part's dataset
+    (`harness.plan.search.dataset_definition.read_dataset_definition`), `None` when
+    none was read. The currencies dfo-apis converts that dataset to are held once per
+    dataset in the conversation's state (`harness.turn.slots.units.held_currency_offers`).
     """
 
     provenance_ref: str | None = None
     provenance_account: str | None = None
     block: dict[str, Any] | None = None
+    answer: dict[str, Any] | None = Field(default=None, exclude_if=lambda answer: answer is None)
+    definition: dict[str, Any] | None = Field(
+        default=None, exclude_if=lambda definition: definition is None
+    )
     warnings: tuple[str, ...] = ()
     settled: bool = False
     earlier_turn: bool = False
@@ -761,13 +852,24 @@ class AlignedPin(StrictModel):
     `option_ids` holds one option per axis moved, measure basis or provider
     scope, sorted (`harness.agents.planner.submit.alignment.pins.Realignment.option_ids`). `digest`
     is Search's answer as a search's digest
-    (`harness.pipeline.contracts.resolver_digest`), which the planner adapter stores
+    (`harness.pipeline.answer_digest.answer_digest`), which the planner adapter stores
     as a reading of the conversation.
 
     A declared whole (`whole_axis` set, `DatasetRequirement.whole_of`) is
-    the total Search derives from the part pinned to `origin` on `whole_axis`,
+    the total dfo-apis' route 5 mints from the part pinned to `origin` on `whole_axis`,
     every other choice held on the part's options, and moves no option
     (`option_ids` empty, `harness.agents.planner.submit.alignment.pins.Realignment.whole_axis`).
+    `whole` is route 5's statement of how it took the whole
+    (`harness.plan.search.alternatives.DatasetWhole`), and `release` the release
+    the describe of the whole answered under, set only for the whole of a part over
+    the latest year, which a later release can move: such a pin is held for the
+    planner entry it was minted in alone (`drop_release_tied_wholes`).
+
+    A pin dfo-apis stored as a `/v2` dataset (an edit or a whole) keeps the route 4
+    part describing it in its block, and `definition` holds the definition dfo-apis
+    stores for that dataset (`harness.plan.search.dataset_definition.read_dataset_definition`),
+    as `PinSource.definition` does for a shown part; `None` for a pin of the resolve
+    route, or where dfo-apis served none.
 
     The warning codes on the origin's record when it was compiled are held
     beside it (`compile_warnings`).
@@ -778,6 +880,11 @@ class AlignedPin(StrictModel):
     spec_id: str
     digest: dict[str, Any]
     whole_axis: str | None = None
+    whole: DatasetWhole | None = Field(default=None, exclude_if=lambda whole: whole is None)
+    release: str | None = Field(default=None, exclude_if=lambda release: release is None)
+    definition: dict[str, Any] | None = Field(
+        default=None, exclude_if=lambda definition: definition is None
+    )
 
     @property
     def key(self) -> tuple[str, tuple[str, ...], str | None]:
@@ -793,15 +900,9 @@ class AlignedPin(StrictModel):
     @property
     def current(self) -> bool:
         """Whether this release reads the pin: any pin but a declared whole, and a
-        whole whose block states the whole Search derived from its part
-        (`resolved.scope_choices.derived`), as the answer to a `whole` request does.
-        A whole compiled by an earlier release, through an identity edit, states
-        none, nor does one held with no block."""
-        if self.whole_axis is None:
-            return True
-        resolved = (self.block or {}).get("resolved")
-        scope = resolved.get("scope_choices") if isinstance(resolved, Mapping) else None
-        return isinstance(scope, Mapping) and isinstance(scope.get("derived"), Mapping)
+        whole holding route 5's statement of how it was taken (`whole`). A whole an
+        earlier release compiled through the resolve route states none."""
+        return self.whole_axis is None or self.whole is not None
 
 
 def aligned_pins(state: SessionState) -> tuple[AlignedPin, ...]:
@@ -811,7 +912,7 @@ def aligned_pins(state: SessionState) -> tuple[AlignedPin, ...]:
     A declared whole compiled by an earlier release is left out, and the
     omission is logged at debug level, since every reader of a turn reads the
     pins again, so every reader holds the same pins: admission asks
-    Search for the whole again (`harness.agents.planner.submit.alignment.bases.declared_wholes`),
+    route 5 for the whole again (`harness.agents.planner.submit.alignment.bases.declared_wholes`),
     and its compile replaces the old pin
     (`harness.agents.planner.submit.alignment.pins.save_aligned_pin`).
     """
@@ -819,12 +920,26 @@ def aligned_pins(state: SessionState) -> tuple[AlignedPin, ...]:
     stale = [pin.spec_id for pin in pins if not pin.current]
     if stale:
         logger.debug(
-            "left out %d whole pins of %s that state no derived whole: %s",
+            "left out %d whole pins of %s that state no route 5 whole: %s",
             len(stale),
             ALIGNED_PINS_STATE_KEY,
             stale,
         )
     return tuple(pin for pin in pins if pin.current)
+
+
+def drop_release_tied_wholes(state: SessionState) -> None:
+    """Drop each whole `ALIGNED_PINS_STATE_KEY` holds that is tied to the release it
+    was minted under (`AlignedPin.release`), as a new planner entry starts.
+
+    The whole of a part over the latest year can take a fixed year the part's next
+    release moves past, so its pin is kept no longer than the entry that minted it.
+    Admission asks route 5 for it again, with no model call
+    (`harness.agents.planner.submit.alignment.bases.declared_wholes`)."""
+    pins = ALIGNED_PINS_SLOT.read(state)
+    kept = tuple(pin for pin in pins if pin.release is None)
+    if len(kept) != len(pins):
+        ALIGNED_PINS_SLOT.write(state, kept)
 
 
 def stale_whole_pins(state: SessionState) -> frozenset[str]:
@@ -835,20 +950,22 @@ def stale_whole_pins(state: SessionState) -> frozenset[str]:
 
 
 def states_scope_choices(block: Mapping[str, Any]) -> bool:
-    """Whether `block` states `resolved.scope_choices`, so it says how its series
-    is counted: as a choice, or as no choice where it has none."""
-    return (block.get("resolved") or {}).get("scope_choices") is not None
+    """Whether `block` says how its series is counted on each scope axis, as a choice,
+    or as no choice where it has none: a block keeping a `/v2` part (`answered_part`)
+    that is a part, stating its `status`, whose alternatives list every rule axis it
+    offers. A candidate or alternative a `/v2` part offers states none."""
+    part = answered_part(block)
+    return part is not None and part.get("status") is not None
 
 
 def scope_unread(block: Mapping[str, Any]) -> dict[str, Any]:
     """`block`, a spec block Search served other than as a `definite` search
-    part's own spec, marked `SCOPE_UNREAD_BLOCK_KEY` where it states no
-    `resolved.scope_choices`.
+    part's own spec, marked `SCOPE_UNREAD_BLOCK_KEY` where it states no scope
+    choices (`states_scope_choices`).
 
-    Search states a part's scope choices on a `definite` search part, and on
-    a resolve that posts scope entries, alone. A candidate, a nearest series,
-    or a resolve posting none states none whatever choices its series has, so
-    admission reads them first
+    Search states a part's scope choices on a `/v2` part alone. A candidate or a
+    nearest series states none whatever choices its series has, so admission
+    reads them first
     (`harness.agents.planner.submit.alignment.derivations.aligned_bases`). A block stating them says
     how it is counted wherever it came from.
     """
@@ -911,7 +1028,7 @@ def compiled_pin(state: SessionState, entry: AlignedInput) -> AlignedPin | None:
 
 def dataset_of(identity: Mapping[str, Any]) -> dict[str, Any]:
     """`identity` without its years: what a dataset and every copy of it over another window share."""
-    return {key: value for key, value in identity.items() if key != "requested_window"}
+    return without_window(identity)
 
 
 def clear_plan(state: MutableMapping[str, Any]) -> None:

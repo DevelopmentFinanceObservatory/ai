@@ -58,7 +58,7 @@
       ]
     }
   ],
-  "brief": "Analyse the targeting of France's gross ODA disbursements by sector (top-level CRS purpose) in 2024, summed across all recipients, ranked from largest to smallest with each sector's share of total French ODA. Use OECD Creditor Reporting System (CRS) (spec_6a1cf7b6572b9482e13b90957d3cd867).",
+  "brief": "Analyse the targeting of France's gross ODA disbursements by sector (top-level CRS purpose) in 2024, summed across all recipients, ranked from largest to smallest with each sector's share of total French ODA. Use OECD Creditor Reporting System (CRS) (spec_cef2d255f2f875a72522d3b5b04081b7).",
   "asks": [
     {
       "text": "France's gross ODA disbursements by sector in 2024, ranked largest to smallest",
@@ -91,7 +91,7 @@
     "evidence_requirements": [
       {
         "stat_vars": "separate",
-        "source_spec_id": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+        "source_spec_id": "spec_cef2d255f2f875a72522d3b5b04081b7",
         "frequency": "annual",
         "kind": "dataset",
         "period": {
@@ -186,6 +186,6 @@
         ]
       }
     ],
-    "question": "Analyse the targeting of France's gross ODA disbursements by sector (top-level CRS purpose) in 2024, summed across all recipients, ranked from largest to smallest with each sector's share of total French ODA. Use OECD Creditor Reporting System (CRS) (spec_6a1cf7b6572b9482e13b90957d3cd867)."
+    "question": "Analyse the targeting of France's gross ODA disbursements by sector (top-level CRS purpose) in 2024, summed across all recipients, ranked from largest to smallest with each sector's share of total French ODA. Use OECD Creditor Reporting System (CRS) (spec_cef2d255f2f875a72522d3b5b04081b7)."
   }
 }

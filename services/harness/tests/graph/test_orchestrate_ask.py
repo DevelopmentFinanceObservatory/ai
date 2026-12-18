@@ -9,8 +9,9 @@ its real tools over a scripted Gemini client.
 
 from __future__ import annotations
 
-import copy
+import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -34,18 +35,18 @@ from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY, ORCHESTRATOR_SPEC
 from harness.turn.slots.units import (
     ServedUnit,
     card_unit_offers,
+    held_currency_offers,
     open_parts,
-    prices_forms,
     settle_unit,
     spec_price_decision,
     unit_reads,
     unit_settled,
     units_served,
-    user_prices,
 )
 from harness.turn.transcript import Transcript
 from harness.wire.units import UnitChoice
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.data_mcp_definitions import StubDataset
 from testkit.harness.scripted_genai import call_part, reply, text_part
 from testkit.harness.scripted_tools import scripted_orchestrator
 from testkit.harness.turn_driver import ScriptedModels, SegmentRun, TurnDriver, scripted_models
@@ -60,13 +61,13 @@ from ..support.graph.graph_turns import (
 )
 from ..support.graph.orchestrate_ask import (
     AID,
-    BOTH_BASES,
     FK_GROSS,
-    FRANCE_KENYA,
+    FK_NET,
+    FK_NET_DEFINITION,
     OTHER,
+    OTHER_DEFINITION,
     UnitSearch,
-    open_reading,
-    other_window,
+    fk_dataset,
 )
 
 
@@ -153,7 +154,9 @@ async def test_ask_pauses_with_generated_option_ids_and_hands_the_choice_back_in
     assert resumed_run.outcome is Outcome.DONE
 
 
-_GROSS, _NET = "spec_" + "a" * 32, "spec_" + "c" * 32
+# The gross count of aid from France to Kenya, and the net count its part offers as
+# another measure.
+_GROSS, _NET = FK_GROSS, FK_NET
 
 
 @pytest.mark.parametrize(
@@ -201,15 +204,7 @@ _GROSS, _NET = "spec_" + "a" * 32, "spec_" + "c" * 32
 async def test_several_questions_pause_together_and_each_answer_is_handed_back(
     pg_engine: AsyncEngine, answer: dict[str, Any], expected: list[str]
 ) -> None:
-    block = {
-        "spec_id": _GROSS,
-        "resolved": {
-            "measure_label": "gross disbursements",
-            "alternative_measures": [
-                {"label": "net disbursements", "axis": "what", "definition": {"spec_id": _NET}}
-            ],
-        },
-    }
+    searched = UnitSearch().searched(_GROSS)
     driver, paused, models = await _turn(
         pg_engine,
         "Aid from France to Kenya?",
@@ -233,7 +228,8 @@ async def test_several_questions_pause_together_and_each_answer_is_handed_back(
             ]
         ),
         text_part("Done."),
-        specs={_GROSS: block},
+        specs=searched.pop(ORCHESTRATOR_SPECS_KEY),
+        state=searched,
     )
 
     pause = paused.pause
@@ -265,99 +261,70 @@ async def test_several_questions_pause_together_and_each_answer_is_handed_back(
     assert resumed.outcome is Outcome.DONE
 
 
-# The net count the France-Kenya block offers (`resolved.alternative_measures`).
-_FK_NET = "spec_c67524ce5da3bfd4d94994a76c560b28"
+# The net count `FK_GROSS`'s part offers as another measure.
+_FK_NET = FK_NET
 
 
-_USD_BLOCK_UNIT = {
-    "basis": "fallback",
-    "ref": "CurrencyUSD",
-    "label": "US Dollar",
-    "currency": "USD",
-}
-
-
-def _usd_block(spec_id: str) -> dict[str, Any]:
-    """A spec block in current US dollars, so its prices are open over several years."""
-    return {
-        "spec_id": spec_id,
-        "resolved": {
-            "facets": {"unit": _USD_BLOCK_UNIT},
-            **BOTH_BASES,
-        },
-    }
-
-
-_CONSTANT = "spec_" + "d" * 32
-# The offer of a part whose Search converts it into US dollars, current or
-# constant at a base year from 2000 to 2023 (`_BOTH_BASES`).
+# The offer of a part dfo-apis converts into US dollars, current or constant at a base
+# year from 1960 to 2025, an unnamed one completing to 2024 (route 7's currencies,
+# `UnitSearch`).
 _USD_OFFER = {
     "currencies": [
         {
             "code": "USD",
             "name": "US dollars",
             "prices": ["current", "constant"],
-            "base_year_min": 2000,
-            "base_year_max": 2023,
+            "base_year_min": 1960,
+            "base_year_max": 2025,
         }
     ],
     "presets": ["USD"],
-    "start": {"currency": "USD", "prices": "constant", "base_year": 2023},
+    "start": {"currency": "USD", "prices": "constant", "base_year": 2024},
 }
 
 
-async def test_a_part_converted_takes_a_unit_question_and_one_with_a_constant_reading_two_options(
+def _node_ctx(state: dict[str, Any], message: str = "Aid to Kenya since 2018?") -> NodeCtx:
+    """The `ask` node's context on a turn asking `message`, holding `state`."""
+    return NodeCtx(
+        key=TurnKey("user-1", "conv", 1),
+        inputs={"message": message},
+        state=state,
+        transcript=Transcript(),
+        emit=lambda event: None,
+        stop=StopScope(),
+    )
+
+
+async def test_a_part_converted_takes_a_unit_question_beside_a_question_keeping_its_options(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Two parts whose prices are open. Search serves aid in constant prices
-    only as another reading, so its question offers that reading and the
-    part's own. Search converts GDP, so its question offers units, and a unit
-    the part is served in needs no new search."""
-    aid_block = {
-        "spec_id": _GROSS,
-        "resolved": {
-            "facets": {"unit": _USD_BLOCK_UNIT},
-            "price_bases": [
-                {"prices": "current", "via": "served"},
-                {"prices": "constant", "via": "alternative"},
-            ],
-        },
-    }
+    """A part whose prices are open, which Search converts, takes a unit question:
+    code fills in its units, and a unit the part is served in needs no new search. A
+    question beside it keeps the options the agent wrote."""
+    gdp = UnitSearch().searched(OTHER, text="GDP")
     driver, paused, models = await _turn(
         pg_engine,
         "Aid and GDP, 2018-2022?",
         _ask_user(
             [
-                {"question": "Aid in which prices?", "unit_of": _GROSS},
+                {
+                    "question": "Which aid?",
+                    "options": [{"label": "gross"}, {"label": "net"}],
+                },
                 {"question": "GDP in which prices?", "unit_of": OTHER},
             ]
         ),
         text_part("Done."),
-        specs={_GROSS: aid_block, _CONSTANT: {"spec_id": _CONSTANT}, OTHER: _usd_block(OTHER)},
-        state={
-            ORCHESTRATOR_SEARCHES_KEY: [
-                open_reading(
-                    _GROSS, other_prices=[{"spec_id": _CONSTANT, "label": "constant prices"}]
-                ),
-                open_reading(OTHER, text="GDP"),
-            ]
-        },
+        specs=gdp.pop(ORCHESTRATOR_SPECS_KEY),
+        state=gdp,
     )
 
     pause = paused.pause
     assert pause.payload["questions"] == [
         {
             "id": "q1",
-            "question": "Aid in which prices?",
-            "candidates": [
-                {"spec_id": "o1", "label": "current prices", "part": _GROSS, "prices": "current"},
-                {
-                    "spec_id": _CONSTANT,
-                    "label": "constant prices",
-                    "part": _GROSS,
-                    "prices": "constant",
-                },
-            ],
+            "question": "Which aid?",
+            "candidates": [{"spec_id": "o1", "label": "gross"}, {"spec_id": "o2", "label": "net"}],
         },
         {
             "id": "q2",
@@ -368,14 +335,14 @@ async def test_a_part_converted_takes_a_unit_question_and_one_with_a_constant_re
     ]
     await driver.answer(
         _answers(
-            q1={"kind": "option", "spec_id": _CONSTANT},
+            q1={"kind": "option", "spec_id": "o2"},
             q2={"kind": "unit", "currency": "USD", "prices": "current"},
         ),
         to=pause,
     )
 
     asked = agent_read(models.orchestrator.requests[-1])
-    assert f"1. Aid in which prices? The user chose: constant prices ({_CONSTANT})" in asked
+    assert "1. Which aid? The user chose: net" in asked
     assert (
         "2. GDP in which prices? The user chose current US dollars. "
         f"GDP ({OTHER}) is served in current US dollars: fetch it as it stands." in asked
@@ -395,9 +362,9 @@ async def test_a_part_converted_takes_a_unit_question_and_one_with_a_constant_re
         ),
         (
             {"skip": True},
-            "The user left this to you: go on in constant 2023 US dollars.",
-            "constant 2023 US dollars",
-            2023,
+            "The user left this to you: go on in constant 2024 US dollars.",
+            "constant 2024 US dollars",
+            2024,
         ),
     ],
     ids=["answered", "skipped"],
@@ -410,18 +377,14 @@ async def test_a_unit_answer_reads_each_part_it_covers_again_in_that_unit(
     chips started on, re-reads both through Search in that unit, and the agent
     is told which spec_ids to fetch."""
     search = UnitSearch()
+    searched = search.searched(FK_GROSS, OTHER)
     driver, paused, models = await _turn(
         pg_engine,
         "Aid to Kenya to 2014 and since 2018?",
         _ask_user([{"question": "In which prices?", "unit_of": FK_GROSS}]),
         text_part("Done."),
-        specs={FK_GROSS: FRANCE_KENYA, OTHER: other_window()},
-        state={
-            ORCHESTRATOR_SEARCHES_KEY: [
-                open_reading(FK_GROSS, text=AID),
-                open_reading(OTHER, text=AID),
-            ]
-        },
+        specs=searched.pop(ORCHESTRATOR_SPECS_KEY),
+        state=searched,
         definition_surface=search,
     )
     (question,) = paused.pause.payload["questions"]
@@ -431,16 +394,18 @@ async def test_a_unit_answer_reads_each_part_it_covers_again_in_that_unit(
 
     assert resumed.outcome is Outcome.DONE
     unit = {"currency": "USD", "prices": "constant", "base_year": base_year}
-    assert [posted["identity"]["facets"]["unit"]["request"] for posted in search.posted] == [
-        unit,
-        unit,
+    edits = search.unit_edits()
+    assert [(posted["base"], posted["set"]["unit"]) for posted in edits] == [
+        (FK_GROSS, unit),
+        (OTHER, unit),
     ]
     expected = " ".join(
         [
             lead,
             *(
-                f"Search read {AID} in {words} as {posted['spec_id']}: fetch it in place of {part}."
-                for posted, part in zip(search.posted, (FK_GROSS, OTHER), strict=True)
+                f"Search read {AID} in {words} as {search.stored_as(posted)}: fetch it in "
+                f"place of {part}."
+                for posted, part in zip(edits, (FK_GROSS, OTHER), strict=True)
             ),
         ]
     )
@@ -466,17 +431,17 @@ async def test_a_part_the_user_settled_the_unit_of_lists_no_open_prices_and_is_n
     """A unit answer settles the part it covers, whether the part is served
     in that unit, Search re-reads it in that unit or Search refuses the unit.
     The part's prices close, and a second unit question on it is refused."""
-    state = {ORCHESTRATOR_SEARCHES_KEY: [open_reading(FK_GROSS, text=AID)]}
-    specs = {FK_GROSS: FRANCE_KENYA}
+    search = UnitSearch(refusal=refusal)
+    state = search.searched(FK_GROSS)
     driver, paused, models = await _turn(
         pg_engine,
         "Aid to Kenya since 2018?",
         _ask_user([{"question": "In which prices?", "unit_of": FK_GROSS}]),
         _ask_user([{"question": "And again?", "unit_of": FK_GROSS}]),
         text_part("Done."),
-        specs=specs,
+        specs=state.pop(ORCHESTRATOR_SPECS_KEY),
         state=state,
-        definition_surface=UnitSearch(refusal=refusal),
+        definition_surface=search,
     )
 
     resumed = await driver.answer(_answers(q1={"kind": "unit", **unit}), to=paused.pause)
@@ -495,17 +460,12 @@ async def test_a_part_the_user_settled_the_unit_of_lists_no_open_prices_and_is_n
 
 def test_a_settled_part_is_closed_to_the_prices_gate() -> None:
     """Control for the row above: the same part is open until it is settled."""
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SEARCHES_KEY: [open_reading(FK_GROSS, text=AID)],
-        ORCHESTRATOR_SPECS_KEY: {FK_GROSS: FRANCE_KENYA},
-    }
+    state = UnitSearch().searched(FK_GROSS)
     assert list(open_parts(state)) == [FK_GROSS]
-    assert prices_forms(state) == {FK_GROSS: "unit"}
 
     settle_unit(state, FK_GROSS)
 
     assert open_parts(state) == {}
-    assert prices_forms(state) == {}
 
 
 async def test_a_unit_search_does_not_serve_is_handed_back_to_fetch_as_served(
@@ -514,13 +474,14 @@ async def test_a_unit_search_does_not_serve_is_handed_back_to_fetch_as_served(
     """A unit Search refuses ends no turn: the agent is told to fetch the part
     in the unit it is served in and to say so."""
     search = UnitSearch(refusal={"code": "requested_option_unavailable"})
+    searched = search.searched(FK_GROSS)
     driver, paused, models = await _turn(
         pg_engine,
         "Aid to Kenya since 2018?",
         _ask_user([{"question": "In which prices?", "unit_of": FK_GROSS}]),
         text_part("Done."),
-        specs={FK_GROSS: FRANCE_KENYA},
-        state={ORCHESTRATOR_SEARCHES_KEY: [open_reading(FK_GROSS, text=AID)]},
+        specs=searched.pop(ORCHESTRATOR_SPECS_KEY),
+        state=searched,
         definition_surface=search,
     )
 
@@ -530,7 +491,7 @@ async def test_a_unit_search_does_not_serve_is_handed_back_to_fetch_as_served(
     )
 
     assert resumed.outcome is Outcome.DONE
-    assert len(search.posted) == 1
+    assert len(search.unit_edits()) == 1
     assert (
         f"The user chose constant 2023 US dollars. Search could not serve constant 2023 US "
         f"dollars for {AID}: Search cannot serve {AID} in that unit. Fetch {FK_GROSS} as "
@@ -544,6 +505,7 @@ async def test_a_count_picked_beside_a_unit_answer_is_read_again_in_that_unit(
     """The user picks the net count and constant prices in one pause: Search
     re-reads the net count, not the gross count the unit question named."""
     search = UnitSearch()
+    searched = search.searched(FK_GROSS)
     driver, paused, models = await _turn(
         pg_engine,
         "Aid to Kenya since 2018?",
@@ -560,8 +522,8 @@ async def test_a_count_picked_beside_a_unit_answer_is_read_again_in_that_unit(
             ]
         ),
         text_part("Done."),
-        specs={FK_GROSS: FRANCE_KENYA},
-        state={ORCHESTRATOR_SEARCHES_KEY: [open_reading(FK_GROSS, text=AID)]},
+        specs=searched.pop(ORCHESTRATOR_SPECS_KEY),
+        state=searched,
         definition_surface=search,
     )
 
@@ -573,15 +535,14 @@ async def test_a_count_picked_beside_a_unit_answer_is_read_again_in_that_unit(
         to=paused.pause,
     )
 
-    (posted,) = search.posted
-    (net,) = FRANCE_KENYA["resolved"]["alternative_measures"]
-    assert {**posted["identity"], "facets": None} == {
-        **net["definition"]["identity"],
-        "facets": None,
+    (posted,) = search.unit_edits()
+    assert posted == {
+        "base": _FK_NET,
+        "set": {"unit": {"currency": "USD", "prices": "constant", "base_year": 2023}},
     }
     assert (
-        f"Search read {AID} in constant 2023 US dollars as {posted['spec_id']}: fetch it in "
-        f"place of {_FK_NET}."
+        f"Search read {AID} in constant 2023 US dollars as {search.stored_as(posted)}: fetch it "
+        f"in place of {_FK_NET}."
     ) in agent_read(models.orchestrator.requests[-1])
 
 
@@ -595,26 +556,11 @@ async def test_a_count_read_again_in_a_unit_keeps_the_part_s_roles_and_no_pair_n
     settled."""
     del pg_engine
     search = UnitSearch()
-    block = copy.deepcopy(FRANCE_KENYA)
-    (net,) = block["resolved"]["alternative_measures"]
-    for value in net["measure_axis_values"]:
-        if value["axis"] == "measurementQualifier":
-            value["value"] = {"ref": "RealValue", "label": "RealValue"}
-    reading = SearchReading.model_validate(
-        open_reading(FK_GROSS, text=AID) | {"asked_roles": ["donor", "recipient"]}
-    )
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SPECS_KEY: {FK_GROSS: block},
-        ORCHESTRATOR_SEARCHES_KEY: [reading.model_dump(mode="json")],
-    }
-    ctx = NodeCtx(
-        key=TurnKey("user-1", "conv", 1),
-        inputs={"message": "Aid to Kenya since 2018?"},
-        state=state,
-        transcript=Transcript(),
-        emit=lambda event: None,
-        stop=StopScope(),
-    )
+    state = search.searched(FK_GROSS)
+    (searched,) = state[ORCHESTRATOR_SEARCHES_KEY]
+    reading = SearchReading.model_validate(searched | {"asked_roles": ["donor", "recipient"]})
+    state[ORCHESTRATOR_SEARCHES_KEY] = [reading.model_dump(mode="json")]
+    ctx = _node_ctx(state)
     questions = [
         {
             "question": "How should aid be counted?",
@@ -634,13 +580,14 @@ async def test_a_count_read_again_in_a_unit_keeps_the_part_s_roles_and_no_pair_n
 
     handed = await node.resume(ctx, {"questions": questions}, answer)
 
-    (posted,) = search.posted
-    stored = [r for r in state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"] == posted["spec_id"]]
+    (posted,) = search.unit_edits()
+    read_as = search.stored_as(posted)
+    stored = [r for r in state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"] == read_as]
     assert [tuple(r["asked_roles"]) for r in stored] == [("donor", "recipient")]
     assert "search once for that reading" not in handed.output["text"]
     assert {FK_GROSS, _FK_NET} <= set(unit_settled(state))
-    assert unit_reads(state) == {FK_GROSS: [posted["spec_id"]]}
-    assert units_served(state)[FK_GROSS].spec_id == posted["spec_id"]
+    assert unit_reads(state) == {FK_GROSS: [read_as]}
+    assert units_served(state)[FK_GROSS].spec_id == read_as
 
 
 async def test_a_count_refused_a_unit_is_fetched_in_the_unit_the_count_is_served_in() -> None:
@@ -649,23 +596,9 @@ async def test_a_count_refused_a_unit_is_fetched_in_the_unit_the_count_is_served
     for the net count. The agent is told to fetch the net count as served in
     euros, the unit plan admission holds the part to."""
     search = UnitSearch(refusal={"code": "requested_option_unavailable"})
-    block = copy.deepcopy(FRANCE_KENYA)
-    (net,) = block["resolved"]["alternative_measures"]
-    net["definition"]["identity"]["facets"] = {
-        "unit": {"request": {"currency": "EUR", "prices": "current"}}
-    }
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SPECS_KEY: {FK_GROSS: block},
-        ORCHESTRATOR_SEARCHES_KEY: [open_reading(FK_GROSS, text=AID)],
-    }
-    ctx = NodeCtx(
-        key=TurnKey("user-1", "conv", 1),
-        inputs={"message": "Aid to Kenya since 2018?"},
-        state=state,
-        transcript=Transcript(),
-        emit=lambda event: None,
-        stop=StopScope(),
-    )
+    search.hold(fk_dataset(FK_NET_DEFINITION, served="CurrencyEUR"))
+    state = search.searched(FK_GROSS)
+    ctx = _node_ctx(state)
     questions = [
         {
             "question": "How should aid be counted?",
@@ -720,18 +653,8 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
     refused it, the unit the part is served in, so plan admission holds the
     plan to what the agent fetches (`harness.agents.planner.call.prices_chosen`)."""
     search = UnitSearch(refusal=refusal)
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SPECS_KEY: {FK_GROSS: FRANCE_KENYA},
-        ORCHESTRATOR_SEARCHES_KEY: [open_reading(FK_GROSS, text=AID)],
-    }
-    ctx = NodeCtx(
-        key=TurnKey("user-1", "conv", 1),
-        inputs={"message": "Aid to Kenya since 2018?"},
-        state=state,
-        transcript=Transcript(),
-        emit=lambda event: None,
-        stop=StopScope(),
-    )
+    state = search.searched(FK_GROSS)
+    ctx = _node_ctx(state)
     node = ask_node(definition_surface=search)
     assert node.resume is not None
 
@@ -741,7 +664,8 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
         _answers(q1={"kind": "unit", **unit}),
     )
 
-    fetched = search.posted[0]["spec_id"] if search.posted and refusal is None else FK_GROSS
+    edits = search.unit_edits()
+    fetched = search.stored_as(edits[0]) if edits and refusal is None else FK_GROSS
     assert units_served(state) == {
         FK_GROSS: ServedUnit(
             spec_id=fetched,
@@ -761,15 +685,14 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
     assert {spec: spec_price_decision(state, spec) for spec in {FK_GROSS, fetched}} == {
         spec: None
         if refusal is not None
-        else {"unit": kept, "route": None, "sibling": None, "source": "user", "reason": None}
+        else {"unit": kept, "route": None, "source": "user", "reason": None}
         for spec in {FK_GROSS, fetched}
     }
 
 
 _STARTED = {
-    "unit": {"currency": "USD", "prices": "constant", "base_year": 2023},
+    "unit": {"currency": "USD", "prices": "constant", "base_year": 2024},
     "route": "unit_request",
-    "sibling": None,
     "source": "default",
     "reason": None,
 }
@@ -792,18 +715,8 @@ async def test_a_unit_question_left_to_the_agent_decides_its_start_unit(
     which goes on in the question's start unit: the part is re-read in it,
     and that is the harness's decision on its prices (`default`)."""
     search = UnitSearch()
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SPECS_KEY: {FK_GROSS: FRANCE_KENYA},
-        ORCHESTRATOR_SEARCHES_KEY: [open_reading(FK_GROSS, text=AID)],
-    }
-    ctx = NodeCtx(
-        key=TurnKey("user-1", "conv", 1),
-        inputs={"message": "Aid to Kenya since 2018?"},
-        state=state,
-        transcript=Transcript(),
-        emit=lambda event: None,
-        stop=StopScope(),
-    )
+    state = search.searched(FK_GROSS)
+    ctx = _node_ctx(state)
     node = ask_node(definition_surface=search)
     assert node.resume is not None
     years = {"question": "Which years?", "options": [{"label": "All"}, {"label": "Latest"}]}
@@ -819,188 +732,8 @@ async def test_a_unit_question_left_to_the_agent_decides_its_start_unit(
         answers,
     )
 
-    assert (search.posted != []) is (decision is not None)
+    assert (search.unit_edits() != []) is (decision is not None)
     assert spec_price_decision(state, FK_GROSS) == decision
-
-
-_CONSTANT_2023_UNIT = {"currency": "USD", "prices": "constant", "base_year": 2023}
-
-
-@pytest.mark.parametrize(
-    ("picked", "constant_held", "unit"),
-    [
-        ("o1", True, {"currency": "USD", "prices": "current"}),
-        (_CONSTANT, True, _CONSTANT_2023_UNIT),
-        (_CONSTANT, False, _CONSTANT_2023_UNIT),
-        ("o3", True, None),
-    ],
-    ids=["current", "constant", "constant-read-off-the-part", "constant-naming-no-reading"],
-)
-async def test_an_answered_options_prices_question_decides_its_part_and_the_reading_picked(
-    picked: str, constant_held: bool, unit: dict[str, Any] | None
-) -> None:
-    """Search serves aid in constant prices only as another reading, so its
-    prices question offers that reading and the part's own. A pick of either
-    is the user's decision on the part, and on the constant reading picked,
-    in the unit the option offers: current US dollars for the part's own
-    prices, constant 2023 US dollars for the constant reading, read off its
-    block or, with none held, off the part's other measures. An option in
-    words of constant prices that offers none of them decides nothing."""
-    constant = {
-        "spec_id": _CONSTANT,
-        "definition": {
-            "spec_id": _CONSTANT,
-            "identity": {"facets": {"unit": {"state": "value", "ref": "ConstantUSD_2023"}}},
-        },
-    }
-    block = {
-        "spec_id": _GROSS,
-        "resolved": {
-            "facets": {"unit": _USD_BLOCK_UNIT},
-            "price_bases": [
-                {"prices": "current", "via": "served"},
-                {"prices": "constant", "via": "alternative"},
-            ],
-            "alternative_measures": [{"definition": constant["definition"]}],
-        },
-    }
-    held_constant = {
-        **constant,
-        "resolved": {"facets": {"unit": {"ref": "ConstantUSD_2023", "currency": "USD"}}},
-    }
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SPECS_KEY: {
-            _GROSS: block,
-            **({_CONSTANT: held_constant} if constant_held else {}),
-        },
-        ORCHESTRATOR_SEARCHES_KEY: [
-            open_reading(_GROSS, other_prices=[{"spec_id": _CONSTANT, "label": "constant prices"}])
-        ],
-    }
-    assert prices_forms(state) == {_GROSS: "options"}
-    ctx = NodeCtx(
-        key=TurnKey("user-1", "conv", 1),
-        inputs={"message": "Aid since 2018?"},
-        state=state,
-        transcript=Transcript(),
-        emit=lambda event: None,
-        stop=StopScope(),
-    )
-    node = ask_node(definition_surface=UnitSearch())
-    assert node.resume is not None
-
-    await node.resume(
-        ctx,
-        {
-            "questions": [
-                {
-                    "question": "Aid in which prices?",
-                    "unit_of": _GROSS,
-                    "options": [
-                        {"label": "current prices"},
-                        {"label": "constant prices", "spec_id": _CONSTANT},
-                        {"label": "Constant prices"},
-                    ],
-                }
-            ]
-        },
-        _answers(q1={"kind": "option", "spec_id": picked}),
-    )
-
-    decided = {spec: spec_price_decision(state, spec) for spec in (_GROSS, _CONSTANT)}
-    expected = {
-        _GROSS: unit,
-        _CONSTANT: unit if picked == _CONSTANT else None,
-    }
-    assert {spec: (d or {}).get("unit") for spec, d in decided.items()} == expected
-    assert {(d or {}).get("source") for d in decided.values() if d is not None} <= {"user"}
-
-
-_CURRENT_UNIT = {"currency": "USD", "prices": "current"}
-
-
-@pytest.mark.parametrize("held", [False, True], ids=["undecided", "user-pick-held"])
-@pytest.mark.parametrize(
-    ("answers", "others", "lead", "unit"),
-    [
-        ({"skip": True}, True, [], _CURRENT_UNIT),
-        (_answers(q1={"kind": "skipped"}), False, [], _CURRENT_UNIT),
-        (_answers(q1={"kind": "text", "text": "whichever"}), False, [], None),
-        ({"skip": True}, True, [{"label": "Whatever the source uses"}], None),
-    ],
-    ids=["whole-pause-skipped", "skipped", "free-text", "first-option-unpriced"],
-)
-async def test_a_prices_question_skipped_decides_its_first_option(
-    answers: dict[str, Any],
-    others: bool,
-    lead: list[dict[str, Any]],
-    unit: dict[str, Any] | None,
-    held: bool,
-) -> None:
-    """The user skips a prices question on aid, alone or with the whole
-    pause holding it and another question. The agent goes on with the
-    question's first option, current prices, and that is the harness's
-    decision on the part's prices (`default`), in current US dollars,
-    unless the user's own pick is held. An answer in words decides nothing,
-    since the agent acts on the user's words, and nor does a skip whose
-    first option offers no prices."""
-    block = {
-        "spec_id": _GROSS,
-        "resolved": {
-            "facets": {"unit": _USD_BLOCK_UNIT},
-            "price_bases": [
-                {"prices": "current", "via": "served"},
-                {"prices": "constant", "via": "alternative"},
-            ],
-        },
-    }
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SPECS_KEY: {_GROSS: block},
-        ORCHESTRATOR_SEARCHES_KEY: [
-            open_reading(_GROSS, other_prices=[{"spec_id": _CONSTANT, "label": "constant prices"}])
-        ],
-    }
-    if held:
-        user_prices(state, [_GROSS], _CONSTANT_2023_UNIT)
-    ctx = NodeCtx(
-        key=TurnKey("user-1", "conv", 1),
-        inputs={"message": "Aid since 2018?"},
-        state=state,
-        transcript=Transcript(),
-        emit=lambda event: None,
-        stop=StopScope(),
-    )
-    node = ask_node(definition_surface=UnitSearch())
-    assert node.resume is not None
-    years = {"question": "Which years?", "options": [{"label": "All"}, {"label": "Latest"}]}
-
-    await node.resume(
-        ctx,
-        {
-            "questions": [
-                {
-                    "question": "Aid in which prices?",
-                    "unit_of": _GROSS,
-                    "options": [
-                        *lead,
-                        {"label": "current prices"},
-                        {"label": "constant prices", "spec_id": _CONSTANT},
-                    ],
-                },
-                *([years] if others else []),
-            ]
-        },
-        answers,
-    )
-
-    decision = spec_price_decision(state, _GROSS) or {}
-    assert (decision.get("source"), decision.get("unit")) == (
-        ("user", _CONSTANT_2023_UNIT)
-        if held
-        else ("default", unit)
-        if unit is not None
-        else (None, None)
-    )
 
 
 async def test_a_unit_answer_records_each_part_under_the_question_s_lead_part() -> None:
@@ -1011,21 +744,8 @@ async def test_a_unit_answer_records_each_part_under_the_question_s_lead_part() 
     convert into, starting on the unit the plan states. A part's own prices
     row offers no unit."""
     search = UnitSearch()
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SPECS_KEY: {FK_GROSS: FRANCE_KENYA, OTHER: other_window()},
-        ORCHESTRATOR_SEARCHES_KEY: [
-            open_reading(FK_GROSS, text=AID),
-            open_reading(OTHER, text=AID),
-        ],
-    }
-    ctx = NodeCtx(
-        key=TurnKey("user-1", "conv", 1),
-        inputs={"message": "Aid to Kenya to 2014 and since 2018?"},
-        state=state,
-        transcript=Transcript(),
-        emit=lambda event: None,
-        stop=StopScope(),
-    )
+    state = search.searched(FK_GROSS, OTHER)
+    ctx = _node_ctx(state, "Aid to Kenya to 2014 and since 2018?")
     node = ask_node(definition_surface=search)
     assert node.resume is not None
 
@@ -1069,7 +789,8 @@ async def test_a_unit_answer_records_each_part_under_the_question_s_lead_part() 
         version=1,
     ).model_dump_json()
     card = offer(ctx, {"decisions": [{"slot": row}, {"slot": own}]}, early_mints=None)
-    shared = unit_offer([FRANCE_KENYA, other_window()])
+    specs = state[ORCHESTRATOR_SPECS_KEY]
+    shared = unit_offer([specs[FK_GROSS], specs[OTHER]], currencies=held_currency_offers(state))
     assert shared is not None
     offers = card_unit_offers(ctx.state, card.payload.get("revision"))
     assert {slot: unit.model_dump(mode="json") for slot, unit in offers.items()} == {
@@ -1093,24 +814,29 @@ def _ask_user_answer(run: SegmentRun) -> dict[str, Any]:
     return answer
 
 
+def _in_euros(dataset: StubDataset) -> StubDataset:
+    """`dataset` converting to euros alone, where route 7 lists US dollars for it."""
+    currencies = json.loads(
+        json.dumps(dataset.currencies).replace('"USD"', '"EUR"').replace("US dollars", "euros")
+    )
+    return replace(dataset, currencies=tuple(currencies))
+
+
 async def test_a_unit_question_whose_parts_share_no_currency_is_refused(
     pg_engine: AsyncEngine,
 ) -> None:
     """Two windows of one measure, one converted into US dollars and one into
     euros: no unit serves both, so `ask_user` refuses and nothing pauses."""
-    euros = other_window()
-    (currency,) = euros["resolved"]["unit_conversion"]["currencies"]
-    euros["resolved"]["unit_conversion"] = {
-        **euros["resolved"]["unit_conversion"],
-        "currencies": [{**currency, "code": "EUR", "noun": "euros"}],
-    }
+    search = UnitSearch()
+    search.hold(_in_euros(fk_dataset(OTHER_DEFINITION)))
+    searched = search.searched(FK_GROSS, OTHER, text=None)
     _, run, _ = await _turn(
         pg_engine,
         "Aid to Kenya to 2014 and since 2018?",
         _ask_user([{"question": "In which prices?", "unit_of": FK_GROSS}]),
         text_part("Done."),
-        specs={FK_GROSS: FRANCE_KENYA, OTHER: euros},
-        state={ORCHESTRATOR_SEARCHES_KEY: [open_reading(FK_GROSS), open_reading(OTHER)]},
+        specs=searched.pop(ORCHESTRATOR_SPECS_KEY),
+        state=searched,
     )
 
     assert run.outcome is Outcome.DONE
@@ -1122,24 +848,25 @@ async def test_a_unit_question_whose_parts_share_no_currency_is_refused(
 async def test_two_prices_questions_on_one_part_are_refused(pg_engine: AsyncEngine) -> None:
     """Two questions pricing one part would let the later answer override the
     earlier one in silence, so `ask_user` refuses the call and nothing pauses."""
+    searched = UnitSearch().searched(FK_GROSS, text=None)
     _, run, _ = await _turn(
         pg_engine,
         "Aid, 2018-2022?",
         _ask_user(
             [
-                {"question": "Aid in which prices?", "unit_of": _GROSS},
-                {"question": "And in which prices again?", "unit_of": _GROSS},
+                {"question": "Aid in which prices?", "unit_of": FK_GROSS},
+                {"question": "And in which prices again?", "unit_of": FK_GROSS},
             ]
         ),
         text_part("Done."),
-        specs={_GROSS: _usd_block(_GROSS)},
-        state={ORCHESTRATOR_SEARCHES_KEY: [open_reading(_GROSS)]},
+        specs=searched.pop(ORCHESTRATOR_SPECS_KEY),
+        state=searched,
     )
 
     assert run.outcome is Outcome.DONE
     refused = _ask_user_answer(run)
     assert refused["code"] == ToolErrorCode.REQUEST_INVALID.value
-    assert f"{_GROSS} is priced by more than one question" in refused["refusal"]
+    assert f"{FK_GROSS} is priced by more than one question" in refused["refusal"]
 
 
 @pytest.mark.parametrize("same_measure", [True, False], ids=["two-windows", "two-counts"])
@@ -1149,27 +876,20 @@ async def test_two_windows_of_one_measure_take_one_prices_question(
     """Two readings of one measure over different years are one part, so two
     prices questions on them are refused, and nothing pauses. Two readings of
     different counts each take their own question."""
-    other = copy.deepcopy(FRANCE_KENYA)
-    other["spec_id"] = other["definition"]["spec_id"] = OTHER
-    identity = other["definition"]["identity"]
-    if same_measure:
-        identity["requested_window"] = {"kind": "range", "start": 2010, "end": 2014}
-    else:
-        for slot in identity["slots"]:
-            if slot["property"] == "nettingBasis":
-                slot["binding"]["ref"] = "Net"
+    other = OTHER if same_measure else FK_NET
+    searched = UnitSearch().searched(FK_GROSS, other, text=None)
     _, run, _ = await _turn(
         pg_engine,
         "Aid to 2014 against since 2018?",
         _ask_user(
             [
-                {"question": "Aid to 2014 in which prices?", "unit_of": OTHER},
+                {"question": "Aid to 2014 in which prices?", "unit_of": other},
                 {"question": "Aid since 2018 in which prices?", "unit_of": FK_GROSS},
             ]
         ),
         text_part("Done."),
-        specs={FK_GROSS: FRANCE_KENYA, OTHER: other},
-        state={ORCHESTRATOR_SEARCHES_KEY: [open_reading(FK_GROSS), open_reading(OTHER)]},
+        specs=searched.pop(ORCHESTRATOR_SPECS_KEY),
+        state=searched,
     )
 
     assert (run.outcome is not Outcome.PAUSED) is same_measure

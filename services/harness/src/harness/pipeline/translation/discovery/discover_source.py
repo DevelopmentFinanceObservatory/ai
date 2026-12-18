@@ -2,9 +2,7 @@
 
 One tool, built over the same `ToolSurface` the compiler reads and the
 executor will call: `discover_source` wraps data-mcp's `search`, one part per
-call. `describe` is not a model tool; `fetch_definitions` calls it from code,
-enriching each source `propose_operations` is about to compile with its own
-definition before the plan reaches the user. Nothing here wraps `get_data`
+call. Nothing here wraps `get_data`
 or an analysis verb, so observations and computation are out of reach by
 construction rather than by instruction.
 
@@ -32,11 +30,10 @@ Every `search` call is counted against `DISCOVERY_CALL_BUDGET` for the plan
 *revision* it serves, and a second, narrower ceiling,
 `DISCOVERY_CALL_BUDGET_PER_REQUIREMENT`, bounds what any one requirement may
 spend of it, so a single requirement repeatedly searching cannot drain the
-budget a whole revision's several requirements share. A `describe` call is
-recorded the same way but does not count against either ceiling: it is
-`fetch_definitions` enriching a source the compile loop already chose, not a
-model spending the budget, and `_tried_source_ids` already stops it
-repeating for the same source. Both budgets reset together when the plan is
+budget a whole revision's several requirements share. A `resolve` or
+`code_paths` record does not count against either ceiling: it adds a fact to a
+source the compile loop already chose, not a model spending the budget. Both
+budgets reset together when the plan is
 amended into a fresh revision. Selectability and a requirement's candidates
 are scoped
 differently: by `requirement_revision`, a content hash of the requirement's
@@ -57,8 +54,8 @@ over one shared session state mapping, so two concurrent `discover_source`
 calls can each want to spend the same slice of `DISCOVERY_CALL_BUDGET` before
 either has written a record for it. `discovery_lock` serialises only the budget check,
 the reservation it makes, and the log's own read-modify-write; the `search`
-call to data-mcp, and `fetch_definitions`'s own `describe` round trip, both
-run with the lock released, so several calls reach the server at once. A
+call to data-mcp runs with the lock released, so several calls reach the server
+at once. A
 reservation is in-process bookkeeping, never persisted: it holds a caller's
 claim on the budget between the moment its check passes and the moment its
 record settles that claim, so a sibling's own check inside the same wave
@@ -68,14 +65,9 @@ place mid-turn session state already lives, so neither one serialises a
 call across processes. A call whose deadline elapses raises
 `ToolSurfaceUnavailableError` (`harness.pipeline.surface.tool_surface`'s per-tool timeout), and
 that call is always recorded, marked `transport_failed`, so a search can
-never make a source selectable that way and a describe never leaves a
-definition behind that way. A search's own timeout is counted against
-`DISCOVERY_CALL_BUDGET` exactly like an answered search, so a persistently
-slow server cannot buy the model unbounded retries; a describe's timeout is
-recorded the same way but, like every
-describe record, spends neither budget -- `_tried_source_ids` is what
-stops a failing describe being retried on every `COMPILE_FAILED` pass within
-the same revision. The worst case the lock and the search budget buy
+never make a source selectable that way. A search's own timeout is counted
+against `DISCOVERY_CALL_BUDGET` exactly like an answered search, so a
+persistently slow server cannot buy the model unbounded retries. The worst case the lock and the search budget buy
 together is one `search` deadline, 60 s (the `call_timeout_s` of the `search`
 capability row), per wave of concurrent calls
 the budget admits, rather than one deadline per call. A turn discovering
@@ -94,6 +86,7 @@ it timed out and `discovery_budget_exhausted` otherwise (`_budget_referral`).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -101,8 +94,8 @@ from functools import cached_property
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import windowed_identity
+from common.apis.identity_view import identity_window, is_version_2
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.check import sets_on_role
@@ -151,18 +144,32 @@ from harness.pipeline.translation.stated_drop import (
     offers_current_prices,
     stated_drop_answer,
 )
-from harness.plan.model.plan import Plan, licensed_include, plan_revision, split_of
+from harness.plan.model.plan import (
+    Plan,
+    licensed_include,
+    pins_moved,
+    plan_revision,
+    split_of,
+)
 from harness.plan.model.requirements import AlignedInput, DatasetRequirement, Entity, aligned_entry
+from harness.plan.search.alternatives import mark_searched_axes
+from harness.plan.search.answer import (
+    block_source,
+    dataset_id,
+    outcome_from_answer,
+    pin_block_held_back,
+    source_of_answer,
+)
+from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.search.envelope import (
     EXACT_COVERAGE,
     SOURCE_CODE_REFUSALS,
     DiscoveryOutcome,
     DiscoveryStatus,
-    outcome_from_envelope,
     source_from_spec_block,
 )
-from harness.plan.search.groups import named_by_part
-from harness.plan.search.scope_choices import mark_searched_axes
+from harness.plan.search.groups import named_by_part, with_sets_of
+from harness.plan.state.held_plan import save_plan
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
     FOUND_SOURCES_SLOT,
@@ -175,26 +182,28 @@ from harness.plan.state.plan_slots import (
     PinVerdict,
     WindowedPin,
     aligned_pins,
+    dataset_window,
     retrieves_period,
     scope_unread,
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.source_saves import save_searched_sources
 from harness.plan.state.standing import (
+    DEFINITION_BLOCK_KEY,
     FOUND_BY_BLOCK_KEY,
+    SHOWING_KEYS,
     compile_warnings,
     held_blocks,
     include_block,
-    standing_block,
 )
-from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
-from harness.plan.terms.records import EntityKey
+from harness.plan.terms.licence import Licence, closed_range, include_for
+from harness.plan.terms.records import EntityKey, ResolvedSourceMention
 from harness.plan.terms.workflow import SelectedSource
 
 logger = logging.getLogger(__name__)
 
-# How many `search` calls one plan revision may make in total; a `describe`
-# record never spends this budget, only `search` does (`DiscoveryLog.calls`).
+# How many `search` calls one plan revision may make in total; only `search`
+# records spend this budget (`DiscoveryLog.calls`).
 # Typical plans carry one to three requirements, each needing one search, so
 # 8 leaves headroom for a requirement's own referral rounds -- a
 # `candidates`, `no_data` or `unsupported` answer sends the planner back to
@@ -463,12 +472,20 @@ async def _recorded_source(
 ) -> SelectedSource | dict[str, object] | None:
     """The source of the dataset `requirement` pins, read from Search's answer for its identity on record.
 
-    The identity is the copy over the requirement's period that
-    `propose_plan` (`harness.agents.planner.tools.propose`) pinned
-    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`), or
+    A copy over the requirement's period that `propose_plan`
+    (`harness.agents.planner.tools.propose`) pinned
+    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) is read from the route 4
+    answer route 5 stored it with (`_minted_copy_source`), with no call. A copy a
+    conversation stored before route 5 copied windows holds no such answer, and its
+    id names no dataset dfo-apis answers: `move_stored_copies` moves its requirement
+    onto route 5's copy before discovery, and one still pinned to it is `None`.
+
+    Otherwise the identity is
     the one on record for the pin itself (`harness.plan.state.plan_slots.identity_on_record`:
     a search in the conversation, this session's discovery, or the block of
-    the pin the planner was shown) when its window is that period, or
+    the pin the planner was shown), else for a `/v2` dataset the definition dfo-apis
+    stores for it (`_version_2_definition`), when its window (`_identity_window`) is
+    that period, or
     a range with no end year for a requirement stating `period_end_open`,
     from `first_year` where the plan reads its dataset's whole history
     (`harness.plan.state.plan_slots.retrieves_period`). It
@@ -477,60 +494,82 @@ async def _recorded_source(
     Search's part (`resolved_spec`), so its sentence, coverage and member
     counts are the ones Search states for that period. An identity has no
     words, so the source keeps the rows Search bound for the words of the
-    search that found the dataset (`_named_on_record`, `named_by_part`),
-    which name its sets. `revision` is the `plan_revision` of the draft being
+    search that found the dataset (`_named_on_record`, `named_by_part`), or,
+    for a compile admission holds, the dataset it was compiled from
+    (`_compiled_from`), which name its sets; the named sets the records of the
+    dataset state where the describe states none (`_with_recorded_sets`); and
+    the roles it leaves open from the definition dfo-apis stores for the dataset (`read_dataset_definition`). `revision` is the `plan_revision` of the draft being
     translated, whose own searches `_named_on_record` passes over.
 
-    `None` when no such identity is on record, or when Search does not
-    answer it with that one dataset: the caller then searches as for a pin
+    `None` for a requirement with no pin, when no such identity is on record, or when
+    Search does not answer it with that one dataset: the caller then searches as for a pin
     with nothing on record. When data-mcp or Search could not be reached it
     is `SURFACE_UNAVAILABLE` with no `action`, which the translator refers
     back as `discovery_unavailable`, since the same plan can succeed later.
     """
-    spec_id = requirement.source_spec_id or ""
-    on_record = held_blocks(records.shown, records.compiled, records.found)
-    copy = records.copies.get(spec_id)
-    recorded = copy or definition_on_record(spec_id, held=on_record, log=records.log)
-    identity = recorded.identity if recorded is not None else None
-    # The block admission's `_window_pins` read the `include` against.
-    block = include_block(spec_id, blocks=on_record, copies=records.copies)
-    if (
-        recorded is None
-        or identity is None
-        or not retrieves_period(
-            identity.get("requested_window"),
-            requirement,
-            first_year=first_year,
-            include=licensed_include(requirement, plan, block),
+    spec_id = requirement.source_spec_id
+    copy = records.copies.get(spec_id) if spec_id is not None else None
+    if spec_id is None or copy is not None:
+        # A requirement with no pin has no pin source to read.
+        return (
+            _minted_copy_source(records, copy, requirement=requirement, revision=revision)
+            if copy is not None and copy.block is not None
+            else None
         )
+    recorded = definition_on_record(
+        spec_id,
+        held=held_blocks(records.shown, records.compiled, records.found),
+        log=records.log,
+    )
+    identity = recorded.identity if recorded is not None else await _version_2_definition(spec_id)
+    if identity is None or not _read_over_its_window(
+        records, plan=plan, requirement=requirement, identity=identity, first_year=first_year
     ):
         return None
     try:
         # The rows are read after the resolve, from the record of the search that
         # found the pin, which may be the discovery log, and carried with its
         # entity refs (`_named_on_record`, `named_by_part`).
-        part = await resolve_definition(
-            surface, spec_id=spec_id, identity=identity, named_by=None, groups=recorded.groups
-        )
-        resolved_spec(part, spec_id=spec_id)
-        source = outcome_from_envelope({"parts": [part]}).sources[0]
-        origin = copy.windowed_from if copy is not None else spec_id
-        named = _named_on_record(
-            _shown_block(records, spec_id),
-            found=records.found.get(origin),
-            log=records.log,
-            spec_id=origin,
-            revision=revision,
-            entities=requirement.entities,
+        part = await resolve_definition(surface, spec_id=spec_id)
+        resolved_spec(part)
+        answered = dataset_id(part)
+        definition = await read_dataset_definition(answered) if answered is not None else None
+        source = source_of_answer(part, definition=definition)
+        named = next(
+            (
+                rows
+                for one in (spec_id, *_compiled_from(records, spec_id))
+                if (
+                    rows := _named_on_record(
+                        _shown_block(records, one),
+                        found=records.found.get(one),
+                        log=records.log,
+                        spec_id=one,
+                        revision=revision,
+                        entities=requirement.entities,
+                    )
+                )
+                is not None
+            ),
+            None,
         )
         if named is not None:
             source = named_by_part(source, named, opened=None)
+        source = _with_recorded_sets(source, _recorded_sets(records, spec_id, named=named))
         # Resolving an immutable pin may restate the canonical source label.
-        # Keep the original aliases/exclusions that produced this identity.
+        # Keep the original aliases/exclusions that produced this identity, and those
+        # of the dataset a compile admission holds was made from, since an edit has
+        # no words.
+        compiled_from = tuple(
+            mention
+            for origin in _compiled_from(records, spec_id)
+            for mention in _confirmed_sources(records, origin)
+        )
         return source.model_copy(
             update={
                 "resolved_sources": source.resolved_sources
                 + tuple(getattr(recorded, "resolved_sources", ()))
+                + compiled_from
             }
         )
     except DefinitionNotResolvedError as exc:
@@ -544,6 +583,290 @@ async def _recorded_source(
         )
     except (PartNotResolvedError, ValueError):
         return None
+
+
+def _compiled_from(records: _PinRecords, spec_id: str) -> list[str]:
+    """The pins a compile admission holds as `spec_id` was made from
+    (`harness.plan.state.plan_slots.AlignedPin.origin`)."""
+    return list(dict.fromkeys(pin.origin for pin in records.compiled if pin.spec_id == spec_id))
+
+
+def _confirmed_sources(records: _PinRecords, spec_id: str) -> tuple[ResolvedSourceMention, ...]:
+    """The source mentions the search that found the pin `spec_id` confirmed: those of
+    the definition on record for it where it keeps them (a windowed copy or a log
+    entry), else those its held block states (`_resolved_sources`, else the sources its
+    `/v2` part was asked for, `source_from_spec_block`). None when neither holds any or
+    the block does not read as a source."""
+    held = held_blocks(records.shown, records.compiled, records.found)
+    recorded = definition_on_record(spec_id, held=held, log=records.log)
+    if mentions := tuple(getattr(recorded, "resolved_sources", ())):
+        return mentions
+    block = _shown_block(records, spec_id)
+    if block is None:
+        return ()
+    try:
+        return source_from_spec_block(block).resolved_sources
+    except ValueError:
+        return ()
+
+
+def _recorded_sets(
+    records: _PinRecords, spec_id: str, *, named: SelectedSource | None
+) -> list[SelectedSource]:
+    """The sources on record for the dataset `spec_id`, nearest first, whose named sets
+    its describe (`_with_recorded_sets`) and a copy of it (`_minted_copy_source`) keep:
+    its block as the planner was shown it or a compile aligned it, and the block of the
+    dataset a compile was made from (`_copied_blocks`), the source holding the rows that name it
+    (`named`), the source this session's discovery log last named it with
+    (`DiscoveryLog.recorded_source`), and its found block. A block that cannot be read
+    is passed over."""
+
+    def read(block: Mapping[str, Any] | None) -> SelectedSource | None:
+        try:
+            return block_source(block) if block is not None else None
+        except ValueError:
+            return None
+
+    candidates = (
+        *(read(block) for block in _copied_blocks(records, spec_id)),
+        named,
+        records.log.recorded_source(spec_id),
+        read(records.found.get(spec_id)),
+    )
+    return [one for one in candidates if one is not None]
+
+
+def _with_recorded_sets(
+    source: SelectedSource, recorded: Sequence[SelectedSource]
+) -> SelectedSource:
+    """`source`, the describe of a dataset with no words, with the named sets the sources
+    on record (`recorded`, nearest first) state on each role column `source` states
+    none on, the nearest source's set on each.
+
+    dfo-apis' describe states a group only where the graph holds a node for it, so a set
+    a search read with its registry id alone ("OECD Development Assistance Committee",
+    `groups/OECD.DAC`) is absent from it. A record of the same dataset read its sets
+    over the same parties, so each stands as recorded. A record of the dataset a compile
+    or copy was made from lends a set only where `source` binds it (`with_sets_of`)."""
+    for one in recorded:
+        if one.spec_id != source.spec_id:
+            source = with_sets_of(source, one)
+            continue
+        stated = {group.role for group in source.groups}
+        added = tuple(group for group in one.groups if group.role not in stated)
+        if added:
+            source = source.model_copy(update={"groups": (*source.groups, *added)})
+    return source
+
+
+def _read_over_its_window(
+    records: _PinRecords,
+    *,
+    plan: Plan,
+    requirement: DatasetRequirement,
+    identity: Mapping[str, Any],
+    first_year: int | None,
+) -> bool:
+    """Whether `plan` reads `requirement`'s pin, whose definition is `identity`, over the
+    years `identity` states (`_identity_window`): the requirement's period, or a range with
+    no end year from `first_year` for one stating `period_end_open`
+    (`harness.plan.state.plan_slots.retrieves_period`), with the held-back years the plan
+    licenses read against the block admission's `_window_pins` read (`include_block`)."""
+    block = include_block(
+        requirement.source_spec_id or "",
+        blocks=held_blocks(records.shown, records.compiled, records.found),
+        copies=records.copies,
+    )
+    return retrieves_period(
+        identity_window(identity),
+        requirement,
+        first_year=first_year,
+        include=licensed_include(requirement, plan, block),
+    )
+
+
+class StoredCopyUnaskedError(RuntimeError):
+    """Search could not be asked for route 5's copy of a stored copy the requirement
+    `requirement_id` pins (`move_stored_copies`): the same plan can succeed later.
+    `not_issued` is whether the call was never made, the planner entry having no time
+    left for it."""
+
+    def __init__(self, message: str, *, requirement_id: str, not_issued: bool) -> None:
+        super().__init__(message)
+        self.requirement_id = requirement_id
+        self.not_issued = not_issued
+
+
+async def move_stored_copies(state: SessionState, *, surface: ToolSurface) -> dict[str, str]:
+    """Pin each requirement of the draft that pins a copy a conversation stored before
+    route 5 copied windows to the dataset route 5 stores for that window, and return
+    the new pin by requirement id.
+
+    Such a copy (`WindowedPin` with no `block`) was built in the harness from its
+    origin's identity, so its id names no dataset dfo-apis answers. Route 5's edit
+    setting the origin's window to the copy's (`resolve_definition`) stores the dataset
+    under the id dfo-apis mints, which is held as a copy of the origin
+    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) with the route 4 answer's block,
+    the definition route 6 stores for it, and the old copy's `resolved_sources`. The
+    requirement and each decision fixing its old pin are pinned to it
+    (`harness.plan.model.plan.pins_moved`), admission's verdict on the old pin is
+    stamped with it (`harness.plan.state.plan_slots.PinVerdict`), and the draft is saved
+    in place, so discovery
+    honours the copy from its block with no further call (`_minted_copy_source`) and
+    records it under that id, and the plan the user approves and every later round name
+    the dataset `get_data` reads.
+
+    A copy the plan reads over other years than its own (`_read_over_its_window`) is
+    left, as is one Search refuses or answers with no copy route 6 stores, which is
+    logged: discovery searches for its requirement. Returns an empty mapping when
+    there is no draft or nothing moved.
+
+    Raises:
+        StoredCopyUnaskedError: If data-mcp or Search could not be reached for a copy,
+            or the planner entry had no time left to ask; the draft is left as it was.
+    """
+    plan = current_draft(state)
+    if isinstance(plan, dict):
+        return {}
+    records = _PinRecords(state)
+    whole_history = split_of(plan).whole_history
+    minted: dict[str, WindowedPin | None] = {}
+    moves: dict[str, str] = {}
+    moved_from: dict[str, str] = {}
+    for requirement in plan.evidence_requirements:
+        if not isinstance(requirement, DatasetRequirement) or requirement.source_spec_id is None:
+            continue
+        copy = records.copies.get(requirement.source_spec_id)
+        if (
+            copy is None
+            or copy.block is not None
+            or not _read_over_its_window(
+                records,
+                plan=plan,
+                requirement=requirement,
+                identity=copy.identity,
+                first_year=whole_history.get(requirement.id),
+            )
+        ):
+            continue
+        if copy.spec_id not in minted:
+            try:
+                minted[copy.spec_id] = await _route_5_copy(surface, copy)
+            except DefinitionNotResolvedError as exc:
+                raise StoredCopyUnaskedError(
+                    f"Search could not be asked for {copy.spec_id!r} over "
+                    f"{requirement.period.start} to {requirement.period.end}: {exc}",
+                    requirement_id=requirement.id,
+                    not_issued=exc.not_issued,
+                ) from exc
+        if (moved := minted[copy.spec_id]) is not None:
+            moves[requirement.id] = moved.spec_id
+            moved_from[requirement.id] = copy.spec_id
+    if not moves:
+        return {}
+    WINDOWED_PINS_SLOT.write(
+        state, [*records.copies.values(), *(copy for copy in minted.values() if copy is not None)]
+    )
+    PIN_VERDICTS_SLOT.write(
+        state,
+        [
+            verdict.model_copy(update={"spec_id": moves[verdict.requirement_id]})
+            if moved_from.get(verdict.requirement_id) == verdict.spec_id
+            else verdict
+            for verdict in records.verdicts.values()
+        ],
+    )
+    save_plan(state, pins_moved(plan, moves))
+    return moves
+
+
+async def _route_5_copy(surface: ToolSurface, copy: WindowedPin) -> WindowedPin | None:
+    """The dataset route 5 stores for the edit setting the window of `copy`'s origin to
+    `copy`'s, held as a copy of the origin with the route 4 answer's block and its stored
+    definition; `None`, logged, where Search refuses the edit or answers it with no
+    dataset route 6 stores.
+
+    Raises:
+        DefinitionNotResolvedError: If the call did not complete and can succeed later
+            (`DefinitionNotResolvedError.retryable`).
+    """
+    try:
+        window = identity_window(copy.identity)
+        if window is None:
+            raise ValueError("the copy states no window")
+        part = await resolve_definition(
+            surface, spec_id=copy.windowed_from, set={"window": dataset_window(window)}
+        )
+        block = resolved_spec(part)
+    except DefinitionNotResolvedError as exc:
+        if exc.retryable:
+            raise
+        reason: Exception = exc
+    except (PartNotResolvedError, ValueError) as exc:
+        reason = exc
+    else:
+        answered = cast("str", block["spec_id"])
+        definition = await read_dataset_definition(answered)
+        if definition is not None:
+            return WindowedPin(
+                spec_id=answered,
+                identity=dict(definition),
+                windowed_from=copy.windowed_from,
+                resolved_sources=copy.resolved_sources,
+                block=block,
+            )
+        reason = ValueError(f"route 6 holds no definition for {answered}")
+    logger.info(
+        "stored copy %s of %s not copied through route 5: %s",
+        copy.spec_id,
+        copy.windowed_from,
+        reason,
+    )
+    return None
+
+
+async def _version_2_definition(spec_id: str) -> Mapping[str, Any] | None:
+    """The definition dfo-apis stores for `spec_id` where it is a `/v2` dataset, such as
+    a series a fetch stored, read from route 6 (`read_dataset_definition`): dfo-apis
+    describes such a dataset on route 4 with no record of a search in the session.
+    `None` for any other dataset, or where dfo-apis did not serve it."""
+    definition = await read_dataset_definition(spec_id)
+    if definition is None or not is_version_2(definition):
+        return None
+    return definition
+
+
+def _minted_copy_source(
+    records: _PinRecords, copy: WindowedPin, *, requirement: DatasetRequirement, revision: str
+) -> SelectedSource | None:
+    """The source of `copy`, dfo-apis' copy of a `/v2` dataset over `requirement`'s period
+    (`WindowedPin.block`), read from the route 4 answer describing it with its stored
+    definition, with no call: route 5 stored it over that period, so it is honoured as
+    Search's answer for a resolve copy is. It keeps the rows Search bound for the words
+    of the search that found the dataset it copies (`_named_on_record`), as
+    `_recorded_source` does, and the named sets the records of the dataset it copies
+    state (`_recorded_sets`) where the copy binds them (`with_sets_of`). `None` when its
+    block does not read as a source."""
+    assert copy.block is not None
+    try:
+        source = block_source(copy.block, definition=copy.identity)
+    except ValueError:
+        return None
+    named = _named_on_record(
+        _shown_block(records, copy.windowed_from),
+        found=records.found.get(copy.windowed_from),
+        log=records.log,
+        spec_id=copy.windowed_from,
+        revision=revision,
+        entities=requirement.entities,
+    )
+    for base in _recorded_sets(records, copy.windowed_from, named=named):
+        source = with_sets_of(source, base)
+    if named is not None:
+        source = named_by_part(source, named, opened=None)
+    return source.model_copy(
+        update={"resolved_sources": source.resolved_sources + copy.resolved_sources}
+    )
 
 
 def _named_on_record(
@@ -603,6 +926,15 @@ def _shown_block(records: _PinRecords, spec_id: str) -> Mapping[str, Any] | None
     )
 
 
+def _copied_blocks(records: _PinRecords, spec_id: str) -> list[Mapping[str, Any]]:
+    """The blocks a copy of the pin `spec_id` was made from, nearest first: the pin's
+    own as the planner was shown it or a compile aligned it (`_shown_block`), then, for
+    a pin a compile aligned, the block of the pin it was compiled from
+    (`harness.plan.state.plan_slots.AlignedPin.origin`)."""
+    origins = [spec_id, *_compiled_from(records, spec_id)]
+    return [block for origin in dict.fromkeys(origins) if (block := _shown_block(records, origin))]
+
+
 def _block_rows(block: Mapping[str, Any] | None, spec_id: str) -> SelectedSource | None:
     """The source of `block`, `spec_id`'s spec block, when it binds rows
     (`SelectedSource.bound_refs`); `None` when it binds none or is `None`. A
@@ -627,7 +959,6 @@ async def _licensed_outcome(
     *,
     plan: Plan,
     requirement: DatasetRequirement,
-    entities: Sequence[EntityKey],
 ) -> DiscoveryOutcome:
     """`outcome`, a `definite` answer for `requirement`, which pins no dataset,
     with each source's window opting into the held-back classes a plan's
@@ -637,13 +968,13 @@ async def _licensed_outcome(
 
     Search reads the requirement's time words (`search_part`) and may opt into
     a partly reported or projected year they name, which the planner wrote and
-    the user may not have. A source whose window's `include` differs is
-    resolved again over the licensed window (`resolve_definition`), so its
-    retrieval serves a held-back year only where the user's words license it.
-    The source and block resolved again keep the rows Search bound for the
+    the user may not have. A source whose window's `include` differs is copied
+    over the licensed window (`resolve_definition`, a route 5 edit setting the
+    window), so its retrieval serves a held-back year only where the user's words
+    license it. The copy's source and block keep the rows Search bound for the
     requirement's words in the first answer (`named_by_part`, `_bound_refs`),
     and the source mentions it confirmed (`resolved_sources`,
-    `_resolved_sources`), since an identity has no words. Any other answer is
+    `_resolved_sources`), since an edit has no words. Any other answer is
     returned as it is.
 
     Raises:
@@ -659,12 +990,11 @@ async def _licensed_outcome(
     blocks: list[dict[str, Any]] = []
     for source, block in zip(outcome.sources, outcome.blocks, strict=True):
         identity = source.identity
-        window = identity.get("requested_window") if identity is not None else None
-        if identity is None or not isinstance(window, Mapping):
+        window = identity_window(identity) if identity is not None else None
+        if window is None:
             sources.append(source)
             blocks.append(block)
             continue
-        window = cast("Mapping[str, Any]", window)
         licensed = {key: value for key, value in window.items() if key != "include"}
         years = closed_range(window)
         if years is not None and (
@@ -675,14 +1005,12 @@ async def _licensed_outcome(
             sources.append(source)
             blocks.append(block)
             continue
-        spec_id, windowed = windowed_identity(identity, licensed)
-        # The source's rows and entity refs are carried after the resolve
-        # (`named_by_part`), which `with_origin_showing_keys` does not carry.
+        # The source's rows and entity refs are carried after the edit (`named_by_part`).
         part = await resolve_definition(
-            surface, spec_id=spec_id, identity=windowed, named_by=None, groups=source.groups
+            surface, spec_id=source.spec_id, set={"window": dataset_window(licensed)}
         )
-        resolved_spec(part, spec_id=spec_id)
-        again = outcome_from_envelope({"parts": [part]}, entities=entities)
+        resolved_spec(part)
+        again = await _with_definitions(outcome_from_answer({"parts": [part]}))
         licensed_source = named_by_part(again.sources[0], source, opened=None)
         licensed_source = licensed_source.model_copy(
             update={"resolved_sources": licensed_source.resolved_sources + source.resolved_sources}
@@ -700,10 +1028,10 @@ async def _licensed_outcome(
     return outcome.model_copy(update={"sources": tuple(sources), "blocks": tuple(blocks)})
 
 
-def _resolve_pin_block(
+def _resolve_pin_block(  # noqa: PLR0911 -- one return per record a pin's block is read from
     records: _PinRecords, *, plan: Plan, requirement: DatasetRequirement
-) -> Mapping[str, object] | None:
-    """The spec block of the dataset `requirement` pins, when the planner was shown it or admission compiled it, else `None`.
+) -> tuple[Mapping[str, Any], Mapping[str, Any] | None] | None:
+    """The spec block of the dataset `requirement` pins, when the planner was shown it or admission compiled it, else `None`, with the definition dfo-apis stores for a `/v2` dataset (`PinSource.definition`, `AlignedPin.definition`), `None` for any other.
 
     A requirement admission pinned to a compile (`harness.plan.state.plan_slots.ALIGNMENTS_SLOT`)
     reads the block Search answered the compile with
@@ -718,19 +1046,26 @@ def _resolve_pin_block(
     The compiler checks the reused source's entities and window against the requirement.
 
     A pin admission moved to a copy over the requirement's period
-    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) is neither shown nor compiled, so it
-    reads `None`, and Search confirms the copy (`_recorded_source`).
+    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) is neither shown nor compiled. A
+    copy of a `/v2` dataset reads the block of the route 4 answer describing it, with
+    its definition (`WindowedPin.block`, `WindowedPin.identity`); a copy a conversation
+    stored before route 5 copied windows reads `None` (`move_stored_copies`).
     `pin_source` reads neither for a pin that answers a narrower question
     (`narrowed_pin`).
     """
     pin = requirement.source_spec_id
     if pin is None:
         return None
+    copy = records.copies.get(pin)
+    if copy is not None and copy.block is not None:
+        return copy.block, copy.identity
     held = records.alignments
     entry = aligned_entry(requirement, held)
     if entry is not None:
         compiled = next((p for p in records.compiled if p.key == entry.key), None)
-        return compiled.block if compiled is not None else None
+        if compiled is None or compiled.block is None:
+            return None
+        return compiled.block, compiled.definition
     source = records.shown.get(pin)
     if source is None:
         return None
@@ -743,7 +1078,8 @@ def _resolve_pin_block(
     ]
     if len(pinning) != 1:
         return None
-    return source.spec_block(pin)
+    block = source.spec_block(pin)
+    return (block, source.definition) if block is not None else None
 
 
 class _PinRecords:
@@ -829,12 +1165,21 @@ def _narrowed(records: _PinRecords, requirement: DatasetRequirement) -> bool:
 def _block_source(
     records: _PinRecords, *, plan: Plan, requirement: DatasetRequirement
 ) -> SelectedSource | None:
-    """The source of the pinned dataset's block as the planner was shown it, when it covers `requirement.period` exactly; `None` otherwise."""
-    block = _resolve_pin_block(records, plan=plan, requirement=requirement)
-    if block is None:
+    """The source of the pinned dataset's block as the planner was shown it, when it covers `requirement.period` exactly; `None` otherwise.
+
+    A copy route 5 stored over the requirement's period is `None` here: its block is
+    the describe of the copy, which states no words, and names a set only where the
+    graph holds a node for it, so `_recorded_source` reads it with the rows and named sets of the dataset it
+    copies (`_minted_copy_source`), with no call."""
+    copy = records.copies.get(requirement.source_spec_id or "")
+    if copy is not None and copy.block is not None:
         return None
+    held = _resolve_pin_block(records, plan=plan, requirement=requirement)
+    if held is None:
+        return None
+    block, definition = held
     try:
-        source = source_from_spec_block(block)
+        source = block_source(block, definition=definition)
     except ValueError:
         return None
     if source.coverage_kind != EXACT_COVERAGE or source.coverage_window != requirement.period:
@@ -1040,11 +1385,12 @@ def _unreadable_block(
     """The refusal for the pin of `requirement` whose spec block on record
     (`_resolve_pin_block`) does not read as a source; `None` where none is on record
     or it reads."""
-    block = _resolve_pin_block(_PinRecords(state), plan=plan, requirement=requirement)
-    if block is None:
+    held = _resolve_pin_block(_PinRecords(state), plan=plan, requirement=requirement)
+    if held is None:
         return None
+    block, definition = held
     try:
-        source_from_spec_block(block)
+        block_source(block, definition=definition)
     except ValueError as exc:
         return problem(
             ProblemCode.SEARCH_REFUSED,
@@ -1372,6 +1718,70 @@ def _stated_choice_dropped(
     )
 
 
+async def _with_definitions(outcome: DiscoveryOutcome) -> DiscoveryOutcome:
+    """`outcome`, a `/v2` answer read without definitions (`outcome_from_answer`), with
+    each `definite` source read with the definition dfo-apis stores for its dataset
+    (`read_dataset_definition`, `block_source`) as its `identity`, so the evidence check
+    and the window licence read the dataset as route 6 states it. A source whose
+    dataset route 6 does not serve, or whose definition does not read as a source (one
+    binding a slot in a form no reader reads), keeps no identity, and the evidence check
+    refuses it; an answer that is not `definite` is returned as it is."""
+    if outcome.status is not DiscoveryStatus.DEFINITE:
+        return outcome
+    definitions = await asyncio.gather(
+        *(read_dataset_definition(source.spec_id) for source in outcome.sources)
+    )
+    sources = tuple(
+        _with_definition(source, block, definition)
+        for source, block, definition in zip(
+            outcome.sources, outcome.blocks, definitions, strict=True
+        )
+    )
+    return outcome.model_copy(update={"sources": sources})
+
+
+def _with_definition(
+    source: SelectedSource, block: Mapping[str, Any], definition: Mapping[str, Any] | None
+) -> SelectedSource:
+    """`source`, read from `block`, with `definition` as its identity; `source` as it is
+    with no definition or one that does not read as a source (`block_source`)."""
+    if definition is None:
+        return source
+    try:
+        return block_source(block, definition=definition)
+    except ValueError as exc:
+        logger.warning("the definition of %s does not read as a source: %s", source.spec_id, exc)
+        return source
+
+
+async def _searched_outcome(
+    meta: Mapping[str, object],
+    *,
+    entities: Sequence[EntityKey],
+    request: Mapping[str, object] | None = None,
+) -> DiscoveryOutcome:
+    """What discovery's `search` answered, from the result's `_meta`: the `/v2` answer
+    under `SEARCH_ANSWER_META_KEY` (`outcome_from_answer`, its ambiguous rows read as
+    `entities`, the requirement's entity rows in the order the part sent them, and its
+    rows and source mentions as `request`, the part sent), each `definite` source with
+    its dataset's stored definition (`_with_definitions`).
+
+    Raises:
+        ValueError: If the result carries no answer, or the answer is not readable as an
+            outcome.
+    """
+    answer = meta.get(SEARCH_ANSWER_META_KEY)
+    if not isinstance(answer, Mapping):
+        raise ValueError(
+            f"the search result carries no answer under _meta[{SEARCH_ANSWER_META_KEY!r}]"
+        )
+    return await _with_definitions(
+        outcome_from_answer(
+            cast("Mapping[str, object]", answer), entities=entities, request=request
+        )
+    )
+
+
 def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
     """The block of each source `outcome`, an answer to discovery's search, names,
     by spec_id, held so a pin of one a referral offers reads its block as a
@@ -1379,16 +1789,21 @@ def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
 
     Discovery searches the planner's own words, so each axis a block's scope
     choices settled other than by default is marked as the planner's
-    (`harness.plan.search.scope_choices.mark_searched_axes`), as for a search the planner
+    (`harness.plan.search.alternatives.mark_searched_axes`), as for a search the planner
     makes itself (`harness.agents.planner.reads.source_reads.pin_by_search`). A block whose scope
     choices this release cannot read marks none.
     A block of an answer that is not definite, a candidate or a nearest
     series, is marked unread as any such block is (`harness.plan.state.plan_slots.scope_unread`).
+    A source read with the version 2 definition dfo-apis stores for its dataset
+    (`_with_definitions`) holds it under `DEFINITION_BLOCK_KEY`.
     """
     definite = outcome.status is DiscoveryStatus.DEFINITE
     found: dict[str, dict[str, Any]] = {}
     for source, block in zip(outcome.sources, outcome.blocks, strict=True):
-        digest: dict[str, Any] = {"spec_block": dict(block) if definite else scope_unread(block)}
+        held = dict(block) if definite else scope_unread(block)
+        if source.identity is not None and is_version_2(source.identity):
+            held[DEFINITION_BLOCK_KEY] = dict(source.identity)
+        digest: dict[str, Any] = {"spec_block": held}
         mark_searched_axes(digest, spec_id=source.spec_id)
         found[source.spec_id] = digest["spec_block"]
     return found
@@ -1398,22 +1813,19 @@ async def read_found_scope(
     surface: ToolSurface, spec_id: str, *, held: Mapping[str, PinSource], state: SessionState
 ) -> dict[str, Mapping[str, Any]]:
     """The block on record for `spec_id`, a source held with no scope choices
-    (`SCOPE_UNREAD_BLOCK_KEY`), with the scope content Search answers for its
-    definition on record (`definition_on_record`), by spec_id.
+    (`SCOPE_UNREAD_BLOCK_KEY`), read again as route 4 describes its dataset, by spec_id.
 
     `held` is the blocks on record (`harness.plan.state.standing.held_sources`), and both it
     and `state` are read before the call waits on Search, so reads made at
     once read none of each other's writes
     (`harness.agents.planner.reads.source_reads._held_in_order`).
 
-    Search states a part's scope choices on a definite answer to a resubmit
-    posting scope entries, so the resolve posts none (`compile_scope`) and
-    says how the source counts its flow, or that it has no choice. One
-    call, made once a turn (`resolve_definition_at`). The answer resolves
-    the source's own definition, which no words of the planner's chose, so
-    it marks no axis as the planner's. Only its scope content stands in the
-    block on record (`harness.plan.state.standing.standing_block`), whose record of the
-    answer that served it stays.
+    The describe states the part's scope alternatives, so it says how the source
+    counts its flow, or that it has no choice. One call, made once a turn
+    (`resolve_definition_at`). The answer describes the dataset as stored, which no
+    words of the planner's chose, so it marks no axis as the planner's. The described
+    block stands in place of the one on record, keeping that block's record of the
+    search that served it (`harness.plan.state.standing.SHOWING_KEYS`).
 
     Raises:
         DefinitionNotResolvedError: If the call did not complete or Search
@@ -1427,17 +1839,10 @@ async def read_found_scope(
         raise ValueError(f"no definition of {spec_id} is on record")
     source = held.get(spec_id)
     block = source.spec_block(spec_id) if source is not None else None
-    part, _ = await resolve_definition_at(
-        surface,
-        spec_id=spec_id,
-        identity=recorded.identity,
-        named_by=block,
-        groups=recorded.groups,
-        compile_scope=True,
-    )
-    resolved_spec(part, spec_id=spec_id)
-    (read,) = outcome_from_envelope({"parts": [part]}).blocks
-    return {spec_id: read if block is None else standing_block(block, read)}
+    part, _ = await resolve_definition_at(surface, spec_id=spec_id)
+    read = resolved_spec(part)
+    kept = {key: block[key] for key in SHOWING_KEYS if key in block} if block is not None else {}
+    return {spec_id: {**read, **kept}}
 
 
 def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[dict[str, object]]]:
@@ -1563,18 +1968,16 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
                     "budget_remaining": DISCOVERY_CALL_BUDGET - log.calls(revision),
                 },
             )
-        entities = [
-            EntityKey(name=entity.name, role=entity.role) for entity in requirement.entities
-        ]
         read: DiscoveryOutcome | None = None
         dropped: StatedDropAnswer | None = None
         try:
-            envelope = (answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
-            if not isinstance(envelope, dict):
-                raise ValueError(
-                    f"the search result carries no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}]"
-                )
-            read = outcome_from_envelope(cast("Mapping[str, object]", envelope), entities=entities)
+            read = await _searched_outcome(
+                answer.meta or {},
+                entities=[
+                    EntityKey(name=entity.name, role=entity.role) for entity in requirement.entities
+                ],
+                request=part,
+            )
             # Read off the search's own blocks: a block resolved again over the
             # licensed window answers a resubmit, which reads no words, so it states
             # no drop of what the words asked for.
@@ -1587,9 +1990,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
                 and len(read.blocks) == 1
                 else None
             )
-            outcome = await _licensed_outcome(
-                surface, read, plan=plan, requirement=requirement, entities=entities
-            )
+            outcome = await _licensed_outcome(surface, read, plan=plan, requirement=requirement)
         except (DefinitionNotResolvedError, PartNotResolvedError, ValueError) as exc:
             # An answer read but not licensed may serve years the user's words do
             # not license, so it is spent and never selected, as a search that

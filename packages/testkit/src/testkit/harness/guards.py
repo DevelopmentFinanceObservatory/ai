@@ -48,7 +48,7 @@ from _pytest.logging import LogCaptureHandler
 from analysis_mcp.runner.derived import runner_holder
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service import auth as mcp_auth
-from common.service.caller import set_supplied_caller, set_supplied_turn
+from common.service.caller import set_supplied_caller, set_supplied_end_caller, set_supplied_turn
 from common.service.settings import reset_settings
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.upstream import nodes as node_lookup
@@ -313,7 +313,8 @@ def _default_model_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_conversation_identity() -> Any:
-    """Leave no conversation, turn, or supplied caller or turn set after a test.
+    """Leave no conversation, turn, or supplied caller, end caller or turn set after a
+    test.
 
     A test function that is not a coroutine runs in the session's own context,
     so a `current_conversation_id.set(...)` it makes would name that
@@ -325,4 +326,5 @@ def _reset_conversation_identity() -> Any:
     current_turn_id.set(None)
     current_history.set(None)
     set_supplied_caller(None)
+    set_supplied_end_caller(None)
     set_supplied_turn(None)

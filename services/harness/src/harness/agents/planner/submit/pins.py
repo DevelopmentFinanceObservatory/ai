@@ -59,8 +59,8 @@ from harness.plan.model.requirements import (
     inputs_of,
     unaligned_requirement,
 )
+from harness.plan.search.answer import block_source, pin_block_held_back
 from harness.plan.search.envelope import PROVIDER_ACCOUNT
-from harness.plan.search.families import open_entity_axes_of
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
@@ -75,13 +75,13 @@ from harness.plan.state.plan_slots import (
 from harness.plan.terms.licence import (
     Licence,
     endpoint_licensed,
-    pin_block_held_back,
     unlicensed_year,
 )
 from harness.plan.terms.parties import FlowSide, across_party, flow_side, party_among, party_role
 from harness.plan.terms.records import AmbiguousEntityReading, EntityCandidate, EntityKey, GroupBy
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
+from harness.turn.conversation.store.convert import HistoryOnlyError, canonical_in
 
 
 def _decline_missing(plan: Plan, view: SessionView, proposer: Proposer) -> dict[str, object] | None:
@@ -367,9 +367,7 @@ def _answer_pin_holding(
         named = tuple(role for role in by if party_among(role, named_roles))
         named_sides = {side for role in named_roles if (side := flow_side(role)) is not None}
         axes = [
-            axis
-            for axis in open_entity_axes_of(source.block.get("resolved") or {})
-            if flow_side(axis.column) not in named_sides
+            axis for axis in _open_entity_axes(source) if flow_side(axis.column) not in named_sides
         ]
         open_sides = {flow_side(axis.column) for axis in axes if axis.member_count != 1}
         covers = _sides_covered(root.across, axes)
@@ -406,6 +404,17 @@ def _answer_pin_holding(
             ),
         )
     return best
+
+
+def _open_entity_axes(source: PinSource) -> tuple[OpenEntityAxis, ...]:
+    """The entity axes the `/v2` part `source`'s block keeps leaves open, read with the
+    definition on record for its dataset (`harness.plan.search.answer.block_source`);
+    none where the block does not read as a source."""
+    try:
+        read = block_source(source.block or {}, definition=source.definition)
+    except ValueError:
+        return ()
+    return read.open_entity_axes or ()
 
 
 def _sides_covered(
@@ -1724,6 +1733,39 @@ def unwindowed_pins(
         },
         slots=slots,
     )
+
+
+def canonical_pins(
+    requirements: Sequence[EvidenceRequirement], ids: Mapping[str, object]
+) -> tuple[dict[str, str], dict[str, object] | None]:
+    """Each version 1 id a requirement of `requirements` pins, mapped to the `/v2`
+    dataset the conversation's records were converted to (`canonical_in` over `ids`,
+    `harness.turn.slots.keys.CONVERSATION_IDS_SLOT`), which the chain moves the pin and
+    its slots to as it moves a windowed copy's, beside `None`; or no moves beside the
+    `SOURCE_NOT_OFFERED` refusal of the first requirement pinning a dataset the conversation holds as history only,
+    one dfo-apis refused to import.
+
+    The model reads ids in the conversation's earlier messages, which keep the ids
+    they were written with, so a pin can name one from before the conversion.
+    """
+    moves: dict[str, str] = {}
+    for requirement in requirements:
+        if not isinstance(requirement, DatasetRequirement) or requirement.source_spec_id is None:
+            continue
+        pin = requirement.source_spec_id
+        try:
+            moved = canonical_in(ids, pin)
+        except HistoryOnlyError as exc:
+            return {}, problem(
+                ProblemCode.SOURCE_NOT_OFFERED,
+                f"{requirement.id!r} pins {pin!r}, which is no longer served ({exc.refused}). "
+                "Search again for the data, or unpin the requirement.",
+                outcome=Outcome.REFUSED,
+                detail={"requirement_id": requirement.id, "spec_id": pin, "refused": exc.code},
+            )
+        if moved != pin:
+            moves[pin] = moved
+    return moves, None
 
 
 def unwindowed_slots(to_origin: Mapping[str, str]) -> dict[str, str]:

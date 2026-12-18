@@ -11,7 +11,7 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, cast
+from typing import Any, NamedTuple
 
 from data_mcp.refusals.codes import ToolErrorCode
 
@@ -43,7 +43,6 @@ from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.frames import PlanStepRef, frame_id_for, plan_step_ref, register_frames
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_ALIGNED_SERVED_SLOT,
     ORCHESTRATOR_AMENDMENTS_SLOT,
     ORCHESTRATOR_CALLS_SLOT,
     ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT,
@@ -52,7 +51,6 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_PLAN_RAN_STATUS,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
-    ORCHESTRATOR_READINGS_SLOT,
     ORCHESTRATOR_REPLANNED_STOP_SLOT,
     ORCHESTRATOR_RETRY_NOTE_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
@@ -589,7 +587,7 @@ def authored_report(report: Any, plan: Plan) -> Any:
     the copy's ids, which the run's lineage and `_stop_causes` look steps
     up by.
     """
-    if not plan.rolling_copies and not plan.whole_sums:
+    if not plan.rolling_copies and not plan.party_copies and not plan.whole_sums:
         return report
     split = split_of(plan)
     return _authored(report, split.names(), split.summing())
@@ -627,7 +625,7 @@ def _stop_causes(plan: Plan, step_id: str | None) -> dict[str, str]:
         return {}
     steps = plan.workflow.steps if plan.workflow is not None else ()
     hidden: set[str] = set()
-    if plan.rolling_copies:
+    if plan.rolling_copies or plan.party_copies:
         shown = steps_.shown_plan(plan).workflow
         kept = {step.id for step in shown.steps} if shown is not None else set()
         hidden = {step.id for step in steps} - kept
@@ -847,9 +845,7 @@ def record_plan(
     The record (`harness.cards.records.plan.PlanRecord`) joins
     `ORCHESTRATOR_PLAN_RECORDS_KEY`, which `harness.studio` keeps with the
     turn, so the next turn can recall it and keep the spec blocks of the
-    sources it used. Each step's StatVar reading joins
-    `ORCHESTRATOR_READINGS_KEY`, so `fetch` reads such a spec the way the
-    plan did. `failed` is the run's `failed_step` as `execute` hands it,
+    sources it used. `failed` is the run's `failed_step` as `execute` hands it,
     naming the step that failed, a copy the split added included. Refused
     with `capability_unavailable`, it marks that step's own spec_id
     unavailable to `fetch` for the rest of the turn. `stopped` maps each step
@@ -863,12 +859,7 @@ def record_plan(
     planner prices answer, are decided `user` in the unit the plan holds
     them to (`harness.turn.slots.units.record_user_priced`).
     """
-    readings = dict(ORCHESTRATOR_READINGS_SLOT.read(state))
     unavailable = dict(ORCHESTRATOR_UNAVAILABLE_SLOT.read(state))
-    for row in steps_.step_rows(plan):
-        args = cast("dict[str, Any]", row["args"])
-        if args.get("spec_id") and args.get("stat_vars"):
-            readings[args["spec_id"]] = args["stat_vars"]
     failed_step = failed.get("step_id") if failed is not None else None
     if stopped is None:
         stopped = _stop_causes(plan, failed_step)
@@ -878,7 +869,6 @@ def record_plan(
                 unavailable[str(step.args["spec_id"])] = str(
                     authored_report(failed, plan).get("message") or ""
                 )
-    ORCHESTRATOR_READINGS_SLOT.write(state, readings)
     ORCHESTRATOR_UNAVAILABLE_SLOT.write(state, unavailable)
     plan_record = PlanRecord.from_plan(
         plan,
@@ -912,22 +902,20 @@ def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:
     """How each compile `state` holds counts the inputs alignment moved onto
     it, by the compile's spec_id (`harness.cards.records.text.aligned_basis`): read
     off the compile's block (`AlignedPin.block`) under the words of the
-    newest reading of the pin it was compiled from, with how the plan's
-    retrieval of it was served (`ORCHESTRATOR_ALIGNED_SERVED_KEY`). A declared
+    newest reading of the pin it was compiled from. A declared
     whole (`AlignedPin.whole_axis`) is no reading of its part's words and is
     read under none. A compile whose block is missing or has no scope choices
     has no basis."""
     words = {
         reading.get("spec_id"): reading.get("text") for reading in conversation_readings(state)
     }
-    served = ORCHESTRATOR_ALIGNED_SERVED_SLOT.read(state)
     bases: dict[str, AlignedBasis] = {}
     for pin in aligned_pins(state):
         block = pin.block
         if block is None or pin.spec_id in bases:
             continue
         stated = None if pin.whole_axis is not None else words.get(pin.origin)
-        basis = aligned_basis(block, words=stated, served=served.get(pin.spec_id))
+        basis = aligned_basis(block, words=stated)
         if basis is not None:
             bases[pin.spec_id] = basis
     return bases

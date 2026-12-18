@@ -172,11 +172,11 @@ return value.
 `structuredContent` to decide an outcome and return the workflow's own
 `frame_refs` and one-line `summary`, or a typed `refusal` merging the
 refusal's `code`, `retry_mode` and `fix` into the workflow's grammar. A
-successful `search` puts its upstream envelope in the result's `_meta`
-(`data_mcp.search.result.SEARCH_ENVELOPE_META_KEY`) and a small answer in
-`structuredContent`; the harness reads the envelope from `_meta`.
-`harness.pipeline.translation.discovery.discover_source` reads a `search` envelope
-through `harness.plan.search.envelope.outcome_from_envelope` and answers with
+successful `search` puts dfo-apis' `/v2` answer in the result's `_meta`
+(`common.mcp.meta_keys.SEARCH_ANSWER_META_KEY`) and a small answer in
+`structuredContent`; the harness reads the answer from `_meta`.
+`harness.pipeline.translation.discovery.discover_source` reads a `search` answer
+through `harness.plan.search.answer.outcome_from_answer` and answers with
 `compact_source`'s own field set, and keeps one `definition` string per
 source out of a `describe` answer. `harness.pipeline.execution.run` keeps each server's digest
 text as its step's `StepRecord.digest`, which the workflow's `plan_done`
@@ -258,7 +258,7 @@ The host keys include:
 - `dfo/steps` (`STEPS_META_KEY`), which lists each step of a `run_steps` call as `{id, op, state, code, expansion, handle}`. The answer's `content` prints the whole digest of every step no other step reads.
 - `org.one.dfo/view_shell` and `org.one.dfo/view_state` (`VIEW_SHELL_META_KEY`, `VIEW_STATE_META_KEY`), the layout and the bound values of an MCP App view, which the renderer page merges into the view's state.
 
-The harness keys never reach an outside client. `org.one.dfo/search_envelope` (`SEARCH_ENVELOPE_META_KEY`) holds the full upstream resolve envelope from `search`, which `McpResolver`, translator discovery and `shape_result` read. `org.one.dfo/resolved_payload` (`RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
+The harness keys never reach an outside client. `org.one.dfo/search_answer` (`SEARCH_ANSWER_META_KEY`) holds dfo-apis' `/v2` answer from `search`, which `McpResolver`, translator discovery and `shape_result` read. `org.one.dfo/resolved_payload` (`RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
 
 Every figure in model text prints through `common.reading.figures`: `printed` and `printed_operands` format a value with its unit, and `difference`, `total`, `relative_change`, `annual_rate` and `share` derive a figure from printed operands, so the text and the amount behind it agree. A share below 100% that would round to 100% widens until it reads below it, and a rank digest leaves out a share of a part below its whole that still reads 100%. A rank digest prints its kept total from the exact sum beside the ranked total, the two widened until they differ, so the kept total need not equal the sum of the printed ranks above it.
 

@@ -26,7 +26,6 @@ from data_mcp.upstream.graph_wire import (
 from data_mcp.upstream.nodes import (
     definition_line,
     describe_nodes,
-    described_variable_text,
     variable_text,
 )
 from pydantic import ValidationError
@@ -327,13 +326,6 @@ def test_definition_line_is_none_when_the_definition_names_no_part() -> None:
     )
 
     assert definition_line(definition) is None
-
-
-def test_described_variable_text_reads_a_dumped_envelope_and_skips_other_kinds() -> None:
-    stat_var = load_node_fixture("node_stat_var")
-
-    assert described_variable_text(stat_var) == "Gross domestic product at current prices."
-    assert described_variable_text(load_node_fixture("node_country")) is None
 
 
 # 10. The module imports nothing from `data_mcp.refusals.refusal`.

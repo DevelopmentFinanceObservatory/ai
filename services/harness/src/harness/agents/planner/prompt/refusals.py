@@ -221,6 +221,14 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "A step combines a read whose reading's scope is not on record. Read a "
         "listed reading on both sides."
     ),
+    ProblemCode.WINDOW_UNMINTED: (
+        "A read covers other years than its dataset. Read a listed reading over the "
+        "years it covers."
+    ),
+    ProblemCode.PARTY_TOTALS_KEPT: (
+        "A rank, total, share or ratio reads a reading that holds group totals among its "
+        "parties. Read another reading, or drop that step."
+    ),
     ProblemCode.SHARE_WHOLE_UNDERIVABLE: (
         "The whole of a share_of_total cannot be counted from the read's source. Read "
         "the whole yourself and use share_of with how=share."

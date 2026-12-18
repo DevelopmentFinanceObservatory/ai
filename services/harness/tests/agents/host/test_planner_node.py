@@ -34,6 +34,7 @@ from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.answer import spec_block_view
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import PIN_SOURCES_SLOT, PinSource
 from harness.plan.state.slot import SessionState
@@ -83,6 +84,7 @@ from ...support.agents.planner_node import (
     steps,
     texts,
 )
+from ...support.agents.route5_wholes import described
 from ...support.agents.translated_plan import _translated_plan
 from ...support.cards.turn_records import (
     switchable_scope,
@@ -372,9 +374,12 @@ def _pinned_plan(plan: Plan) -> tuple[Plan, DatasetRequirement, dict[str, PinSou
     and the pin sources of both."""
     scope = switchable_scope()
     switched = sector_switched(scope)
+    # The blocks of the `/v2` parts route 4 describes each dataset with, listing its
+    # scope choices as scope alternatives (`described`).
     blocks = {
-        _SPEC: {"spec_id": _SPEC, "resolved": {"scope_choices": scope}},
-        _SPEC_NEW: {"spec_id": _SPEC_NEW, "resolved": {"scope_choices": switched}},
+        spec_id: spec_block_view(part)
+        for spec_id, choices in ((_SPEC, scope), (_SPEC_NEW, switched))
+        for part in [described({"spec_id": spec_id, "resolved": {"scope_choices": choices}})]
     }
     shown = {spec_id: PinSource(block=block, settled=True) for spec_id, block in blocks.items()}
     scoped = scope_choice_decisions({_SPEC: shown[_SPEC]})[_SPEC]

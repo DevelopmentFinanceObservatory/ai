@@ -1,0 +1,10 @@
+{
+  "capability_version": "dset_a3131a8b05d77abb",
+  "code": "snapshot_not_found",
+  "detail": "no mint named the frame pair 'spec_24814e19149ab217a81cf55cf2c6fbc8' at 'cv_254fd6cb8c4bbe09634a81b80a1ac68e'",
+  "retryable": false,
+  "status": 404,
+  "title": "Snapshot Not Found",
+  "trace_id": "f1d646c1dcb445c5a6ac8bf28c4fb99a",
+  "type": "/codes/snapshot_not_found"
+}

@@ -26,7 +26,8 @@ from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
+from dfo_analysis_engine.spec.rolling import PairingKeysUnstatedError, anchor_populations
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.submit.chain import _open_window
 from harness.pipeline.compilation import compile as compiler_compile
 from harness.pipeline.compilation import rolling as compiler_rolling
@@ -55,7 +56,6 @@ from harness.pipeline.surface.frame_columns import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, split_of
@@ -76,7 +76,6 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     open_window,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest
 from harness.plan.shapes.rules import FIXED, EndDrift, PeriodDrift, StartDrift
 from harness.plan.state.plan_slots import retrieves_period
@@ -121,6 +120,9 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from pydantic import JsonValue
+from testkit import identity_v2
+
+from ...support.pipeline.converted_blocks import converted_source
 
 SPEC_DEBT = "spec_" + "a" * 32
 SPEC_GDP = "spec_" + "b" * 32
@@ -144,7 +146,7 @@ Compile = Callable[..., CompileResult]
 
 @pytest.fixture
 async def live() -> dict[str, ToolSchema]:
-    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
     return {schema.name: schema for schema in await surface.list_tools()}
 
 
@@ -313,7 +315,7 @@ def test_a_rolling_growth_keeps_its_planned_years_and_adds_the_overlay(
         "rolling": {"window_start": FIVE_BACK, "window_end": LATEST, "population": KENYA_ALONE},
     }
     # The retrieval is of the open copy as approved: no scope is written.
-    assert _step(result, "debt").args == {"spec_id": SPEC_DEBT, "without_party_totals": True}
+    assert _step(result, "debt").args == {"spec_id": SPEC_DEBT}
     # The key names a resolution that exists only once the retrievals have run.
     assert ANCHOR_KEY_PARAMETER not in step.args
     assert is_rolling(step)
@@ -878,7 +880,7 @@ def test_a_place_level_filter_holds_the_population_to_that_level(
 ) -> None:
     # Health spending in every country: the source leaves its places open, so
     # the population is every series at the level the filter keeps.
-    open_place = source_from_spec_block(place_scope_block)
+    open_place = converted_source(place_scope_block)
     health = DatasetRequirement(
         id="health",
         decision_ids=["measure"],
@@ -1399,7 +1401,7 @@ _FRAME = Binding(from_step="placeholder", output=ArtifactKind.FRAME_REF)
 
 def test_a_narrowing_above_a_compare_holds_on_the_side_its_output_takes_its_columns_from() -> None:
     """A filter above a `compare` narrows the compare's output, whose columns are its
-    right side's (`dfo_analysis_engine.engine.paired.DATA_SIDE`). The other side keeps
+    right side's (`dfo_analysis_engine.paired_verbs.paired.DATA_SIDE`). The other side keeps
     only what crosses the compare's keys, and an unkeyed compare passes nothing. The
     compiler's populations are those of the tree a stored recipe states for the steps."""
     predicate = {"kind": "category_match", "column": "reporter", "values": ["dcid:USA"]}
@@ -1674,12 +1676,12 @@ def _debt_against_gdp(
         discovered={
             # Two StatVars, so a sum of them counts no value twice.
             "annual_debt_service": source(
-                identity={"shape": {"kind": "stat_var", "id": "DebtServicePaid"}}
+                identity=identity_v2.made(shape={"variable": "DebtServicePaid"})
             ),
             "annual_gdp": source(
                 spec_id=SPEC_GDP,
                 shape_member_digest=member_digest(["Gdp"]),
-                identity={"shape": {"kind": "stat_var", "id": "Gdp"}},
+                identity=identity_v2.made(shape={"variable": "Gdp"}),
             ),
         },
     )

@@ -68,6 +68,7 @@ from testkit.harness.studio_routes import (
 )
 from testkit.harness.turn_driver import CONVERSATION
 
+from ...support.cards.v2_units import constant_usd, v2_block
 from ...support.studio.store_clock import StoreClock
 from ...support.studio.studio_resume import (
     DEADLINE_S,
@@ -1271,23 +1272,9 @@ def _stored_state(
 
 
 def _converted_block() -> dict[str, Any]:
-    """A Search block served in current US dollars that converts into both
-    of their price bases."""
-    years = {"start_year": 2000, "end_year": 2023}
-    usd = {
-        "code": "USD",
-        "noun": "US dollars",
-        "current_years": years,
-        "constant_years": years,
-        "base_year_min": 2000,
-        "base_year_max": 2023,
-    }
-    return {
-        "resolved": {
-            "unit_conversion": {"currencies": [usd]},
-            "facets": {"unit": {"currency": "USD"}},
-        }
-    }
+    """The block of `spec_1`, a `/v2` part served in current US dollars whose unit axis
+    lists constant US dollars from 2000 to 2023, so it converts into both price bases."""
+    return v2_block(constant_usd(2000), constant_usd(2023), spec_id="spec_1")
 
 
 def test_a_stored_card_on_the_canvas_offers_its_unit_change() -> None:

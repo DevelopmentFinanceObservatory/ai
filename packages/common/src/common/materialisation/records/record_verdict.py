@@ -11,6 +11,7 @@ into its own refusal in one place and branches on no outcome type.
 | a `MintRecord` every option of which a root is read with | `READ` |
 | a `MintRecord` holding an option no root is read with | `UNKNOWN_RENDERING` |
 | `FrameNotNamed`: neither the store nor dfo-apis names the frame | `SEND_AS_GIVEN` |
+| `FrameNotNamed` with a `version`: a `/v2` dataset version's frame | `SEND_AS_GIVEN`, its `version` |
 | `NameOutsideContract`: dfo-apis answered outside the route's contract | `SEND_AS_GIVEN` |
 | `RecordUndecodable`: the stored record does not decode | `UNDECODABLE` |
 | `StoreUnread`: the store failed the read | `RETRY`, service `frame-store` |
@@ -36,6 +37,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, get_args
 
+from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import (
     FrameGone,
@@ -97,6 +99,9 @@ class RecordVerdict:
     options: tuple[str, ...] = ()
     service: Literal["frame-store", "dfo-apis"] | None = None
     reason: str | None = None
+    # The `/v2` dataset version a `SEND_AS_GIVEN` pair stands for (`FrameNotNamed.version`):
+    # no version 1 route reads it.
+    version: FrameRef | None = None
 
     @property
     def stated(self) -> FrameRendering | None:
@@ -138,6 +143,8 @@ def verdict_of(outcome: RecordOutcome) -> RecordVerdict:
         return RecordVerdict(verdict=Verdict.READ, record=outcome)
     if isinstance(outcome, RecordUndecodable):
         return RecordVerdict(verdict=Verdict.UNDECODABLE, reason=outcome.reason)
+    if isinstance(outcome, FrameNotNamed) and outcome.version is not None:
+        return RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, version=outcome.version)
     return _VERDICTS[type(outcome)]
 
 

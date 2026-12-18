@@ -16,7 +16,12 @@ from types import ModuleType
 from typing import Any
 
 from analysis_mcp.opspec.units import coordinate_text
-from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role, kind_column, type_column
+from dfo_analysis_engine.vocabulary.place_type import (
+    TYPED_ROLES,
+    enrichment_role,
+    kind_column,
+    type_column,
+)
 from dfo_frame_grammar import Frame, period_sequence
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError, shift_period

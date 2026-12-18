@@ -9,7 +9,6 @@ from collections.abc import AsyncIterator, Iterator, Mapping
 
 import httpx2
 import pytest
-from common.apis.auth import TOKEN_HEADER
 from common.service.call_limit import CallDeadline
 from common.service.caller import (
     CALLER_HEADER,
@@ -24,7 +23,6 @@ from data_mcp.upstream.client import (
     DATASETS_PREFIX,
     DEFAULT_ACCEPT_HEADER,
     GRAPH_PREFIX,
-    SEARCH_PREFIX,
     SKILLS_PREFIX,
     UpstreamClient,
 )
@@ -39,7 +37,6 @@ from starlette.requests import Request
 from testkit.clock import FakeClock
 
 from ..support.upstream_client import (
-    ID_TOKEN,
     _client,
     _counting_handler,
     _problem_body,
@@ -47,16 +44,17 @@ from ..support.upstream_client import (
     _settings,
 )
 
+_SEARCH = "/api/search"
+
 
 async def test_base_url_and_prefixes_resolve_from_settings() -> None:
-    assert SEARCH_PREFIX == "/api/search"
     assert DATASETS_PREFIX == "/api/datasets"
 
     requests, handler = _counting_handler(httpx2.Response(200, json={"ok": True}))
     settings = _settings(dfo_apis_url="https://dfo-apis.internal")
 
     async with _client(handler, settings=settings) as client:
-        await client.request("GET", f"{SEARCH_PREFIX}/query", route=f"{SEARCH_PREFIX}/query")
+        await client.request("GET", f"{_SEARCH}/query", route=f"{_SEARCH}/query")
         await client.request("GET", f"{DATASETS_PREFIX}/abc", route=f"{DATASETS_PREFIX}/{{id}}")
 
     assert str(requests[0].url) == "https://dfo-apis.internal/api/search/query"
@@ -277,6 +275,24 @@ async def test_json_body_without_retryable_falls_back_to_status_classification()
     assert exc_info.value.code is None
 
 
+@pytest.mark.parametrize("status", [408, 425, 429])
+async def test_a_transient_4xx_without_a_problem_body_is_retryable_for_the_caller(
+    status: int,
+) -> None:
+    """A proxy's 408, 425 or 429 carries no problem document, and the call can pass later:
+    the error states it `retryable`, so a refusal built from it asks the caller to retry.
+    A 4xx is not repeated by the client's own loop."""
+    calls, handler = _counting_handler(httpx2.Response(status, content=b"slow down"))
+
+    async with _client(handler) as client:
+        with pytest.raises(UpstreamError) as exc_info:
+            await client.request("POST", "/v2/datasets", route="/v2/datasets")
+
+    assert len(calls) == 1
+    assert exc_info.value.status == status
+    assert exc_info.value.retryable is True
+
+
 async def test_an_attempt_that_outlives_the_budget_stops_the_loop() -> None:
     """A single attempt run past the call's wall-clock budget is cut off rather than left to retry to exhaustion.
 
@@ -373,54 +389,12 @@ async def test_auth_callable_adds_header_default_adds_none() -> None:
     assert requests[0].headers["authorization"] == "Bearer test-token"
 
 
-@pytest.mark.parametrize(
-    ("link", "sent"),
-    [("/api/artifacts/a1", True), ("https://other/x", False), ("//other/x", False)],
-    ids=["root-relative", "absolute", "scheme-relative"],
-)
-async def test_stream_link_sends_the_token_to_the_dfo_apis_origin_alone(
-    link: str, sent: bool
-) -> None:
-    """A link off the dfo-apis origin is refused before a token is minted. On it,
-    the token wins over a caller's header of the same name."""
-    seen: list[httpx2.Request] = []
-    mints = 0
-
-    async def auth() -> Mapping[str, str]:
-        nonlocal mints
-        mints += 1
-        return {TOKEN_HEADER: ID_TOKEN}
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request)
-        return httpx2.Response(200)
-
-    async def fetch() -> None:
-        async with client.stream_link(
-            link,
-            timeout_s=1.0,
-            headers={TOKEN_HEADER: "Bearer caller"},
-            transport=httpx2.MockTransport(handler),
-        ):
-            pass
-
-    async with _client(handler, auth=auth) as client:
-        if sent:
-            await fetch()
-        else:
-            with pytest.raises(ValueError, match="not on the dfo-apis origin"):
-                await fetch()
-
-    assert [r.headers[TOKEN_HEADER] for r in seen] == ([ID_TOKEN] if sent else [])
-    assert mints == (1 if sent else 0)
-
-
 async def test_default_accept_header_requests_the_buffered_body() -> None:
     """The parsed door serves SSE or a buffered body from one route, chosen by `Accept`."""
     requests, handler = _counting_handler(httpx2.Response(200, json={"ok": True}))
 
     async with _client(handler) as client:
-        await client.request("GET", f"{SEARCH_PREFIX}/query", route=f"{SEARCH_PREFIX}/query")
+        await client.request("GET", f"{_SEARCH}/query", route=f"{_SEARCH}/query")
 
     assert requests[0].headers["accept"] == DEFAULT_ACCEPT_HEADER == "application/json"
 
@@ -750,9 +724,7 @@ async def test_search_not_found_is_never_probed() -> None:
 
     async with _client(handler) as client:
         with pytest.raises(UpstreamError) as exc_info:
-            await client.request(
-                "POST", f"{SEARCH_PREFIX}/resolve", route=f"{SEARCH_PREFIX}/resolve"
-            )
+            await client.request("POST", f"{_SEARCH}/resolve", route=f"{_SEARCH}/resolve")
 
     assert not isinstance(exc_info.value, UpstreamSurfaceUnavailable)
     assert len(calls) == 1
@@ -768,7 +740,7 @@ async def test_error_carries_what_the_call_already_spent() -> None:
 
     async with _client(handler, settings=settings, sleep=sleep) as client:
         with pytest.raises(UpstreamError) as exc_info:
-            await client.request("GET", f"{SEARCH_PREFIX}/query", route=f"{SEARCH_PREFIX}/query")
+            await client.request("GET", f"{_SEARCH}/query", route=f"{_SEARCH}/query")
 
     assert exc_info.value.attempts == len(calls) == 3
     # A lower bound of zero would hold for any float, including the 0.0 the
@@ -792,7 +764,7 @@ async def test_a_near_zero_budget_still_raises_a_typed_error() -> None:
 
     async with _client(handler, settings=settings) as client:
         with pytest.raises(UpstreamTransportError):
-            await client.request("GET", f"{SEARCH_PREFIX}/query", route=f"{SEARCH_PREFIX}/query")
+            await client.request("GET", f"{_SEARCH}/query", route=f"{_SEARCH}/query")
 
     assert calls == []
 
@@ -1112,33 +1084,6 @@ async def test_a_dfo_apis_call_names_its_caller_beside_the_principal(
             await client.request("GET", "/api/datasets/spec_1", route="/api/datasets/{id}")
 
     assert [_identity(request) for request in requests] == [sent]
-
-
-@pytest.mark.parametrize(
-    ("caller", "principal", "sent"),
-    [(_ADDRESS, _PRINCIPAL, _EXTERNAL), (_CONVERSATION, _PRINCIPAL, _STUDIO), (_ADDRESS, None, {})],
-    ids=["mcp-client", "studio", "unset"],
-)
-async def test_stream_link_names_the_caller_to_dfo_apis_and_not_to_the_signed_url_host(
-    caller: str, principal: str | None, sent: dict[str, str]
-) -> None:
-    seen: list[httpx2.Request] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request)
-        if request.url.host == "storage.test":
-            return httpx2.Response(200)
-        return httpx2.Response(302, headers={"Location": "https://storage.test/signed"})
-
-    async with _client(handler, settings=_settings(dfo_caller_principal=principal)) as client:
-        with set_http_request(_inbound(caller)):
-            async with client.stream_link(
-                "/api/artifacts/a1", timeout_s=1.0, transport=httpx2.MockTransport(handler)
-            ):
-                pass
-
-    assert seen[-1].url.host == "storage.test"
-    assert [_identity(request) for request in seen] == [sent, {}]
 
 
 # `on_sent` over a real socket: httpx's own transport and httpcore, with no stub.

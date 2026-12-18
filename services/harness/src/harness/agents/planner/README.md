@@ -258,10 +258,10 @@ restate it alike, so an entity restating it passes when either reading admits
 that group, even if the user picked another candidate for the other.
 
 A pin's identity carries the years of the search that found it.
-`propose_plan` moves each pin whose identity is on record to that identity
-over the requirement's own period (`_window_pins`,
-`data_mcp.definitions.writes.windowed_identity`), so the plan retrieves the
-years it states, and records the copy beside the original. One decision
+`propose_plan` moves each pin whose identity is on record to the dataset
+dfo-apis' route 5 stores for the edit setting its window to the requirement's
+own period (`_window_pins`, `mint_window`), so the plan retrieves the years it
+states, and records the copy beside the original. One decision
 cannot fix a pin over two periods.
 
 A pin keeps every party its definition binds. A definition found for aid to

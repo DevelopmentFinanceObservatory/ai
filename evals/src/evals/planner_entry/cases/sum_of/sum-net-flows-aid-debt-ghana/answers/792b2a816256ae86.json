@@ -1,0 +1,43 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "recipient": [
+            "country/GHA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "financialFlowType": "Disbursement",
+            "interestRateVariability": {
+              "absent": true
+            },
+            "netOf": "PrincipalRepayment",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 1970,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_9f49434c27a6d5fa5a910aedc7bad7d1",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_9f49434c27a6d5fa5a910aedc7bad7d1/versions"
+      }
+    },
+    "location": "/v2/datasets/spec_9f49434c27a6d5fa5a910aedc7bad7d1",
+    "status": 201
+  },
+  "call": "dfo-apis POST /v2/datasets {\"body\":{\"base\":\"spec_42e38c81911de78eafe35a240fd17dd2\",\"set\":{\"window\":{\"from\":1970,\"kind\":\"range\",\"to\":2024}}}}"
+}

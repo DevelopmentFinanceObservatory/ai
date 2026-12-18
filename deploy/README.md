@@ -101,10 +101,9 @@ sized for one instance and are described in `services/harness/README.md`.
 nothing outside the process holds. Studio calls data-mcp, analysis-mcp and
 presentation-mcp in process and needs no token.
 
-The workspace's git dependencies are the `dfo-spec-kit` packages from the public
-`DevelopmentFinanceObservatory/spec-kit` repo and `dfo-analysis-engine`
-(`packages/dfo-analysis-engine`) from the public
-`DevelopmentFinanceObservatory/apis` repo, so `ci.yml`, `build-deploy.yml`, and
+The workspace pins the `dfo-spec-kit` packages and `dfo-analysis-engine` to
+one revision of the public `DevelopmentFinanceObservatory/apis` repository.
+`ci.yml`, `build-deploy.yml`, and
 `deploy/Dockerfile.ai` need no token to install them. `apis` must stay public
 for those builds to stay tokenless.
 
@@ -467,6 +466,28 @@ An image refuses to start with `MigrationChecksumError` when an applied file's b
 | The release that added the conversation tables | 0001 to 0006 recorded | yes, logs 0003 to 0006             | unsupported: it reads ADK's tables, which 0005 archived, so `restore --apply` must run first (above) |
 | The revision before the import                 | any                   | yes, it runs no harness migrations | unsupported, as above                                                                                |
 
+An image older than `0008_conversation_last_write_xid.sql` keeps that migration's triggers, since migrations only go forward, but fences a turn write with `FOR SHARE`. Each trigger updates the conversation row, so two turn writes racing on one conversation can deadlock, and Postgres aborts one of them with `deadlock_detected` (SQLSTATE 40P01) where the current image raises `CursorStale`. After a rollback to such an image, drop the triggers and their functions:
+
+```sql
+DROP TRIGGER IF EXISTS turn_state_written ON conversations;
+DROP TRIGGER IF EXISTS conversation_turns_inserted ON conversation_turns;
+DROP TRIGGER IF EXISTS conversation_turns_updated ON conversation_turns;
+DROP TRIGGER IF EXISTS conversation_turns_deleted ON conversation_turns;
+DROP TRIGGER IF EXISTS conversation_components_inserted ON conversation_components;
+DROP TRIGGER IF EXISTS conversation_components_updated ON conversation_components;
+DROP TRIGGER IF EXISTS conversation_components_deleted ON conversation_components;
+DROP TRIGGER IF EXISTS turn_cursors_inserted ON turn_cursors;
+DROP TRIGGER IF EXISTS turn_cursors_updated ON turn_cursors;
+DROP TRIGGER IF EXISTS turn_cursors_deleted ON turn_cursors;
+DROP TRIGGER IF EXISTS conversation_card_lineage_inserted ON conversation_card_lineage;
+DROP TRIGGER IF EXISTS conversation_card_lineage_updated ON conversation_card_lineage;
+DROP TRIGGER IF EXISTS conversation_card_lineage_deleted ON conversation_card_lineage;
+DROP FUNCTION IF EXISTS conversation_rows_written();
+DROP FUNCTION IF EXISTS conversation_state_written();
+```
+
+The `conversations.last_write_xid` column stays, and the rolled-back image ignores it. With the triggers gone nothing sets it, so `conversation_restore` can no longer tell a conversation written since its conversion: restore the triggers by running `0008_conversation_last_write_xid.sql` by hand before any `conversation_restore --apply` is trusted, and rerun its dry run to read the `written_since` lines. If the image that rolled back recreates `plan_rewrite_conversations` without `written_xid` (its `--drop-backup` followed by an apply), a later conversion record insert of this release fails on the missing column instead of recording a NULL id. It runs only after the drop above, since `CREATE TRIGGER` refuses a trigger that exists.
+
 The harness admits the chart limits that dfo-apis' `/api/presentation/release` states once, at startup. A dfo-apis release that moves the presentation `capability_version` is therefore followed by a new revision of this image. With `PRESENTATION_RELEASE_REQUIRED` on, as every deployment runs, the harness refuses to start against a dfo-apis release whose `/api/presentation/release` lacks `limits`, which dfo-apis added in DevelopmentFinanceObservatory/apis#623. So dfo-apis must not be rolled back past that change while this image serves.
 
 ## Plan rewrite job
@@ -525,6 +546,32 @@ The job's command is `python`, so `-c` runs the module with those arguments. Rer
 When `--count` exits 1, read its summary's `blocking`. A conversation `in_card` with `paused` true waits on its user: its turn holds the card until the user answers or starts a new turn, which closes it. Run the dry run and `--apply` with one `--conversation` for each of the count's `candidates`, and `--expect` set from the count, and leave the paused conversation for a later run once its turn has closed. Until that run, the plan rewrite job's `--count` lists that conversation and exits 1; it must name no other. Stop on any other entry in `blocking`, `in_card` with `paused` false included (a running turn whose lease lapsed, which waits on recovery), and read that conversation's line first. Stop when `blocking` names `error`, when stderr has a `refused` line, or when `mismatch` is not empty.
 
 Every run surveys each conversation it covers, and one that is busy stops even a dry run with exit 3. On prod a user mid-turn in any conversation can hold an unscoped run back; a run with one `--conversation` for each of the count's `candidates` surveys only those, and a busy one among them still exits 3.
+
+### Price decision key rewrite
+
+`python -m harness.db.price_key_rewrite` moves the keys of the price decisions a conversation stores (`turn_price_decisions` in `conversations.turn_state`, `price_decisions` in each `conversation_turns.record`, and `orchestrator:price_decisions` and the prior ledger's `price_decisions` in each `turn_cursors.state`) from the part keys earlier releases computed to the keys `harness.cards.units.price_decisions.part_key_of_record` computes. It finds each spec_id's blocks and definitions on record in the conversation, computes the old key with a frozen copy of the earlier key, and moves every decision held under it. Each conversation is one transaction, taken only while its lease is lapsed or unset, and it shares the plan rewrite job's session lock.
+
+- With no mode it runs a dry run: every write, then a rollback.
+- `--apply` commits. It records the conversation in `plan_rewrite_conversations` under targets `price_key_rewrite`, and the before-image of the conversation's row and each changed row in `plan_rewrite_backup`. `plan_rewrite --drop-backup` drops both.
+- `--conversation PK`, repeatable, limits the run.
+
+An old key that maps to two new keys, or to a new key and none, is a `collision`, and its conversation stays as it is. A key no spec_id on record maps (`unmapped`), or whose spec_id has no new key (`no_new_key`), stays and is reported. Two keys that land on one keep a `user` decision over any other, else the first held (`merged`). A rerun after an apply changes nothing. Exit status: 0 when nothing is left, 1 when a conversation is refused or errs, 3 when only busy conversations remain.
+
+Run it as the plan rewrite job runs, with `--args=-m,harness.db.price_key_rewrite` and then `--args=-m,harness.db.price_key_rewrite,--apply`, once the release whose part keys it writes serves.
+
+The same job converts each conversation stored before Studio read `/v2` datasets, and it is the primary conversion path at the `/v2` turn-on: once the turn-on release serves, run it with `--apply` until it exits 0. A load converts a conversation the run has not stamped, holding at most eight dfo-apis calls in flight across the process and refusing the request `conversation_converting` past its 30 second budget, so a large history waits for the job.
+
+### Conversion restore
+
+`python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. Run it after the rollback's image serves, as the rewrite jobs run, with `--args=-m,harness.db.conversion_restore` and then `--args=-m,harness.db.conversion_restore,--apply`.
+
+- A conversation no conversion reached is still version 1 and is left as it is (`not_converted`). The rolled-back release reads it.
+- A conversation born on `/v2` has no before-image and is left as it is (`v2_born`). A converted conversation whose before-images `--drop-backup` dropped is left as it is too (`no_backup`). The rolled-back release cannot read either until `/v2` returns.
+- A conversation written after its conversion is left as it is (`written_since`), since its before-images hold none of that write. Triggers set `conversations.last_write_xid` to the writing transaction on every write of a row the restore puts back, and the conversion's record in `plan_rewrite_conversations` holds its own transaction in `written_xid`; the two differ once anything wrote after the conversion. That includes a `/v2` turn, a `plan_rewrite`, `price_key_rewrite` or `retire_legacy_plans` run that changed the conversation, and SQL run by hand. Such a conversation needs restoring by hand. The dry run lists each one as a line with `"outcome": "written_since"` and its `conversation` and `conversation_id`, and the summary line counts them. A conversion recorded before `0008_conversation_last_write_xid.sql` holds no `written_xid` and counts as no conversion, so its conversation is `v2_born`.
+- A conversation whose restore raises is rolled back and reported `error` with the message, and the run goes on to the next.
+- A restored conversation is no longer stamped, so the next `/v2` release converts it again. A rerun changes nothing. Exit status: 0 when nothing is left, 1 when a conversation errs, 3 when only busy conversations remain.
+
+`plan_rewrite --drop-backup` drops the before-images, so it runs only once no such rollback remains possible.
 
 ## Langfuse export
 

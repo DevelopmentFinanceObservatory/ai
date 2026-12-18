@@ -39,6 +39,7 @@ from data_mcp.export.artifact_resource import serve_artifact
 from data_mcp.export.tool import export_data
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
+from data_mcp.get_data.version_types_tool import read_version_types
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
 from data_mcp.settings import Settings, settings
@@ -98,8 +99,8 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     shutdown, which closes it once no service of the process holds it.
 
     It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
-    and closes it first as it shuts down, so every kept task, the mint POSTs and
-    statistics fetches among them, ends before a store or client closes.
+    and closes it first as it shuts down, so every kept task ends before a store or
+    client closes.
     """
     LIFECYCLE.open()
     config = settings()
@@ -137,9 +138,12 @@ mcp.add_middleware(ResultBoundMiddleware())
 healthz = add_healthz(mcp)
 
 
-def _add_declared(fn: Callable[..., object], *, title: str) -> None:
-    """Register `fn` as a tool whose listed schema is `declared_tool`'s."""
-    tool = Tool.from_function(fn, version="1", title=title, annotations=READ_ONLY_CATALOGUE)
+def _add_declared(fn: Callable[..., object], *, title: str, description: str | None = None) -> None:
+    """Register `fn` as a tool whose listed schema is `declared_tool`'s, described by its
+    docstring unless `description` is given."""
+    tool = Tool.from_function(
+        fn, version="1", title=title, description=description, annotations=READ_ONLY_CATALOGUE
+    )
     mcp.add_tool(declared_tool(tool))
 
 
@@ -148,15 +152,19 @@ def _add_declared(fn: Callable[..., object], *, title: str) -> None:
 # `harness.pipeline.surface.capabilities`, which lists `get_skill` among the tools no
 # workflow step calls. No `output_schema=`: each tool's
 # structured result is the full `Manifest`, and deriving and validating that
-# schema on every call is a risk left untaken here. `resolve_definition` is the
-# harness's: the combined server outside clients reach leaves it out (`harness.public_mcp.combined`).
-_add_declared(search_tool.search, title="Search DFO data")
+# schema on every call is a risk left untaken here. `resolve_definition` and
+# `read_version_types` are the harness's: the combined server outside clients reach
+# leaves them out (`harness.public_mcp.combined`).
+_add_declared(
+    search_tool.search, title="Search DFO data", description=search_tool.search_description()
+)
 _add_declared(get_data, title="Get data")
 _add_declared(describe, title="Explain a data identifier")
 _add_declared(get_skill, title="Load a skill")
 _add_declared(sources, title="List data sources")
 _add_declared(export_data, title="Export data as a file")
 mcp.tool(resolve_definition, version="1")
+mcp.tool(read_version_types, version="1")
 
 # The public form of each tool the combined server lists differently from this
 # server's own (`common.mcp.public_shape`). Every public `get_data` frame carries the type
@@ -197,25 +205,17 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
         hidden=frozenset({"place_types"}),
         forced={"place_types": True},
         fields={
-            "scope": "Changes to who and when.",
-            "scope.entities": (
-                'Replaces every role\'s entities: {"provider": ["France"], "recipient": ["Togo"]}.'
-            ),
-            "scope.facets": (
-                "Replaces all facets, keyed by axis: provenance (source), measurementMethod "
-                'or unit, e.g. {"unit":{"ref":"CurrencyUSD"}}.'
+            "scope": (
+                "Changes who and when; needs a derived dataset, so a call that sets it "
+                "refuses derived_dataset_unavailable."
             ),
             "stat_vars": (
-                'For a spec covering several measures, "separate" returns each and "sum" '
-                "their total."
-            ),
-            "without_party_totals": (
-                "On a flow frame, leave group totals such as the G7 out of each side the "
-                "spec names no party on."
+                '"separate" returns each measure of a spec covering several; "sum" needs a '
+                "derived dataset and refuses derived_dataset_unavailable."
             ),
             "breakdown": (
-                'Sum the family up to one level of a code system, e.g. {"code_system": '
-                '"crsPurpose", "level": 0} for sector groups.'
+                "Sums the family up to one level of a code system; needs a derived dataset "
+                "and refuses derived_dataset_unavailable."
             ),
             "breakdown.level": (
                 "The depth to roll codes up to: 0 is the top level, such as crsPurpose's "

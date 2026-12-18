@@ -48,7 +48,7 @@ from harness.wiring import handing_back_planner_failures
 from pydantic_ai.models.google import GoogleModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from testkit.harness.data_mcp_definitions import DataMcpDefinitions
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions, StubDataset
 from testkit.harness.scripted import (
     SCRIPTED_CV,
     SCRIPTED_SPEC,
@@ -124,7 +124,7 @@ def orchestrator_app(
     store: StudioStore | None = None,
     settings: Settings | None = None,
     edit_model: Any = None,
-    served: Sequence[Mapping[str, Any]] = (),
+    served: Sequence[StubDataset] = (),
     publisher: Any = scripted_publish_result,
     run_ledger: Any = None,
     definition_surface: Any = None,
@@ -148,9 +148,10 @@ def orchestrator_app(
     (`testkit.harness.scripted.ScriptedExecutor` by default). `planner` drafts
     plans (`ScriptedPlannerModel` by default). `tool_surface` runs an
     approved plan's steps, and with `None` `execute` refuses. `served` are
-    the seeds or Spec blocks data-mcp's definition lookup answers with, and
-    `definition_surface` replaces that lookup whole and is the one the
-    agent's `fetch` resolves a definition on record through, as the
+    the datasets dfo-apis describes to data-mcp's `resolve_definition`
+    (`testkit.harness.data_mcp_definitions.SearchStub`), and
+    `definition_surface` replaces that surface whole and is the one the
+    agent's `fetch` describes a dataset on record through, as the
     server's is.
     `publisher` publishes a run's derived results, all at once by default,
     and `run_ledger` keeps its runs, an in-memory ledger that keeps each

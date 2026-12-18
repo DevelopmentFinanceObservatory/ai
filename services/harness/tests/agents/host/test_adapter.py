@@ -25,15 +25,13 @@ import copy
 import itertools
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, cast, override
 
 import pytest
 from common.apis.errors import LiveApisError
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from evals.planner_entry import entry as planner_entry
@@ -62,11 +60,11 @@ from harness.cards.records.text import SearchReading
 from harness.graph.nodes import switch
 from harness.graph.nodes.execute import _refusal_shape
 from harness.graph.nodes.planning import plan_start
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.contracts import reading_facts, resolver_digest
+from harness.pipeline.contracts import reading_facts
 from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.entities import resolve_name
-from harness.pipeline.evidence.series import evidence_from_manifest
 from harness.pipeline.execution.classify import ToolFailure
 from harness.pipeline.execution.outcomes import RediscoveryNeeded, Refused
 from harness.pipeline.results import ProblemCode
@@ -97,9 +95,12 @@ from harness.plan.model.requirements import (
     rolls_from_its_start,
 )
 from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
-from harness.plan.search.envelope import bound_refs
+from harness.plan.search.alternatives import SETTLED_AXES_BLOCK_KEY, SWITCHED, DatasetWhole
+from harness.plan.search.answer import spec_block_view
+from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.held_plan import decision_pick, load_plan, save_plan
 from harness.plan.state.plan_slots import (
+    ALIGNED_PINS_STATE_KEY,
     ALIGNMENTS_SLOT,
     ALIGNMENTS_STATE_KEY,
     AMENDMENT_ENTRY_SLOT,
@@ -135,6 +136,7 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import (
+    BoundEntity,
     ResolvedEntity,
     ToolId,
 )
@@ -145,6 +147,7 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.node import NodeCtx
 from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_DEFINITIONS_KEY,
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
@@ -201,6 +204,15 @@ from ...support.agents.planner_tools import (
     planner_tools,
     serve_planner_tool,
 )
+from ...support.agents.route5_wholes import (
+    WHOLE_ANSWER_META_KEY,
+    compiled_answer,
+    definition_of,
+    described,
+    held_part,
+    route5_wholes,
+    window_copy_id,
+)
 from ...support.agents.session_events import (
     model_response,
     one_answer,
@@ -210,10 +222,17 @@ from ...support.agents.session_events import (
 )
 from ...support.agents.translated_plan import _translated_plan
 from ...support.cards.turn_records import (
+    scoped_part,
     switchable_scope,
 )
-from ...support.pipeline.evidence_manifest import _manifest, _series_stats, _stat
+from ...support.pipeline.evidence_manifest import (
+    _manifest,
+    _series_stats,
+    _stat,
+    evidence_from_manifest,
+)
 from ...support.search_results import search_result_parts
+from ...support.tools.orchestrator_tools import FRANCE_KENYA, described_block
 
 SPEC = "spec_" + "a" * 32
 SPEC_B = "spec_" + "b" * 32
@@ -345,6 +364,23 @@ async def _propose(
     return answer
 
 
+class _LiveState(Mapping[str, Any]):
+    """The state `harness`'s current run reads and writes, read at each lookup, as
+    the run works on a copy of the turn's stored state (`PlannerHarness.run`)."""
+
+    def __init__(self, harness: PlannerHarness) -> None:
+        self._harness = harness
+
+    def __getitem__(self, key: str) -> Any:
+        return self._harness.live_state()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._harness.live_state())
+
+    def __len__(self) -> int:
+        return len(self._harness.live_state())
+
+
 @dataclass
 class _Malawi:
     """The recorded Malawi ranking task's planner entry: its turn's searches made,
@@ -354,9 +390,12 @@ class _Malawi:
     harness: PlannerHarness
     adapter: PlannerAdapter
     scripted: ScriptedGenai
+    translation: Any
 
     async def run(self, **kwargs: Any) -> dict[str, Any] | None:
-        """One entry, as `PlannerHarness.run` runs it, on the conversation's specs."""
+        """One entry, as `PlannerHarness.run` runs it, on the conversation's specs, with
+        route 5 served from the recording's translation (`route5_wholes`) on the state
+        the run reads and writes (`_LiveState`)."""
         state = await self.harness.state()
         conversation = ConversationState(conversation_id=KEY.conversation_id)
         conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
@@ -364,7 +403,9 @@ class _Malawi:
         blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:
             entry: dict[str, Any] = {"question": self.question, "readings": [], **kwargs}
-            return await self.harness.run(self.adapter, **entry)
+            live = cast(SessionState, _LiveState(self.harness))
+            async with route5_wholes(self.translation, live):
+                return await self.harness.run(self.adapter, **entry)
         finally:
             current_earlier_blocks.reset(blocks)
             current_recorded_identity.reset(identities)
@@ -398,7 +439,7 @@ async def _malawi(*script: Step, translate: Any = None) -> _Malawi:
             describe_nodes=translation.describe_nodes,
         ),
     )
-    return _Malawi(task.question, PlannerHarness(ctx.state), adapter, scripted)
+    return _Malawi(task.question, PlannerHarness(ctx.state), adapter, scripted, translation)
 
 
 async def _malawi_picked(*script: Step) -> tuple[_Malawi, Plan, DecisionPick]:
@@ -529,14 +570,34 @@ async def test_an_unknown_tool_name_is_answered_as_a_problem_the_model_can_fix(
 @pytest.mark.parametrize("resumed", [False, True])
 @pytest.mark.parametrize("entry", ["first-draft", "amendment", "replan"])
 async def test_an_entry_owes_nothing_an_earlier_entry_recorded(resumed: bool, entry: str) -> None:
-    """Fresh entries clear old declines and failures; only first drafts permit an
-    unearned terminal decline. A user-input resume keeps the entry's state."""
+    """Fresh entries clear old declines and failures, and the wholes tied to the release
+    they were minted under; only first drafts permit an unearned terminal decline. A
+    user-input resume keeps the entry's state."""
+    tied, kept_whole = (
+        AlignedPin(
+            origin=SPEC,
+            option_ids=(),
+            spec_id=f"spec_{fill * 32}",
+            digest={},
+            whole_axis="donor",
+            whole=DatasetWhole.of(
+                {
+                    "axis": "donor",
+                    "kind": "sum_of_members",
+                    "option": {"id": "donor:every", "label": "every donor"},
+                }
+            ),
+            release=release,
+        ).model_dump(mode="json")
+        for fill, release in (("1", "r" * 64), ("2", None))
+    )
     stale = {
         UNSUPPORTED_STATE_KEY: ["calculation_over_combined"],
         OPTIONAL_DECLINES_STATE_KEY: ["no_operation_covers"],
         TERMINAL_DECLINES_STATE_KEY: ["no_operation_covers"],
         COMPILE_FAILURES_STATE_KEY: ["fingerprint"],
         REFUSED_SPECS_STATE_KEY: [SPEC],
+        ALIGNED_PINS_STATE_KEY: [tied, kept_whole],
     }
     harness = PlannerHarness(state=stale)
     adapter = served_planner(ScriptedGenai([_says("Which years did you have in mind?")] * 2))
@@ -562,6 +623,7 @@ async def test_an_entry_owes_nothing_an_earlier_entry_recorded(resumed: bool, en
         TERMINAL_DECLINES_STATE_KEY: ["no_operation_covers"] if entry == "first-draft" else [],
         COMPILE_FAILURES_STATE_KEY: [],
         REFUSED_SPECS_STATE_KEY: [] if entry == "first-draft" else [SPEC],
+        ALIGNED_PINS_STATE_KEY: [kept_whole],
     }
     assert kept == (stale if resumed else fresh)
 
@@ -1558,10 +1620,8 @@ async def test_a_replan_admits_a_pin_of_another_count_the_refused_reading_offere
     the draft with the pin as stated, whether a `fetch` of the net count gave
     it a reading of its own, which makes it a pin source, or not. The served
     planner opens each entry; the drafts are its `propose_plan` calls."""
-    (part,) = resolver_digest(_FRANCE_KENYA)["part_digests"]
-    block = part["spec_block"]
+    part, block, net = _france_kenya()
     gross = block["spec_id"]
-    net = block["resolved"]["alternative_measures"][0]["definition"]["spec_id"]
     stored = {k: v for k, v in part.items() if k not in ("spec_block", "candidate_blocks")}
     readings = [SearchReading.from_part({**stored, **reading_facts(block)})]
     assert net in {alternative.spec_id for alternative in readings[0].alternatives}
@@ -1719,16 +1779,16 @@ async def test_the_newest_reading_of_a_spec_id_wins_across_turns(
 
 # Search's answer to "Bilateral plus imputed multilateral aid from France to
 # Kenya": gross disbursements elected, net disbursements offered beside it.
-_FRANCE_KENYA = json.loads(
-    (
-        Path(__file__).parents[4]
-        / "data-mcp"
-        / "tests"
-        / "fixtures"
-        / "definitions"
-        / "resolve_aid_france_kenya.json"
-    ).read_text()
-)
+def _france_kenya() -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Search's route 4 answer to "Bilateral plus imputed multilateral aid from France to
+    Kenya" (`FRANCE_KENYA`, as `described_block` describes it): its one part digest as the
+    `search` tool digests it, the part's block, and the net count the part offers beside
+    the gross disbursements it reads."""
+    part = described_block(FRANCE_KENYA["parts"][0]["spec"])
+    answer = {"status": "definite", "release": "b" * 64, "parts": [part]}
+    (digest,) = answer_digest(answer, skill_descriptions={})["part_digests"]
+    (net,) = [a["dataset"]["id"] for a in part["alternatives"] if a["relation"] == "measure"]
+    return digest, digest["spec_block"], net
 
 
 async def test_an_amendment_pinning_the_other_count_moves_the_measure_decision_with_it(
@@ -1738,8 +1798,7 @@ async def test_an_amendment_pinning_the_other_count_moves_the_measure_decision_w
     count Search offered beside the gross reading, and the measure decision
     follows the pin. The served planner opens each entry; the drafts are its
     `propose_plan` calls."""
-    (part,) = resolver_digest(_FRANCE_KENYA)["part_digests"]
-    block = part["spec_block"]
+    part, block, net = _france_kenya()
     gross = block["spec_id"]
     stored = {k: v for k, v in part.items() if k not in ("spec_block", "candidate_blocks")}
     readings = [SearchReading.from_part({**stored, **reading_facts(block)}).model_dump(mode="json")]
@@ -1753,7 +1812,6 @@ async def test_an_amendment_pinning_the_other_count_moves_the_measure_decision_w
         ],
     }
 
-    net = block["resolved"]["alternative_measures"][0]["definition"]["spec_id"]
     repinned = dataset.model_copy(update={"source_spec_id": net}).model_dump(mode="json")
     adapter = served_planner(ScriptedGenai([_says("stop")] * 4))
     harness = PlannerHarness(
@@ -2160,14 +2218,18 @@ def test_a_transient_referral_ends_the_entry_as_the_wall_bound_only_for_a_call_n
 # series, no judgement to pause on, so translation refers the plan back on
 # its own, in Python, the same way every time.
 _NO_DATA_SEARCH_RESPONSE_ENVELOPE = {
-    "schema_version": 1,
     "status": "no_data",
+    "release": "b" * 64,
     "parts": [
         {
+            "index": 0,
             "status": "no_data",
-            "variable_text": "asked",
-            "warnings": [],
-            "no_data": {"reason": "entity_not_resolved"},
+            "names": [],
+            "refusal": {
+                "code": "entity_not_resolved",
+                "action": "fix",
+                "detail": "an entity named is not one the graph holds",
+            },
         }
     ],
 }
@@ -2281,14 +2343,18 @@ def _skill_readings(*skills: str) -> list[dict[str, Any]]:
 # An `unsupported` `search` answer: translation refers the plan back as
 # `unsupported_ask`, a referral only the user's answer settles.
 _UNSUPPORTED_SEARCH_RESPONSE_ENVELOPE = {
-    "schema_version": 1,
     "status": "unsupported",
+    "release": "b" * 64,
     "parts": [
         {
+            "index": 0,
             "status": "unsupported",
-            "variable_text": "asked",
-            "warnings": [],
-            "unsupported": {"code": "out_of_scope", "detail": "not a data question"},
+            "names": [],
+            "refusal": {
+                "code": "out_of_scope",
+                "action": "rephrase",
+                "detail": "not a data question",
+            },
         }
     ],
 }
@@ -2351,36 +2417,30 @@ _CONGO_SEARCH_RESPONSE = ToolCallResult(
     is_error=False,
     **search_result_parts(
         {
-            "schema_version": 1,
             "status": "no_data",
+            "release": "b" * 64,
             "parts": [
                 {
+                    "index": 0,
                     "status": "no_data",
-                    "variable_text": "aid",
-                    "warnings": [],
-                    "no_data": {
-                        "category": "unresolved",
-                        "reason": "entity_ambiguous",
-                        "ambiguous_entities": [
+                    "names": [
+                        {"kind": kind, "label": "Congo", "role": "asked"}
+                        for kind in ("provider", "recipient")
+                    ],
+                    "refusal": {
+                        "code": "entity_ambiguous",
+                        "action": "fix",
+                        "detail": '"Congo" matches more than one entity. Be more specific.',
+                        "alternatives": [
                             {
-                                "text": "Congo",
-                                "candidates": [
-                                    {"ref": f"country/{code}", "label": label, "kind": "country"}
-                                    for code, label in _CONGO_NODES.items()
-                                ],
-                            }
-                        ],
-                        "options": [
-                            {
-                                "mentions": ["Congo"],
+                                "relation": "edit",
                                 "label": label,
-                                "entity_choice": 0,
-                                "data_query": {
+                                "ask": {
                                     "parts": [
                                         {
-                                            "variable": "aid",
+                                            "text": "aid",
                                             "entities": [
-                                                {**row, "dcid": f"country/{code}"}
+                                                {**row, "node": f"country/{code}"}
                                                 for row in _CONGO_ROWS
                                             ],
                                         }
@@ -2526,11 +2586,8 @@ async def test_each_congo_is_settled_by_its_own_answer_and_reaches_search_as_pic
             ResolvedEntity(role="origin", ref="country/COD", label="Congo, Dem. Rep."),
             ResolvedEntity(role="destination", ref="country/COG", label="Congo"),
         ),
-        bound_refs=bound_refs(
-            {
-                "restatement": {"entities": sent},
-                "entity_refs": [{"text": row["text"], "refs": [row["dcid"]]} for row in sent],
-            }
+        bound_refs=tuple(
+            BoundEntity(identity=row["dcid"], text=row["text"], refs=(row["dcid"],)) for row in sent
         ),
         identity=None,
     )
@@ -2564,45 +2621,20 @@ async def test_translation_finds_the_plan_a_bare_amendment_records(
     assert answer["translation"]["requirement_id"] == "gdp_gtm", answer
 
 
-def _candidate_spec(spec_id: str, sentence: str) -> dict[str, Any]:
-    """One discovered source, in the shape `search` serves it."""
-    return {
-        "spec_id": spec_id,
-        "resolved": {
-            "rendered_sentence": sentence,
-            "confidence": "high",
-            "coverage": {
-                "kind": "exact",
-                "has_data": True,
-                "window": {"start_year": 2010, "end_year": 2024},
-            },
-            "stat_vars": {
-                "items": [{"ref": "AidDisbursed", "label": "Aid disbursed", "slot_values": []}],
-                "member_count": 1,
-                "truncated": False,
-            },
-            "entities": [{"role": "recipient", "label": "Guatemala", "ref": "country/GTM"}],
-            "facets": {"unit": {"basis": "declared_default", "ref": "usd", "label": "US dollars"}},
-        },
-        "definition": {"schema_version": 1, "spec_id": spec_id, "identity": {"stat_var": "x"}},
-    }
+def _candidate(spec_id: str, sentence: str) -> dict[str, Any]:
+    """One dataset a route 4 `candidates` part offers."""
+    return {"dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"}, "sentence": sentence}
 
 
 _TWO_CANDIDATES_SEARCH_RESPONSE_ENVELOPE = {
-    "schema_version": 1,
     "status": "candidates",
+    "release": "b" * 64,
     "parts": [
         {
+            "index": 0,
             "status": "candidates",
-            "variable_text": "asked",
-            "warnings": [],
-            "candidates": {
-                "specs": [
-                    _candidate_spec(SPEC, "aid from France"),
-                    _candidate_spec(SPEC_B, "aid to Togo"),
-                ],
-                "truncated": False,
-            },
+            "names": [],
+            "candidates": [_candidate(SPEC, "aid from France"), _candidate(SPEC_B, "aid to Togo")],
         }
     ],
 }
@@ -2898,16 +2930,16 @@ async def _a_second_first_draft() -> None:
 @pytest.mark.parametrize(
     "scenario",
     [
-        _first_draft_proposes,
+        pytest.param(_first_draft_proposes),
         _first_draft_asks,
         _asks_after_a_referral,
-        _resumed_after_an_answer,
+        pytest.param(_resumed_after_an_answer),
         _resumed_proposes_and_asks_again,
-        _opened_by_a_card_pick,
-        _amended,
-        _replanned_on_a_refusal,
-        _replanned_on_a_refusal_earning_a_decline,
-        _a_second_first_draft,
+        pytest.param(_opened_by_a_card_pick),
+        pytest.param(_amended),
+        pytest.param(_replanned_on_a_refusal),
+        pytest.param(_replanned_on_a_refusal_earning_a_decline),
+        pytest.param(_a_second_first_draft),
     ],
 )
 async def test_an_entry_leaves_no_session_write_out_of_the_stored_session(
@@ -3129,23 +3161,28 @@ class _DefinitionReads:
 
     @property
     def first_year_reads(self) -> list[Mapping[str, object]]:
-        """The calls resolving a dataset over no window, the read `propose_plan` takes."""
+        """The calls setting a dataset's window to every year, the read `propose_plan` takes."""
         return [
             call
             for call in self.calls
-            if cast(dict[str, Any], call["identity"])["requested_window"] == {"kind": "all"}
+            if cast(dict[str, Any], call.get("set") or {}).get("window") == {"kind": "all"}
         ]
 
 
 def _held_since_1995() -> ToolCallResult:
-    """data-mcp's answer for the dataset over no window: held from 1995, 870 rows."""
+    """data-mcp's answer for the dataset over every year: held from 1995, 870 rows."""
     block = {
         "spec_id": _AID_EVERY_YEAR_SPEC,
         "definition": {"identity": _AID_EVERY_YEAR},
-        "resolved": {"download": {"rows": 870, "window": {"start_year": 1995, "end_year": 2030}}},
+        "resolved": {
+            "coverage": {
+                "kind": "exact",
+                "observation_count": 870,
+                "window": {"start_year": 1995, "end_year": 2030},
+            }
+        },
     }
-    part = {"status": "definite", "spec": block}
-    return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+    return compiled_answer(block, {})
 
 
 def _unreachable() -> ToolCallResult:
@@ -3214,8 +3251,14 @@ async def _opened_on_the_reading() -> _ToolContext:
             "window": {"start": 2020, "end": 2024, "source": "requested"},
         }
     ).model_dump(mode="json")
+    # Search kept the `/v2` part route 4 describes the dataset with, and its definition.
+    part = described(_AID_BLOCK)
     harness = PlannerHarness(
-        {ORCHESTRATOR_SPECS_KEY: {_AID_SPEC: _AID_BLOCK}, ORCHESTRATOR_SEARCHES_KEY: [reading]}
+        {
+            ORCHESTRATOR_SPECS_KEY: {_AID_SPEC: spec_block_view(part)},
+            ORCHESTRATOR_DEFINITIONS_KEY: {_AID_SPEC: definition_of(_AID_BLOCK)},
+            ORCHESTRATOR_SEARCHES_KEY: [reading],
+        }
     )
     adapter = served_planner(ScriptedGenai([_says("stop")] * 2))
     await harness.run(adapter, question=_LAST_FIVE_YEARS, readings=[reading])
@@ -3233,25 +3276,24 @@ def _the_last_three_years(version: int) -> dict[str, Any]:
 async def test_a_last_five_years_plan_reads_the_first_year_once_and_pins_from_it() -> None:
     """Search answered over 2020-2024, which states no earlier year. The model's
     `propose_plan` call is recorded all the same: the dataset is resolved once
-    over no window for its first year, 1995, and the pin moves to the dataset
-    from 1995 with no end year. The growth and the latest-year filter both
+    over every year for its first year, 1995, and the pin moves to the dataset
+    route 5 stores for the window from 1995 with no end year. The growth and the latest-year filter both
     roll from their start on that one source, and one read serves both, as it
     does the second proposal of the turn."""
     reads = _DefinitionReads(_held_since_1995)
     ctx = await _opened_on_the_reading()
 
-    first = await _propose(ctx, _last_five_years_plan(), surface=reads)
-    await _propose(ctx, _the_last_three_years(first["version"]), surface=reads)
+    async with route5_wholes(reads, cast(SessionState, ctx.state)):
+        first = await _propose(ctx, _last_five_years_plan(), surface=reads)
+        await _propose(ctx, _the_last_three_years(first["version"]), surface=reads)
     state = ctx.state
 
-    assert reads.first_year_reads == [
-        {"spec_id": _AID_EVERY_YEAR_SPEC, "identity": _AID_EVERY_YEAR}
-    ]
+    assert reads.first_year_reads == [{"spec_id": _AID_SPEC, "set": {"window": {"kind": "all"}}}]
     assert FULL_HISTORIES_SLOT.read(state) == {_AID_SPEC: FullHistory(first_year=1995, rows=870)}
     plan = load_plan(state)
     assert plan is not None
     assert plan.version == 2
-    opened, _ = windowed_identity(_AID_2020_2024, {"kind": "range", "start_year": 1995})
+    opened = window_copy_id(_AID_BLOCK, {"kind": "range", "from": 1995})
     dataset, growth, newest = plan.evidence_requirements
     assert isinstance(dataset, DatasetRequirement)
     assert (dataset.source_spec_id, dataset.period_end_open) == (opened, True)
@@ -3284,14 +3326,13 @@ async def test_a_plan_of_fixed_years_over_a_windowed_reading_reads_nothing() -> 
 
 
 def _no_first_year() -> ToolCallResult:
-    """data-mcp's answer for the dataset over no window, stating no coverage."""
+    """data-mcp's answer for the dataset over every year, stating no coverage."""
     block = {
         "spec_id": _AID_EVERY_YEAR_SPEC,
         "definition": {"identity": _AID_EVERY_YEAR},
         "resolved": {},
     }
-    part = {"status": "definite", "spec": block}
-    return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+    return compiled_answer(block, {})
 
 
 @pytest.mark.parametrize(
@@ -3322,6 +3363,18 @@ async def test_a_first_year_that_cannot_be_read_refuses_saying_the_read_failed(
     }
 
 
+def _shown_part(block: Mapping[str, Any], *, switched: Sequence[str] = ()) -> PinSource:
+    """The settled pin source the planner is shown for `block`'s dataset, held as the
+    `/v2` part route 4 describes it with and its stored definition (`held_part`), its
+    block recording the axes in `switched` as moved by a switch on the plan card
+    (`SETTLED_AXES_BLOCK_KEY`)."""
+    held = held_part(block)
+    if not switched:
+        return held
+    marked = {**(held.block or {}), SETTLED_AXES_BLOCK_KEY: dict.fromkeys(switched, SWITCHED)}
+    return held.model_copy(update={"block": marked})
+
+
 async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no_model_call(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
@@ -3335,7 +3388,7 @@ async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no
         old: {"spec_id": old, "resolved": {"scope_choices": scope}},
         new: {"spec_id": new, "resolved": {"scope_choices": sector_switched(scope)}},
     }
-    shown = {spec_id: PinSource(block=block, settled=True) for spec_id, block in blocks.items()}
+    shown = {old: _shown_part(blocks[old]), new: _shown_part(blocks[new], switched=["sector"])}
     scoped = scope_choice_decisions({old: shown[old]})[old]
     translated = _translated_plan(decision, requirement, derived_requirement)
     dataset = next(r for r in translated.evidence_requirements if isinstance(r, DatasetRequirement))
@@ -3382,7 +3435,9 @@ async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no
             inherits={new: old},
         )
 
-    result = await _node(node_ctx(message="switch"))
+    ctx = node_ctx(message="switch")
+    async with route5_wholes(None, cast(SessionState, ctx.state)):
+        result = await _node(ctx)
     assert scripted.requests == []
     revised = Plan.model_validate(result["plan"])
     assert (revised.version, revised.status) == (2, PlanStatus.PENDING_APPROVAL)
@@ -3390,17 +3445,21 @@ async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no
     (dataset_after,) = [
         r for r in revised.evidence_requirements if isinstance(r, DatasetRequirement)
     ]
-    assert dataset_after.source_spec_id == new
+    # The pin reads route 5's copy of `new` over the requirement's years, and the
+    # scope decisions are the copy's.
+    pinned = dataset_after.source_spec_id
+    assert pinned is not None
+    assert windowed_origins(cast(SessionState, ctx.state))[pinned] == new
     by_slot = {d.slot: d for d in revised.decisions}
     assert not [slot for slot in by_slot if slot.endswith(old)]
-    sector = by_slot[f"scope_sector_{new}"]
+    sector = by_slot[f"scope_sector_{pinned}"]
     assert (sector.chosen, sector.resolved_by, sector.rationale) == (
         "health (CRS 120) and population and reproductive health (CRS 130)",
         ResolvedBy.USER,
         "The user chose health (CRS 120) and population and reproductive health (CRS 130) "
         "on the plan.",
     )
-    assert {f"scope_{axis}_{new}" for axis in ("sector", "region", "measure_basis")} <= set(
+    assert {f"scope_{axis}_{pinned}" for axis in ("sector", "region", "measure_basis")} <= set(
         dataset_after.decision_ids
     )
     assert result["summary"]["revision"] == plan_revision(revised)
@@ -3438,7 +3497,7 @@ async def test_a_region_switch_and_its_users_decision_carry_through_an_amendment
         old: {"spec_id": old, "resolved": {"scope_choices": scope}},
         new: {"spec_id": new, "resolved": {"scope_choices": _region_switched(scope)}},
     }
-    shown = {spec_id: PinSource(block=block, settled=True) for spec_id, block in blocks.items()}
+    shown = {old: _shown_part(blocks[old]), new: _shown_part(blocks[new], switched=["region"])}
     scoped = scope_choice_decisions({old: shown[old]})[old]
     translated = _translated_plan(decision, requirement, derived_requirement)
     dataset = next(r for r in translated.evidence_requirements if isinstance(r, DatasetRequirement))
@@ -3520,24 +3579,42 @@ async def test_a_region_switch_and_its_users_decision_carry_through_an_amendment
         await _propose(amending, _amendment(), translate=translate)
         return {"done": True}
 
-    await _node(node_ctx(message="switch"))
+    ctx = node_ctx(message="switch")
+    async with route5_wholes(None, cast(SessionState, ctx.state)):
+        await _node(ctx)
 
     switched_plan, amended = drafted[0], drafted[-1]
     assert (switched_plan.version, amended.version) == (2, 3)
+    # Each pin reads route 5's copy of its dataset over the requirement's years.
+    origins = windowed_origins(cast(SessionState, ctx.state))
     pins = {
-        r.id: r.source_spec_id
+        r.id: origins.get(str(r.source_spec_id), r.source_spec_id)
         for r in amended.evidence_requirements
         if isinstance(r, DatasetRequirement)
     }
     assert pins == {dataset.id: new, "more": added}
-    by_slot = {d.slot: d for d in amended.decisions}
-    region = by_slot[f"scope_region_{new}"]
+
+    def region_of(plan: Plan) -> Any:
+        """`plan`'s region decision on the dataset `dataset`'s requirement pins."""
+        (pin,) = [
+            r.source_spec_id
+            for r in plan.evidence_requirements
+            if isinstance(r, DatasetRequirement) and r.id == dataset.id
+        ]
+        return next(d for d in plan.decisions if d.slot == f"scope_region_{pin}")
+
+    region = region_of(amended)
     assert (region.chosen, region.resolved_by, region.rationale) == (
         "Africa incl. regional buckets",
         ResolvedBy.USER,
         "The user chose Africa incl. regional buckets on the plan.",
     )
-    assert region == next(d for d in switched_plan.decisions if d.slot == f"scope_region_{new}")
+    switched_region = region_of(switched_plan)
+    assert (switched_region.chosen, switched_region.resolved_by, switched_region.rationale) == (
+        region.chosen,
+        region.resolved_by,
+        region.rationale,
+    )
 
 
 async def test_a_revision_whose_words_search_cannot_read_refuses_at_the_scope_stage(
@@ -3642,9 +3719,7 @@ async def test_a_revision_the_translation_refers_back_refuses_with_its_code_and_
     old, new = "spec_" + "c" * 32, "spec_" + "d" * 32
     scope = switchable_scope()
     shown = {
-        spec_id: PinSource(
-            block={"spec_id": spec_id, "resolved": {"scope_choices": s}}, settled=True
-        )
+        spec_id: _shown_part({"spec_id": spec_id, "resolved": {"scope_choices": s}})
         for spec_id, s in ((old, scope), (new, sector_switched(scope)))
     }
     translated = _translated_plan(decision, requirement, derived_requirement)
@@ -3697,8 +3772,10 @@ async def test_a_revision_the_translation_refers_back_refuses_with_its_code_and_
             inherits={new: old},
         )
 
+    ctx = node_ctx(message="switch")
     with caplog.at_level(logging.INFO, logger=planner_adapter.__name__):
-        result = await _node(node_ctx(message="switch"))
+        async with route5_wholes(None, cast(SessionState, ctx.state)):
+            result = await _node(ctx)
 
     refused = result["refused"]
     assert (refused["code"], refused["final"], refused["reason"]) == (code, final, reason)
@@ -3723,7 +3800,7 @@ def test_a_declared_wholes_compile_leaves_the_readings_unchanged() -> None:
             "variable": "US health aid",
             "status": "definite",
             "spec_id": HEALTH,
-            "scope": switchable_scope(),
+            "scope_options": scoped_part()["scope_options"],
         }
     ).model_dump(mode="json")
     block = {"spec_id": TOTAL, "resolved": {"scope_choices": None}}
@@ -3750,6 +3827,29 @@ def test_a_declared_wholes_compile_leaves_the_readings_unchanged() -> None:
 _WINDOWED_HEALTH = "spec_" + "e" * 32
 
 
+def _settled_for(spec_id: str, concept: str) -> dict[str, Any]:
+    """The `/v2` part route 4 describes `spec_id` with, its active sector option settled
+    for `concept`, the one place a part states a concept."""
+    return {
+        "status": "definite",
+        "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        "sentence": f"{concept} aid",
+        "coverage": {"kind": "exact", "from": 2015, "to": 2022, "rows": 8},
+        "names": [],
+        "alternatives": [
+            {
+                "relation": "scope",
+                "axis": "sector",
+                "id": "sector:chosen",
+                "label": concept,
+                "active": True,
+                "available": True,
+                "concept": concept,
+            }
+        ],
+    }
+
+
 @pytest.mark.parametrize(
     "held", ["earlier_turn", "this_turn", "windowed_copy", "shown_and_compiled"]
 )
@@ -3762,7 +3862,8 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
     copied over its window, its origin's block; or, for a user's own pin of a
     dataset the planner was shown that alignment also compiled another input
     onto, an average say, the block it was shown with, not the compile's."""
-    block = {"spec_id": HEALTH, "resolved": {"concept_label": "health"}}
+    part = _settled_for(HEALTH, "health")
+    block = spec_block_view(part)
     state: dict[str, Any] = {}
     pinned = HEALTH
     if held == "earlier_turn":
@@ -3773,7 +3874,8 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
         state[ORCHESTRATOR_SPECS_KEY] = {HEALTH: block}
     elif held == "windowed_copy":
         PIN_SOURCES_SLOT.write(
-            cast(SessionState, state), {HEALTH: PinSource(block=block, settled=True)}
+            cast(SessionState, state),
+            {HEALTH: PinSource(block=block, answer=part, settled=True)},
         )
         state[WINDOWED_PINS_STATE_KEY] = [
             {"spec_id": _WINDOWED_HEALTH, "identity": {}, "windowed_from": HEALTH}
@@ -3781,9 +3883,11 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
         pinned = _WINDOWED_HEALTH
     else:
         PIN_SOURCES_SLOT.write(
-            cast(SessionState, state), {HEALTH: PinSource(block=block, settled=True)}
+            cast(SessionState, state),
+            {HEALTH: PinSource(block=block, answer=part, settled=True)},
         )
-        compiled = {"spec_id": HEALTH, "resolved": {"concept_label": "average health aid"}}
+        averaged = _settled_for(HEALTH, "average health aid")
+        compiled = spec_block_view(averaged)
         save_aligned_pin(
             cast(SessionState, state),
             AlignedPin(
@@ -3818,13 +3922,13 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
     gross disbursements. The compile joins no reading: the turn's readings are the
     search's alone. The total's basis row is its own (`scope_measure_basis_of_total`),
     and the `switch` node resolves its target from the compile, under the words
-    and asked roles of the total's own reading, so the switch moves the total
-    alone; a later search carries no basis from it."""
+    and asked roles of the total's own reading, and names the compile as the dataset
+    to describe and edit from, so the switch moves the total alone; a later search carries no basis from it."""
     blocks = (
         basis_block(HEALTH, narrow=True, active="measure_basis:gross"),
         basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"),
     )
-    shown = {block["spec_id"]: PinSource(block=block, settled=True) for block in blocks}
+    shown = {block["spec_id"]: _shown_part(block) for block in blocks}
     origin = SearchReading.model_validate(
         {"text": "US total ODA", "status": "definite", "spec_id": TOTAL, "asked_roles": ["donor"]}
     )
@@ -3877,7 +3981,7 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
         state = cast(SessionState, ctx.state)
         (row,) = [d for d in revised.decisions if d.slot == "scope_measure_basis_of_total"]
         readings = switch._readings(ctx)
-        target = switch._target(
+        target = switch._edit_target(
             revised,
             row,
             state=state,
@@ -3894,13 +3998,20 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
                 target.moved_for,
                 target.reading.text,
                 list(target.reading.asked_roles),
-                target.scope.id,
-                target.choice.active,
+                target.dataset,
+                [
+                    a["id"]
+                    for a in (target.part or {})["alternatives"]
+                    if a["relation"] == "scope" and a["axis"] == "measure_basis" and a["active"]
+                ],
             ],
             "carried": _search_context(cast(SessionState, ctx.state)).carried_entries,
         }
 
-    result = await _node(node_ctx(message="align"))
+    ctx = node_ctx(message="align")
+    # Route 5 compiles the total on the basis posted, through `surface`.
+    async with route5_wholes(surface, cast(SessionState, ctx.state)):
+        result = await _node(ctx)
 
     assert len(surface.calls) == 1
     assert result["stored"] == [(TOTAL, ())]
@@ -3909,8 +4020,8 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
         "total",
         "US total ODA",
         ["donor"],
-        f"{TOTAL}_base",
-        "measure_basis:gross",
+        TOTAL_GROSS,
+        ["measure_basis:gross"],
     ]
     # A later "US total ODA" search carries no basis: the planner chose it.
     assert result["carried"] == []
@@ -4019,7 +4130,7 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
         basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"),
     )
     shown = {
-        block["spec_id"]: PinSource(block=block, settled=True)
+        block["spec_id"]: _shown_part(block)
         for block in blocks
         if total_pin is not None or block["spec_id"] != TOTAL
     }
@@ -4046,7 +4157,7 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
             state,
             {
                 **PIN_SOURCES_SLOT.read(state),
-                _HEALTH_SWITCHED: PinSource(block=switched, settled=True),
+                _HEALTH_SWITCHED: _shown_part(switched),
             },
         )
         await adapter.revise(
@@ -4061,10 +4172,16 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
         )
         after = load_plan(state)
         assert after is not None and after.version == aligned.version + 1
+        # Each pin moves to route 5's copy of its dataset over 2023; name it by the
+        # dataset it copies.
+        copied = {
+            str(copy["spec_id"]): str(copy["windowed_from"])
+            for copy in ctx.state.get(WINDOWED_PINS_STATE_KEY) or ()
+        }
         return {
             "read": [r["spec_id"] for r in ctx.state.get(ORCHESTRATOR_SEARCHES_KEY) or []],
             "pins": {
-                r.id: r.source_spec_id
+                r.id: copied.get(str(r.source_spec_id), r.source_spec_id)
                 for r in after.evidence_requirements
                 if isinstance(r, DatasetRequirement)
             },
@@ -4075,7 +4192,10 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
             ),
         }
 
-    result = await _node(node_ctx(message="switch"))
+    ctx = node_ctx(message="switch")
+    # Route 5 compiles the total on the basis posted, through `surface`.
+    async with route5_wholes(surface, cast(SessionState, ctx.state)):
+        result = await _node(ctx)
 
     assert result["pins"] == {"health": _HEALTH_SWITCHED, "total": total_after}
     assert surface.tools == tools
@@ -4097,14 +4217,18 @@ _DONOR_WHOLES = {
 
 
 class _PartAndWholeCompiles:
-    """A tool surface for the US health part in 2023. A resubmit of the part answers it
-    as dev Search recorded it on the provider posted. A whole request over every donor
-    (`whole`) answers the part on that provider with its donor left open, under
-    `_DONOR_WHOLES`' spec_id, its scope stating the pair (`derived_answer`). Each
-    call's arguments are recorded in `calls`."""
+    """A tool surface for the US health part in 2023. A describe of a part
+    (`{spec_id}`) answers it as it stands. A compile of the part on a scope option
+    (`{spec_id, scope_options}`) answers the part counted on that provider, as dev
+    Search recorded it, with the dataset id Search gives it. A whole request over every
+    donor (`whole`, as route 5's double posts it) answers the part on the provider option
+    the posted dataset is active on (`options`) with its donor left open, under
+    `_DONOR_WHOLES`' spec_id, its scope stating the pair (`derived_answer`). Each call's arguments are recorded in `calls`; the stored
+    definitions of the datasets it compiled are held in `definitions`."""
 
     def __init__(self) -> None:
         self.calls: list[Mapping[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -4114,64 +4238,73 @@ class _PartAndWholeCompiles:
     ) -> ToolCallResult:
         del op, on_progress
         self.calls.append(arguments)
-        provider = [e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "provider"]
-        option = provider[0] if provider else "provider:bilateral"
+        if "whole" in arguments:
+            return self._whole(arguments)
+        posted = list(arguments.get("scope_options") or ())
+        option = posted[-1] if posted else self._option_of(arguments["spec_id"])
         part = US_2023["health_inclusive" if option == "provider:inclusive" else "health"]
-        if "whole" not in arguments:
-            answered = self.answered(part)
-        else:
-            assert arguments["whole"] == {"axis": "donor"}, arguments
-            whole = copy.deepcopy(part["spec"])
-            spec_id = _DONOR_WHOLES[option]
-            identity = whole["definition"]["identity"]
-            identity["entities"] = {
-                role: refs for role, refs in identity["entities"].items() if role != "origin"
-            }
-            # Search leaves the donors open: it binds none and states the side open.
-            resolved = whole["resolved"]
-            resolved["entities"] = [e for e in resolved["entities"] if e["role"] != "origin"]
-            resolved["role_axis_facts"] = [{"role": "origin", "member_count": 35}]
-            whole["spec_id"] = whole["definition"]["spec_id"] = spec_id
-            scope = whole["resolved"]["scope_choices"]
-            scope["id"] = scope["base"]["spec_id"] = scope["compiled"]["spec_id"] = spec_id
-            answered = {
-                "status": "definite",
-                "spec": derived_answer(part["spec"], whole, axis="donor", kind="sum_of_members"),
-            }
-        return ToolCallResult(
-            is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [answered]}}
+        return compiled_answer(
+            self.answered(copy.deepcopy(part["spec"])), self.definitions, options=posted
         )
 
-    def answered(self, part: dict[str, Any]) -> dict[str, Any]:
-        """The part Search answers for the resubmit of `part`: `part` itself."""
-        return part
+    @staticmethod
+    def _option_of(spec_id: str) -> str:
+        """The provider option of the US health part Search answers under `spec_id`."""
+        inclusive = US_2023["health_inclusive"]["spec"]["spec_id"] == spec_id
+        return "provider:inclusive" if inclusive else "provider:bilateral"
+
+    def _whole(self, arguments: Mapping[str, Any]) -> ToolCallResult:
+        assert arguments["whole"] == {"axis": "donor"}, arguments
+        (option,) = [o for o in arguments["options"] if option_axis(o) == "provider"]
+        part = US_2023["health_inclusive" if option == "provider:inclusive" else "health"]
+        whole = copy.deepcopy(part["spec"])
+        spec_id = _DONOR_WHOLES[option]
+        identity = whole["definition"]["identity"]
+        identity["entities"] = {
+            role: refs for role, refs in identity["entities"].items() if role != "origin"
+        }
+        # Search leaves the donors open: it binds none and states the side open.
+        resolved = whole["resolved"]
+        resolved["entities"] = [e for e in resolved["entities"] if e["role"] != "origin"]
+        resolved["role_axis_facts"] = [{"role": "origin", "member_count": 35}]
+        whole["spec_id"] = whole["definition"]["spec_id"] = spec_id
+        scope = whole["resolved"]["scope_choices"]
+        scope["id"] = scope["base"]["spec_id"] = scope["compiled"]["spec_id"] = spec_id
+        answered = {
+            "status": "definite",
+            "spec": derived_answer(part["spec"], whole, axis="donor", kind="sum_of_members"),
+        }
+        return ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: {"parts": [answered]}})
+
+    def answered(self, block: dict[str, Any]) -> dict[str, Any]:
+        """The spec block Search answers for a compile of the part `block`: `block` itself."""
+        return block
 
 
 class _PartMovedCompiles(_PartAndWholeCompiles):
-    """`_PartAndWholeCompiles`, whose Search answers the part with a scope other than
-    the one posted: its provider entry carries the concept "health"."""
+    """`_PartAndWholeCompiles`, whose Search answers the part with a scope record other
+    than the one posted: its provider entry carries the concept "health", which the
+    `/v2` part describing the dataset does not state."""
 
     @override
-    def answered(self, part: dict[str, Any]) -> dict[str, Any]:
-        moved = copy.deepcopy(part)
-        scope = moved["spec"]["resolved"]["scope_choices"]
+    def answered(self, block: dict[str, Any]) -> dict[str, Any]:
+        scope = block["resolved"]["scope_choices"]
         scope["entries"] = [
             {**entry, "concept": "health"} if entry["axis"] == "provider" else entry
             for entry in scope["entries"]
         ]
-        return moved
+        return block
 
 
 @pytest.mark.parametrize(
-    ("fake", "options", "calls", "concept"),
+    ("fake", "options", "wholes"),
     [
         (
             _PartAndWholeCompiles,
             ("provider:inclusive", "provider:bilateral", "provider:inclusive"),
-            [1, 3, 4, 4],
-            None,
+            [1, 2, 2, 2],
         ),
-        (_PartMovedCompiles, ("provider:inclusive",), [1, 3], "health"),
+        (_PartMovedCompiles, ("provider:inclusive",), [1, 2]),
     ],
     ids=["scope-kept", "scope-moved"],
 )
@@ -4180,17 +4313,15 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
     monkeypatch: pytest.MonkeyPatch,
     fake: type[_PartAndWholeCompiles],
     options: tuple[str, ...],
-    calls: list[int],
-    concept: str | None,
+    wholes: list[int],
 ) -> None:
     """US health aid in 2023 as a share of its declared whole over every donor, switched on the plan
     card to bilateral plus imputed multilateral aid, back to bilateral, and to the
-    inclusive scope again. Each switch posts the part, and the revision compiles
-    the whole from Search's answer. A resubmit the turn already made is not posted
-    again. The whole on bilateral flows is the one the first draft compiled, and
-    the second inclusive switch repeats the first, so it posts nothing. Where
-    Search answers the part with another scope, the revision compiles the whole
-    from that scope."""
+    inclusive scope again. Each switch posts the part's route 5 edit, and the revision
+    asks route 5 for the whole of the dataset that edit stored. The whole on bilateral
+    flows is the one the first draft compiled, and the second inclusive switch repeats
+    the first, so neither asks for a whole again. Where Search answers the part with
+    another scope record, the whole is still asked of the dataset the edit stored."""
     # The user's words asked for bilateral aid, so the card shows the provider row.
     searched = copy.deepcopy(US_2023["health"])
     scope = searched["spec"]["resolved"]["scope_choices"]
@@ -4248,36 +4379,38 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
 
     async def _node(ctx: NodeCtx[Any]) -> Any:
         state = cast(SessionState, ctx.state)
-        PIN_SOURCES_SLOT.write(state, {part_pin: PinSource(block=health, settled=True)})
+        PIN_SOURCES_SLOT.write(state, {part_pin: _shown_part(health)})
         reading = SearchReading.from_part(
             {"variable": "US health aid", "status": "definite", "spec_id": part_pin, "scope": scope}
         )
         ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [reading.model_dump(mode="json")]
-        drafted = await adapter.revise(
-            ctx=ctx,
-            prior_plan=plan.model_dump(mode="json"),
-            evidence_requirements=[part.model_dump(mode="json")],
-            inherits={},
-        )
-        assert "plan" in drafted, drafted
-        ctx.state["plan"] = json.dumps(drafted["plan"])
-        counted = [len(compiles.calls)]
-        for option_id in options:
-            shown = Plan.model_validate_json(ctx.state["plan"])
-            (row,) = [
-                d
-                for d in shown.decisions
-                if d.scope is not None
-                and d.scope.axis == "provider"
-                and d.fixes is not None
-                and d.fixes.source_spec_id is not None
-                and d.fixes.source_spec_id
-                in {part_pin, US_2023["health_inclusive"]["spec"]["spec_id"]}
-            ]
-            pick = {"choice_id": plan_display.choice_id(shown, row), "option_id": option_id}
-            offered = await switching.run(ctx, {"switch": pick})
-            assert "switch_failed" not in offered.output, offered.output["switch_failed"]
-            counted.append(len(compiles.calls))
+        # The whole is route 5's, served from the resolve-route double.
+        async with route5_wholes(compiles, state):
+            drafted = await adapter.revise(
+                ctx=ctx,
+                prior_plan=plan.model_dump(mode="json"),
+                evidence_requirements=[part.model_dump(mode="json")],
+                inherits={},
+            )
+            assert "plan" in drafted, drafted
+            ctx.state["plan"] = json.dumps(drafted["plan"])
+            counted = [_whole_calls(compiles)]
+            for option_id in options:
+                shown = Plan.model_validate_json(ctx.state["plan"])
+                (row,) = [
+                    d
+                    for d in shown.decisions
+                    if d.scope is not None
+                    and d.scope.axis == "provider"
+                    and d.fixes is not None
+                    and d.fixes.source_spec_id is not None
+                    and d.fixes.source_spec_id
+                    in {part_pin, US_2023["health_inclusive"]["spec"]["spec_id"]}
+                ]
+                pick = {"choice_id": plan_display.choice_id(shown, row), "option_id": option_id}
+                offered = await switching.run(ctx, {"switch": pick})
+                assert "switch_failed" not in offered.output, offered.output["switch_failed"]
+                counted.append(_whole_calls(compiles))
         shown = Plan.model_validate_json(ctx.state["plan"])
         return {
             "calls": counted,
@@ -4286,13 +4419,18 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
 
     result = await _node(node_ctx(message="switch"))
 
-    # The draft compiles the whole. Each switch posts the part, and a new whole once.
-    assert result["calls"] == calls
-    # The plan reads the inclusive whole, compiled from the part Search answered.
+    # The draft asks for the whole, and each switch asks for a whole it has not had.
+    assert result["calls"] == wholes
+    # The plan reads the inclusive whole, asked of the dataset the switch's edit stored.
     assert result["whole"] == _DONOR_WHOLES["provider:inclusive"]
     whole = [call for call in compiles.calls if "whole" in call][-1]
-    (provider,) = [e for e in whole["scope_entries"] if e["axis"] == "provider"]
-    assert provider.get("concept") == concept
+    assert whole["spec_id"] == US_2023["health_inclusive"]["spec"]["spec_id"]
+    assert "provider:inclusive" in whole["options"]
+
+
+def _whole_calls(compiles: _PartAndWholeCompiles) -> int:
+    """How many whole requests `compiles` answered."""
+    return sum("whole" in call for call in compiles.calls)
 
 
 # A flow family on record over every year, which a rolling step may pin.

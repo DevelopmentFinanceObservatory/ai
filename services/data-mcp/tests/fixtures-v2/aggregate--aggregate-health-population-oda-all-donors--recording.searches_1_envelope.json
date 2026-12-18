@@ -1,0 +1,358 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-crs"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_808ca8120e4103d82c226cba7ff110a3",
+            "id": "spec_808ca8120e4103d82c226cba7ff110a3"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 31830,
+          "rows_exact": true
+        },
+        {
+          "about": "financial obligation, amount, nominal, commitment",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_4c7adbfe340085975407838fd7cb5c12",
+            "id": "spec_4c7adbfe340085975407838fd7cb5c12"
+          },
+          "label": "commitments",
+          "relation": "measure",
+          "rows": 25727,
+          "rows_exact": true
+        }
+      ],
+      "alternatives_truncated": false,
+      "assumptions": [
+        {
+          "about": "where:",
+          "code": "open_role",
+          "detail": "every recipient"
+        },
+        {
+          "about": "origin:",
+          "code": "open_role",
+          "detail": "every provider"
+        },
+        {
+          "about": "how:crsPurpose",
+          "code": "expanded_to_children",
+          "value": [
+            {
+              "id": "CRSPurposeCode13010",
+              "label": "population policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode13020",
+              "label": "reproductive health care"
+            },
+            {
+              "id": "CRSPurposeCode13030",
+              "label": "family planning"
+            },
+            {
+              "id": "CRSPurposeCode13040",
+              "label": "sexually transmitted disease control"
+            },
+            {
+              "id": "CRSPurposeCode13081",
+              "label": "personnel development for population and reproductive health"
+            }
+          ]
+        }
+      ],
+      "coverage": {
+        "from": 2015,
+        "kind": "breadth",
+        "places": 159,
+        "rows": 31442,
+        "rows_exact": true,
+        "series": 7942,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_e291db9b1a9594400dfe983972f577ff",
+        "id": "spec_e291db9b1a9594400dfe983972f577ff"
+      },
+      "departures": [
+        {
+          "about": "origin:",
+          "asked": "all donors",
+          "code": "whole_total_unpublished",
+          "detail": "You asked for all donors. OECD Creditor Reporting System (CRS) publishes no total of every donor, so this covers every donor it holds with data, private donors among them.",
+          "served": "OECD Creditor Reporting System (CRS)"
+        }
+      ],
+      "entity_axes": [
+        {
+          "members": 67,
+          "role": "provider"
+        },
+        {
+          "members": 167,
+          "role": "recipient"
+        }
+      ],
+      "guides": [
+        "oda-crs"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 75,
+        "digest": "4fefb82bf2bc909c22b8fc143a0654811fbc7d6292694a8ee883e79685ee34d3",
+        "exact": true,
+        "served": 87
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "167 recipients",
+          "role": "assumed"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "67 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "population policy, programme, and reproductive health",
+          "node": "CRSPurposeCode130",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
+      "open_axes": [
+        {
+          "axis": "crsCooperationModality",
+          "distinct": 14,
+          "summable": true,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 16,
+              "value": "CRSCooperationModalityC01"
+            },
+            {
+              "count": 9,
+              "value": "CRSCooperationModalityA02"
+            },
+            {
+              "count": 5,
+              "value": "CRSCooperationModalityB04"
+            },
+            {
+              "count": 5,
+              "value": "CRSCooperationModalityB031"
+            },
+            {
+              "count": 5,
+              "value": "CRSCooperationModalityB032"
+            },
+            {
+              "count": 5,
+              "value": "CRSCooperationModalityB03"
+            },
+            {
+              "count": 5,
+              "value": "CRSCooperationModalityB01"
+            },
+            {
+              "count": 5,
+              "value": "CRSCooperationModalityD01"
+            },
+            {
+              "count": 5,
+              "value": "CRSCooperationModalityD02"
+            },
+            {
+              "count": 4,
+              "value": "CRSCooperationModalityB033"
+            }
+          ]
+        },
+        {
+          "axis": "crsTypeOfFinance",
+          "distinct": 4,
+          "summable": true,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 58,
+              "value": "CRSTypeOfFinance110"
+            },
+            {
+              "count": 11,
+              "value": "CRSTypeOfFinance421"
+            },
+            {
+              "count": 3,
+              "value": "CRSTypeOfFinance510"
+            },
+            {
+              "count": 3,
+              "value": "CRSTypeOfFinance210"
+            }
+          ]
+        }
+      ],
+      "question": "gross ODA disbursements for health including population policy and reproductive health",
+      "sentence": "Gross ODA disbursements to 167 recipients from 67 providers for population policy, programme, and reproductive health, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). You asked for all donors. OECD Creditor Reporting System (CRS) publishes no total of every donor, so this covers every donor it holds with data, private donors among them. Assumed: every recipient; every provider.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "Gross ODA disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "167 recipients"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "67 providers"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "node": "CRSPurposeCode130",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "population policy, programme, and reproductive health"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD Creditor Reporting System (CRS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for all donors. OECD Creditor Reporting System (CRS) publishes no total of every donor, so this covers every donor it holds with data, private donors among them."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every recipient; every provider."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "no recipient was named; the answer was resolved across the 167 recipients with data.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "Gross ODA disbursements for health from 2015 to 2024, including the population policy and reproductive health sector, total for all donors",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Gross ODA disbursements to 167 recipients from 67 providers for population policy, programme, and reproductive health, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). You asked for all donors. OECD Creditor Reporting System (CRS) publishes no total of every donor, so this covers every donor it holds with data, private donors among them. Assumed: every recipient; every provider.",
+  "status": "definite"
+}

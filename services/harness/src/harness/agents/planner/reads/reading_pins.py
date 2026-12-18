@@ -18,6 +18,7 @@ from typing import Any
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES
 from harness.cards.records.text import SearchReading
+from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.plan.state.plan_slots import (
     EarlierBlocks,
     PinSource,
@@ -27,6 +28,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import SessionState
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPEC_WARNINGS_SLOT,
@@ -106,6 +108,7 @@ def pin_sources(
             **prior.get("warnings", {}),
             **ORCHESTRATOR_SPEC_WARNINGS_SLOT.read(state),
         },
+        definitions=ORCHESTRATOR_DEFINITIONS_SLOT.read(state),
     )
     return {spec_id: source for spec_id, source in sources.items() if spec_id not in excluded}
 
@@ -122,6 +125,7 @@ def _pin_sources(
     blocks: Mapping[str, Any],
     earlier: Collection[str],
     warnings: Mapping[str, Any],
+    definitions: Mapping[str, Any] | None = None,
 ) -> dict[str, PinSource]:
     """A `PinSource` for each of `shown`, from the block and warnings `search` stored for it.
 
@@ -136,8 +140,12 @@ def _pin_sources(
     keeps the parties its settling reading asked for, the newest settling
     reading's. A fetched price sibling (`SearchReading.sibling_of` on axis
     `unit`) settles as its own source, since its block elects the count
-    search elected for the source that offered it.
+    search elected for the source that offered it. A block keeping a `/v2` part
+    (`ANSWER_ENTRY_KEY`), as a dataset described on route 4 is held, holds it as
+    the source's `answer`, with the definition a search this turn read for its
+    dataset (`definitions`, by dataset id).
     """
+    definitions = definitions or {}
     settled = [reading for reading in readings if reading.status in SETTLED_STATUSES]
     elected = {reading.spec_id for reading in settled if reading.other_count_of is None}
     counts_of = {
@@ -151,10 +159,14 @@ def _pin_sources(
     for spec_id in shown:
         from_earlier = spec_id in earlier
         reading = newest.get(spec_id)
+        block = None if from_earlier else blocks.get(spec_id)
+        part = (block or {}).get(ANSWER_ENTRY_KEY)
         sources[spec_id] = PinSource(
             provenance_ref=reading.provenance_ref if reading else None,
             provenance_account=reading.provenance_account if reading else None,
-            block=None if from_earlier else blocks.get(spec_id),
+            block=block,
+            answer=dict(part) if isinstance(part, Mapping) else None,
+            definition=dict(definitions[spec_id]) if spec_id in definitions else None,
             warnings=warning_codes(warnings.get(spec_id)),
             settled=spec_id in elected or spec_id in counts_of,
             earlier_turn=from_earlier,
