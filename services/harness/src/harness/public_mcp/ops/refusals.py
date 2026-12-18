@@ -144,9 +144,12 @@ _DEFINITION = (
 )
 _LOST = f"The data behind a frame passed to {{name}} is no longer held. {_FETCH_AGAIN}"
 _BUSY = "The service behind {name} is busy or out of reach. {retry}"
-_UNVOUCHED = (
-    "The chart service did not accept this server's credentials for {name}. The fault is on "
-    "DFO's side, not in the call's arguments."
+_UNVOUCHED = Row(
+    template=(
+        "The chart service did not accept this server's credentials for {name}. The fault is "
+        "on DFO's side, not in the call's arguments."
+    ),
+    retry_mode=RetryMode.DO_NOT_RETRY,
 )
 _NO_PAIRS = (
     "No member of one side pairs with a member of the other, so {name} has nothing to "
@@ -583,8 +586,14 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     "payload_too_large": (
         "The call to {name} is too large to store. Shorten the title or narrow what it draws."
     ),
+    # The contract's `fix`, but the credential is this server's and no argument mends it.
     "unauthenticated": _UNVOUCHED,
     "invalid_api_key": _UNVOUCHED,
+    # A visitor's sign-in that moved to another account, which a public chart never sends.
+    "subject_inactive": Row(
+        template="The sign-in behind this call is no longer in use, so {name} stored nothing.",
+        retry_mode=RetryMode.DO_NOT_RETRY,
+    ),
     "forbidden": "This caller may not store or read this chart.",
     "rate_limited": "This caller has sent too many requests. {retry}",
     "capacity_exhausted": _BUSY,

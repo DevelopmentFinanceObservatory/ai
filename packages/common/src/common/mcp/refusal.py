@@ -38,6 +38,7 @@ from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, TypeAdapter,
 from pydantic.errors import PydanticUserError
 from pydantic.fields import FieldInfo
 
+from common.apis.v2_problem import Action
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.reading.lists import joined
 from common.telemetry.tracing import current_trace_id
@@ -53,6 +54,13 @@ class RetryMode(StrEnum):
     RETRY_AFTER_DELAY = "retry_after_delay"
     DO_NOT_RETRY = "do_not_retry"
 
+
+# How a caller reacts to a `/v2` problem, by the `action` it states.
+RETRY_MODE_BY_ACTION: Mapping[Action, RetryMode] = {
+    "retry": RetryMode.RETRY_AFTER_DELAY,
+    "fix": RetryMode.CORRECT_AND_RETRY,
+    "stop": RetryMode.DO_NOT_RETRY,
+}
 
 _RETRY_MODE_BY_VALUE: Mapping[str, RetryMode] = {mode.value: mode for mode in RetryMode}
 

@@ -38,12 +38,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Self
 
+from common.apis.v2_problem import Action
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
     MINTED_FRAME,
+    RETRY_MODE_BY_ACTION,
     SERVICE_FAILURE,
     SPEC_NOT_REGISTERED,
     RefusalEnvelope,
@@ -111,7 +113,9 @@ _CEILING_NOUNS: dict[CeilingKind, str] = {
 
 @dataclass(frozen=True, kw_only=True)
 class ToolRefusal:
-    """A tool's structured refusal, built by one of its typed factories."""
+    """A tool's structured refusal, built by one of its typed factories. `action` is what
+    the `/v2` problem behind it says to do next, which its `retry_mode` then follows;
+    `None` for any other refusal."""
 
     code: ToolErrorCode
     message: str
@@ -121,9 +125,12 @@ class ToolRefusal:
     # `to_tool_result` logs it and leaves it out of the result.
     trace_id: str | None = None
     capability_version: str | None = None
+    action: Action | None = None
 
     @property
     def retry_mode(self) -> RetryMode:
+        if self.action is not None:
+            return RETRY_MODE_BY_ACTION[self.action]
         if is_upstream_error_without_wait(self.code, self.retry_after_s):
             # `RETRY_MODE_BY_CODE` pins this code to `retry_after_delay`, which fits
             # the six other `upstream_error` instances: every one of them has a
@@ -203,9 +210,11 @@ class ToolRefusal:
         places: str | None = None,
         trace_id: str | None = None,
         capability_version: str | None = None,
+        correctable: bool = False,
     ) -> Self:
         # Relays apis' `detail`, `issues[]` (each with its own code and
-        # detail) and `retryable` in `fix`. The message names what was asked
+        # detail) and `retryable` in `fix`. `correctable` is a `/v2` problem's
+        # `fix`, which a changed request gets past whatever it lists. The message names what was asked
         # for; `get_data` adds the spec_id and the places it was minting, which
         # the operation-poll path does not have.
         sentences = [
@@ -224,6 +233,8 @@ class ToolRefusal:
                 f'Call get_data again with one of them in scope.facets, e.g. {{"{offered.axis}": '
                 f'{{"ref": "{offered.alternatives[0].ref}"}}}}.'
             )
+        elif correctable:
+            sentences.append("Change scope.facets, or search again, before calling get_data again.")
         else:
             sentences.append("Repeating the request will not help.")
         message = " ".join(sentences)
@@ -350,9 +361,13 @@ class ToolRefusal:
 
     @classmethod
     def upstream_version_changed(
-        cls, *, capability_version: str | None, trace_id: str | None = None
+        cls,
+        *,
+        capability_version: str | None,
+        trace_id: str | None = None,
+        retry_after_s: float | None = None,
     ) -> Self:
-        # apis raises it when a source's revision, or a rate table's
+        # `retry_after_s` is the wait a `/v2` problem asks for. apis raises it when a source's revision, or a rate table's
         # provenance, moved during materialisation and its own retry did not
         # converge (`materialise/revision.py`, `materialise/rate_tables.py`).
         # This is the synchronous mint's refusal; a queued operation that fails
@@ -361,9 +376,11 @@ class ToolRefusal:
             code=ToolErrorCode.UPSTREAM_VERSION_CHANGED,
             message=(
                 "The source data refreshed while it was being retrieved, so the frame could "
-                "not be built from one consistent version. Run the request again."
+                "not be built from one consistent version. Run the request again"
+                f"{'' if retry_after_s is None else f' after {retry_after_s:.1f}s'}."
             ),
             fix={"capability_version": capability_version},
+            retry_after_s=retry_after_s,
             capability_version=capability_version,
             trace_id=trace_id,
         )
@@ -380,22 +397,26 @@ class ToolRefusal:
         alternatives: Sequence[Mapping[str, Any]] = (),
         trace_id: str | None = None,
         capability_version: str | None = None,
+        action: Action | None = None,
     ) -> Self:
         """An upstream call that failed. `service_failure` is true when the service
         itself failed, and `fix.kind` then says so (`SERVICE_FAILURE`). `cause` and
         `alternatives` are the refusal's own `cause.code` and `alternatives`
         (`{ref, label}`, or a `/v2` alternative with its ready request), carried in
-        `fix` where it states them, as a whole request's refusal does."""
-        message = (
-            f"Upstream call failed ({upstream_code or 'unclassified'}): {detail}. "
-            f"Retry after {retry_after_s:.1f}s."
-            if retry_after_s is not None
-            else f"Upstream call failed ({upstream_code or 'unclassified'}): {detail}. "
-            "Upstream marked this non-retryable; a repeated call is unlikely to succeed unmodified."
-        )
+        `fix` where it states them, as a whole request's refusal does. `action` is a
+        `/v2` problem's own, which the message's last sentence follows."""
+        if retry_after_s is not None:
+            next_step = f"Retry after {retry_after_s:.1f}s."
+        elif action == "fix":
+            next_step = "Correct the request, then call again."
+        else:
+            next_step = (
+                "Upstream marked this non-retryable; a repeated call is unlikely to succeed "
+                "unmodified."
+            )
         return cls(
             code=ToolErrorCode.UPSTREAM_ERROR,
-            message=message,
+            message=f"Upstream call failed ({upstream_code or 'unclassified'}): {detail}. {next_step}",
             fix={
                 "detail": detail,
                 **({"kind": SERVICE_FAILURE} if service_failure else {}),
@@ -406,6 +427,7 @@ class ToolRefusal:
             retry_after_s=retry_after_s,
             trace_id=trace_id,
             capability_version=capability_version,
+            action=action,
         )
 
     @classmethod
@@ -1171,6 +1193,7 @@ def _map_known_upstream_code(
             retryable=exc.retryable,
             trace_id=exc.trace_id,
             capability_version=exc.capability_version,
+            correctable=exc.action == "fix",
         ),
         ToolErrorCode.OVER_CEILING: lambda: ToolRefusal.over_ceiling(
             # `OverCeilingError` and `ParquetSizeBoundError`
@@ -1191,7 +1214,9 @@ def _map_known_upstream_code(
             detail=exc.detail, trace_id=exc.trace_id, capability_version=exc.capability_version
         ),
         ToolErrorCode.UPSTREAM_VERSION_CHANGED: lambda: ToolRefusal.upstream_version_changed(
-            capability_version=exc.capability_version, trace_id=exc.trace_id
+            capability_version=exc.capability_version,
+            trace_id=exc.trace_id,
+            retry_after_s=_derive_retry_after_s(exc) if exc.action is not None else None,
         ),
         ToolErrorCode.SERVICE_UNAVAILABLE: lambda: ToolRefusal.service_unavailable(
             # Every raise site for this code emits the same generic body
@@ -1241,7 +1266,8 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
     an `upstream_error` refusal relayed under that code, and its `retryable`
     flag says whether submitting the mint again could succeed. A failed
     operation whose cause is in `FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE` is
-    relayed the same way, always with a wait.
+    relayed the same way, always with a wait. A `/v2` problem's `action` sets the
+    refusal's retry mode, mapped or not (`ToolRefusal.action`).
     """
     if isinstance(exc, UpstreamSurfaceUnavailable):
         # An unmounted surface counts as `capability_unavailable` —
@@ -1269,14 +1295,14 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
     if not retried_in_place:
         mapped = _map_known_upstream_code(code, exc, tool=tool)
         if mapped is not None:
-            return mapped
+            return replace(mapped, action=exc.action)
     # The refusal's code — the explicit `upstream_error` entry or any other,
     # including `None` — survives verbatim as `upstream_code`. `retry_mode`
     # reads a fixed `retry_after_delay` from `RETRY_MODE_BY_CODE` regardless
     # of `exc.retryable`, since the static per-code table can't vary by
     # instance. The mapped codes avoid this gap because their `retryable`
     # value is a fixed upstream constant per code, verified against real
-    # apis raise sites. A failed operation records `retryable: false` for
+    # apis raise sites, and a `/v2` problem's `action` overrides both. A failed operation records `retryable: false` for
     # a refusal whose own flag is false (apis `operations/worker.py`), so
     # a mapped cause keeps it too.
     retry_after_s = _derive_retry_after_s(exc) if exc.retryable or retried_in_place else None
@@ -1297,4 +1323,5 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
         alternatives=ref_alternatives(exc.extensions.get("alternatives")),
         trace_id=exc.trace_id,
         capability_version=exc.capability_version,
+        action=exc.action,
     )

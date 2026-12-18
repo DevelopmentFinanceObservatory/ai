@@ -58,7 +58,11 @@ def error_from(response: httpx2.Response) -> LiveApisError:
 def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
     """The error a `/v2` problem document `response` carries (`read_v2_problem`); `None` for
     any other body. It is retryable when the problem's action is `retry`."""
-    problem = read_v2_problem(response.content, status=response.status_code)
+    problem = read_v2_problem(
+        response.content,
+        status=response.status_code,
+        retry_after=response.headers.get("Retry-After"),
+    )
     if problem is None:
         return None
     return LiveApisError(
@@ -69,6 +73,8 @@ def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
         cause=problem.cause,
         pointer=problem.pointer,
         alternatives=problem.alternatives,
+        action=problem.action,
+        retry_after_s=problem.retry_after_s,
     )
 
 

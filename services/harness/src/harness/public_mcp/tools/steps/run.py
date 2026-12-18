@@ -191,6 +191,7 @@ _PRE_WRITE_CODES = frozenset(
         "payload_too_large",
         "unauthenticated",
         "invalid_api_key",
+        "subject_inactive",
         "forbidden",
         "rate_limited",
         "precondition_required",

@@ -36,6 +36,7 @@ from common.apis.models import (
     StatedScopeEntry,
     StatedScopeReading,
 )
+from common.service.call_limit import CallDeadline, use_call_deadline
 from testkit import v2_contract
 from testkit.v2_contract import problem_response
 
@@ -1549,6 +1550,47 @@ async def test_a_refusal_that_repeats_is_not_retried(answer: httpx2.Response) ->
             await client.render(component_id="cmp_1", revision=1, frame=FRAME)
 
     assert len(calls.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("headers", "members", "left_s", "waited"),
+    [
+        pytest.param({}, {"retry_after": 1}, None, [1.0, 1.0], id="within-the-backoff"),
+        pytest.param({}, {"retry_after": 3600}, None, [], id="past-the-backoff"),
+        pytest.param({"Retry-After": "3600"}, {}, None, [], id="header"),
+        pytest.param({}, {"retry_after": 1}, 0.5, [], id="past-the-deadline"),
+    ],
+)
+async def test_a_v2_problem_is_repeated_no_sooner_than_the_wait_it_states(
+    monkeypatch: pytest.MonkeyPatch,
+    headers: dict[str, str],
+    members: dict[str, int],
+    left_s: float | None,
+    waited: list[float],
+) -> None:
+    monkeypatch.setattr("common.http.random.uniform", lambda low, _high: low)
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    calls = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        return problem_response("allowance_exhausted", headers=headers, **members)
+
+    deadline = None if left_s is None else CallDeadline.after(left_s)
+    async with LiveApisClient(
+        base_url="http://apis", transport=httpx2.MockTransport(reply), sleep=sleep
+    ) as client:
+        with use_call_deadline(deadline), pytest.raises(LiveApisError) as raised:
+            await client.read_dataset_definition(dataset_id=SPEC)
+
+    stated = members.get("retry_after", 3600)
+    assert (raised.value.action, raised.value.retry_after_s) == ("retry", stated)
+    assert slept == waited
+    assert len(calls) == len(waited) + 1
 
 
 async def test_an_id_cannot_alter_the_route() -> None:

@@ -20,7 +20,6 @@ import asyncio
 import json
 import logging
 import math
-import random
 import secrets
 import time
 from collections.abc import Mapping, Sequence
@@ -40,16 +39,18 @@ from common.apis.derived_replay import (
 )
 from common.apis.errors import LiveApisError, LiveApisNotConfigured
 from common.apis.models import Current, Moved, Pending
-from common.apis.v2_problem import Action, read_v2_problem
-from common.http import default_sleep, parse_problem_json
+from common.apis.v2_problem import read_v2_problem
+from common.http import default_sleep, parse_problem_json, retry_pause_s
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import frame_verdict
 from common.materialisation.rendering import record_bare_read
-from common.mcp.refusal import RetryMode
+from common.mcp.echoed_text import fenced_value
+from common.mcp.refusal import RETRY_MODE_BY_ACTION, RetryMode
+from common.service.call_limit import WRITE_RESERVE_S, current_call_deadline
 from common.service.caller import (
     WEBSITE_CALLER,
     current_caller,
-    visitor_credential_expired,
+    current_visitor_token,
     vouched_caller_headers,
 )
 from opentelemetry import trace
@@ -106,7 +107,7 @@ from presentation_mcp.assembler.refusals import (
     replay_waits,
     resolves_alone,
     retry_shortly,
-    sign_in_expired,
+    sign_in_unusable,
     verdict_refusal,
     version_expired,
     write_token_refusal,
@@ -133,8 +134,10 @@ _VERSION_ROUTE = _VERSIONS_ROUTE + "/{version_id}"
 # The header dfo-apis keys a component create on, for the caller that sends it: the same key
 # and body answer the component the first create stored, for 24 hours.
 _IDEMPOTENCY_HEADER = "Idempotency-Key"
-# What a rebuild's `Prefer: wait` keeps back of the read timeout, so an answer dfo-apis
-# holds to the end of the wait still arrives inside it.
+# The longest `Prefer: wait` the contract takes, in seconds.
+_MAX_WAIT_S = 60.0
+# What a rebuild's `Prefer: wait` keeps back of the time it has, so an answer dfo-apis
+# holds to the end of the wait still reaches the caller inside it.
 _WAIT_MARGIN_S = 5.0
 
 
@@ -165,11 +168,21 @@ def _cause_code(problem: Mapping[str, Any]) -> str | None:
     return code if isinstance(code, str) else None
 
 
+def _rebuild_wait_s(read_timeout_s: float, *, reserve_s: float) -> int:
+    """The whole seconds a rebuild asks dfo-apis to hold its answer: the smallest of
+    `_MAX_WAIT_S`, the read timeout and what the call's deadline leaves once `reserve_s` is
+    kept for the work after the rebuild, less `_WAIT_MARGIN_S`."""
+    deadline = current_call_deadline()
+    left_s = math.inf if deadline is None else deadline.reserving(reserve_s).remaining()
+    return max(0, math.floor(min(_MAX_WAIT_S, read_timeout_s, left_s) - _WAIT_MARGIN_S))
+
+
 def _render_alternatives(alternatives: Sequence[Mapping[str, Any]]) -> str:
     """Each legal value as `label (ref)`, or its ref alone where the two match.
 
     A retry's select names values by ref (`country/USA`), so the ref rides
-    beside the label the model reads. A `/v2` problem's alternative has a label and no ref.
+    beside the label the model reads. A `/v2` problem's alternative has a label and no ref,
+    and its label arrives fenced (`PlatformAssembler._to_platform_error`).
     """
     rendered = []
     for alt in alternatives:
@@ -179,14 +192,6 @@ def _render_alternatives(alternatives: Sequence[Mapping[str, Any]]) -> str:
         else:
             rendered.append(f"{label} ({ref})")
     return ", ".join(rendered)
-
-
-# What a `/v2` problem's `action` tells a caller to do.
-_ACTION_RETRY_MODES: Mapping[Action, RetryMode] = {
-    "retry": RetryMode.RETRY_AFTER_DELAY,
-    "fix": RetryMode.CORRECT_AND_RETRY,
-    "stop": RetryMode.DO_NOT_RETRY,
-}
 
 
 def _render_fix(exc: PlatformError) -> str | None:
@@ -750,8 +755,9 @@ class PlatformAssembler:
         derived over, so one key always goes with the same bytes. Any other create draws a
         random key of its own.
 
-        A create under a visitor's sign-in that has run out refuses before any call
-        (`refusals.sign_in_expired`), as a revise does, since sent without it the component
+        A create whose visitor carries a sign-in that cannot be sent, one run out, out of
+        form or of a tier Studio does not take, refuses before any call
+        (`refusals.sign_in_unusable`), as a revise does, since sent without it the component
         would have no owner. A visitor who carried no sign-in creates one with no owner.
 
         Raises:
@@ -759,8 +765,8 @@ class PlatformAssembler:
                 contract.
         """
         headers = self._native_headers(COMPONENT_PATH, component_create=True)
-        if "Authorization" not in headers and visitor_credential_expired():
-            return sign_in_expired()
+        if "Authorization" not in headers and current_visitor_token.get() is not None:
+            return sign_in_unusable()
         posted: dict[str, Any] = dict(body)
         if content_keyed:
             posted = json.loads(json.dumps(posted, sort_keys=True))
@@ -779,20 +785,21 @@ class PlatformAssembler:
         return self._write_reply(projected)
 
     async def _rebuilt_version(
-        self, dataset: str, version: str, lost: PlatformError
+        self, dataset: str, version: str, lost: PlatformError, *, reserve_s: float = 0.0
     ) -> tuple[str, str] | Refusal:
         """The dataset and version dfo-apis built again for `version`, whose files aged out
         (`lost`), or the refusal of a rebuild that gave none. Unchanged source data gives
         the same version.
 
         The rebuild is the request a `version_expired` problem offers in `next`
-        (`POST /v2/datasets/{id}/versions?rebuild=`), held for as long as one read may take.
+        (`POST /v2/datasets/{id}/versions?rebuild=`), held for `_rebuild_wait_s`, which keeps
+        `reserve_s` of the call for the work after it.
         A build still running and a retryable failure refuse retryably, and the same call
         joins that build. A version taken down meanwhile and a spent limit refuse as
         themselves, and any other failure as `lost`, whose way on is another fetch.
         """
         path = _VERSIONS_ROUTE.format(dataset_id=dataset)
-        wait_s = max(0, math.floor(self._read_timeout_s - _WAIT_MARGIN_S))
+        wait_s = _rebuild_wait_s(self._read_timeout_s, reserve_s=reserve_s)
         try:
             response = await self.request(
                 "POST",
@@ -1090,8 +1097,10 @@ class PlatformAssembler:
         self, dataset: str, version: str, lost: PlatformError, *, params: Mapping[str, str]
     ) -> Mapping[str, Any] | Refusal:
         """The view of `version`, refused as `lost`, at the version built again in its place
-        (`_rebuilt_version`), with both named under `FRAME_NOTE_KEY` when they differ."""
-        rebuilt = await self._rebuilt_version(dataset, version, lost)
+        (`_rebuilt_version`), with both named under `FRAME_NOTE_KEY` when they differ. A
+        public chart reads a view before its write and waits on it no later than
+        `WRITE_RESERVE_S` before its deadline, so the rebuild answers within that."""
+        rebuilt = await self._rebuilt_version(dataset, version, lost, reserve_s=WRITE_RESERVE_S)
         if isinstance(rebuilt, Refusal):
             return rebuilt
         try:
@@ -1390,7 +1399,7 @@ class PlatformAssembler:
         false and otherwise the code's mode from the cached `release()` table
         (`_retry_mode_for`)."""
         if exc.action is not None:
-            return _ACTION_RETRY_MODES[exc.action]
+            return RETRY_MODE_BY_ACTION[exc.action]
         stated = self._parse_retry_mode(exc.retry_mode)
         if stated is not None:
             return stated
@@ -1582,9 +1591,13 @@ class PlatformAssembler:
                 should_retry = retry and self._should_retry(result) and attempt < self._max_attempts
                 backoff = 0.0
                 if should_retry:
-                    backoff = random.uniform(0, self._backoff_base_s * (2 ** (attempt - 1)))
-                    if time.monotonic() + backoff >= deadline:
+                    pause = retry_pause_s(
+                        attempt=attempt, base_s=self._backoff_base_s, stated_s=result.retry_after_s
+                    )
+                    if pause is None or time.monotonic() + pause >= deadline:
                         should_retry = False
+                    else:
+                        backoff = pause
 
                 if not should_retry:
                     break
@@ -1638,7 +1651,9 @@ class PlatformAssembler:
 
     def _to_platform_error(self, response: httpx2.Response) -> PlatformError:
         """Classify a non-2xx response into a `PlatformError`, a `/v2` problem by its
-        `action` (`common.apis.v2_problem`).
+        `action` (`common.apis.v2_problem`), its `detail` and its alternatives' labels capped
+        and fenced (`common.mcp.echoed_text.fenced_value`): a model reads both, and a
+        publisher's catalogue can word them.
 
         Falls back to treating any unparsed 5xx as retryable and any
         unparsed 4xx as not, leaving `code` as `None` either way; `code` is
@@ -1654,9 +1669,14 @@ class PlatformAssembler:
                 status=response.status_code,
                 code=v2.code,
                 retryable=v2.retryable,
-                detail=v2.detail,
+                detail=None if v2.detail is None else fenced_value(v2.detail),
                 pointer=v2.pointer,
-                alternatives=v2.alternatives,
+                alternatives=[
+                    {**entry, "label": fenced_value(label)}
+                    if isinstance(label := entry.get("label"), str)
+                    else entry
+                    for entry in v2.alternatives
+                ],
                 trace_id=v2.trace_id,
                 cause_code=v2.cause,
                 action=v2.action,

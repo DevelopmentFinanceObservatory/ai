@@ -4,8 +4,8 @@
 `refusal_for_v2_error` relays the problem as a v1 problem of the same code
 (`upstream.errors.v2_upstream_error`), so a code `UPSTREAM_CODE_MAP` maps reaches its typed
 factory (`from_upstream_error`): a `facet_not_available` keeps its issues and remedy, a
-`too_many_rows` refuses `over_ceiling`. The problem's `action` is the relayed `retryable`,
-so an unmapped code refuses `upstream_error` with a wait exactly when the action is `retry`.
+`too_many_rows` refuses `over_ceiling`. An unmapped code refuses `upstream_error`. The
+problem's `action` sets the retry mode of either and the wait comes with `retry` alone.
 """
 
 from __future__ import annotations

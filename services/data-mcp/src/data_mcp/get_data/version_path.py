@@ -362,11 +362,24 @@ async def _follow_job(
     """The version route of the version `job` built (`_built_version_link`), read
     through the job route until it ends or `deadline` passes, when the call refuses
     `operation_still_processing` naming the job. A job read that fails is read again
-    while time is left, and names its failure in that refusal. A job dfo-apis no
-    longer holds (`not_found`) refuses `service_unavailable`, since the same call asks
-    for the version again."""
+    while time is left, and names its failure in that refusal. One whose problem asks for a
+    wait longer than `_pause_s` is not read again: the call refuses at once with that wait.
+    A job dfo-apis no longer holds (`not_found`) refuses `service_unavailable`, since the
+    same call asks for the version again."""
     started = deadline.clock()
     last_error: str | None = None
+
+    def still_processing(job_id: str, status: object, *, retry_after_s: float) -> Refused:
+        return Refused(
+            ToolRefusal.operation_still_processing(
+                operation_id=job_id,
+                last_status=str(status),
+                last_poll_error=last_error,
+                elapsed_s=deadline.clock() - started,
+                retry_after_s=retry_after_s,
+            )
+        )
+
     while True:
         job_id, status = job.get("id"), job.get("status")
         if not isinstance(job_id, str):
@@ -382,15 +395,7 @@ async def _follow_job(
             raise _unusable(f"the job {job_id} reports status {status!r}")
         wait = _wait_s(deadline)
         if wait < 1:
-            raise Refused(
-                ToolRefusal.operation_still_processing(
-                    operation_id=job_id,
-                    last_status=str(status),
-                    last_poll_error=last_error,
-                    elapsed_s=deadline.clock() - started,
-                    retry_after_s=DEADLINE_RETRY_AFTER_S,
-                )
-            )
+            raise still_processing(job_id, status, retry_after_s=DEADLINE_RETRY_AFTER_S)
         try:
             response = await client.request(
                 "GET",
@@ -415,6 +420,9 @@ async def _follow_job(
             if problem is not None and not problem.retryable:
                 raise Refused(refusal_for_v2_error(exc, tool="get_data")) from exc
             last_error = problem.code if problem is not None else "a transport error"
+            stated_s = None if problem is None else exc.retry_after_s
+            if stated_s is not None and stated_s > _pause_s(deadline):
+                raise still_processing(job_id, status, retry_after_s=stated_s) from exc
             await _pause(deadline)
             continue
         last_error = None
@@ -424,10 +432,14 @@ async def _follow_job(
         job = {**json_object(response, what="job"), "id": job_id}
 
 
-async def _pause(deadline: CallDeadline) -> None:
-    """Wait between two job reads dfo-apis did not hold, at most `DEADLINE_RETRY_AFTER_S`
+def _pause_s(deadline: CallDeadline) -> float:
+    """The wait between two job reads dfo-apis did not hold, at most `DEADLINE_RETRY_AFTER_S`
     and never past the last second of `deadline`."""
-    await sleep(min(DEADLINE_RETRY_AFTER_S, max(deadline.remaining() - 1.0, 0.0)))
+    return min(DEADLINE_RETRY_AFTER_S, max(deadline.remaining() - 1.0, 0.0))
+
+
+async def _pause(deadline: CallDeadline) -> None:
+    await sleep(_pause_s(deadline))
 
 
 async def read_version(

@@ -25,6 +25,10 @@ EXTERNAL_CALL_LIMIT_S = 45.0
 # the caller before the combined server cancels the call.
 EXTERNAL_CALL_MARGIN_S = 3.0
 
+# Seconds of a public chart's deadline kept for the write that follows its reads
+# (`harness.public_mcp.tools.chart`), so a read made for one answers before they start.
+WRITE_RESERVE_S = 10.0
+
 Clock = Callable[[], float]
 
 

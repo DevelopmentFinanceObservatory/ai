@@ -116,8 +116,7 @@ class Settings(FrameServiceSettings):
     so the deadline this service enforces always fires before the harness's own call
     timeout would.
     `upstream_backoff_base_s` is not itself a wait bound but a multiplier
-    `client.py` feeds into `random.uniform(0, upstream_backoff_base_s * 2 ** (attempt - 1))`:
-    zero is a legitimate "retry immediately, no backoff"
+    (`common.http.retry_pause_s`): zero is a legitimate "retry immediately, no backoff"
     configuration there, so it only has to stay finite and non-negative.
 
     `search_sends_conversation_context` gates the parsed input's `user_message`

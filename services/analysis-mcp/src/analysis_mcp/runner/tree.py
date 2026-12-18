@@ -228,7 +228,7 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
     Any other answer refuses: a read that got no answer, a 429 or 5xx retryably, a
     refused credential (401, 403) or a 404 with no problem code, which a dfo-apis that
     mounts no `/v2` dataset routes answers, as a fault of this deployment no retry
-    mends, and any other problem under its own code."""
+    mends, and any other problem under its own code with the `action` it states."""
     answer = await runner_holder.get().get(_V2_DATASET_PATH.format(spec_id=segment(spec_id)))
     if isinstance(answer, ToolRefusal):
         return answer
@@ -267,6 +267,8 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
         detail=detail,
         retry_after_s=wait if transient else None,
         service_failure=transient or misconfigured,
+        # A refused credential is this deployment's fault, which no corrected call mends.
+        action=None if problem is None or misconfigured else problem.action,
     )
 
 

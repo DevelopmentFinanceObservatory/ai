@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from common.mcp.refusal import RetryMode
-from common.service.call_limit import current_call_deadline
+from common.service.call_limit import WRITE_RESERVE_S, current_call_deadline
 from common.service.flight import FlightClosedError, wait_within
 from common.service.lifecycle import LIFECYCLE
 
@@ -23,8 +23,6 @@ from harness.public_mcp.tools.chart.words import READS_RETRY_S, ChartRefusalErro
 logger = logging.getLogger(__name__)
 
 WRITE = "write_component"
-# Seconds of the call's deadline kept for the write that follows the card's rules.
-WRITE_RESERVE_S = 10.0
 
 
 class ReadOnce:

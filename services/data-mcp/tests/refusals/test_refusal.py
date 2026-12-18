@@ -2004,9 +2004,9 @@ def test_to_tool_result_carries_capability_version_in_structured_content_alone_a
 
 
 @pytest.mark.parametrize("code", sorted(problem_codes()))
-def test_every_v2_problem_refuses_under_its_code_with_a_wait_only_to_retry(code: str) -> None:
-    """The retry mode of every refusal follows the problem's `action`. A code no typed
-    refusal stands for refuses `upstream_error` naming it."""
+def test_every_v2_problem_refuses_as_its_action_says_with_the_wait_it_states(code: str) -> None:
+    """The retry mode of every refusal, typed or not, follows the problem's `action`, and
+    its text agrees. A code no typed refusal stands for refuses `upstream_error` naming it."""
     status, action = problem_codes()[code]
     answered = problem_response(code, detail="What happened.", headers={"Retry-After": "9"})
     exc = UpstreamClient(settings=Settings())._to_upstream_error(answered)
@@ -2014,9 +2014,14 @@ def test_every_v2_problem_refuses_under_its_code_with_a_wait_only_to_retry(code:
     refusal = refusal_for_v2_error(exc, tool="get_data")
 
     assert (exc.status, exc.code, exc.action) == (status, code, action)
-    repeats = {RetryMode.RETRY_AFTER_DELAY, RetryMode.REFRESH_THEN_RETRY}
-    assert (refusal.retry_mode in repeats) is (action == "retry")
-    if refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY:
-        assert refusal.retry_after_s == 9.0
+    assert (refusal.retry_mode, refusal.retry_after_s) == {
+        "retry": (RetryMode.RETRY_AFTER_DELAY, 9.0),
+        "fix": (RetryMode.CORRECT_AND_RETRY, None),
+        "stop": (RetryMode.DO_NOT_RETRY, None),
+    }[action]
+    assert ("after 9.0s" in refusal.message) is (action == "retry")
+    if action == "fix":
+        assert "non-retryable" not in refusal.message
+        assert "will not help" not in refusal.message
     if refusal.code == "upstream_error":
         assert refusal.upstream_code == code

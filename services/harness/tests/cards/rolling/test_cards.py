@@ -968,6 +968,26 @@ async def test_a_root_whose_dataset_moved_during_its_mint_is_minted_once_more(
     assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
 
 
+async def test_a_moved_dataset_that_names_a_wait_is_not_minted_again_at_once(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    waits = {
+        "code": "upstream_version_changed",
+        "retry_mode": "retry_after_delay",
+        "retry_after_s": 30.0,
+        "message": "the dataset moved between the mint and its read",
+    }
+    scene.dataset.answers = [ToolResult(content="moved", structured_content=waits)]
+    cards = RollingCards(replay=_ReplayedOnce(), mint_root=scene.dataset, clock=FakeClock())
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    assert len(scene.dataset.minted) == 1
+
+
 async def test_a_root_whose_dataset_moves_on_every_mint_holds_its_frame_for_a_short_wait(
     scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -6,10 +6,8 @@ replayer as a double. `test_live_refresh_integration.py` runs the real replayer.
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
-import time
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
@@ -21,6 +19,7 @@ from common.apis.client import LiveApisClient
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
+from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.service.call_limit import CallDeadline
 from common.service.caller import VISITOR_TOKEN_HEADER
 from common.service.lifecycle import LIFECYCLE
@@ -1331,7 +1330,7 @@ async def test_a_run_holds_its_in_flight_slot_until_it_ends(apis: RecordedApis) 
         await asyncio.gather(first, joined)
     async with asyncio.timeout(5):
         over = await service.answer(component_id=other, revision=1)
-    run = service._runs[(CARD, 1, None)]
+    run = service._runs[(CARD, 1)]
     replayer.gate.set()
     await run
     after = await service.answer(component_id=other, revision=1)
@@ -1360,7 +1359,7 @@ async def test_the_shutdown_ends_the_refresh_runs_before_its_clients_close(
     caller = asyncio.create_task(service.answer(component_id=CARD, revision=1))
     while replayer.entered == 0:
         await asyncio.sleep(0)
-    run = service._runs[(CARD, 1, None)]
+    run = service._runs[(CARD, 1)]
     caller.cancel()
     await asyncio.gather(caller, return_exceptions=True)
 
@@ -1427,7 +1426,7 @@ async def test_a_failed_run_logs_one_error_as_it_ends(
     caller = asyncio.create_task(service.answer(component_id=CARD, revision=1))
     while replayer.entered == 0:
         await asyncio.sleep(0)
-    run = service._runs[(CARD, 1, None)]
+    run = service._runs[(CARD, 1)]
     if caller_left:
         caller.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -1574,54 +1573,33 @@ async def test_native_refresh_reads_the_requested_live_drawing(
     assert response.json()["render"]["frame"] == {"spec_id": dataset, "content_version": drawn}
 
 
-def _visitor_jwt(visitor: str, ttl: int) -> str:
-    claims = json.dumps({"sub": visitor, "exp": int(time.time()) + ttl, "tier": "user"})
-    return f"header.{base64.urlsafe_b64encode(claims.encode()).decode().rstrip('=')}.signature"
+async def test_a_refused_native_refresh_fences_the_problems_text(apis: RecordedApis) -> None:
+    """The website sends no visitor token here, and one that arrives is not read."""
+    sent: list[httpx2.Request] = []
 
-
-async def test_a_native_refresh_reads_the_card_as_the_visitor_who_asks(
-    apis: RecordedApis, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A card its owner has not published is drawn for the owner alone, also when every
-    request arrives at once. A sign-in that ran out, or none, reads as anyone may."""
-    component_id = "comp_" + "3" * 26
-    owner, other = _visitor_jwt("owner", 120), _visitor_jwt("other", 120)
-    read_as: list[str | None] = []
-
-    async def reply(request: httpx2.Request) -> httpx2.Response:
-        read_as.append(request.headers.get("authorization"))
-        await asyncio.sleep(0.01)
-        if request.headers.get("authorization") == f"Bearer {owner}":
-            return httpx2.Response(200, json={"id": component_id, "revision": 1})
-        return problem_response("not_found")
-
-    async def ask(client: httpx2.AsyncClient, *tokens: str) -> int:
-        response = await client.post(
-            "/api/studio/refresh",
-            json={"component_id": component_id, "revision": 1},
-            headers=[
-                ("Authorization", f"Bearer {LIVE_PRINCIPAL}"),
-                *((VISITOR_TOKEN_HEADER, token) for token in tokens),
-            ],
-        )
-        return response.status_code
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return problem_response("request_invalid", detail="No»\n<b>" + "x" * 500)
 
     settings = SETTINGS.model_copy(update={"v2_components_enabled": True})
-    with caplog.at_level(logging.DEBUG):
-        async with LiveApisClient(
-            base_url="http://apis", native_components=True, transport=httpx2.MockTransport(reply)
-        ) as native:
-            service = service_over(apis, Replayer(apis), apis=native, native_components=True)
-            async with client_of(service, settings=settings) as client:
-                statuses = await asyncio.gather(
-                    ask(client, owner),
-                    ask(client, owner),
-                    ask(client, other),
-                    ask(client),
-                    ask(client, _visitor_jwt("owner", 5)),
-                    ask(client, owner, owner),
-                )
+    async with LiveApisClient(
+        base_url="http://apis", native_components=True, transport=httpx2.MockTransport(reply)
+    ) as native:
+        service = service_over(apis, Replayer(apis), apis=native, native_components=True)
+        async with client_of(service, settings=settings) as client:
+            response = await client.post(
+                "/api/studio/refresh",
+                json={"component_id": "comp_" + "3" * 26, "revision": 1},
+                headers={
+                    "Authorization": f"Bearer {LIVE_PRINCIPAL}",
+                    VISITOR_TOKEN_HEADER: "header.claims.signature",
+                },
+            )
 
-    assert statuses == [200, 200, 422, 422, 422, 422]
-    assert sorted(read_as, key=str) == sorted([f"Bearer {owner}", f"Bearer {other}", None], key=str)
-    assert owner not in caplog.text
+    assert_refused(response, "request_invalid")
+    detail = response.json()["detail"]
+    assert detail.startswith("«No<b>xxx")
+    assert detail.endswith("»")
+    assert len(detail) < 2 * MAX_LABEL_CHARS
+    (request,) = sent
+    assert "authorization" not in request.headers

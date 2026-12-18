@@ -2924,6 +2924,13 @@ async def test_a_bare_spec_id_naming_a_v2_dataset_refuses_before_any_runner_call
             "identity_quarantined",
             id="other_problem",
         ),
+        pytest.param(
+            problem_response("request_invalid"),
+            "upstream_error",
+            "correct_and_retry",
+            "request_invalid",
+            id="fix",
+        ),
     ],
 )
 async def test_a_bare_spec_id_route_6_did_not_place_refuses_before_any_runner_call(
@@ -2944,6 +2951,7 @@ async def test_a_bare_spec_id_route_6_did_not_place_refuses_before_any_runner_ca
     assert refusal is not None
     assert (refusal["code"], refusal["retry_mode"]) == (code, retry_mode)
     assert refusal.get("upstream_code") == upstream_code
+    assert ("unlikely to succeed" in refusal["message"]) is (retry_mode == "do_not_retry")
     assert runner.requests == []
 
 

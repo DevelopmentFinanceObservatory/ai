@@ -463,6 +463,22 @@ async def test_a_job_outlasting_the_deadline_refuses_still_processing(
     assert apis.routes() == [f"POST {_VERSIONS}"]
 
 
+async def test_a_job_read_that_asks_for_a_long_wait_is_not_read_again() -> None:
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "running"})],
+            ("GET", f"/v2/jobs/{_JOB}"): [_problem("rate_limited", retry_after=600)],
+        }
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "operation_still_processing"
+    assert result.structured_content["retry_after_s"] == 600
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET /v2/jobs/{_JOB}"]
+
+
 _FAILED_JOB = {
     ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
     ("GET", f"/v2/jobs/{_JOB}"): [
@@ -520,7 +536,7 @@ _FAILED_JOB = {
         pytest.param(
             {("POST", _VERSIONS): [_problem("unit_request_unsupported")]},
             "upstream_error",
-            "do_not_retry",
+            "correct_and_retry",
             {"detail": "because"},
             id="fix",
         ),
@@ -562,9 +578,9 @@ _FAILED_JOB = {
                 ("GET", _ROWS): [_problem("version_expired")],
             },
             "upstream_error",
-            "do_not_retry",
+            "correct_and_retry",
             {"detail": "because"},
-            id="stop_on_the_rows_route",
+            id="fix_on_the_rows_route",
         ),
         pytest.param(
             _FAILED_JOB,
@@ -593,7 +609,7 @@ _FAILED_JOB = {
                 ],
             },
             "member_not_resolvable",
-            "do_not_retry",
+            "correct_and_retry",
             {},
             id="failed_job_with_a_mapped_code",
         ),

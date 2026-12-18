@@ -2532,7 +2532,7 @@ async def test_4xx_is_never_retried() -> None:
 async def test_backoff_delays_use_full_jitter_up_to_the_exponential_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("presentation_mcp.assembler.client.random.uniform", lambda _low, high: high)
+    monkeypatch.setattr("common.http.random.uniform", lambda _low, high: high)
     calls, handler = _counting_handler(
         httpx2.Response(503, content=_problem_body(code="service_unavailable", retryable=True))
     )

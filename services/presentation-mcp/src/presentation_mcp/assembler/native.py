@@ -43,6 +43,8 @@ _PATCH_MEMBERS = frozenset(
         "require_snapshot",
     }
 )
+# The members of `ComponentPatch` null clears. The contract takes null for no other.
+_CLEARABLE_MEMBERS = frozenset({"title", "text"})
 _SELECT_MEMBERS = frozenset({"series", "limit", "intent"})
 
 
@@ -79,7 +81,8 @@ def component_patch(
 ) -> dict[str, Any]:
     """`patch` as the contract's `ComponentPatch` for a component of `kind`.
 
-    The members of `ComponentPatch` go as given. A chart's intent fields, every other
+    The members of `ComponentPatch` go as given, less each null the contract does not take
+    (`_CLEARABLE_MEMBERS`), which changes nothing. A chart's intent fields, every other
     field, merge into `stored`, the chart's stored intent, and go as a whole
     `select.intent`, since the platform replaces the prior one; a field set to null leaves
     the intent. `select` is sent only when the patch changes it. `stored` is `None` for a
@@ -94,15 +97,23 @@ def component_patch(
     if "type" in patch and patch["type"] != _CATALOGUE_TYPES.get(str(kind)):
         raise _patch_refused("An edit keeps the component's type.", "/type")
     fields = {key: value for key, value in patch.items() if key != "type"}
-    result = {key: value for key, value in fields.items() if key in _PATCH_MEMBERS}
+    result = {
+        key: _without_nulls(value) if key == "source" and isinstance(value, Mapping) else value
+        for key, value in fields.items()
+        if key in _PATCH_MEMBERS and (value is not None or key in _CLEARABLE_MEMBERS)
+    }
     changes = {key: value for key, value in fields.items() if key not in _PATCH_MEMBERS}
     base = stored
     if _native_selection(changes.get("select")):
-        select = changes.pop("select")
+        select = _without_nulls(changes.pop("select"))
         if not changes:
-            return {**result, "select": dict(select)}
-        # A whole native intent with chart fields beside it: the fields change that intent.
-        base = select.get("intent")
+            return {**result, "select": select} if select else result
+        if select:
+            # A whole native intent with chart fields beside it: the fields change that intent.
+            base = select.get("intent")
+    if stored is None and changes.get("select", ...) is None:
+        # With no chart drawn, `select` is the contract's member, which takes no null.
+        del changes["select"]
     if not changes:
         return result
     if not isinstance(base, Mapping):

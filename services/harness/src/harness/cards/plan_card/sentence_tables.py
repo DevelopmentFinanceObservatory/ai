@@ -959,6 +959,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.CARD_REFUSED: frozenset(
         {
             "authentication_required",
+            "subject_inactive",
             "forbidden",
             "licence_not_redistributable",
             "binding_invalid",
@@ -1118,6 +1119,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     # A card saved with no sign-in would have no owner, and nobody could edit it.
     "authentication_required": FailureText(
         "Saving this card needs a current sign-in", "so send your message again to renew it"
+    ),
+    "subject_inactive": FailureText(
+        "The sign-in behind this card is no longer in use",
+        "so send your message again to save it under your current one",
     ),
     "forbidden": FailureText("This account may not change this card", "so ask for a new card"),
     "licence_not_redistributable": FailureText(

@@ -213,15 +213,16 @@ def version_expired(exc: PlatformError) -> bool:
 AUTHENTICATION_REQUIRED = "authentication_required"
 
 
-def sign_in_expired() -> Refusal:
-    """The refusal of a create made under a visitor's sign-in that has run out. Sent without
-    it, the component would have no owner, and its maker could never edit or remove it."""
+def sign_in_unusable() -> Refusal:
+    """The refusal of a create whose visitor carries a sign-in that cannot be sent. Sent
+    without it, the component would have no owner, and its maker could never edit or remove
+    it."""
     return Refusal(
         error=AUTHENTICATION_REQUIRED,
         retry=RetryMode.DO_NOT_RETRY,
         detail=(
-            "The visitor's sign-in for this message ran out before the component was saved, "
-            "so nothing was saved. Sending the message again saves it under a current "
+            "The visitor's sign-in for this message has run out or cannot be read, so nothing "
+            "was saved. Sending the message again saves it under a current "
             "sign-in."
         ),
     )

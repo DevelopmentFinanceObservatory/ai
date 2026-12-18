@@ -305,9 +305,14 @@ def current_surface() -> str | None:
     return None
 
 
-def _visitor_expiry(token: str | None) -> int | None:
-    """The expiry `token` states when it has the form of a website-issued visitor token,
-    else `None`. dfo-apis checks the signature."""
+def visitor_credential(path: str | None) -> str | None:
+    """The website-issued bearer for an API v2 request with time to complete."""
+    target = urlsplit(path or "").path
+    if not (path and path.startswith("/") and (target == "/v2" or target.startswith("/v2/"))):
+        return None
+    if any(segment in {".", ".."} for segment in unquote(target).split("/")):
+        return None
+    token = current_visitor_token.get()
     if token is None or len(token) > 4096 or not _VISITOR_JWT.fullmatch(token):
         return None
     payload = token.split(".")[1]
@@ -318,27 +323,8 @@ def _visitor_expiry(token: str | None) -> int | None:
     if not isinstance(claims, dict) or claims.get("tier") not in ("user", "guest"):
         return None
     expiry = claims.get("exp")
-    return expiry if type(expiry) is int else None
-
-
-def visitor_credential(path: str | None) -> str | None:
-    """The website-issued bearer for an API v2 request with time to complete."""
-    target = urlsplit(path or "").path
-    if not (path and path.startswith("/") and (target == "/v2" or target.startswith("/v2/"))):
-        return None
-    if any(segment in {".", ".."} for segment in unquote(target).split("/")):
-        return None
-    token = current_visitor_token.get()
-    expiry = _visitor_expiry(token)
-    valid = expiry is not None and expiry > time.time() + _VISITOR_TOKEN_MIN_TTL
+    valid = type(expiry) is int and expiry > time.time() + _VISITOR_TOKEN_MIN_TTL
     return token if valid else None
-
-
-def visitor_credential_expired() -> bool:
-    """Whether the current work carries a visitor token too close to its expiry, or past it,
-    for `visitor_credential` to send. `False` with no token, or with one of another form."""
-    expiry = _visitor_expiry(current_visitor_token.get())
-    return expiry is not None and expiry <= time.time() + _VISITOR_TOKEN_MIN_TTL
 
 
 def vouched_caller_headers(

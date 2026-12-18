@@ -778,6 +778,7 @@ async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_c
         ("transient_unavailable", False, True),
         ("service_unavailable", False, True),
         ("allowance_exhausted", False, None),
+        ("subject_inactive", False, None),
     ],
 )
 async def test_a_refused_create_may_have_written_unless_refused_before_its_write(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -24,10 +25,11 @@ from common.service.caller import (
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from harness.settings import Settings
+from harness.studio.routes.claim import name_visitor
 from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import StudioRunner
 from presentation_mcp.assembler.client import PlatformAssembler
-from presentation_mcp.assembler.contract import Caller, WriteReply
+from presentation_mcp.assembler.contract import Caller, Refusal, WriteReply
 from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import SecretStr
 
@@ -108,6 +110,45 @@ async def test_studio_keeps_a_visitor_token_only_on_v2_with_time_left(
     assert all("Authorization" not in request for request in seen[1:])
     assert current_visitor_token.get() is None
     assert token not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("values", "saved"),
+    [([], True), ([""], False), (["not-a-token"], False), ([_token(120), _token(120)], False)],
+    ids=["none", "blank", "malformed", "repeated"],
+)
+async def test_only_a_request_that_sends_no_sign_in_makes_a_component_with_no_owner(
+    values: list[str], saved: bool
+) -> None:
+    posted: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        posted.append(request)
+        return httpx2.Response(201, json={"id": "comp_" + "7" * 26, "kind": "note", "revision": 1})
+
+    async def turn() -> WriteReply | Refusal:
+        name_visitor(values or None, None, settings=Settings(studio_api_token="internal"))
+        set_supplied_caller(conversation_caller("test"))
+        async with PlatformAssembler(
+            settings=PresentationSettings(
+                v2_components_enabled=True, dfo_caller_principal=SecretStr("relay")
+            ),
+            transport=httpx2.MockTransport(reply),
+        ) as assembler:
+            return await assembler.create_component(
+                intent={"kind": "note", "text": "A note"}, caller=Caller.FIRST_PARTY
+            )
+
+    # A task of its own, so the request's context variables end with it.
+    written = await asyncio.create_task(turn())
+
+    assert len(posted) == saved
+    if saved:
+        assert isinstance(written, WriteReply)
+        assert written.tokenless is True
+    else:
+        assert isinstance(written, Refusal)
+        assert written.error == "authentication_required"
 
 
 @pytest.mark.parametrize(

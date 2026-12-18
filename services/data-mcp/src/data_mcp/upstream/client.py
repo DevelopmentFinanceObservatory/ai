@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import random
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
@@ -22,7 +21,7 @@ from typing import Any, Self
 import httpx2
 from common.apis.auth import ApisAuthError, AuthProvider
 from common.apis.v2_problem import read_v2_problem
-from common.http import default_sleep, parse_problem_json
+from common.http import default_sleep, parse_problem_json, retry_pause_s
 from common.service.call_limit import CallDeadline
 from common.service.caller import vouched_caller_headers
 from common.service.logging import JSON_FIELDS
@@ -214,8 +213,9 @@ def is_retryable(error: UpstreamError) -> bool:
 
     A transport error, or a 5xx reporting `retryable: true` with a `code`
     outside `NON_RETRYABLE_CODES`. A `/v2` problem is repeated when its action is `retry`
-    and its status is in `_V2_RETRIED_STATUSES`. The client's own retry loop and any caller
-    that repeats a request itself use this one test.
+    and its status is in `_V2_RETRIED_STATUSES`, once the wait it names has passed
+    (`common.http.retry_pause_s`). The client's own retry loop and any caller that repeats a
+    request itself use this one test.
     """
     if isinstance(error, UpstreamTransportError):
         return True
@@ -472,9 +472,16 @@ class UpstreamClient:
                 )
                 backoff = 0.0
                 if should_retry:
-                    backoff = random.uniform(0, self._backoff_base_s * (2 ** (attempt - 1)))
-                    if backoff >= _time_left(budget, deadline):
+                    # A `/v2` problem names the wait its repeat needs.
+                    pause = retry_pause_s(
+                        attempt=attempt,
+                        base_s=self._backoff_base_s,
+                        stated_s=None if result.action is None else result.retry_after_s,
+                    )
+                    if pause is None or pause >= _time_left(budget, deadline):
                         should_retry = False
+                    else:
+                        backoff = pause
 
                 if not should_retry:
                     break

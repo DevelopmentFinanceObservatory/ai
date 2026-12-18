@@ -47,7 +47,10 @@ Both carry no status.
 Every call returns the same answer on a repeat (a PUT of the same recipe, a
 refresh behind single-flight, a render that appends no revision), so transport
 failures and `retryable` 5xx, 408, 425 and 429 answers are retried up to `max_attempts`,
-each after a jittered backoff.
+each after a jittered backoff. A `/v2` problem that names a wait is repeated no sooner, and
+not at all when the wait is longer than the backoff or than the time left in the call
+(`common.http.retry_pause_s`, `common.service.call_limit.current_call_deadline`): it is
+raised with the wait in `LiveApisError.retry_after_s`.
 `stream_render_data` sends one attempt, since a body already begun cannot be resent.
 
 `analysis_execution_identity` reads apis' capabilities document and keeps its answer
@@ -59,7 +62,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import random
 import re
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
@@ -105,7 +107,8 @@ from common.apis.parsers import (
     text,
     versions_page,
 )
-from common.http import default_sleep
+from common.http import default_sleep, retry_pause_s
+from common.service.call_limit import current_call_deadline
 from common.service.caller import vouched_caller_headers
 
 logger = logging.getLogger(__name__)
@@ -297,9 +300,7 @@ class LiveApisClient:
                 rejected principal.
         """
         if self.native_components and COMPONENT_ID.fullmatch(component_id):
-            component = await self._read_native_component(
-                component_id, revision=revision, owner_token=None
-            )
+            component = await self._read_native_component(component_id, revision=revision)
             if component.frame_ref != frame:
                 raise LiveApisError(
                     status=409,
@@ -663,21 +664,15 @@ class LiveApisClient:
         return name
 
     async def read_component(
-        self, *, component_id: str, revision: int | None = None, owner_token: str | None = None
+        self, *, component_id: str, revision: int | None = None
     ) -> ComponentRead:
         """A component revision (the head when `revision` is `None`).
-
-        `owner_token` is a visitor's bearer (`common.service.caller.visitor_credential`) a
-        `/v2` component is read under, so its owner reads one that is not published.
-        Without it the read names the current caller, if any.
 
         Raises:
             LiveApisError: `not_found` for an unknown component or revision.
         """
         if self.native_components and COMPONENT_ID.fullmatch(component_id):
-            return await self._read_native_component(
-                component_id, revision=revision, owner_token=owner_token
-            )
+            return await self._read_native_component(component_id, revision=revision)
         response = await self._send(
             "GET",
             _COMPONENT_PATH.format(component_id=segment(component_id)),
@@ -689,16 +684,13 @@ class LiveApisClient:
         return ComponentRead(frame_ref=frame_ref, body=body)
 
     async def _read_native_component(
-        self, component_id: str, *, revision: int | None, owner_token: str | None
+        self, component_id: str, *, revision: int | None
     ) -> ComponentRead:
         path = f"{COMPONENT_PATH}/{segment(component_id)}"
-        headers = vouched_caller_headers(self._caller_principal, path=path)
-        if owner_token is not None:
-            headers["Authorization"] = f"Bearer {owner_token}"
         response = await self._send(
             "GET",
             path,
-            headers=headers,
+            headers=vouched_caller_headers(self._caller_principal, path=path),
             params=None if revision is None else {"revision": revision},
         )
         body = json_object(response, "v2 component")
@@ -814,7 +806,7 @@ class LiveApisClient:
     ) -> httpx2.Response:
         """Issue one call, retrying a transport failure, a `retryable` 5xx, or a
         `retryable` 408, 425 or 429 (`TRANSIENT_STATUSES`), each after a jittered
-        backoff.
+        backoff and no sooner than the wait a `/v2` problem names (`_pause_s`).
 
         Returns the 2xx response.
         """
@@ -839,7 +831,20 @@ class LiveApisClient:
             )
             if not transient or attempt >= self._max_attempts:
                 raise error
-            await self._sleep(random.uniform(0, self._backoff_base_s * 2 ** (attempt - 1)))
+            pause_s = self._pause_s(error, attempt=attempt)
+            if pause_s is None:
+                raise error
+            await self._sleep(pause_s)
+
+    def _pause_s(self, error: LiveApisError, *, attempt: int) -> float | None:
+        """The wait before the repeat after `attempt` failed with `error`, or `None` when
+        the wait `error` names outlasts the backoff or the call's deadline."""
+        stated_s = error.retry_after_s
+        pause_s = retry_pause_s(attempt=attempt, base_s=self._backoff_base_s, stated_s=stated_s)
+        deadline = current_call_deadline()
+        if pause_s is None or stated_s is None or deadline is None:
+            return pause_s
+        return pause_s if pause_s < deadline.remaining() else None
 
     async def _with_auth(
         self, headers: Mapping[str, str] | None, *, v2: bool = False
