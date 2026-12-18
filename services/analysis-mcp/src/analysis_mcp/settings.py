@@ -53,6 +53,7 @@ class Settings(FrameServiceSettings):
     frame_store_bucket: str | None = None
     frame_store_verify_content_version: bool = False
     dfo_apis_url: str = "http://localhost:8083"
+    v2_graph_enabled: bool = False
     analysis_runner_timeout_s: float = 130.0
     derived_read_timeout_s: float = 15.0
     dfo_caller_principal: SecretStr | None = None

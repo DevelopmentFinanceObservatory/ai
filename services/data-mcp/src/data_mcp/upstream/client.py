@@ -111,6 +111,7 @@ def _log_body_unanswered(
 DATASETS_PREFIX = "/api/datasets"
 # apis mounts Graph once that surface lands.
 GRAPH_PREFIX = "/api/graph"
+GRAPH_V2_PREFIX = "/v2/graph"
 SKILLS_PREFIX = "/api/skills"
 
 # apis mounts these behind env flags, so an unmounted one answers
@@ -121,6 +122,7 @@ SKILLS_PREFIX = "/api/skills"
 GATED_PREFIXES: Mapping[str, str] = {
     DATASETS_PREFIX: f"{DATASETS_PREFIX}/capabilities",
     GRAPH_PREFIX: f"{GRAPH_PREFIX}/capabilities",
+    GRAPH_V2_PREFIX: "/v2",
     SKILLS_PREFIX: f"{SKILLS_PREFIX}/healthz",
 }
 
@@ -257,6 +259,7 @@ class UpstreamClient:
             if settings.dfo_caller_principal is None
             else settings.dfo_caller_principal.get_secret_value()
         )
+        self.v2_graph_enabled = settings.v2_graph_enabled
         self._client = httpx2.AsyncClient(
             base_url=settings.dfo_apis_url,
             timeout=httpx2.Timeout(

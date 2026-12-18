@@ -537,8 +537,12 @@ graph-models:
     GRAPH_WIRE_UPDATE=1 uv run pytest services/data-mcp/tests/upstream/test_graph_wire.py -q
 
 # Reads DFO_APIS_URL (`just apis-proxy`) unless given a url.
-# Refresh the Graph API schema and capabilities snapshots from apis (then `just graph-models`)
+# Refresh the Graph v2 contract from the service's OpenAPI document.
 graph-schema url=DFO_APIS_URL: (_check-apis url)
+    curl -fsS "{{url}}/v2/openapi.json" | python3 services/data-mcp/scripts/snapshot_graph_contract.py > services/data-mcp/tests/fixtures/upstream/graph_v2_openapi.json
+
+# Keep the independently generated v1 models available while legacy reads remain in service.
+graph-schema-v1 url=DFO_APIS_URL: (_check-apis url)
     curl -fsS "{{url}}/api/graph/json-schema" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_schema.json
     curl -fsS "{{url}}/api/graph/capabilities" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_capabilities.json
 

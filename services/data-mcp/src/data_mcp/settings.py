@@ -133,6 +133,7 @@ class Settings(FrameServiceSettings):
     """
 
     dfo_apis_url: str = "http://localhost:8083"
+    v2_graph_enabled: bool = False
     dfo_site_origin: str | None = None
     upstream_connect_timeout_s: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     upstream_read_timeout_s: float = Field(default=50.0, gt=0, allow_inf_nan=False)
