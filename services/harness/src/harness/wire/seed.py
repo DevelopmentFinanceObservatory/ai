@@ -8,13 +8,14 @@ operations. `read_seed` reads either as a `HeldSeed`, the form the seeds slot ke
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
 from common.apis.identity_view import engine_view, is_version_2
-from data_mcp.definitions.writes import SPEC_ID_PATTERN
+from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, SPEC_ID_PATTERN
 from pydantic import Field, field_validator, model_validator
 
 from harness.wire.base import WireModel
@@ -24,6 +25,17 @@ from harness.wire.base import WireModel
 # each with a phrase of at most 200 characters, and echoes no more.
 MAX_SEED_OPERATIONS = 8
 MAX_OPERATION_PHRASE_CHARS = 200
+
+# The largest Spec block a version one seed (`harness.wire.seed.VersionOneSeed`) may
+# carry, in bytes of compact JSON. The dev Search API's blocks for CRS flows measure
+# 300 to 420 KB, most of it the 200 stat_var items the block lists and its trace; a
+# population block, 42 KB.
+MAX_SEED_SPEC_BYTES = 1_048_576
+
+# The longest `dataset.href` a `Seed` carries. The link is a `/v2` path such as
+# `/v2/datasets/spec_<32 hex>/versions/<id>`, about 100 characters, and Search copies it
+# unread into the seed; 2,048 characters is the usual ceiling for a URL.
+MAX_SEED_HREF_CHARS = 2_048
 
 
 class OperationVerb(StrEnum):
@@ -77,7 +89,7 @@ class SeedDataset(WireModel):
     """A `/v2` Search part's `dataset` member: the dataset's id and its link."""
 
     id: str = Field(pattern=SPEC_ID_PATTERN)
-    href: str | None = None
+    href: str | None = Field(default=None, max_length=MAX_SEED_HREF_CHARS)
 
 
 class SeedStep(WireModel):
@@ -133,14 +145,32 @@ class VersionOneSeed(WireModel):
 
     @field_validator("spec")
     @classmethod
+    def _within_the_size_cap(cls, spec: dict[str, Any]) -> dict[str, Any]:
+        """The block measures at most `MAX_SEED_SPEC_BYTES` of compact JSON."""
+        size = len(json.dumps(spec, separators=(",", ":"), default=str).encode())
+        if size > MAX_SEED_SPEC_BYTES:
+            raise ValueError(
+                f"the seed's spec block is {size:,} bytes, past the "
+                f"{MAX_SEED_SPEC_BYTES:,}-byte cap on one seed"
+            )
+        return spec
+
+    @field_validator("spec")
+    @classmethod
     def _a_block_with_an_identity(cls, spec: dict[str, Any]) -> dict[str, Any]:
         """The block names a `spec_` id and states a version 1 identity under
         `definition.identity`: one with a `shape` and no `"identity_version": 2`."""
         spec_id = spec.get("spec_id")
         if not isinstance(spec_id, str) or re.fullmatch(SPEC_ID_PATTERN, spec_id) is None:
             raise ValueError("spec names no spec_ id")
-        if block_identity(spec) is None:
+        identity = block_identity(spec)
+        if identity is None:
             raise ValueError("spec states no version 1 identity under definition.identity")
+        size = len(json.dumps(identity, separators=(",", ":"), ensure_ascii=False).encode())
+        if size > MAX_IDENTITY_BYTES:
+            raise ValueError(
+                f"the identity is {size:,} bytes, past the {MAX_IDENTITY_BYTES:,}-byte cap"
+            )
         return spec
 
 

@@ -156,7 +156,7 @@ question, as it did while the member was reserved, and the "Receive the
 datasets from Search" step shows `failed` with code
 `seed_reference_unused`.
 
-Some requests are refused whole. A body past 180,736 bytes gets a 413
+Some requests are refused whole. A body past 6,356,992 bytes (six seeds of 1,048,576 bytes each, and 65,536 bytes for the rest) gets a 413
 `resource_exhausted` before it is parsed. A `seed_spec` gets a 422 when
 it is an empty list, holds more than six items, holds an item that is
 not a JSON object, or is a list that comes with an `edit`

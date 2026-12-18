@@ -18,7 +18,7 @@ from pydantic_core import PydanticCustomError
 
 from harness.wire.base import SpecRef, WireModel
 from harness.wire.cards import CardMeta, ComponentRef, ComponentRefIntent, LayoutHint
-from harness.wire.seed import MAX_OPERATION_PHRASE_CHARS, MAX_SEED_OPERATIONS
+from harness.wire.seed import MAX_SEED_SPEC_BYTES
 from harness.wire.units import (
     ApplyChange,
     ApplyChoice,
@@ -61,10 +61,10 @@ def _known_prompt_source(value: object) -> PromptSource | None:
 MAX_SEEDS = 6
 
 # The largest `/api/studio/turn` body the route reads (`harness.studio.routes.router`'s
-# `_BoundedTurnRoute`): room for six seeds, each an id and its operations with every
-# phrase character escaped as a JSON surrogate pair at worst (12 bytes), and for the
-# rest of the request.
-MAX_TURN_REQUEST_BYTES = MAX_SEEDS * MAX_SEED_OPERATIONS * MAX_OPERATION_PHRASE_CHARS * 12 + 65_536
+# `_BoundedTurnRoute`): six version one seeds at `MAX_SEED_SPEC_BYTES` each, and room for
+# the rest of the request. A seed that names a dataset id needs far less, so the bound
+# can shrink when `harness.wire.seed.VersionOneSeed` is removed.
+MAX_TURN_REQUEST_BYTES = MAX_SEEDS * MAX_SEED_SPEC_BYTES + 65_536
 
 # The most characters of the user's own words an interrupt carries: an amendment
 # (`InterruptResponse.payload`) or a free-text answer (`TextAnswer.text`). The planner's

@@ -64,6 +64,7 @@ from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.writes import MAX_IDENTITY_BYTES
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream.client import UpstreamClient
@@ -169,6 +170,7 @@ from harness.wire.requests import (
     MAX_INTERRUPT_REQUEST_BYTES,
     MAX_INTERRUPT_TEXT_CHARS,
     MAX_RESUME_REQUEST_BYTES,
+    MAX_SEED_SPEC_BYTES,
     MAX_TURN_REQUEST_BYTES,
     InterruptResponse,
     TurnRequest,
@@ -13950,9 +13952,67 @@ async def test_a_request_past_the_body_cap_is_refused_before_it_is_parsed() -> N
 
     assert response.status_code == 413
     assert response.json()["error"] == "resource_exhausted"
-    assert "180,736-byte cap" in response.json()["detail"]
+    assert f"{MAX_TURN_REQUEST_BYTES:,}-byte cap" in response.json()["detail"]
     assert executor.calls == []
     assert search.calls == []
+
+
+def _padded_v1_seed(size: int) -> dict[str, Any]:
+    """A version 1 seed whose spec block measures about `size` bytes of compact JSON,
+    padded through the block's trace, which the model leaves free."""
+    block = {**_V1_IMPORTED, "trace": {"padding": ""}}
+    base = len(json.dumps(block, separators=(",", ":")).encode())
+    block["trace"] = {"padding": "x" * (size - base)}
+    return _v1_block_seed(block)
+
+
+async def test_a_version_1_seed_of_a_real_block_s_size_is_not_refused_for_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 420 KB block, the size the dev Search API gives a CRS flow, passes the body
+    bound and the per-seed cap: the stream runs, and the seeds slot holds the block's
+    id and identity without the padding."""
+    body = {**studio_turn_body("top 5 donors"), "seed_spec": [_padded_v1_seed(420_000)]}
+    assert len(json.dumps(body).encode()) > 400_000
+    opened = _OpenedTurns(monkeypatch)
+    async with app_client(build_app()) as client:
+        response = await client.post("/api/studio/turn", json=body, headers=AUTH)
+
+    assert response.status_code == 200
+    ((inputs, _),) = opened.turns
+    (seed,) = inputs["seeds"]
+    assert "refused" not in seed
+    assert seed["spec"]["spec_id"] == _V1_IMPORTED["spec_id"]
+    assert "padding" not in json.dumps(seed)
+
+
+def _oversized_seed(form: str) -> dict[str, Any]:
+    """A seed one member past its cap, in a body well under `MAX_TURN_REQUEST_BYTES`."""
+    if form == "dataset-href":
+        return {**_SEED.seed, "dataset": {**_SEED.seed["dataset"], "href": "/" * 2_049}}
+    if form == "v1-identity":
+        block = json.loads(json.dumps(_V1_IMPORTED))
+        block["definition"]["identity"]["padding"] = "x" * MAX_IDENTITY_BYTES
+        return _v1_block_seed(block)
+    return _padded_v1_seed(MAX_SEED_SPEC_BYTES + 1_000)
+
+
+@pytest.mark.parametrize("form", ["v1-spec-block", "v1-identity", "dataset-href"])
+async def test_a_seed_past_its_size_cap_is_refused_on_its_own(
+    form: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The body is inside the request bound, so the route reads it; the seed is
+    refused as `seed_invalid` and the turn runs on."""
+    body = {**studio_turn_body("top 5 donors"), "seed_spec": [_oversized_seed(form)]}
+    assert len(json.dumps(body).encode()) < MAX_TURN_REQUEST_BYTES
+    opened = _OpenedTurns(monkeypatch)
+    async with app_client(build_app()) as client:
+        response = await client.post("/api/studio/turn", json=body, headers=AUTH)
+
+    assert response.status_code == 200
+    ((inputs, _),) = opened.turns
+    (seed,) = inputs["seeds"]
+    assert seed["refused"]["code"] == "seed_invalid"
 
 
 # Each bounded route's cap, a request to it, valid in shape, and the status the route
