@@ -48,6 +48,18 @@ def _member(spec_id: str, content_version: str, *, served: tuple[str, str] | Non
     return {"spec_id": spec_id, "content_version": content_version, "manifest": manifest}
 
 
+def _version_member(served: tuple[str, str], **version: Any) -> dict:
+    """A member the version 1 conversion wrote: a version result under its own frame key."""
+    facts = {"id": served[1], "dataset": served[0], "built_at": "2026-12-01T00:00:00Z", **version}
+    frame = {"spec_id": f"spec_{2:032x}", "content_version": f"cv_{2:032x}"}
+    manifest = {"version": facts, "frame_ref": frame, "role_keys": [], "stat_var_count": 1}
+    return {**frame, "manifest": manifest}
+
+
+# The pair a version result names, as dfo-apis writes its ids.
+VERSION_PAIR = (f"spec_{1:032x}", f"cv_{1:032x}")
+
+
 async def _conversation(engine: AsyncEngine, principal: str, conversation_id: str) -> int:
     async with engine.begin() as conn:
         return (
@@ -153,7 +165,10 @@ async def test_the_export_holds_each_cited_pair_once_with_no_personal_field(
         "cmp_a",
         frame=("spec_x", "cv_x"),
         requested=("spec_req", "cv_req"),
-        members=[_member("spec_held", "cv_held", served=("spec_m", "cv_m"))],
+        members=[
+            _member("spec_held", "cv_held", served=("spec_m", "cv_m")),
+            _version_member(VERSION_PAIR),
+        ],
     )
     # Conversation two has no card: a closed turn's registry names the same
     # frame and one with a store pair of its own, and its open turn's lineage
@@ -183,7 +198,7 @@ async def test_the_export_holds_each_cited_pair_once_with_no_personal_field(
     data = bucket.objects[name]
     assert out.splitlines() == [
         f"object: gs://ai-frames/{name}",
-        "pairs: 7",
+        "pairs: 8",
         f"sha256: {hashlib.sha256(data).hexdigest()}",
     ]
     lines = [json.loads(line) for line in data.decode().splitlines()]
@@ -191,7 +206,7 @@ async def test_the_export_holds_each_cited_pair_once_with_no_personal_field(
         "export_version": 1,
         "generated_at": "2026-12-15T09:30:05Z",
         "conversations": 2,
-        "pairs": 7,
+        "pairs": 8,
     }
 
     def pair(spec_id: str, cv: str, roles: list[str], n: int, at: datetime) -> dict[str, Any]:
@@ -205,6 +220,7 @@ async def test_the_export_holds_each_cited_pair_once_with_no_personal_field(
         }
 
     assert lines[1:] == [
+        pair(*VERSION_PAIR, ["member"], 1, CARD_AT),
         pair("spec_f", "cv_f", ["fetched"], 1, TURN_AT),
         pair("spec_f", "cv_store", ["fetched"], 1, TURN_AT),
         pair("spec_m", "cv_m", ["member"], 1, CARD_AT),
@@ -234,6 +250,28 @@ async def test_the_export_holds_each_cited_pair_once_with_no_personal_field(
             ),
             "conversation_card_lineage conversation={pk} component_id='cmp_half'",
             id="card pair missing a member",
+        ),
+        pytest.param(
+            lambda e, pk: _card(
+                e,
+                pk,
+                "cmp_version",
+                frame=("spec_x", "cv_x"),
+                members=[_version_member(VERSION_PAIR, built_at=None)],
+            ),
+            "version.built_at",
+            id="card version result with no build time",
+        ),
+        pytest.param(
+            lambda e, pk: _card(
+                e,
+                pk,
+                "cmp_dataset",
+                frame=("spec_x", "cv_x"),
+                members=[_version_member(("not-a-dataset", VERSION_PAIR[1]))],
+            ),
+            "not-a-dataset",
+            id="card version result whose dataset id is malformed",
         ),
         pytest.param(
             lambda e, pk: _turn(e, pk, 0, status="done", at=TURN_AT, frames={"f1": "spec_x"}),

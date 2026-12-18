@@ -5,8 +5,7 @@ repeatable-read transaction, each through the decoder the harness itself reads i
 
 - `conversation_card_lineage`: each card's served pair (`spec_id`, `content_version`), the pair
   its write named (`requested_spec_id`, `requested_content_version`), and the served pair of each
-  member of its lineage (`harness.cards.frames.provenance.lineage_from_json`,
-  `ProvenanceInput.served_ref`);
+  member of its lineage (`harness.cards.frames.provenance.lineage_from_json`, `_served_pair`);
 - `turn_frame_lineage`: each frame an open turn's state names, and the served pair of each member
   of its lineage;
 - the frames registry in each turn's state (`turn_cursors.state` under
@@ -57,7 +56,12 @@ from google.cloud import storage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from harness.cards.frames.provenance import CardLineageDecodeError, lineage_from_json
+from harness.cards.frames.provenance import (
+    CardLineageDecodeError,
+    ProvenanceInput,
+    lineage_from_json,
+)
+from harness.db import version_1
 from harness.db.engine import run_job
 from harness.turn.slots.frames import frame_store_keys
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
@@ -141,6 +145,29 @@ def _pair(spec_id: object, content_version: object) -> Pair | None:
     return spec_id, content_version
 
 
+def _served_pair(member: ProvenanceInput) -> Pair | None:
+    """The pair dfo-apis serves a lineage member under, from either stored form.
+
+    A conversation the version 1 conversion has not reached holds version 1 `get_data`
+    manifests, each naming its own pair. One that names none was minted under its frame key.
+    Every other member holds a version result (`ProvenanceInput.served_ref`).
+
+    Raises:
+        _UndecodablePairError: the pair is not two strings, or a version result does not parse.
+    """
+    if "version" in member.manifest:
+        try:
+            served = member.served_ref
+        except ValueError as exc:  # `RetrievedError`, or an id that is not a frame's
+            raise _UndecodablePairError(f"a version result does not parse: {exc}") from exc
+        return _pair(served["spec_id"], served["content_version"])
+    spec_id = version_1.manifest_spec_id(member.manifest)
+    content_version = member.manifest.get("content_version")
+    if spec_id and content_version:
+        return _pair(spec_id, content_version)
+    return _pair(member.spec_id, member.content_version)
+
+
 def _member_pairs(members: object) -> list[Pair]:
     """The pair apis serves each member of a stored lineage under.
 
@@ -150,8 +177,7 @@ def _member_pairs(members: object) -> list[Pair]:
     """
     pairs = []
     for member in lineage_from_json(members):
-        served = member.served_ref
-        pair = _pair(served["spec_id"], served["content_version"])
+        pair = _served_pair(member)
         if pair is None:
             raise _UndecodablePairError("a lineage member names no pair")
         pairs.append(pair)
