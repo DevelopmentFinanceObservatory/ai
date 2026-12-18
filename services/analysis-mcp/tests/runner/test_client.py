@@ -38,13 +38,15 @@ from common.materialisation.rendering import record_bare_read
 from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, MOVES_META_KEY, RESULT_CAVEATS_META_KEY
 from common.mcp.refusal import SERVICE_FAILURE
 from common.moves.jev import jev_settings, start_next_line
 from common.moves.rules import NEXT_LINE_PREFIX, frame_moves
 from common.reading.breakdown_labels import LABELS_READ_DEADLINE_S, NODES_PATH, NODES_READ_TIMEOUT_S
 from common.service.call_limit import CallDeadline, use_call_deadline
-from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb
+from dfo_analysis_engine.run.calls import CarriedFacts, admit, build_op_spec
+from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, LIST_CAP, bound_summary
 from dfo_frame_grammar import Frame
 from fastmcp.server.http import set_http_request
@@ -92,11 +94,18 @@ async def _no_token() -> dict[str, str]:
     return {}
 
 
+# The `/v2` dataset read (route 6) a bare `spec_id` is checked against.
+_V2_DATASETS = "/v2/datasets/"
+
+
 class _Runner:
     """A runner answering every request with `answer`, or with what `answer` gives
     for the request's body, keeping each request. A graph nodes read is answered apart,
     from `nodes` by dcid with `not_held` for the rest, or with `nodes` when it is a
-    response, and kept in `node_reads` alone."""
+    response, and kept in `node_reads` alone. A `/v2` dataset read is kept in
+    `v2_reads` and answers 404 `dataset_unknown`, as a dfo-apis that serves no `/v2`
+    dataset under the id (`analysis_mcp.runner.tree.bare_spec_refusal`), 200 when
+    `v2_datasets` names the id, or `v2_answer` when it is set."""
 
     def __init__(
         self,
@@ -106,12 +115,25 @@ class _Runner:
     ) -> None:
         self.answer = answer
         self.nodes = nodes
+        self.v2_datasets: set[str] = set()
+        self.v2_answer: httpx2.Response | None = None
+        self.v2_reads: list[str] = []
         self.requests: list[httpx2.Request] = []
         self.node_reads: list[list[str]] = []
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         if request.url.path == NODES_PATH:
             return self._read_nodes(request)
+        if request.url.path.startswith(_V2_DATASETS):
+            dataset_id = request.url.path.removeprefix(_V2_DATASETS)
+            self.v2_reads.append(request.url.raw_path.decode())
+            if self.v2_answer is not None:
+                return self.v2_answer
+            if dataset_id in self.v2_datasets:
+                return httpx2.Response(200, json={"id": dataset_id})
+            return httpx2.Response(
+                404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
+            )
         self.requests.append(request)
         if isinstance(self.answer, httpx2.Response):
             return self.answer
@@ -732,6 +754,61 @@ async def test_a_frame_fetched_with_an_option_the_runner_does_not_read_refuses_b
     assert runner.requests == []
 
 
+@pytest.mark.parametrize(
+    ("trace", "code", "calls"),
+    [
+        (
+            MaterialisationTrace(
+                upstream_trace={},
+                spec_id=_SPEC,
+                content_version=_CV,
+                dataset_content_version=_DATASET_CV,
+                v2_version=True,
+            ),
+            "derived_dataset_unavailable",
+            0,
+        ),
+        (
+            MaterialisationTrace(
+                upstream_trace={},
+                spec_id=_SPEC,
+                content_version=_CV,
+                dataset_content_version=_CV,
+            ),
+            "op_spec_invalid",
+            1,
+        ),
+        (OSError("storage unreachable"), "service_unavailable", 0),
+    ],
+    ids=["v2-version", "v1-mint-unrecorded", "store-unread"],
+)
+async def test_a_frame_read_from_a_v2_version_refuses_before_any_call(
+    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    trace: MaterialisationTrace | Exception,
+    code: str,
+    calls: int,
+) -> None:
+    """A frame the store holds with no mint record under a trace marking a `/v2`
+    version is one `get_data` read from that version, which the runner's route does
+    not read, so the verb refuses without a runner call; a failed read of the frame
+    refuses retryably. A v1 mint's frame whose record write failed names its dataset
+    pair without the mark, and goes to the runner as a v1 frame."""
+
+    async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        if isinstance(trace, Exception):
+            raise trace
+        return trace
+
+    monkeypatch.setattr(store, "get_trace", get_trace)
+    runner = _install(_problem(422, "op_spec_invalid"))
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == code
+    assert len(runner.requests) == calls
+
+
 class _UnreadableMintRecords(InMemoryMaterialisationStore):
     def __init__(self, error: Exception) -> None:
         super().__init__()
@@ -780,12 +857,20 @@ _NAMED_FRAME = frame_ref_for(
 _NAMED_RENDERING = {"groupby": _SUM, "without_party_totals": True}
 
 
-def _naming_apis(name: httpx2.Response | Exception) -> list[str]:
+def _naming_apis(
+    name: httpx2.Response | Exception, *, version: httpx2.Response | None = None
+) -> list[str]:
     """Install a lookup client whose rendering name route answers `name`, and return the
-    paths it is asked."""
+    version 1 paths it is asked. Its `/v2` version read, asked first of a pair the store
+    does not hold (`record_lookup.served_version`), answers `version`, else 404
+    `not_found`, a pair that is no `/v2` version."""
     paths: list[str] = []
 
     def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/v2/datasets/"):
+            return version or httpx2.Response(
+                404, json={"code": "not_found", "action": "stop", "status": 404}
+            )
         paths.append(request.url.path)
         if isinstance(name, Exception):
             raise name
@@ -807,6 +892,26 @@ def _apis_problem(status: int, code: str) -> httpx2.Response:
 def _lookup_cleared() -> Iterator[None]:
     yield
     set_record_lookup(None)
+
+
+@pytest.mark.usefixtures("_lookup_cleared")
+async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_refuses(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """A `/v2` frame the store has lost is asked of the `/v2` version route first, so it
+    reaches no version 1 route. The verb refuses before the renderings lookup and any
+    runner call."""
+    facts = {"id": _CV, "dataset": _SPEC}
+    paths = _naming_apis(
+        _apis_problem(404, "snapshot_not_found"), version=httpx2.Response(200, json=facts)
+    )
+    runner = _install(_problem(422, "op_spec_invalid"))
+
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert _structured(result)["code"] == "derived_dataset_unavailable"
+    assert paths == []
+    assert runner.requests == []
 
 
 @pytest.mark.usefixtures("_lookup_cleared")
@@ -1277,10 +1382,10 @@ def _paired_call() -> Awaitable[Any]:
 
 
 @pytest.mark.parametrize(
-    ("summary", "facts", "call", "opening", "line"),
+    ("get_summary", "facts", "call", "opening", "line"),
     [
         (
-            _FULL_RANK,
+            lambda: _FULL_RANK,
             _rank_per_period_facts,
             _rank_call,
             "Ranked in each of 3 periods, 2019 to 2021. The latest, 2021:",
@@ -1290,7 +1395,7 @@ def _paired_call() -> Awaitable[Any]:
             ),
         ),
         (
-            bound_summary(_FULL_RANK),
+            lambda: bound_summary(_FULL_RANK),
             _rank_per_period_facts,
             _rank_call,
             "Ranked in each of 3 periods, 2019 to 2021. The latest, 2021:",
@@ -1300,7 +1405,7 @@ def _paired_call() -> Awaitable[Any]:
             ),
         ),
         (
-            recorded_summary("compare", members=2),
+            lambda: recorded_summary("compare", members=2),
             _donor_compare_facts,
             _paired_call,
             "recipient by recipient, 2021 to 2022: 2 recipients paired.",
@@ -1310,7 +1415,7 @@ def _paired_call() -> Awaitable[Any]:
             ),
         ),
         (
-            recorded_summary("compare", members=40),
+            lambda: recorded_summary("compare", members=40),
             _wide_compare_facts,
             _paired_call,
             "recipient by recipient, 2011 to 2022: 40 recipients paired.",
@@ -1324,7 +1429,7 @@ def _paired_call() -> Awaitable[Any]:
 )
 async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
     store: InMemoryMaterialisationStore,
-    summary: dict[str, Any],
+    get_summary: Callable[[], dict[str, Any]],
     facts: Callable[[], dict[str, Any]],
     call: Callable[[], Awaitable[Any]],
     opening: str,
@@ -1336,6 +1441,7 @@ async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
     Its values are rank positions, so the engine refuses the rank and states an absolute
     growth. A paired result of 4 cells counts its 2 members; one of 480 shows `LIST_CAP`
     cells and counts none."""
+    summary = get_summary()
     _install(
         httpx2.Response(
             200, json={**_recorded_ready(), "summary": {**summary, "move_facts": facts()}}
@@ -2751,6 +2857,124 @@ async def test_a_bare_spec_id_is_sent_as_its_spec_and_the_frame_it_read_is_recor
     # later call naming the pair reads the frame this call read.
     assert _READ_FRAME["content_version"] in _text(result)
     assert await store.get_mint_record(FrameRef(**_READ_FRAME)) == _READ_RECORD
+
+
+@pytest.mark.parametrize("served", [True, False], ids=["v2-dataset", "v1-spec"])
+async def test_a_bare_spec_id_naming_a_v2_dataset_refuses_before_any_runner_call(
+    store: InMemoryMaterialisationStore, served: bool
+) -> None:
+    """A bare `spec_id` dfo-apis serves as a `/v2` dataset is read by no runner Spec root,
+    so the verb refuses `derived_dataset_unavailable` and sends nothing; one it serves no
+    `/v2` dataset under goes to the runner as its Spec."""
+    runner = _install(_reading_spec)
+    if served:
+        runner.v2_datasets.add(_SPEC)
+    result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
+
+    assert runner.v2_reads == [_V2_DATASETS + _SPEC]
+    if served:
+        assert result.structured_content is not None
+        assert result.structured_content["code"] == "derived_dataset_unavailable"
+        assert result.structured_content["fix"] == {"spec_id": _SPEC}
+        assert runner.requests == []
+    else:
+        assert result.is_error is False, _text(result)
+        assert _posts(runner)[-1]["tree"]["inputs"] == {"data": {"spec_id": _SPEC}}
+
+
+def _v2_problem(status: int, code: str, action: str) -> httpx2.Response:
+    return httpx2.Response(status, json={"code": code, "action": action, "status": status})
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "retry_mode", "upstream_code"),
+    [
+        pytest.param(
+            _v2_problem(503, "service_unavailable", "retry"),
+            "upstream_error",
+            "retry_after_delay",
+            "service_unavailable",
+            id="5xx",
+        ),
+        pytest.param(
+            _v2_problem(429, "rate_limited", "retry"),
+            "upstream_error",
+            "retry_after_delay",
+            "rate_limited",
+            id="429",
+        ),
+        pytest.param(
+            _v2_problem(401, "unauthenticated", "fix"),
+            "upstream_error",
+            "do_not_retry",
+            "unauthenticated",
+            id="401",
+        ),
+        # A dfo-apis that mounts no `/v2` dataset routes answers a bare 404.
+        pytest.param(
+            httpx2.Response(404, json={"detail": "Not Found"}),
+            "upstream_error",
+            "do_not_retry",
+            None,
+            id="route_group_absent",
+        ),
+        pytest.param(
+            _v2_problem(409, "identity_quarantined", "stop"),
+            "upstream_error",
+            "do_not_retry",
+            "identity_quarantined",
+            id="other_problem",
+        ),
+    ],
+)
+async def test_a_bare_spec_id_route_6_did_not_place_refuses_before_any_runner_call(
+    store: InMemoryMaterialisationStore,
+    answer: httpx2.Response,
+    code: str,
+    retry_mode: str,
+    upstream_code: str | None,
+) -> None:
+    """Only an answer that says the id is no `/v2` dataset sends it to the runner, so a
+    `/v2` id never reaches a Spec root because route 6 failed."""
+    runner = _install(_reading_spec)
+    runner.v2_answer = answer
+
+    result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
+
+    refusal = result.structured_content
+    assert refusal is not None
+    assert (refusal["code"], refusal["retry_mode"]) == (code, retry_mode)
+    assert refusal.get("upstream_code") == upstream_code
+    assert runner.requests == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx2.Response(308, headers={"Location": "/v2/datasets/" + _OTHER_SPEC}),
+        _v2_problem(404, "not_found", "stop"),
+        _v2_problem(410, "dataset_not_carried_over", "stop"),
+    ],
+    ids=["mapped_v1_id", "not_found", "not_carried_over"],
+)
+async def test_a_bare_spec_id_route_6_places_outside_v2_goes_to_the_runner(
+    store: InMemoryMaterialisationStore, answer: httpx2.Response
+) -> None:
+    runner = _install(_reading_spec)
+    runner.v2_answer = answer
+
+    result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
+
+    assert result.is_error is False, _text(result)
+    assert _posts(runner)[-1]["tree"]["inputs"] == {"data": {"spec_id": _SPEC}}
+
+
+async def test_a_bare_spec_id_is_one_path_segment_of_the_route_6_read() -> None:
+    runner = _install(_reading_spec)
+
+    assert await runner_tree.bare_spec_refusal("spec_a/../b") is None
+
+    assert runner.v2_reads == [_V2_DATASETS + "spec_a%2F..%2Fb"]
 
 
 class _HungMintRecordWrites(InMemoryMaterialisationStore):

@@ -1,0 +1,92 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "index": 0,
+      "names": [
+        {
+          "kind": "recipient",
+          "label": "Congo",
+          "role": "asked"
+        }
+      ],
+      "question": "ODA",
+      "refusal": {
+        "action": "fix",
+        "alternatives": [
+          {
+            "ask": {
+              "parts": [
+                {
+                  "entities": [
+                    {
+                      "node": "country/COD",
+                      "role": "recipient",
+                      "text": "Congo"
+                    }
+                  ],
+                  "text": "ODA",
+                  "time": "2022"
+                }
+              ]
+            },
+            "label": "Congo [DRC]",
+            "relation": "edit"
+          },
+          {
+            "ask": {
+              "parts": [
+                {
+                  "entities": [
+                    {
+                      "node": "country/COG",
+                      "role": "recipient",
+                      "text": "Congo"
+                    }
+                  ],
+                  "text": "ODA",
+                  "time": "2022"
+                }
+              ]
+            },
+            "label": "Congo [Republic]",
+            "relation": "edit"
+          }
+        ],
+        "code": "entity_ambiguous",
+        "detail": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. No other dataset serves this."
+      },
+      "sentence": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+      "status": "no_data",
+      "tokens": [
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "\""
+        },
+        {
+          "kind": "recipient",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Congo"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "skills_not_matchable",
+          "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "ODA to Congo in 2022",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+  "status": "no_data"
+}

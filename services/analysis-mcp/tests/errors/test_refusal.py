@@ -53,6 +53,7 @@ def test_every_other_code_is_correct_and_retry() -> None:
         ToolErrorCode.MIXED_TIME_GRAIN,
         ToolErrorCode.FRAME_INTEGRITY_FAILED,
         ToolErrorCode.ROLLING_GRAIN_UNSUPPORTED,
+        ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
         ToolErrorCode.SERVICE_UNAVAILABLE,
         ToolErrorCode.UPSTREAM_ERROR,
     }
@@ -252,6 +253,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         "aggregate",
         {"spec_id": _SPEC, "content_version": _CV, "options": ["currency"]},
     ),
+    "derived_dataset_unavailable": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
     "upstream_error": (
         "aggregate",
         {

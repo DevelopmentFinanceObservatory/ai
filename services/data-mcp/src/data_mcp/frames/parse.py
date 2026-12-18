@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_analysis_engine.place_type import UNTYPED, enrichment_role
+from dfo_analysis_engine.vocabulary.place_type import UNTYPED, enrichment_role
 from dfo_frame_grammar import (
     FACET_IDENTITY_COLUMNS,
     STAT_VAR_COLUMN,
@@ -229,7 +229,7 @@ def frame_from_parquet_bytes(data: bytes, *, composed_units: bool = False) -> Fr
     table carries it at all, so it is dropped here. Raises `FrameError` for a genuinely
     malformed artifact, `pyarrow.ArrowException` for bytes that aren't a valid or
     complete Parquet file, and `KeyError` for a Parquet file missing `time_period` or
-    `value`; the caller (`materialise_and_register`) maps all three to a refusal rather
+    `value`; the caller (`data_mcp.frames.register.verify_parse_and_register`) maps all three to a refusal rather
     than letting any escape. A malformed artifact is refused whatever its row count: a
     zero-row file missing `stat_var` or `time_period`, or typing a role, `time_period` or
     `unit` column as an integer, is refused like a populated one.
@@ -241,7 +241,7 @@ def frame_from_parquet_bytes(data: bytes, *, composed_units: bool = False) -> Fr
     holds none, so it is refused `invalid_unit` by default.
 
     A `{role}_type` column, or a party's `{role}_party_kind`, `{role}_party_class` or
-    `{role}_party_whole` column (`dfo_analysis_engine.place_type.enrichment_columns`), which
+    `{role}_party_whole` column (`dfo_analysis_engine.vocabulary.place_type.enrichment_columns`), which
     `get_data(place_types=True)` asks for, is a role key too, with each empty cell
     written `UNTYPED` (`_with_untyped_places`).
     """
@@ -263,7 +263,7 @@ def frame_from_parquet_bytes(data: bytes, *, composed_units: bool = False) -> Fr
 
 def _with_untyped_places(table: pa.Table) -> pa.Table:
     """`table` with each empty or null cell of every enrichment column of a role it
-    carries (`dfo_analysis_engine.place_type.enrichment_role`) written as `dfo_analysis_engine.place_type.UNTYPED`.
+    carries (`dfo_analysis_engine.vocabulary.place_type.enrichment_role`) written as `dfo_analysis_engine.vocabulary.place_type.UNTYPED`.
 
     apis leaves the cell empty for a place its graph holds no type for, for a party it
     declares no kind for, and in the class column of a total holding parties of more than

@@ -43,10 +43,10 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from common.canonical import canonical_digest
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET, revision_content
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from harness.plan.checks.references import (
@@ -70,6 +70,8 @@ from harness.plan.model.decisions import (
     content_digest,
     is_code_written,
     is_scope_choice,
+    is_search_pin,
+    pin_slot_moves,
 )
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
@@ -91,6 +93,7 @@ from harness.plan.model.requirements import (
     HistorySplit,
     JoinRequirement,
     OneYearRead,
+    PartyTotalsCopy,
     PeriodLicence,
     PeriodReductionGap,
     QuotientRequirement,
@@ -123,6 +126,8 @@ from harness.plan.model.requirements import (
     opened_role,
     operand_roles,
     origin_of,
+    party_totals_split,
+    party_totals_unsplit,
     pools_across,
     quotient_of_shape,
     rank_shape,
@@ -173,7 +178,7 @@ from harness.plan.model.text import (
     patched,
     serialised_chars,
 )
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.answer import block_source, pin_block_held_back
 from harness.plan.search.groups import named_by_part
 from harness.plan.shapes.roles import (
     anchor_misses,
@@ -186,7 +191,7 @@ from harness.plan.shapes.roles import (
 )
 from harness.plan.shapes.rules import FrameShape, RoleDimension, ShapeVerb, role_named, roles_named
 from harness.plan.shapes.rules import rejects as shape_rejects
-from harness.plan.terms.licence import Licence, include_for, pin_block_held_back
+from harness.plan.terms.licence import Licence, include_for
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.parties import PartyRole, across_party, party_among
 from harness.plan.terms.records import (
@@ -499,7 +504,7 @@ def covered(requirement: DatasetRequirement, plan: Plan) -> DatasetRequirement:
     part = next((r for r in plan.evidence_requirements if r.id == requirement.whole_of.part), None)
     if not isinstance(part, DatasetRequirement):
         return requirement
-    origin = copy_origins(plan.rolling_copies).get(requirement.id, requirement.id)
+    origin = plan_origins(plan).get(requirement.id, requirement.id)
     return whole_on_source(
         requirement,
         part,
@@ -862,13 +867,72 @@ def repinned(
     return requirement.model_copy(update=update)
 
 
+def pins_moved(plan: Plan, pins: Mapping[str, str]) -> Plan:
+    """`plan` with each dataset requirement `pins` names, by id, pinned to
+    the series it maps to, as the price gate moves a read to a priced series
+    (`harness.turn.price_gate`) and discovery moves a stored copy to route 5's
+    (`harness.pipeline.translation.discovery.discover_source.move_stored_copies`): a decision fixing a moved
+    requirement's old pin moves with it when every requirement citing it
+    pins that one series, and one code wrote for the pin
+    (`harness.plan.model.decisions.is_search_pin`, `harness.plan.model.decisions.is_scope_choice`)
+    takes the series' slot (`harness.plan.model.decisions.pin_slot_moves`), cited under it. A
+    decision whose new slot another decision holds keeps its pin and slot."""
+    datasets = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
+    moved_from = {r.source_spec_id for r in datasets if r.id in pins}
+    targets: dict[str, set[str | None]] = {}
+    for requirement in datasets:
+        pin = pins.get(requirement.id, requirement.source_spec_id)
+        for slot in requirement.decision_ids:
+            targets.setdefault(slot, set()).add(pin)
+    held_slots = {decision.slot for decision in plan.decisions}
+    slots: dict[str, str] = {}
+    decisions = []
+    for decision in plan.decisions:
+        fixes = decision.fixes
+        pin = fixes.source_spec_id if fixes is not None else None
+        target = targets.get(decision.slot, set())
+        if (
+            fixes is None
+            or pin not in moved_from
+            or len(target) != 1
+            or None in target
+            or target == {pin}
+            or (decision.scope is not None and not is_scope_choice(decision))
+        ):
+            decisions.append(decision)
+            continue
+        (series,) = cast("set[str]", target)
+        update: dict[str, Any] = {"fixes": fixes.model_copy(update={"source_spec_id": series})}
+        if is_search_pin(decision) or is_scope_choice(decision):
+            slot = pin_slot_moves(cast("str", pin), series)[decision.slot]
+            if slot in held_slots or slot in slots.values():
+                decisions.append(decision)
+                continue
+            slots[decision.slot] = update["slot"] = slot
+        decisions.append(decision.model_copy(update=update))
+    requirements = []
+    for requirement in plan.evidence_requirements:
+        update = {}
+        if isinstance(requirement, DatasetRequirement) and requirement.id in pins:
+            update["source_spec_id"] = pins[requirement.id]
+        if slots.keys() & set(requirement.decision_ids):
+            update["decision_ids"] = tuple(
+                slots.get(slot, slot) for slot in requirement.decision_ids
+            )
+        requirements.append(requirement.model_copy(update=update) if update else requirement)
+    moved = plan.model_copy(
+        update={"decisions": tuple(decisions), "evidence_requirements": tuple(requirements)}
+    )
+    return Plan.model_validate(moved.model_dump())
+
+
 def exact_codes(block: Mapping[str, Any] | None) -> frozenset[str]:
     """The publisher codes the dataset of the spec block `block` is exactly, none when it
-    cannot be read (`harness.plan.search.envelope.source_from_spec_block`)."""
+    cannot be read (`harness.plan.search.answer.block_source`, which reads a `/v2` part's code names)."""
     if block is None:
         return frozenset()
     try:
-        return frozenset(source_from_spec_block(block).exact_codes)
+        return frozenset(block_source(block).exact_codes)
     except ValueError:
         return frozenset()
 
@@ -1231,6 +1295,14 @@ class Plan(StrictModel):
         default=(),
         max_length=MAX_PLAN_REQUIREMENTS,
     )
+    # Dataset requirements added so the steps reading across a requirement's parties read
+    # a copy of it, each with the requirement it copies (`party_totals_split`). Left out
+    # of every dump while empty, so a plan with none keeps its revision.
+    party_copies: Annotated[tuple[PartyTotalsCopy, ...], HASHED_WHEN_SET] = Field(
+        default=(),
+        max_length=MAX_PLAN_REQUIREMENTS,
+        exclude_if=lambda copies: not copies,
+    )
     # First year on record of each pinned dataset, for the steps rolling from their start.
     first_years: Annotated[tuple[FirstYear, ...], HASHED_WHEN_SET] = Field(
         default=(),
@@ -1411,7 +1483,7 @@ class Plan(StrictModel):
         )
         # The model's own requirements: a copy the split adds reads copies of a
         # whole's part.
-        copied = copy_origins(self.rolling_copies)
+        copied = plan_origins(self)
         check_wholes_name_their_parts(
             {r.id: reading(r, copied) for r in self.evidence_requirements if r.id not in copied}
         )
@@ -1421,6 +1493,8 @@ class Plan(StrictModel):
             raise _first_year_unknown(self, split.first_year_unknown[0])
         if self.rolling_copies:
             _check_copies_are_the_split(self)
+        if self.party_copies:
+            _check_party_copies_are_the_split(self)
         if self.whole_sums:
             _check_whole_sums(self)
         try:
@@ -1572,7 +1646,8 @@ class Plan(StrictModel):
         `projection_asked`, which `propose_plan` replaces with the licence the
         amending turn holds (`harness.pipeline.stated_scope.turn_licence`). The patch
         applies to the plan the model wrote (`authored`), so the amended plan
-        carries no `rolling_copies`, and its validation splits it again.
+        carries no `rolling_copies` or `party_copies`, and its validation and
+        `propose_plan` split it again.
 
         Args:
             decisions: The decisions this patch adds or replaces, keyed by
@@ -1640,6 +1715,7 @@ class Plan(StrictModel):
                 "decisions": patched(self.decisions, decisions, removed_decisions, key="slot"),
                 "evidence_requirements": requirements,
                 "rolling_copies": (),
+                "party_copies": (),
                 "whole_sums": (),
                 "first_years": tuple(first_years),
                 **_patched_accounts(
@@ -1762,7 +1838,7 @@ def plan_revision(plan: Plan) -> str:
     translation, workflow, version -- and leaves out `status`,
     `approved_revision` and `approved_at`, so approving a revision does not
     change the value that was approved. A `HASHED_WHEN_SET` field enters once it holds
-    something other than its default (`dfo_analysis_engine.hashed_fields.revision_content`), so
+    something other than its default (`dfo_analysis_engine.spec.hashed_fields.revision_content`), so
     a plan saved without the field keeps its revision. Canonical JSON
     (RFC 8785) under SHA-256, the same discipline the data services use for
     their own identities.
@@ -1771,20 +1847,33 @@ def plan_revision(plan: Plan) -> str:
     return canonical_digest(content)
 
 
+def plan_origins(plan: Plan) -> dict[str, str]:
+    """Each copy's id in `plan` mapped to the id of the model's requirement it copies:
+    a copy over a whole history (`rolling_copies`) to its origin, and a copy for the
+    readers across parties (`party_copies`) to its origin's origin."""
+    rolling = copy_origins(plan.rolling_copies)
+    return rolling | {
+        copy.copy_id: rolling.get(copy.origin_id, copy.origin_id) for copy in plan.party_copies
+    }
+
+
 def split_of(plan: Plan) -> HistorySplit:
     """`plan`'s requirements as they run, each whole-history read serving only its rolling-start readers.
 
     The split of its requirements under the results answering it and its
-    `first_years`, continued from its `rolling_copies` (`whole_history_split`).
-    On a plan already split it is the identity. It names each whole
+    `first_years`, continued from its `rolling_copies` (`whole_history_split`), each
+    of its `party_copies` read as its origin for a first year and named by it
+    (`HistorySplit.party`). On a plan already split it is the identity. It names each whole
     `plan.whole_sums` sums, and each copy of one (`HistorySplit.summed`).
     """
+    party = {copy.copy_id: copy.origin_id for copy in plan.party_copies}
     split = whole_history_split(
         plan.evidence_requirements,
         answering=answering_results(plan),
         first_years=plan.first_years,
         copies=plan.rolling_copies,
-    )
+        aliases=party,
+    )._replace(party=party)
     if not plan.whole_sums:
         return split
     wholes = {entry.whole_id for entry in plan.whole_sums}
@@ -1811,10 +1900,10 @@ def split_of(plan: Plan) -> HistorySplit:
 
 
 def unsplit(plan: Plan) -> Plan:
-    """`plan` without the copies `rolling_copies` names and with both fields the split writes empty.
+    """`plan` without the copies `rolling_copies` and `party_copies` name and with the fields the splits write empty.
 
-    Every input naming a copy names its origin again, and `rolling_copies`
-    and `first_years` are empty. The aggregates `whole_sums` names stay. The
+    Every input naming a copy names its origin again, and `rolling_copies`,
+    `party_copies` and `first_years` are empty. The aggregates `whole_sums` names stay. The
     split of the result under `plan`'s `first_years` is `plan` again, and on
     a plan with no copies this changes only `first_years`. The result is not
     validated, since a rolling-start read in it needs the first years it no
@@ -1825,10 +1914,13 @@ def unsplit(plan: Plan) -> Plan:
         update={
             "evidence_requirements": tuple(
                 reading(requirement, origins)
-                for requirement in plan.evidence_requirements
+                for requirement in party_totals_unsplit(
+                    plan.evidence_requirements, plan.party_copies
+                )
                 if requirement.id not in origins
             ),
             "rolling_copies": (),
+            "party_copies": (),
             "first_years": (),
         }
     )
@@ -1861,15 +1953,17 @@ def with_authored_requirements(plan: Plan, requirements: Sequence[EvidenceRequir
     `requirements` stand for `authored(plan)`'s. The result carries them with
     the aggregates `plan.whole_sums` names over wholes they state with their
     parts (`whole_sums_made`, `with_whole_sums`), and their
-    split (`split_of`) in `evidence_requirements` and `rolling_copies`, and a
-    copy that copies the same origin in `plan` keeps `plan`'s pin for it,
-    its own windowed pin (`harness.agents.planner.submit.chain._window_pins`).
+    split (`split_of`) in `evidence_requirements` and `rolling_copies`, then each of
+    `plan.party_copies` whose origin it still states copied again
+    (`party_totals_split`), and a copy that copies the same origin in `plan` keeps
+    `plan`'s pin for it, its own windowed pin
+    (`harness.agents.planner.submit.chain._window_pins`).
 
     Raises:
         ValueError: If the plan stating `requirements`, or its split, does
             not validate.
     """
-    origins = copy_origins(plan.rolling_copies)
+    origins = plan_origins(plan)
     pins = {
         requirement.id: requirement.source_spec_id
         for requirement in plan.evidence_requirements
@@ -1881,13 +1975,22 @@ def with_authored_requirements(plan: Plan, requirements: Sequence[EvidenceRequir
             **plan.model_dump(),
             "evidence_requirements": tuple(with_whole_sums(requirements, sums)),
             "rolling_copies": (),
+            "party_copies": (),
             "whole_sums": sums,
         }
     )
     split = split_of(stated)
-    if not split.copies:
+    rolling = split.origins()
+    # The party copies' origins still stated, a dataset requirement or its copy over
+    # its whole history.
+    stated_ids = {requirement.id for requirement in split.requirements}
+    requirements_after, party = party_totals_split(
+        split.requirements,
+        [copy.origin_id for copy in plan.party_copies if copy.origin_id in stated_ids],
+    )
+    if not split.copies and not party:
         return stated
-    kept = split.origins()
+    kept = rolling | {copy.copy_id: rolling.get(copy.origin_id, copy.origin_id) for copy in party}
     return Plan.model_validate(
         {
             **stated.model_dump(),
@@ -1895,9 +1998,10 @@ def with_authored_requirements(plan: Plan, requirements: Sequence[EvidenceRequir
                 requirement.model_copy(update={"source_spec_id": pins[requirement.id]})
                 if requirement.id in pins and kept.get(requirement.id) == origins[requirement.id]
                 else requirement
-                for requirement in split.requirements
+                for requirement in requirements_after
             ),
             "rolling_copies": split.copies,
+            "party_copies": party,
         }
     )
 
@@ -1975,7 +2079,7 @@ def restatements(plan: Plan, restated: Plan) -> tuple[Restatement, ...]:
     out: it moves with the requirement it copies, and the model wrote only
     that one.
     """
-    copies = copy_origins(plan.rolling_copies)
+    copies = plan_origins(plan)
     moved: list[Restatement] = []
     for requirement in plan.evidence_requirements:
         if requirement.id in copies or not rolls(requirement):
@@ -2007,7 +2111,7 @@ def _rolling_moves(plan: Plan, *, anchors: Mapping[str, int]) -> dict[str, int]:
             f"anchors name {sorted(anchors)!r} where the plan's rolling requirements are "
             f"{sorted(rolling)!r}"
         )
-    origins = copy_origins(plan.rolling_copies)
+    origins = plan_origins(plan)
     newest: dict[str, set[int]] = {}
     for requirement_id, year in anchors.items():
         newest.setdefault(origins.get(requirement_id, requirement_id), set()).add(year)
@@ -2073,20 +2177,49 @@ def _check_copies_are_the_split(plan: Plan) -> None:
         copies=(),
     )
     copies = {copy.copy_id for copy in plan.rolling_copies}
-
-    def unpinned(requirements: Iterable[EvidenceRequirement]) -> list[EvidenceRequirement]:
-        return [
-            requirement.model_copy(update={"source_spec_id": None})
-            if requirement.id in copies and isinstance(requirement, DatasetRequirement)
-            else requirement
-            for requirement in requirements
-        ]
-
-    if again.copies != plan.rolling_copies or unpinned(again.requirements) != unpinned(
-        plan.evidence_requirements
+    held = party_totals_unsplit(plan.evidence_requirements, plan.party_copies)
+    if again.copies != plan.rolling_copies or _unpinned(again.requirements, copies) != _unpinned(
+        held, copies
     ):
         raise ValueError(
             "the plan's rolling copies are not the split of the requirements the model wrote"
+        )
+
+
+def _unpinned(
+    requirements: Iterable[EvidenceRequirement], copies: Collection[str]
+) -> list[EvidenceRequirement]:
+    """`requirements` with the pin of each dataset requirement among `copies` cleared."""
+    return [
+        requirement.model_copy(update={"source_spec_id": None})
+        if requirement.id in copies and isinstance(requirement, DatasetRequirement)
+        else requirement
+        for requirement in requirements
+    ]
+
+
+def _check_party_copies_are_the_split(plan: Plan) -> None:
+    """Reject `party_copies` other than the split of the plan less them under their origins.
+
+    Each copy copies a dataset requirement once, and the plan's requirements are
+    `party_totals_split` of the plan less its party copies (`party_totals_unsplit`)
+    over the copies' origins, apart from each copy's `source_spec_id`, which
+    `harness.agents.planner.submit.chain._window_pins` moves to a copy leaving the
+    group totals out.
+    """
+    by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
+    origins = [copy.origin_id for copy in plan.party_copies]
+    reject_repeats(origins, what="party-totals copy origin")
+    if any(not isinstance(by_id.get(origin), DatasetRequirement) for origin in origins):
+        raise ValueError("a party-totals copy copies no dataset requirement of the plan")
+    held = party_totals_unsplit(plan.evidence_requirements, plan.party_copies)
+    again, made = party_totals_split(held, origins)
+    copies = {copy.copy_id for copy in plan.party_copies}
+    if made != plan.party_copies or _unpinned(again, copies) != _unpinned(
+        plan.evidence_requirements, copies
+    ):
+        raise ValueError(
+            "the plan's party-totals copies are not the split of the requirements it states"
         )
 
 

@@ -116,7 +116,10 @@ async def stated_facts(
       record names. A frame `get_data` fetched is held under a pair dfo-apis never
       stored, so its record names the version and the file. A pair neither the store
       nor dfo-apis names (`Verdict.SEND_AS_GIVEN`) states no facts, and is read as given,
-      as every verb sends it (`analysis_mcp.runner.tree.root_node`).
+      as every verb sends it (`analysis_mcp.runner.tree.root_node`), unless it is a
+      frame of a `/v2` dataset version, held in the store or served by dfo-apis
+      (`RecordVerdict.version`), which is not read and which every verb refuses
+      `derived_dataset_unavailable`.
 
     `FrameNotHeld` when dfo-apis answers 404 for the pair a verb would send it: an `ops_`
     frame's derived manifest, or a pair nothing names read as given. A verb over that
@@ -152,6 +155,11 @@ async def _spec_facts(
     if read.verdict in REFUSING_VERDICTS:
         return read
     if read.verdict is Verdict.SEND_AS_GIVEN:
+        if read.version is not None:
+            # A frame of a `/v2` version: a verb refuses it
+            # (`analysis_mcp.runner.tree.root_node`), and no version 1 snapshot states
+            # its facts.
+            return None
         # Neither the store nor dfo-apis names the pair, so every verb sends it to
         # dfo-apis as given (`analysis_mcp.runner.tree.root_node`), which reads it or
         # refuses it as not held. The read here asks dfo-apis the same question.

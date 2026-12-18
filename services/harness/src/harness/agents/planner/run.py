@@ -76,7 +76,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from common.telemetry.tracing import current_trace_id
 from google.genai import Client, types
 from pydantic import ValidationError
@@ -153,7 +153,6 @@ from harness.agents.planner.translate.tool import Translate
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
-from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
@@ -167,6 +166,7 @@ from harness.pipeline.translation.stated_drop import (
 )
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.answer import served_years
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
@@ -1140,20 +1140,20 @@ class _Run:
         return draft.model_copy(update={"steps": tuple(steps)}), problems
 
     async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | None:
-        """The years Search finds for `part`, `None` where it answers with none."""
+        """The years Search finds for `part`, `None` where it answers with none: the `/v2`
+        answer's first part's served years (`served_years`)."""
         try:
             answer = await self.tools.call_tool(op=SEARCH, arguments={"parts": [part]})
         except ToolSurfaceUnavailableError:
             return None
-        envelope = mapping((answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY))
-        if answer.is_error or envelope is None:
+        if answer.is_error:
             return None
-        digest = resolver_digest(envelope)
-        parts = digest.get("part_digests") or [digest]
-        window = parts[0].get("window") if parts else None
-        if not isinstance(window, Mapping):
+        v2_answer = (answer.meta or {}).get(SEARCH_ANSWER_META_KEY)
+        if not isinstance(v2_answer, Mapping):
             return None
-        return int(window["start"]), int(window["end"])
+        parts = v2_answer.get("parts")
+        first = parts[0] if isinstance(parts, list) and parts else None
+        return served_years(first) if isinstance(first, Mapping) else None
 
     async def _get_skill(self, args: Mapping[str, Any], generation: int) -> dict[str, Any]:
         arguments = {key: value for key, value in args.items() if value is not None}

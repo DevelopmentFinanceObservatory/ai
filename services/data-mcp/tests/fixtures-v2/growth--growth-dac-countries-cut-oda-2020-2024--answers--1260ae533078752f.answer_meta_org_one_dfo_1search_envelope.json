@@ -1,0 +1,306 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "Constant 2024 US dollars",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope",
+          "settled_by": "asked"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_117defec139d6ab8a9e002361bb4528e",
+            "set": {
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current US dollars",
+          "params": {
+            "unit": {
+              "currency": "USD",
+              "noun": "US dollars",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "reason": "measure_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2b",
+          "node": "provenance/OECDDAC2B",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "caveats": [
+            "overlapping_reporters"
+          ],
+          "label": "IATI",
+          "node": "dataset/InternationalAidTransparencyInitiative",
+          "reason": "measure_not_published",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2021,
+        "gaps_known": true,
+        "kind": "breadth",
+        "places": 55,
+        "rows": 218,
+        "rows_exact": true,
+        "series": 55,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_117defec139d6ab8a9e002361bb4528e",
+        "id": "spec_117defec139d6ab8a9e002361bb4528e"
+      },
+      "departures": [
+        {
+          "code": "closest_match",
+          "detail": "This shows grant equivalents, the closest measure the data holds.",
+          "served": "grant equivalents"
+        },
+        {
+          "about": "unit:",
+          "code": "year_unavailable",
+          "detail": "Constant prices leave out Taiwan in 2022, which the price deflators do not cover.",
+          "served": "constant 2024 US dollars, donor prices"
+        }
+      ],
+      "entity_axes": [
+        {
+          "members": 50,
+          "role": "provider"
+        }
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "e862a61e69e453ee2beff5a66927f5bbf05b12fe9e905d1097b05486f30db35b",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Grant equivalents",
+          "node": "grantEquivalent",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "50 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC1AidType1010",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2021 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Constant 2024 US dollars, donor prices",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "role": "provider_reported"
+        }
+      ],
+      "question": "spec_117defec139d6ab8a9e002361bb4528e",
+      "sentence": "Grant equivalents from 50 providers for official development assistance, 2021 to 2024. Constant 2024 US dollars, donor prices · OECD DAC1. This shows grant equivalents, the closest measure the data holds. Constant prices leave out Taiwan in 2022, which the price deflators do not cover.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "grantEquivalent",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Grant equivalents"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "50 providers"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "node": "DAC1AidType1010",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2021 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Constant 2024 US dollars, donor prices"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC1",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC1"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " This shows grant equivalents, the closest measure the data holds. Constant prices leave out Taiwan in 2022, which the price deflators do not cover."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "No provider was named, so the answer covers all 50 providers with data.",
+          "params": {
+            "axis": "origin"
+          },
+          "severity": "warn"
+        },
+        {
+          "code": "deflator_missing_omitted",
+          "detail": "A constant-price conversion left out each entity's rows in the years the deflator table holds no value for it, and every row of an entity it holds no value for in the base year. It left out rows of 1 entity.",
+          "params": {
+            "count": 1,
+            "entities": [
+              "country/TWN"
+            ],
+            "entity_labels": [
+              "Taiwan"
+            ],
+            "entity_years": [
+              "2022"
+            ]
+          },
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "spec_117defec139d6ab8a9e002361bb4528e",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Grant equivalents from 50 providers for official development assistance, 2021 to 2024. Constant 2024 US dollars, donor prices · OECD DAC1. This shows grant equivalents, the closest measure the data holds. Constant prices leave out Taiwan in 2022, which the price deflators do not cover.",
+  "status": "definite",
+  "warnings": [
+    {
+      "code": "artifact_pair_stale",
+      "detail": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+      "severity": "warn"
+    }
+  ]
+}

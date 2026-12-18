@@ -1,0 +1,136 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_1e0f73323c7262b3e25ad69e9d3a14da",
+            "id": "spec_1e0f73323c7262b3e25ad69e9d3a14da"
+          },
+          "label": "Gross domestic product growth rate",
+          "reason": "dc/g/EconomicActivity_ActivitySource-GrossDomesticProduction",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_0e9b89cf2cd7332c921addf9a04d3363",
+            "id": "spec_0e9b89cf2cd7332c921addf9a04d3363"
+          },
+          "label": "Real gross domestic product by economic activity",
+          "reason": "dc/g/EconomicActivity_ActivitySource-GrossDomesticProduction",
+          "relation": "related"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "sector",
+          "id": "sector:1",
+          "label": "sector:1",
+          "relation": "scope",
+          "settled_by": "asked"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "sector",
+          "id": "sector:2",
+          "label": "sector:2",
+          "reason": "axis_absent",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "kind": "exact",
+        "rows": 88,
+        "rows_exact": false,
+        "series": 1,
+        "to": 2026
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_1f827136a0dbe48e0289024d1eefb7ed",
+        "id": "spec_1f827136a0dbe48e0289024d1eefb7ed"
+      },
+      "index": 0,
+      "members": {
+        "count": 1,
+        "digest": "b358d2247a1be42f5d65fd3558103ff81a8997d434ac725640ee9377a4f87c4d",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "India",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2026",
+          "role": "asked"
+        },
+        {
+          "kind": "place",
+          "label": "India",
+          "node": "country/IND",
+          "role": "asked"
+        }
+      ],
+      "question": "spec_1f827136a0dbe48e0289024d1eefb7ed",
+      "sentence": "India's GDP, 1960 to 2026.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "India"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "GDP"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1960 to 2026"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "question": "spec_1f827136a0dbe48e0289024d1eefb7ed",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "India's GDP, 1960 to 2026.",
+  "status": "definite"
+}

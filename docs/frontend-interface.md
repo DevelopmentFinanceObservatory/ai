@@ -132,15 +132,10 @@ The server answers `/turn`, `/interrupt` and `/resume` with Server-Sent Events. 
 A "... in Studio" action on the Search page sends the question with one
 seed for each definite part of the result the user saw. `seed_spec` is a
 list of one to six seeds, or `null`, or absent. A seed is
-`{spec, operations}`:
+`{dataset_id, operations}`:
 
-- `spec` is the part's Spec block as the Search API returned it. The
-  harness keeps `spec_id`, `definition` (`{schema_version, spec_id, identity}`)
-  and `resolved.entity_groups`, the sets the part's places were asked for
-  as ("African countries"), and ignores every other member, so a client
-  may leave `resolved` out.
-  `definition.spec_id` must equal `spec_id`. The block may run to 1,048,576 bytes of compact
-  JSON; a CRS block is about 400 KB.
+- `dataset_id` is the part's dataset id as the Search API's `/v2` part
+  names it (`dataset.id`): `spec_` and 32 lowercase hex digits.
 - `operations` lists what the question asked of that data that Search
   does not compute, as the Search API's `Operation`:
   `{verb, phrase, over, target_year}`. `verb` is one of `rank`,
@@ -152,14 +147,16 @@ list of one to six seeds, or `null`, or absent. A seed is
   operations and may be empty, a `phrase` runs to 200 characters, and an
   operation with any other member is refused.
 
+A seed with any other member, a Spec block among them, is refused.
+
 `seed_spec` also accepts one `{spec_id, content_version}` object, the
 shape this member was reserved with before it carried seeds. A reference
-carries no Spec block, so it seeds nothing: the turn runs from the
+seeds nothing: the turn runs from the
 question, as it did while the member was reserved, and the "Receive the
 datasets from Search" step shows `failed` with code
 `seed_reference_unused`.
 
-Some requests are refused whole. A body past 6,356,992 bytes gets a 413
+Some requests are refused whole. A body past 180,736 bytes gets a 413
 `resource_exhausted` before it is parsed. A `seed_spec` gets a 422 when
 it is an empty list, holds more than six items, holds an item that is
 not a JSON object, or is a list that comes with an `edit`
@@ -170,37 +167,21 @@ Each seed is checked inside the turn, so one bad seed fails alone, with
 a failed step `seed-<n>` (`n` is its position in the list, from 0) that
 states a code and the reason, and the other seeds go on:
 
-- `identity_mismatch`: the identity does not hash to the `spec_id`.
-- `seed_duplicate`: an earlier usable seed names the same `spec_id`. The
-  first stands, whatever the repeat's block says.
-- `seed_invalid`: anything else. The identity must fit in 65,536 bytes
-  of compact JSON, each member the harness keeps must have the type the
-  Search API gives it, and each is within its bound.
-- `seed_dropped`: the Search API refuses the seed's identity, no longer
-  resolves it to a definite part, or resolves it to another `spec_id`.
+- `seed_duplicate`: an earlier usable seed names the same `dataset_id`.
+  The first stands, whatever operations the repeat carries.
+- `seed_invalid`: the seed does not read as `{dataset_id, operations}`
+  within the bounds above.
+- `seed_dropped`: the Search API refuses the dataset id, no longer
+  describes it as a definite part, or describes it as another dataset.
   The step states Search's reason and asks the user to search again.
-- `service_unavailable`: data-mcp, the Search API or the definition
-  store could not be reached for the seed.
+- `service_unavailable`: data-mcp or the Search API could not be reached
+  for the seed.
 
-The bounds are what the Search API can serve. They hold for the members
-a seed carries and for Search's answer for its identity, which supplies
-the rest. A seed or an answer past one is refused whole; nothing is cut
-to fit.
-
-| Member of `spec` or of Search's answer                       | Bound                     |
-| ------------------------------------------------------------ | ------------------------- |
-| `resolved.rendered_sentence`                                 | 2,000 characters          |
-| `resolved.entities`                                          | 1,024 items               |
-| the roles of `definition.identity.entities`                  | 16                        |
-| `resolved.slots`, `coverage.dimensions`, `role_axis_facts`   | 64 items each             |
-| any other string the harness reads (a dcid, a role, a label) | 256 characters            |
-| any count or year the harness reads                          | a whole number, 12 digits |
-
-**What a seeded turn shows.** The harness resolves each usable seed's
-identity again through the Search API, all seeds at once, stores the
-definition Search answers with in data-mcp's definition store, and
-retrieves nothing yet. Every label, sentence, count and headline the turn
-shows comes from that answer, never from the block the client posted. The
+**What a seeded turn shows.** The harness describes each usable seed's
+dataset by its id through the Search API, all seeds at once, reads the
+definition the Search API stores for it, and retrieves nothing yet. Every
+label, sentence, count and headline the turn shows comes from that
+description. The
 Activity feed shows one "Receive the datasets from Search" step counting
 the seeds kept. A seed dropped or not reached shows its own failed
 `seed-<n>` step. The agent then starts from the kept seeds as definite
@@ -774,6 +755,15 @@ schema validation gets a 422 with `{"detail": [...]}` (FastAPI's format).
 - `detail` is text you can show. The `done` frame carries the turn's
   `trace_id`; error `detail` text names the trace id when the failure is
   server-side. Show it so users can report it.
+- A conversation stored before Studio read `/v2` datasets converts on its
+  first request (`docs/studio-contract-v1.md`, "A conversation stored before
+  `/v2` datasets"). While it cannot, every route answers 503
+  `transient_unavailable` with `constraint_id: "conversation_converting"`,
+  to retry after `retry_after_seconds`, or 503 `capability_unavailable` with
+  `constraint_id: "conversation_unconvertible"`, after which the page starts
+  a new conversation. A chip, unit change or card change naming a dataset
+  the conversation holds as history only answers 422 `constraint_violation`
+  with `constraint_id: "dataset_history_only"`; search again.
 - `not_found` with `pointer: "/conversation_id"` is what `/interrupt` and
   `/composition` answer for a `conversation_id` the server has never seen,
   and what `/turn` answers when its body carries `component_ref` for one

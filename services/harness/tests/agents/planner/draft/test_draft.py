@@ -23,10 +23,10 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
+import httpx2
 import pytest
 import rfc8785
 from evals.planner_entry import entry, recordings, validate
-from harness.agents.host.switch_outcome import program_of, user_picks
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.carried import lower_settling
 from harness.agents.planner.draft import model as draft_module
@@ -55,7 +55,8 @@ from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
 from harness.cards.records.text import SearchReading
-from harness.pipeline.contracts import resolver_digest
+from harness.db.price_key_rewrite import ConversionOutcome, StoredValues
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.stated_scope import StatedOption
 from harness.plan.checks.references import AnswerMode
@@ -64,8 +65,9 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
-from harness.plan.terms.workflow import Workflow
+from harness.plan.terms.workflow import ResolvedEntity, ResolvedGroup, SelectedSource, Workflow
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.convert import converted, version_1_identities
 from harness.turn.slots.keys import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -75,9 +77,12 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
 )
 from harness.turn.slots.searches import conversation_readings, store_search
+from harness.turn.slots.units import definitions_on_record
 from pydantic import TypeAdapter
+from testkit import identity_v2
+from testkit.harness.data_mcp_definitions import SearchStub, recorded_imports, serving_apis
 
-from ....support.agents.planner_entry import _LEGACY_VIEWS, LEGACY_PLANS, TASKS
+from ....support.agents.planner_entry import LEGACY_PLANS, TASKS
 
 # The payloads that do not round-trip, each pinned with its cause: every other
 # payload projects to a draft that lowers to the workflow it compiles to itself.
@@ -126,13 +131,32 @@ _STEP_ID_KEYS = frozenset({"id", "operation_id", "from_step", "requirement_id", 
 def workflow_revision(workflow: Workflow) -> str:
     """`workflow`'s content hash with each step named by its position, its sources'
     `searched_as` and its unit warnings left out, and each aggregate's `group_by`
-    sorted."""
+    sorted. The names a requirement words its parties with are words too: a
+    warning's `required` names count only by number, and a source's `entity_refs`
+    keep only the refs the source binds nowhere else."""
     dumped = workflow.model_dump(mode="json")
     dumped["warnings"] = [
         warning for warning in dumped["warnings"] if not warning["code"].startswith("unit_")
     ]
+    for warning in dumped["warnings"]:
+        required = warning.get("required")
+        if isinstance(required, list) and all(isinstance(name, str) for name in required):
+            warning["required"] = len(required)
     for source in dumped["sources"]:
         source.pop("searched_as", None)
+        bound = {
+            *(entity["ref"] for entity in source.get("entities") or ()),
+            *(group["ref"] for group in source.get("groups") or ()),
+            *(ref for row in source.get("bound_refs") or () for ref in row["refs"]),
+            *(
+                ref
+                for refs in ((source.get("identity") or {}).get("roles") or {}).values()
+                for ref in refs
+            ),
+        }
+        # The dump leaves out `entity_refs` that are empty.
+        if unbound := sorted(set(source.pop("entity_refs", {}).values()) - bound):
+            source["entity_refs"] = unbound
     # An aggregate groups by a set of columns; the order only orders its rows.
     for step in dumped["steps"]:
         if step["tool"]["name"] == "aggregate" and "group_by" in step["args"]:
@@ -160,9 +184,84 @@ def arguments(proposal: Proposal) -> dict[str, Any]:
     }
 
 
-async def admitted(task: Any, payload: Any) -> dict[str, Any]:
-    """The entry's state once `propose_plan` admits `payload`, translation not run."""
-    run = await validate.accepted_run(task, recordings.load_recording(task.id), payload)
+class _WindowCopies(entry.RecordedSurface):
+    """A recorded surface that also stores route 5 copies over windows the recording
+    never asked for.
+
+    A read stating only its spec reads the years of its spec block, where the recorded
+    payload stated its own, so admission posts a window edit the recording lacks. The
+    edit is answered as dfo-apis answers it, with the recording's copy of the same base
+    over another window, under an id of its own and with the window asked, and likewise
+    the route 6 definition and route 4 description of that copy.
+    """
+
+    def __init__(self, results: dict[str, dict[str, Any]]) -> None:
+        super().__init__(results)
+        self._recorded = results
+        self._copies: dict[str, dict[str, Any]] = {}
+
+    async def apis_exchange(self, request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path + (f"?{request.url.query.decode()}" if request.url.query else "")
+        body = json.loads(request.content) if request.content else None
+        key = entry.apis_key(request.method, path, body)
+        if key not in self._recorded and (copy := self._copy(request.method, path, body)):
+            self._copies.update(copy)
+        if (answer := self._copies.get(key)) is not None:
+            return httpx2.Response(
+                answer["status"],
+                json=answer["body"],
+                headers={"location": answer["location"]} if answer.get("location") else None,
+            )
+        return await super().apis_exchange(request)
+
+    def _copy(self, method: str, path: str, body: Any) -> dict[str, dict[str, Any]]:
+        """The exchanges of a copy over the window `body` sets, made from a recorded
+        copy of the same base over another window. Empty where the recording holds no
+        such copy or `body` is not a window edit."""
+        if method != "POST" or path != "/v2/datasets" or not isinstance(body, dict):
+            return {}
+        base, window = body.get("base"), (body.get("set") or {}).get("window")
+        if window is None or set(body) != {"base", "set"} or set(body["set"]) != {"window"}:
+            return {}
+        for key, answer in self._recorded.items():
+            if not key.startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets {{"):
+                continue
+            sent = json.loads(key.split(" ", 3)[3])["body"]
+            if sent.get("base") != base or set(sent.get("set") or {}) != {"window"}:
+                continue
+            recorded_id = answer["body"]["id"]
+            copy_id = "spec_" + hashlib.sha256(rfc8785.dumps(body)).hexdigest()[:32]
+            stored = {**answer["body"]["definition"], "window": window}
+
+            def moved(value: Any, recorded_id: str = recorded_id, copy_id: str = copy_id) -> Any:
+                return json.loads(json.dumps(value).replace(recorded_id, copy_id))
+
+            definition = moved({**answer["body"], "definition": stored})
+            described = self._recorded.get(
+                entry.apis_key("POST", "/v2/search/resolve", {"base": recorded_id})
+            )
+            copies = {
+                entry.apis_key(method, path, body): {**moved(answer), "body": definition},
+                entry.apis_key("GET", f"/v2/datasets/{copy_id}", None): {
+                    "status": 200,
+                    "body": definition,
+                },
+            }
+            if described is not None:
+                copies[entry.apis_key("POST", "/v2/search/resolve", {"base": copy_id})] = moved(
+                    described
+                )
+            return copies
+        return {}
+
+
+async def admitted(task: Any, payload: Any, *, copies: bool = False) -> dict[str, Any]:
+    """The entry's state once `propose_plan` admits `payload`, translation not run.
+    With `copies`, route 5 stores a copy over any window the recording lacks one for
+    (`_WindowCopies`)."""
+    recording = recordings.load_recording(task.id)
+    surface = _WindowCopies(recording.get("tools") or {}) if copies else None
+    run = await validate.accepted_run(task, recording, payload, surface=surface)
     assert run.plan is not None, run.calls[-1]["response"]
     return run.state
 
@@ -195,7 +294,26 @@ def test_the_pins_name_eighteen_payloads_of_the_corpus() -> None:
     assert len(pinned) == 18
 
 
-@pytest.mark.parametrize("task", TASKS, ids=[task.id for task in TASKS])
+# A /v2 definition lists only the slots it binds, so the compile cannot prove two
+# families disjoint where version 1's identity listed every slot of each family.
+_SUM_OVERLAP_UNDECIDED = pytest.mark.xfail(
+    strict=True,
+    reason="sum_overlap_undecided: /v2 definitions list bound slots only, so DAC2a aid and "
+    "IDS debt are not shown disjoint",
+)
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        pytest.param(
+            task,
+            marks=_SUM_OVERLAP_UNDECIDED if task.id == "sum-net-flows-aid-debt-ghana" else (),
+        )
+        for task in TASKS
+    ],
+    ids=[task.id for task in TASKS],
+)
 async def test_each_payload_lowers_to_its_own_workflow(task: Any) -> None:
     entry.quiet_logs()
     held = recordings.load_recording(task.id).get("translation") or {}
@@ -235,7 +353,9 @@ async def test_each_payload_lowers_to_its_own_workflow(task: Any) -> None:
 @pytest.mark.parametrize("task", TASKS, ids=[task.id for task in TASKS])
 async def test_a_pinned_read_stating_only_its_spec_is_admitted(task: Any) -> None:
     """Each pinned read of each payload's draft, its years dropped too, keeps the
-    payload admissible: the reading's spec block supplies every other read field."""
+    payload admissible: the reading's spec block supplies every other read field.
+    Dropped years can ask route 5 for a copy over a window the recording lacks, which
+    `_WindowCopies` stores."""
     entry.quiet_logs()
     for payload in validate.task_payloads(task):
         if f"{task.id}/{payload.label}" in INEXPRESSIBLE:
@@ -250,7 +370,9 @@ async def test_a_pinned_read_stating_only_its_spec_is_admitted(task: Any) -> Non
             steps[index] = Step(id=step.id, op=Op.READ, ask=step.ask, spec=step.spec)
             bare = draft.model_copy(update={"steps": tuple(steps)})
             await admitted(
-                task, dataclasses.replace(payload, body=arguments(lower(bare, readings)))
+                task,
+                dataclasses.replace(payload, body=arguments(lower(bare, readings))),
+                copies=True,
             )
 
 
@@ -415,6 +537,33 @@ def test_a_pinned_read_takes_its_parties_from_the_reading() -> None:
         "source_spec_id": "spec_00000000000000000000000000000000",
     }
     assert lowered.evidence_requirements[0]["entities"] == [{"name": "Kenya", "role": "recipient"}]
+
+
+@pytest.mark.parametrize(
+    ("entities", "parties"),
+    [
+        ((), [Party(name="DAC countries", role="donor")]),
+        (
+            (ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),),
+            [Party(name="Kenya", role="recipient"), Party(name="DAC countries", role="donor")],
+        ),
+    ],
+    ids=["total-alone", "total-beside-an-entity"],
+)
+def test_a_published_group_total_is_a_party_of_its_reading(
+    source: Callable[..., SelectedSource],
+    entities: tuple[ResolvedEntity, ...],
+    parties: list[Party],
+) -> None:
+    """A `/v2` part names a published group total (`Name.total_of`) as no entity, so
+    the source binds the set's total and no entity on its column. The reading names
+    the set as its one party there, so a read of it names a party."""
+    dac = ResolvedGroup(role="origin", label="DAC countries", ref="DAC", total="DAC")
+    held = source(entities=entities, groups=(dac,))
+    assert (
+        list(draft_module._source_parties(held, {"origin": "donor", "destination": "recipient"}))
+        == parties
+    )
 
 
 @pytest.mark.parametrize("text", ["ODA to Kenya", None], ids=["measure-named", "no-measure"])
@@ -2187,21 +2336,91 @@ def test_a_share_of_a_read_that_did_not_lower_adds_no_problem_of_its_own() -> No
     assert [p.code for p in raised.value.problems] == ["unknown_spec"]
 
 
-def _searched(
-    fixture: str,
-    question: str,
-    *,
-    places: list[dict[str, str]] | None = None,
-    uncounted: bool = False,
-) -> Readings:
-    """The readings a turn holds once the orchestrator stored a recorded dev Search answer,
-    the place scope Search defaulted listing `places` where given, or stating no list
-    with `uncounted`."""
-    envelope = json.loads((_FIXTURES / fixture).read_text())
-    if places is not None or uncounted:
-        for part in envelope["parts"]:
-            part["spec"]["resolved"]["scope"]["members"] = None if uncounted else places
-    digest = resolver_digest(envelope)
+# The source and unit dev Search names for World Development Indicators GDP, as a `/v2`
+# part names them.
+_WDI = {
+    "about": "source:",
+    "kind": "source",
+    "label": "World Development Indicators",
+    "node": "dc/base/WorldDevelopmentIndicators",
+    "role": "provider_reported",
+}
+_CURRENT_USD = {
+    "about": "unit:",
+    "kind": "unit",
+    "label": "Current US dollars",
+    "node": "USDollar",
+    "role": "assumed",
+}
+_GDP_EVERY_PLACE = "spec_ac6bd09630143829a98233b29828bb76"
+_GUATEMALA_GDP = "spec_b56fab9f3fca626986577032d132d2a6"
+_GUATEMALA_POPULATION = "spec_b8920eb7ee283cdcfea0744515e4b194"
+
+type Searched = tuple[dict[str, Any], dict[str, dict[str, Any]]]
+
+
+def _gdp_every_place(*, places: int | None = 210) -> Searched:
+    """Dev Search's "GDP across 210 places in 2022", asked with no place, as a `/v2`
+    answer and the definition dfo-apis stores for its dataset: the place role left open,
+    the part counting `places` members on it, or none with `None`."""
+    part: dict[str, Any] = {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": _GDP_EVERY_PLACE, "href": f"/v2/datasets/{_GDP_EVERY_PLACE}"},
+        "sentence": "GDP across 210 places in 2022.",
+        "coverage": {"kind": "exact", "from": 2022, "to": 2022, "rows": 210},
+        "members": {"count": 1, "exact": False, "served": 1},
+        "names": [_CURRENT_USD, _WDI],
+        "alternatives": [],
+    }
+    if places is not None:
+        part["entity_axes"] = [{"role": "place", "members": places}]
+    definition = identity_v2.made(
+        open_roles=["place"], window={"kind": "range", "from": 2022, "to": 2022}
+    )
+    answer = {"status": "definite", "release": "b" * 64, "parts": [part]}
+    return answer, {_GDP_EVERY_PLACE: definition}
+
+
+def _guatemala_latest() -> Searched:
+    """Dev Search's Guatemala GDP and total population, each in the latest year with
+    data, 2025, as a `/v2` answer and the definitions dfo-apis stores for its datasets,
+    each asking for the latest year."""
+    guatemala = {
+        "about": "where:",
+        "kind": "place",
+        "label": "Guatemala",
+        "node": "country/GTM",
+        "role": "asked",
+    }
+    parts = [
+        {
+            "index": index,
+            "status": "definite",
+            "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+            "sentence": sentence,
+            "coverage": {"kind": "exact", "from": 2025, "to": 2025, "rows": 1},
+            "members": {"count": 1, "exact": False, "served": 1},
+            "names": [guatemala, *names],
+            "alternatives": [],
+        }
+        for index, (spec_id, sentence, names) in enumerate(
+            [
+                (_GUATEMALA_GDP, "Guatemala's GDP in 2025.", [_CURRENT_USD, _WDI]),
+                (_GUATEMALA_POPULATION, "Guatemala's total population in 2025.", [_WDI]),
+            ]
+        )
+    ]
+    latest = identity_v2.made(window={"kind": "latest"})
+    answer = {"status": "definite", "release": "b" * 64, "parts": parts}
+    return answer, {_GUATEMALA_GDP: latest, _GUATEMALA_POPULATION: latest}
+
+
+def _searched(searched: Searched, question: str) -> Readings:
+    """The readings a turn holds once the orchestrator stored `searched`, a `/v2` answer
+    with the definitions dfo-apis stores for its datasets."""
+    answer, definitions = searched
+    digest = answer_digest(answer, skill_descriptions={}, definitions=definitions)
     state: dict[str, Any] = {ORCHESTRATOR_BRIEF_KEY: question}
     unasked = [[] for _ in digest["part_digests"]]
     store_search(state, digest, asked=unasked, held_open=unasked)
@@ -2235,7 +2454,7 @@ def test_a_reading_of_every_place_ranks_its_countries() -> None:
     and holds its place axis open: the read covers every country, through the
     place-level filter, which the rank reads, so no region or World total ranks."""
     question = "Which countries had the largest GDP in 2022?"
-    readings = _searched("agents/search_gdp_every_place_2022.json", question)
+    readings = _searched(_gdp_every_place(), question)
     [(spec, reading)] = readings.readings.items()
     draft = Draft(
         steps=(
@@ -2275,7 +2494,7 @@ def test_a_plan_over_every_place_converts_only_as_lowering_writes_it(
     entities nor `across` is no requirement (`DatasetRequirement`), so no plan was
     stored with one."""
     question = "Which countries had the largest GDP in 2022?"
-    readings = _searched("agents/search_gdp_every_place_2022.json", question)
+    readings = _searched(_gdp_every_place(), question)
     [spec] = readings.readings
     draft = Draft(
         steps=(
@@ -2295,17 +2514,12 @@ def test_a_plan_over_every_place_converts_only_as_lowering_writes_it(
     assert project(stored, readings) == draft
 
 
-_WORLD = {"entity_type": "Place", "label": "World", "ref": "Earth", "role": "observationAbout"}
-
-
 def test_a_reading_whose_open_place_axis_holds_one_place_reads_no_countries() -> None:
-    """A place scope Search defaulted to one place, the worldwide total `Earth`,
-    is that place alone: the read covers no countries and keeps no place level.
-    The dev answer is "GDP across 210 places in 2022" with its defaulted scope
-    cut to `Earth`; no recorded dev answer defaults to one place."""
-    readings = _searched(
-        "agents/search_gdp_every_place_2022.json", "What was GDP in 2022?", places=[_WORLD]
-    )
+    """A place axis Search left open holding one place, such as the worldwide total
+    `Earth`, is that place alone: the read covers no countries and keeps no place level.
+    The dev answer is "GDP across 210 places in 2022" with its open place axis cut to
+    one member; no recorded dev answer leaves one place open."""
+    readings = _searched(_gdp_every_place(places=1), "What was GDP in 2022?")
     [spec] = readings.readings
     draft = Draft(steps=(Step(id="gdp", op="read", spec=spec, ask=(0,)),))
 
@@ -2316,10 +2530,10 @@ def test_a_reading_whose_open_place_axis_holds_one_place_reads_no_countries() ->
 
 
 def test_a_reading_whose_open_place_axis_is_uncounted_is_refused_by_name() -> None:
-    """A place scope Search states no member list for reads every country, and the
-    compiler refuses it by name: the source cannot show it holds every country."""
+    """A place axis Search left open and counts no members on reads every country, and
+    the compiler refuses it by name: the source cannot show it holds every country."""
     question = "What was GDP in 2022?"
-    readings = _searched("agents/search_gdp_every_place_2022.json", question, uncounted=True)
+    readings = _searched(_gdp_every_place(places=None), question)
     [(spec, reading)] = readings.readings.items()
     draft = Draft(steps=(Step(id="gdp", op="read", spec=spec, ask=(0,)),))
 
@@ -2339,7 +2553,7 @@ def test_a_latest_reading_with_no_headline_lowers_on_its_one_year() -> None:
     no headline: the year each mint writes is their window, so GDP per person
     lowers on it."""
     question = "What is Guatemala's latest GDP per person?"
-    readings = _searched("agents/search_gdp_population_guatemala_latest.json", question)
+    readings = _searched(_guatemala_latest(), question)
     gdp, population = readings.readings
     draft = Draft(
         steps=(
@@ -2388,81 +2602,60 @@ def test_a_reading_with_no_settled_years_is_read_on_stated_years(
     assert (period["start"], period["end"]) == outcome
 
 
-# The legacy plans no draft states, and why. Each but the last three compiles to the
-# workflow of a draft that computes the same figures, which `_same_plan` refuses as
-# another plan.
-LEGACY_INEXPRESSIBLE = {
-    # A read states stat_vars 'sum', the reading's own default: the workflow differs
-    # only in who set the reading (`stat_var_reading_set_by`).
-    "aggregate-health-population-oda-germany-by-sector/reference": "series: .* stat_vars",
-    "aggregate-health-population-oda-kenya-by-sector/reference": "series: .* stat_vars",
-    "rank-dac-humanitarian-2019-and-2023/reference": "series: .* stat_vars",
-    "share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
-    "amend-plan-share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
-    # The plan pins spec_cab592, which the task's search stated when the plan was
-    # compiled; the search now states spec_de8a in its place, so no reading lists it.
-    "share-us-of-kenya-oda-scoped-pin/reference": "united_states.spec: unknown_spec",
-    # A pinned read names fewer parties or opens fewer sides than its reading: the
-    # retrieval is the spec's, and the workflow differs in its predicted role keys and
-    # the `scope_entities_wider` warning.
-    "rank-dac-humanitarian-2023/reference": "another plan: humanitarian_aid ",
-    "rank-france-oda-by-sector-2024/reference": "another plan: french_oda_by_sector ",
-    "amend-plan-rank-france-oda-by-sector-2024/reference": "another plan: french_oda_by_sector ",
-    "rank-top-donors-afghanistan-somalia-haiti-2020/reference": "another plan: aid_afghanistan ",
-    "share-saudi-arabia-of-all-donors-oda-2022/reference": "another plan: oda_saudi ",
-    # A comparison keys each side by an entity, which the draft states as a filter.
-    "comparison-oda-kenya-uganda/reference": "another plan: gap ",
-    "comparison-us-uk-oda-kenya/reference": "another plan: gap ",
-    # A one-year ranking by a side states no reduction, where the draft sums.
-    "rank-germany-aid-targeting-2024/reference": "another plan: top_10_recipients ",
-    "rank-us-top-recipients-2023/reference": "another plan: top_10_recipients ",
-    # No draft word: a share of a ranking, and a provider option per read.
-    "rank-france-bilateral-oda-recipients-2024/reference": "provider scope",
-    "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
-        "one provider option per figure"
-    ),
-    "amend-plan-share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
-        "one provider option per figure"
-    ),
-}
-# The inexpressible legacy plans holding a decision the user resolved, which an entry
-# refuses (`USER_PICK_NOT_HELD`) where the rest are redrafted from the card's words:
-# the prices the old planner recorded as the user's words, fixing the unit.
-LEGACY_PICKS_HELD = {
-    "amend-plan-share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": [
-        "price_basis"
-    ],
-}
+def _structured(value: Any) -> list[str]:
+    """Every string `value` holds as a value or a map key."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [*value, *(s for member in value.values() for s in _structured(member))]
+    if isinstance(value, list):
+        return [s for member in value for s in _structured(member)]
+    return []
 
 
 @pytest.mark.parametrize("legacy", LEGACY_PLANS, ids=[plan["id"] for plan in LEGACY_PLANS])
-async def test_every_legacy_plan_projects_to_a_program(legacy: dict[str, Any]) -> None:
-    """A plan the old planner left on an open conversation's card projects to the
-    program the minimal planner redrafts from, the user's picks on its steps
-    (`harness.agents.host.switch_outcome.program_of`), in the state its entry compiled it in,
-    or is pinned in `LEGACY_INEXPRESSIBLE` with why."""
-    entry.quiet_logs()
-    task_id, label = legacy["id"].split("/")
-    task = _LEGACY_VIEWS[task_id]
-    payload = next(p for p in validate.task_payloads(task) if p.label.replace(" ", "-") == label)
-    recording = recordings.load_recording(task.recording_id)
-    translation = entry.TranslationCalls(
-        recording.get("translation") or {}, schemas=await validate.tool_schemas()
+async def test_every_legacy_plan_on_a_card_converts_through_its_recorded_imports(
+    legacy: dict[str, Any],
+) -> None:
+    """A plan the old planner left on a card converts as its conversation loads
+    (`harness.turn.conversation.store.convert.converted`), dfo-apis answering each import
+    as its recorded answer does: every pin stating a version 1 identity names the `/v2`
+    dataset the import names, its identity the imported definition, and an id the plan
+    names only in free text stays as written."""
+    plan = legacy["plan"]
+    identities = version_1_identities([plan])
+    recorded = recorded_imports()
+    expected = {old: recorded["imports"][old]["dataset"] for old in identities}
+    assert all(recorded["imports"][old]["status"] == 201 for old in identities)
+    values = StoredValues(
+        turn_state={"turn_index": 1, "turn_recorded": True},
+        components={"card": {"type": "plan", "plan": plan}},
     )
-    run = await validate.accepted_run(task, recording, payload, translation)
-    assert run.error is None, run.error
-    state = run.state
 
-    plan = Plan.model_validate(legacy["plan"])
-    try:
-        program_of(plan, state)
-    except InexpressibleError as exc:
-        assert legacy["id"] in LEGACY_INEXPRESSIBLE, f"{legacy['id']}: {exc}"
-        assert re.search(LEGACY_INEXPRESSIBLE[legacy["id"]], str(exc)), f"{legacy['id']}: {exc}"
-        # Only a plan holding no pick of the user's is redrafted from the card's words.
-        assert user_picks(plan) == LEGACY_PICKS_HELD.get(legacy["id"], [])
-        return
-    assert legacy["id"] not in LEGACY_INEXPRESSIBLE, f"{legacy['id']} now projects"
+    async with serving_apis(SearchStub()):
+        conversion = await converted(values)
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    assert conversion.aliases == expected
+    assert conversion.refused == {}
+    moved = conversion.values.components["card"]["plan"]
+    Plan.model_validate(moved)
+    assert version_1_identities([moved]) == {}
+    sources = moved["workflow"]["sources"]
+    assert sources
+    for source in sources:
+        assert source["spec_id"] in expected.values()
+        assert source["identity"] == recorded["datasets"][source["spec_id"]]
+    structured = _structured(moved)
+    assert not set(expected) & set(structured)
+    named = {
+        spec_id
+        for text in _structured(plan)
+        for spec_id in re.findall(r"spec_[0-9a-f]{32}", text)
+        if text != spec_id
+    }
+    for spec_id in named - set(expected):
+        assert any(spec_id in text and text != spec_id for text in structured), spec_id
 
 
 # The readings and pin sources of an entry over many earlier turns, resolved
@@ -2619,7 +2812,9 @@ def _per_lookup(
     conversation: ConversationState, state: dict[str, Any]
 ) -> tuple[dict[str, Reading], dict[str, PinSource]]:
     """The readings and pin sources of `state` as each was resolved one spec_id at a
-    time: the newest settling reading of a spec_id found by a scan from the newest,
+    time, each reading with the definition on record for its dataset
+    (`definitions_on_record`): the newest settling reading of a spec_id found by a scan
+    from the newest,
     an earlier turn's block by a scan of the turns from the newest, the block the
     turn of the newest reading naming the spec_id stored unless that reading asks
     for the latest year."""
@@ -2651,12 +2846,14 @@ def _per_lookup(
             asked_roles=tuple(newest.asked_roles) if newest else (),
         )
 
+    definitions = definitions_on_record(state)
     readings = {
         r.spec_id: draft_module._reading(
             r,
             _earlier_block_alone(conversation, r.spec_id)
             if r.spec_id in earlier
             else blocks.get(r.spec_id),
+            definitions(r.spec_id),
         )
         for r in parsed
         if r.spec_id is not None

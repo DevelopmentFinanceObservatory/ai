@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple, cast
 
-from data_mcp.search.scope import REASON_COPY, ChoiceOrigin, ScopeEntry, TextOrigin
+from data_mcp.search.scope import REASON_COPY
 from pydantic import ValidationError
 
 from harness.cards.plan_card import display as plan_display
@@ -13,26 +13,14 @@ from harness.cards.records.search import newest_per_spec_id
 from harness.cards.records.text import (
     BASIS_LEAD,
     CLAUSE_JOIN,
-    RoleNarrowing,
+    HeldChoice,
     SearchReading,
     aligned_bases,
-    newest_narrowings,
     part_name,
     used_readings,
 )
-from harness.plan.search.scope_choices import (
-    PROVIDER_STREAMS,
-    SERVED_OTHERWISE,
-    EntitiesBinding,
-    Option,
-    PartScope,
-    ProviderScope,
-    ScopeChoice,
-    ServedScope,
-    ShapeBinding,
-    dropped_changed_nothing,
-)
-from harness.plan.terms.parties import party_role
+from harness.plan.search.alternatives import AxisAlternatives
+from harness.plan.search.scope_choices import ServedScope
 
 
 def basis_line(
@@ -52,16 +40,11 @@ def basis_line(
     choices on the moved axes name the basis the compile left. A part whose
     count search elected (`SearchReading.counted_as`) and that holds no
     scope choice on `measure_basis` states that count first. Each
-    scope choice of a used part gives one clause (`_choice_clause`), and
-    each entry search left out of the part another. Parts whose
-    clauses are the same share them. Otherwise the clauses every part
-    holds come first, in the first part's order, and each part's other
+    scope choice of a used part gives one clause (`_alternative_clauses`).
+    Parts whose clauses are the same share them. Otherwise the clauses every
+    part holds come first, in the first part's order, and each part's other
     clauses follow its name (`part_name`). Parts left with the same other
-    clauses share one name list; a part left with none goes unnamed. An
-    entry the user stated that Search dropped, on the axis of a role a
-    filter of the newest plan narrows the part's rows on, reads as the
-    filter's words (`PlanSource.narrowed`), since the plan met the request
-    another way: "bilateral: read as only donor countries".
+    clauses share one name list; a part left with none goes unnamed.
 
 
         Counted as: health incl. population and reproductive health
@@ -82,40 +65,25 @@ def basis_line(
         [
             reading
             for reading in used_readings(readings, plans=plans)
-            if reading.scope is not None or reading.counted_as
+            if reading.held_choices or reading.counted_as
         ]
     )
-    narrowed = newest_narrowings(plans)
-    own_choices = {
-        choice["id"]
-        for reading in readings
-        for choice in (reading.get("scope") or {}).get("choices") or ()
-    }
     parts: dict[tuple[str, ...], list[str]] = {}
     for reading in used:
         served = reading.fetch.served if reading.fetch is not None else None
-        clauses = (
-            _scope_clauses(
-                reading.scope,
-                served,
-                narrowed=narrowed.get(reading.spec_id or "", ()),
-                own_choices=own_choices,
-            )
-            if reading.scope is not None
-            else ()
-        )
-        if reading.counted_as and not (
-            reading.scope is not None
-            and any(choice.axis == "measure_basis" for choice in reading.scope.choices)
+        clauses = _alternative_clauses(_served_axes(reading), served)
+        if reading.counted_as and not any(
+            choice.axis == "measure_basis" for choice in reading.held_choices
         ):
             clauses = (reading.counted_as, *clauses)
         if clauses:
             parts.setdefault(clauses, []).append(
                 part_name(reading, specs.get(reading.spec_id or ""))
             )
-    scoped = {reading.spec_id for reading in used if reading.scope is not None}
+    scoped = {reading.spec_id for reading in used if reading.held_choices}
     for basis in aligned_bases(plans, read=scoped):
-        clauses = _scope_clauses(basis.scope, basis.served, own_choices=own_choices)
+        axes = basis.scope_options.axes if basis.scope_options is not None else ()
+        clauses = _alternative_clauses(axes, basis.served)
         if clauses:
             parts.setdefault(clauses, []).append(basis.name)
     if not parts:
@@ -195,11 +163,10 @@ def scope_chips(
     the count is on the part's own spec_id (`stored_count`). Each label
     follows the part's name (`part_name`) when the chips offered span
     several parts. Chips run by axis (`_CHIP_AXES`, the count first), then
-    part, then option. A choice whose options bind entities (a region's
-    members) offers none when the fetch named its own places (`entities` in
-    the scope of any of `FetchReading.args`). The chip refetches with those
-    places, which replace every role's entities, so the choice would change
-    nothing.
+    part, then option. A choice whose options add places to a role (a region's
+    members, `_PLACES_AXIS`) offers none when the fetch named its own places
+    (`roles` in the edit of any of `FetchReading.args`). The chip refetches with
+    those places, so the choice would change nothing.
 
     Args:
         readings: The turn's search readings, as `SearchReading` JSON.
@@ -227,20 +194,20 @@ def scope_chips(
                 (0, reading, count_choice_id(reading.spec_id), other.spec_id, other.label)
                 for other in reading.alternatives
             )
-        if reading.scope is None:
-            continue
-        placed = any("entities" in (args.get("scope") or {}) for args in reading.fetch.args)
-        for choice in reading.scope.choices:
-            if placed and any(isinstance(o.binding, EntitiesBinding) for o in choice.options):
+        placed = any(
+            "roles" in ((args.get("edit") or {}).get("set") or {}) for args in reading.fetch.args
+        )
+        for choice in reading.held_choices:
+            if placed and choice.axis == _PLACES_AXIS:
                 continue
             newest = stored_choice(readings, choice.id)
             if newest is None or newest[0].spec_id != reading.spec_id:
                 continue
             rank = _CHIP_AXES.index(choice.axis) if choice.axis in _CHIP_AXES else len(_CHIP_AXES)
             offered.extend(
-                (rank, reading, choice.id, option.option_id, option.label)
-                for option in choice.options
-                if option.option_id != choice.active and option.availability.status != "unavailable"
+                (rank, reading, choice.id, option.id, option.label)
+                for option in choice.alternatives.options
+                if option.id != choice.active and option.status != "unavailable"
             )
     offered.sort(key=lambda item: item[0])
     offered = offered[:MAX_SCOPE_CHIPS]
@@ -260,6 +227,11 @@ def scope_chips(
     ]
 
 
+# The rule axis whose options add places to a role (a region's members), in a `/v2`
+# part's alternatives, which state no binding.
+_PLACES_AXIS = "region"
+
+
 # What a chip that does not apply to its answer says: the studio's refusal of
 # it (`harness.studio.answers._scope_chip_refusal`) and the turn that finds it stale (`harness.graph.nodes.switch`).
 CHIP_STALE_NOTE = "This answer has changed since that suggestion was offered, so nothing changed."
@@ -267,8 +239,9 @@ CHIP_STALE_NOTE = "This answer has changed since that suggestion was offered, so
 
 def stored_choice(
     readings: Sequence[Mapping[str, Any]], choice_id: str
-) -> tuple[SearchReading, ScopeChoice] | None:
-    """The newest of `readings` whose scope holds the choice `choice_id`, with that choice.
+) -> tuple[SearchReading, HeldChoice] | None:
+    """The newest of `readings` holding the choice `choice_id`
+    (`SearchReading.held_choices`), with that choice.
 
     A choice keeps its id through a switch (`"<base spec_id>:<axis>"`), so
     the newest reading holds the option it is on now. A reading this release
@@ -282,9 +255,9 @@ def stored_choice(
             reading = SearchReading.model_validate(raw)
         except ValidationError:
             continue
-        if reading.scope is None or reading.spec_id is None:
+        if reading.spec_id is None:
             continue
-        choice = next((c for c in reading.scope.choices if c.id == choice_id), None)
+        choice = next((c for c in reading.held_choices if c.id == choice_id), None)
         if choice is not None:
             return reading, choice
     return None
@@ -361,183 +334,50 @@ def chip_kept(applied: Mapping[str, Any], readings: Sequence[Mapping[str, Any]])
     return found is None or found[1].active != applied.get("from_option_id")
 
 
-def _scope_clauses(
-    scope: PartScope,
-    served: ServedScope | None,
-    *,
-    narrowed: Sequence[RoleNarrowing] = (),
-    own_choices: Collection[str] = (),
-) -> tuple[str, ...]:
-    """The basis line's clauses for one used part's `scope`: one per scope
-    choice that names its active option, then one per entry Search dropped.
+def _served_axes(reading: SearchReading) -> list[AxisAlternatives]:
+    """The scope axes of `reading`'s part as the figures it fetched were served: each
+    axis as the series a price default served the fetch through states it
+    (`FetchReading.series_options`), whose labels name the unit served, else as the
+    reading holds it."""
+    held = reading.fetch.series_options if reading.fetch is not None else None
+    return [
+        (held.axis(choice.axis) if held is not None else None) or choice.alternatives
+        for choice in reading.held_choices
+    ]
 
-    A composite frame's `served` components state what its figures count
-    (`ServedScope.composite_clause`) in place of the choice on that clause's
-    axis, or after the choices when the part has none on it. An entry the
-    user stated reads as what a filter keeps (`narrowed`) on the role its
-    axis names (`harness.plan.terms.parties.party_role`), where one does; otherwise as
-    why it was dropped (`REASON_COPY`). A carried entry that changed nothing
-    (`dropped_changed_nothing`) reads as none when it was carried from a choice
-    of one of the turn's own searches (`own_choices`, the choice ids of the turn's
-    readings): the harness's search context, not a choice the user made.
-    """
+
+def _alternative_clauses(
+    axes: Sequence[AxisAlternatives], served: ServedScope | None
+) -> tuple[str, ...]:
+    """The basis line's clauses for a used `/v2` part's scope `axes`: one per axis that
+    names its active option (`_alternative_clause`). A composite frame's `served`
+    components state what its figures count (`ServedScope.composite_clause`) in place
+    of the axis that clause speaks for, or after the axes when the part lists none on
+    it."""
     composite = served.composite_clause() if served is not None else None
     clauses = [
         composite[1]
-        if composite is not None and choice.axis == composite[0]
-        else _choice_clause(choice, served)
-        for choice in scope.choices
+        if composite is not None and axis.axis == composite[0]
+        else _alternative_clause(axis)
+        for axis in axes
     ]
-    clauses = [clause for clause in clauses if clause is not None]
-    if composite is not None and all(choice.axis != composite[0] for choice in scope.choices):
+    if composite is not None and all(axis.axis != composite[0] for axis in axes):
         clauses.append(composite[1])
-    active = {choice.axis: choice.active for choice in scope.choices}
-    for dropped in scope.dropped_entries:
-        if (
-            dropped.code == "carried_choice_not_applied"
-            and isinstance(dropped.entry.origin, ChoiceOrigin)
-            and dropped.entry.origin.choice_id in own_choices
-            and dropped_changed_nothing(
-                dropped.cause, dropped.entry.option_id, active.get(dropped.entry.axis)
-            )
-        ):
-            continue
-        stood_in = (
-            _stood_in(dropped.entry, narrowed)
-            if dropped.code == "stated_choice_not_applied"
-            else None
-        )
-        if stood_in is not None:
-            clauses.append(f"{_asked_words(dropped.entry)}: read as {stood_in}")
-            continue
-        label = next(
-            (
-                option.label
-                for choice in scope.choices
-                if choice.axis == dropped.entry.axis
-                for option in choice.options
-                if option.option_id == dropped.entry.option_id
-            ),
-            None,
-        )
-        why = REASON_COPY[dropped.code]
-        clauses.append(f"{why}: {label}" if label else why)
-    return tuple(dict.fromkeys(clauses))
+    return tuple(dict.fromkeys(clause for clause in clauses if clause is not None))
 
 
-def _stood_in(entry: ScopeEntry, narrowed: Sequence[RoleNarrowing]) -> str | None:
-    """The words of the narrowing in `narrowed` on the role `entry`'s axis
-    names ("provider" names the donor), or `None` when none is on it."""
-    role = party_role(entry.axis)
-    if role is None:
-        return None
-    return next((n.words for n in narrowed if party_role(n.role) == role), None)
-
-
-def _asked_words(entry: ScopeEntry) -> str:
-    """The user's words `entry` was read from, else its option's value as
-    words: "bilateral" for `provider:bilateral`."""
-    if isinstance(entry.origin, TextOrigin):
-        asked = entry.origin.text[entry.origin.start : entry.origin.end].strip()
-        if asked:
-            return asked
-    return entry.option_id.partition(":")[2].replace("_", " ")
-
-
-def _choice_clause(choice: ScopeChoice, served: ServedScope | None) -> str | None:
-    """One scope choice in the basis line.
-
-    The active option's label, unless the served record says the figures
-    hold another option of the choice: then that option's label, or the
-    active label with `SERVED_OTHERWISE` when they match none. A partial
-    active option adds why (`REASON_COPY`) and the years it covers. `None`
-    when the record lists no option by the active id, or when the active
-    option adds entities to a role the fetch narrowed (`ServedRole.narrowed`):
-    figures for some of a region's places hold none of its options.
-    """
-    active = choice.active_option
+def _alternative_clause(alternatives: AxisAlternatives) -> str | None:
+    """One axis of a `/v2` part in the basis line: its active option's label, and for
+    a partial one why (`REASON_COPY`) and the years it covers; `None` when the part
+    lists no option active on it."""
+    active = alternatives.active
     if active is None:
         return None
-    binding = active.binding
-    if (
-        served is not None
-        and isinstance(binding, EntitiesBinding)
-        and served.narrowed(binding.role)
-    ):
-        return None
-    if served is not None and _serves(active, served, choice=choice) is False:
-        other = next(
-            (
-                option
-                for option in choice.options
-                if option.option_id != choice.active and _serves(option, served, choice=choice)
-            ),
-            None,
-        )
-        if other is None:
-            return f"{active.label} ({SERVED_OTHERWISE})"
-        return other.label
-    availability = active.availability
-    if availability.status != "partial" or availability.code is None:
+    why = REASON_COPY.get(active.reason) if active.reason is not None else None
+    if active.status != "partial" or why is None:
         return active.label
-    years = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in availability.years or ())
-    why = REASON_COPY[availability.code]
+    years = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in active.years or ())
     return f"{active.label} ({why}: {years})" if years else f"{active.label} ({why})"
-
-
-def _serves(option: Option, served: ServedScope, *, choice: ScopeChoice) -> bool | None:
-    """Whether the served figures hold `option`, one of `choice`'s; `None` when the record cannot tell.
-
-    An entities option holds when the residual buckets served on its role
-    are the ones it adds, and cannot be told on a role the fetch narrowed;
-    a measure option when the served measure and
-    netting are its own. A provider option counts whose spending is counted,
-    by its scope binding or, binding a published total's slot, by its id
-    (`Option.provider_scope`):
-    one whose scope counts imputed multilateral aid (`PROVIDER_STREAMS`)
-    holds exactly when that is a served component, and any other (bilateral
-    flows, core contributions to multilaterals, or both, as published totals
-    count them) only when it is not. The record does not tell those apart,
-    so with no imputed component such an option holds only when `choice`
-    offers no other. The record holds no what/how slot, so any other slot
-    option cannot be told.
-    """
-    binding = option.binding
-    if isinstance(binding, EntitiesBinding):
-        if all(role.role != binding.role for role in served.roles) or served.narrowed(binding.role):
-            return None
-        return frozenset(binding.add) == served.residuals(binding.role)
-    if isinstance(binding, ShapeBinding):
-        if served.measured_property is None:
-            return None
-        return (binding.measured_property, binding.netting_basis) == (
-            served.measured_property,
-            served.netting_basis,
-        )
-    if (scope := option.provider_scope) is not None:
-        return _serves_provider(scope, served, choice=choice)
-    return None
-
-
-def _serves_provider(
-    scope: ProviderScope, served: ServedScope, *, choice: ScopeChoice
-) -> bool | None:
-    """`_serves` for a provider option of `choice` counting `scope`
-    (`Option.provider_scope`), whether it binds the scope or a slot."""
-    imputed = any(component.role == "imputed" for component in served.components)
-    if _counts_imputed(scope) or imputed:
-        return _counts_imputed(scope) == imputed
-    untold = {
-        offered
-        for option in choice.options
-        if (offered := option.provider_scope) is not None and not _counts_imputed(offered)
-    }
-    return None if len(untold) > 1 else True
-
-
-def _counts_imputed(scope: ProviderScope) -> bool:
-    """Whether `scope` counts an imputed share of multilateral spending (`PROVIDER_STREAMS`)."""
-    return "imputed_multilateral" in PROVIDER_STREAMS[scope]
 
 
 def named_spec_ids(reading: SearchReading) -> list[str]:

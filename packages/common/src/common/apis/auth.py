@@ -24,6 +24,7 @@ import base64
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from urllib.parse import urlsplit
@@ -37,6 +38,17 @@ logger = logging.getLogger(__name__)
 type AuthProvider = Callable[[], Awaitable[Mapping[str, str]]]
 
 TOKEN_HEADER = "X-Serverless-Authorization"
+SERVICE_TOKEN_HEADER = "x-dfo-service-token"
+_COMPACT_TOKEN = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}")
+
+
+def service_token_headers(auth: Mapping[str, str]) -> dict[str, str]:
+    """Reuse the invoker ID token as the application workload proof."""
+    scheme, _, token = auth.get(TOKEN_HEADER, "").partition(" ")
+    if scheme == "Bearer" and len(token) <= 8192 and _COMPACT_TOKEN.fullmatch(token):
+        return {SERVICE_TOKEN_HEADER: token}
+    return {}
+
 
 METADATA_IDENTITY_URL = (
     "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"

@@ -1,149 +1,143 @@
-"""No signed URL survives a full search -> get_data -> resource-read sequence.
+"""No signed URL survives a full search -> get_data sequence.
 
-One `Client(mcp)` session, one `httpx2.MockTransport` handler routing by path,
-walking every step a real caller would: resolve a spec_id through `search`,
-mint it through `get_data`, then read the artifact resource `get_data`'s own
-manifest names. Two distinct sentinel URLs prove the only one a caller can
-reach is the one minted at resource-read time.
+One `Client(mcp)` session, one `httpx2.MockTransport` handler routing by path, walking
+every step a real caller takes: `search` answers a dataset id from route 4, and
+`get_data` reads that dataset's stored version through the `/v2` version routes, whose
+file route redirects to a signed storage URL. The signed URL is the one place a caller
+could be handed storage access, so no tool result may carry it.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx2
-from data_mcp.definitions.holder import set_store
-from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.memory import InMemoryDefinitionStore
+import pytest
+from common.materialisation.frame_codec import (
+    frame_from_verified_parquet_bytes,
+    frame_to_parquet_bytes,
+)
+from common.materialisation.stores.holder import set_store as set_frame_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from data_mcp.get_data import version_path
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
+from dfo_frame_grammar import Frame, frame_sha256
 from fastmcp import Client
 from testkit.net import no_network  # noqa: F401 (imported for its autouse fixture)
 
-from ..support.get_data_tool import (
-    NODES_PATH,
-    _identity_doc,
-    _manifest_response,
-    not_held_nodes,
-    stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
-)
+from ..support.get_data_tool import NODES_PATH, not_held_nodes
 from ..support.upstream_client import SyncHandler, _client
 
-# `search`'s own write path (`_register_definitions`) hash-checks a spec
-# node's identity against the outer spec_id it claims (`verify_write`), so
-# this has to be the real hash of `_identity_doc()`, not an arbitrary id.
-_SPEC_ID = spec_id_for(canonicalize(_identity_doc()))
-_CONTENT_VERSION = "cv_1"
-_MINT_SENTINEL = "/links/never-in-a-tool-result"
-_RESOURCE_READ_SENTINEL = "/links/only-on-the-resource-read"
+_ANSWER_NAME = (
+    "aggregate--aggregate-health-population-oda-germany-by-sector--answers--"
+    "aaa42c719ab84e39.answer_meta_org_one_dfo_1search_envelope.json"
+)
+_ANSWER = json.loads((Path(__file__).parents[1] / "fixtures-v2" / _ANSWER_NAME).read_text())
+_DATASET = _ANSWER["parts"][0]["dataset"]["id"]
+_CV = "cv_" + "c" * 32
+_VERSIONS = f"/v2/datasets/{_DATASET}/versions"
+_ROWS = f"{_VERSIONS}/{_CV}/data"
+_SIGNED_URL = "https://storage.test/working/never-in-a-tool-result.parquet?ttl=300"
 
-
-def _search_envelope() -> dict[str, Any]:
-    """A `definite` envelope minting `_SPEC_ID`, with a `definition` sidecar so
-    `search`'s own write path (`_register_definitions`) registers it. That is
-    what lets the later `get_data` call find it in the store rather than
-    falling back to the registry.
-    """
-    return {
-        "schema_version": 1,
-        "query_echo": {"entry_path": "parsed", "extract_skipped": True},
-        "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
-        "status": "definite",
-        "parts": [
+_PARQUET = frame_to_parquet_bytes(
+    Frame.build(
+        role_keys=["observationAbout"],
+        rows=[
             {
-                "status": "definite",
-                "variable_text": "malaria grants",
-                "warnings": [],
-                "spec": {
-                    "spec_id": _SPEC_ID,
-                    "resolved": {
-                        "rendered_sentence": "malaria grants from France to Togo, 2015 to 2024",
-                        "confidence": "high",
-                        "coverage": {"kind": "bare", "has_data": True},
-                        "stat_vars": [],
-                        "entities": [],
-                        "facets": {},
-                    },
-                    "definition": {
-                        "schema_version": 1,
-                        "spec_id": _SPEC_ID,
-                        "identity": _identity_doc(),
-                    },
-                },
+                "stat_var": "dcid:Test",
+                "observationAbout": "country/KEN",
+                "time_period": "2023",
+                "value": 1.5,
             }
         ],
+    )
+)
+
+
+def _facts() -> dict[str, Any]:
+    """The facts route 8 serves for the stored version of `_DATASET`."""
+    return {
+        "id": _CV,
+        "dataset": _DATASET,
+        "built_at": "2026-12-14T10:00:00Z",
+        "sentence": "Aid to Kenya in 2023.",
+        "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_PARQUET)),
+        "coverage": {"places": 1, "from": 2023, "to": 2023, "series": 1, "rows": 1},
+        "series": [],
+        "series_total": 1,
+        "citation": [{"source": "OECD DAC2a"}],
+        "files": {
+            "parquet": {
+                "href": f"{_ROWS}?format=parquet",
+                "sha256": hashlib.sha256(_PARQUET).hexdigest(),
+                "state": "stored",
+            }
+        },
     }
 
 
+@pytest.fixture(autouse=True)
+def _stored_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Storage serves the version's file at the signed URL, and a frame store holds the
+    frame `get_data` reads."""
+    monkeypatch.setattr(
+        version_path,
+        "storage_transport",
+        httpx2.MockTransport(
+            lambda request: (
+                httpx2.Response(200, content=_PARQUET)
+                if str(request.url) == _SIGNED_URL
+                else httpx2.Response(404)
+            )
+        ),
+    )
+    set_frame_store(InMemoryMaterialisationStore())
+
+
 def _routing_handler() -> SyncHandler:
-    mint_payload = _manifest_response(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
-    mint_payload["artifacts"][0]["url"] = _MINT_SENTINEL
-
-    snapshot_payload = _manifest_response(spec_id=_SPEC_ID, content_version=_CONTENT_VERSION)
-    snapshot_payload["artifacts"][0]["url"] = _RESOURCE_READ_SENTINEL
-
     def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.method == "POST" and request.url.path == "/api/search/resolve":
-            return httpx2.Response(200, json=_search_envelope())
-        if request.method == "POST" and request.url.path == "/api/datasets":
-            return httpx2.Response(200, json=mint_payload)
-        if request.method == "GET" and request.url.path.startswith("/api/datasets/"):
-            return httpx2.Response(200, json=snapshot_payload)
-        if request.method == "POST" and request.url.path == NODES_PATH:
+        route = (request.method, request.url.path)
+        if route == ("POST", "/v2/search/resolve"):
+            return httpx2.Response(200, json=_ANSWER)
+        if route == ("POST", _VERSIONS):
+            return httpx2.Response(200, json=_facts())
+        if route == ("GET", _ROWS):
+            return httpx2.Response(302, headers={"Location": _SIGNED_URL})
+        if route == ("POST", NODES_PATH):
             return not_held_nodes(request)
         raise AssertionError(f"unexpected call to {request.method} {request.url.path}")
 
     return handler
 
 
-def _no_sentinel_anywhere(dumped: str) -> bool:
-    return _MINT_SENTINEL not in dumped and _RESOURCE_READ_SENTINEL not in dumped
-
-
 async def test_no_signed_url_survives_the_full_search_to_pull_sequence() -> None:
     async with _client(_routing_handler()) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
-            set_store(InMemoryDefinitionStore())
-
             search_result = await client.call_tool(
-                "search", {"parts": [{"variable": "malaria grants"}]}
+                "search", {"parts": [{"variable": "health aid"}]}
             )
-            assert search_result.is_error is False
-            dumped_search_content = json.dumps(
-                [block.model_dump(mode="json") for block in search_result.content]
-            )
-            dumped_search_structured = json.dumps(search_result.structured_content)
-            dumped_search_meta = json.dumps(search_result.meta)
-            assert _no_sentinel_anywhere(dumped_search_content)
-            assert _no_sentinel_anywhere(dumped_search_structured)
-            assert _no_sentinel_anywhere(dumped_search_meta)
+            get_data_result = await client.call_tool("get_data", {"spec_id": _DATASET})
 
-            get_data_result = await client.call_tool("get_data", {"spec_id": _SPEC_ID})
-            assert get_data_result.is_error is False
-            dumped_get_data_content = json.dumps(
-                [block.model_dump(mode="json") for block in get_data_result.content]
-            )
-            dumped_get_data_structured = json.dumps(get_data_result.structured_content)
-            assert _no_sentinel_anywhere(dumped_get_data_content)
-            assert _no_sentinel_anywhere(dumped_get_data_structured)
-
-            assert get_data_result.structured_content is not None
-            (artifact,) = get_data_result.structured_content["artifacts"]
-            read_contents = await client.read_resource(artifact["resource_uri"])
-
-    doc = json.loads(read_contents[0].text)
-    assert doc["url"].endswith(_RESOURCE_READ_SENTINEL)
-    assert _MINT_SENTINEL not in doc["url"]
-
+    assert search_result.is_error is False
+    assert get_data_result.is_error is False, get_data_result.structured_content
+    assert get_data_result.structured_content is not None
+    assert get_data_result.structured_content["frame_ref"] == {
+        "spec_id": _DATASET,
+        "content_version": _CV,
+    }
     every_tool_result_seen = [
-        dumped_search_content,
-        dumped_search_structured,
-        dumped_search_meta,
-        dumped_get_data_content,
-        dumped_get_data_structured,
+        json.dumps([block.model_dump(mode="json") for block in result.content])
+        for result in (search_result, get_data_result)
+    ] + [
+        json.dumps(part)
+        for result in (search_result, get_data_result)
+        for part in (result.structured_content, result.meta)
     ]
     for dumped in every_tool_result_seen:
-        assert _MINT_SENTINEL not in dumped
-        assert _RESOURCE_READ_SENTINEL not in dumped
+        assert _SIGNED_URL not in dumped
+        assert "storage.test" not in dumped

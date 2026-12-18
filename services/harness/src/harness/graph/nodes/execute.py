@@ -17,7 +17,6 @@ from harness.agents.host.events import GraphEvent, StepProgress
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentences import worded_fix
-from harness.cards.records.text import SearchReading
 from harness.graph.answer import (
     answer_frames,
     answer_notes,
@@ -28,7 +27,6 @@ from harness.graph.answer import (
     store_run_plan,
 )
 from harness.graph.nodes.plan_done import StepSummary, authored_report, shown_stop
-from harness.pipeline.evidence.check import errors
 from harness.pipeline.execution.classify import (
     Disposition,
     candidates_of,
@@ -61,7 +59,6 @@ from harness.pipeline.execution.outcomes import (
     remedy,
     step_endings,
 )
-from harness.pipeline.execution.outcomes import RunOutcome as ExecutionOutcome
 from harness.pipeline.execution.records import FetchSeriesStats, LabelRefs
 from harness.pipeline.surface.arguments import step_verbs
 from harness.pipeline.surface.capabilities import CAPABILITIES
@@ -71,17 +68,12 @@ from harness.plan.card import plan_card
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
-from harness.plan.search.scope_choices import served_facts
-from harness.plan.state.plan_slots import aligned_pins, windowed_origins
-from harness.plan.state.slot import SessionState
-from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode
+from harness.plan.state.plan_slots import windowed_origins
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
     APPROVED_RUN_SLOT,
-    ORCHESTRATOR_ALIGNED_SERVED_SLOT,
     ORCHESTRATOR_KEPT_ASKS_SLOT,
     ORCHESTRATOR_REPLANNED_STOP_SLOT,
-    ORCHESTRATOR_SEARCHES_SLOT,
 )
 from harness.turn.slots.searches import readable_plan
 
@@ -93,59 +85,6 @@ REAPPROVE_NOTE = "This plan needs approving again before it runs. Nothing in it 
 # Execution-triggered replans per turn. Each one is a new plan card and a new
 # approval; past this the turn closes and names the step that could not run.
 MAX_REPLANS = 1
-
-
-def record_served_scopes(
-    state: SessionState, tool_surface: ToolSurface, outcome: ExecutionOutcome
-) -> None:
-    """Keep on the turn's search readings how each retrieval of a run was counted.
-
-    Each evidence record's `get_data` manifest
-    (`RecordingSurface.retrieval_manifest`, looked up via `getattr` like
-    `link_evidence`) gives its `served_facts`, which every reading of the
-    record's spec_id with scope choices keeps on its fetch
-    (`SearchReading.with_served`), as a `fetch` of it would. A record of a
-    windowed copy (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) serves the readings of the
-    spec_id it was copied from too, the ones the turn's search read. The
-    readings are written back only when one changed. A record of a compile
-    alignment moved inputs onto (`harness.plan.state.plan_slots.aligned_pins`), which no
-    reading holds, is kept by the compile's spec_id under
-    `ORCHESTRATOR_ALIGNED_SERVED_KEY`, for the plan record's basis of it.
-    """
-    manifest_of = getattr(tool_surface, "retrieval_manifest", None)
-    if manifest_of is None:
-        return
-    origin_of = windowed_origins(state)
-    served: dict[str, dict[str, Any]] = {}
-    for record in outcome.evidence:
-        manifest = manifest_of(frame_ref=record.frame_ref.model_dump())
-        facts = served_facts(manifest) if manifest is not None else None
-        if facts is not None:
-            served[record.spec_id] = facts
-            if record.spec_id in origin_of:
-                served[origin_of[record.spec_id]] = facts
-    if not served:
-        return
-    compiles = {pin.spec_id for pin in aligned_pins(state)} & served.keys()
-    if compiles:
-        ORCHESTRATOR_ALIGNED_SERVED_SLOT.write(
-            state,
-            {
-                **ORCHESTRATOR_ALIGNED_SERVED_SLOT.read(state),
-                **{spec_id: served[spec_id] for spec_id in compiles},
-            },
-        )
-    readings = [
-        SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
-    ]
-    updated = [
-        reading.with_served(served[reading.spec_id]) if reading.spec_id in served else reading
-        for reading in readings
-    ]
-    if updated != readings:
-        ORCHESTRATOR_SEARCHES_SLOT.write(
-            state, [reading.model_dump(mode="json") for reading in updated]
-        )
 
 
 def _replan_refusal(
@@ -185,9 +124,9 @@ def _is_dead_end(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> b
     """Whether no replan in this turn can get past `outcome` or any stop in its wave.
 
     The wave's other stops are `outcome.also_stopped`. A stop is a dead end when a tool
-    refused it in a way `classify_refusal` calls `Disposition.STOP`, when its errors
-    are a moved family (`_family_moved`), or when the tool surface failed it for a fault no
-    later attempt gets past (`permanent_transport_stop`). A wave with any other stop replans.
+    refused it in a way `classify_refusal` calls `Disposition.STOP`, or when the tool
+    surface failed it for a fault no later attempt gets past
+    (`permanent_transport_stop`). A wave with any other stop replans.
 
     It answers another question than the wave's remedy
     (`harness.pipeline.execution.outcomes.remedy`). A dead end is a wave the planner cannot
@@ -207,33 +146,7 @@ def _stop_is_dead_end(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) ->
         return False
     if permanent_transport_stop(stop):
         return True
-    if stop.payload is not None:
-        return classify_refusal(stop.payload) is Disposition.STOP
-    return _family_moved(errors(list(stop.issues)))
-
-
-def _family_moved(failing: list[EvidenceIssue]) -> bool:
-    """Whether `failing`, a stop's errors, hold a `stat_var_family_moved` that explains them all.
-
-    Every other error has to be `stat_var_membership_drift` on a requirement
-    whose family moved: a family grown from one member to several also
-    fails the single-series check. The turn holds each definition it
-    resolved with the time Search answered it, so a replan in the same turn
-    approves the digest that moved again, and the next turn resolves afresh.
-    """
-    moved = {
-        issue.requirement_id
-        for issue in failing
-        if issue.code is EvidenceIssueCode.STAT_VAR_FAMILY_MOVED
-    }
-    return bool(moved) and all(
-        issue.code is EvidenceIssueCode.STAT_VAR_FAMILY_MOVED
-        or (
-            issue.code is EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT
-            and issue.requirement_id in moved
-        )
-        for issue in failing
-    )
+    return stop.payload is not None and classify_refusal(stop.payload) is Disposition.STOP
 
 
 def _refusal_shape(
@@ -488,9 +401,7 @@ def execute_node(
         node reads what comes back and maps it onto the graph's two outgoing
         edges. Before the run, the plan is stored in `run_ledger` under its
         revision (`store_run_plan`), so a later turn that completes the run
-        lists its notes. After it, the turn's search readings keep how each
-        retrieval was served (`record_served_scopes`), for the answer's basis
-        line.
+        lists its notes.
 
         An `Accepted` run routes "ok" with its presentable terminal steps'
         frame refs (`answer_frames`) and summaries (`presentable_steps`) and,
@@ -535,10 +446,7 @@ def execute_node(
         is a dead end no replan reaches (`_is_dead_end`): a plain `Refused`
         whose own `payload` is a `ToolFailure`
         `harness.pipeline.execution.classify.classify_refusal` calls
-        `Disposition.STOP`, or an evidence stop failing on
-        `stat_var_family_moved` and nothing that move does not explain
-        (`_family_moved`), whose family a replan in this turn would approve
-        again as it was. The other is a wave whose remedy
+        `Disposition.STOP`. The other is a wave whose remedy
         (`harness.pipeline.execution.outcomes.remedy` of its `failed_step`,
         decided by its most severe stop) is anything but `REPLAN`: a service
         that did not answer, a fact the user decides on, or a fault of the
@@ -674,7 +582,6 @@ def execute_node(
         except Exception:
             logger.exception("execute: no step endings for run %s", outcome.run_id)
         ctx.state["plan"] = finished.model_dump_json()
-        record_served_scopes(ctx.state, tool_surface, outcome)
         run: RunRecord | None = None
         try:
             if outcome.run_id is not None:

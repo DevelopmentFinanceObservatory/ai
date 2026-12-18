@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Outstanding external debt of 54 debtors owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). You asked for Libya, Namibia, South Sudan, and Seychelles. The data holds no values for them. Assumed: every creditor.",
+      "spec_id": "spec_50802f0f8410f503bd84bc08539987fc",
+      "status": "definite"
+    },
+    "text": "spec_50802f0f8410f503bd84bc08539987fc: Outstanding external debt of 54 debtors owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). You asked for Libya, Namibia, South Sudan, and Seychelles. The data holds no values for them. Assumed: every creditor."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_46fb76002a998a72bb1b64c3aafd26b7\"}"
+}

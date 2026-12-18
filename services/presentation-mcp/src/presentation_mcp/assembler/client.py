@@ -25,7 +25,7 @@ from dataclasses import replace
 from typing import Any, Self
 
 import httpx2
-from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import ReplayBusy, ReplayFailed, ReplayPending, replay_derived
 from common.apis.errors import LiveApisError, LiveApisNotConfigured
@@ -393,8 +393,8 @@ class PlatformAssembler:
         A pair that is no frame's refuses as `lost`, and any other verdict as
         `refusals.verdict_refusal` says.
 
-        The verdict is the one read when the pair was sent (`sent.read`), so a call asks
-        dfo-apis for it once. The route does not check revocation, so it reads only
+        The verdict is the one read when the pair was sent (`sent.read`), so a call reads
+        the store for it once. The route does not check revocation, so it reads only
         `sent.pair`, the pair the platform refused as `lost`."""
         try:
             ref = FrameRef(spec_id=spec_id, content_version=asked)
@@ -850,23 +850,32 @@ class PlatformAssembler:
 
     async def _platform_pair(self, spec_id: str, content_version: str) -> Sent | Refusal:
         """The pair apis holds for the frame `{spec_id, content_version}`, with the verdict
-        of the record read that named it
-        (`common.materialisation.records.record_verdict.frame_verdict`),
-        or the refusal of a frame no pair can be sent for (`refusals.verdict_refusal`).
+        of its mint record (`common.materialisation.records.record_verdict.frame_verdict`:
+        the store's, else what dfo-apis names), or the refusal of a frame no pair can be
+        sent for (`refusals.verdict_refusal`).
 
         A record names the dataset pair (`MintRecord.dataset`); one holding an option no
         read carries refuses `rendering_not_recorded`, since the platform holds the
-        version's own rendering under that pair, not the frame's. A pair nothing names, or
-        whose stored record does not decode, goes to the platform as given, which
-        refuses it `frame_unavailable` when it does not hold it; `get_frame_view` and
-        `create_component` with `rebuild_lost_frames` then build it again. A frame whose
-        file dfo-apis no longer serves refuses as no longer held, one read from a version
-        it took down as taken down, and a record the store or dfo-apis could not read
-        retryably, before the platform is called.
+        version's own rendering under that pair, not the frame's. A record that could
+        not be read refuses retryably, and a file or version dfo-apis no longer serves
+        refuses before the platform is called. A frame of a `/v2` dataset version, held
+        in the store or served by dfo-apis, goes as that version's pair
+        (`RecordVerdict.version`). So does a version 1 pair route 10 redirects to its
+        kept `cv_`, and a rendering of a version, the frame `get_data` reads with
+        `place_types`, whose stored trace names the version's pair
+        (`common.materialisation.stores.holder.stored_version`): it holds the version's
+        rows in the same order beside the places' type columns, and the platform
+        holds the version's canonical frame, those rows without the type columns, so
+        the pair `get_data` prints reads the same rows here. Any other pair, and one whose
+        stored record does not decode, goes to the platform as given, which refuses it
+        `frame_unavailable` when it does not hold it; `get_frame_view` and
+        `create_component` with `rebuild_lost_frames` then build it again.
         """
         read = await frame_verdict(spec_id, content_version, logger=logger)
         if (refusal := verdict_refusal(spec_id, content_version, read)) is not None:
             return refusal
+        if read.version is not None:
+            return Sent(pair=(read.version.spec_id, read.version.content_version), read=read)
         return Sent(pair=read.held or (spec_id, content_version), read=read)
 
     async def request(
@@ -908,7 +917,16 @@ class PlatformAssembler:
             request_headers = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise PlatformTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
+        proof = (
+            service_token_headers(request_headers)
+            if headers
+            and PRINCIPAL_HEADER in headers
+            and path.startswith("/")
+            and not path.startswith("//")
+            else {}
+        )
         request_headers.update(headers or {})
+        request_headers.update(proof)
         call_budget_s = max(self._retry_budget_s, self._read_timeout_s)
 
         with tracer.start_as_current_span(

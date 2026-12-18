@@ -1,0 +1,760 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "debt-ids",
+    "debt-profile",
+    "debt-sustainability",
+    "oda-dac2a"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_0ed7b6cb38a3f59c67edc2b9d47ebca9",
+            "id": "spec_0ed7b6cb38a3f59c67edc2b9d47ebca9"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 8,
+          "rows_exact": true
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_e511b06cd1033739fdaf8f1d028368d3",
+            "set": {
+              "unit": {
+                "currency": "KES",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Kenyan shillings",
+          "params": {
+            "unit": {
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_e511b06cd1033739fdaf8f1d028368d3",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "KES",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Kenyan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2015,
+        "kind": "exact",
+        "places": 1,
+        "rows": 8,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2022
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_e511b06cd1033739fdaf8f1d028368d3",
+        "id": "spec_e511b06cd1033739fdaf8f1d028368d3"
+      },
+      "departures": [
+        {
+          "about": "origin:",
+          "code": "whole_total_read",
+          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+          "edit": {
+            "base": "spec_e511b06cd1033739fdaf8f1d028368d3",
+            "clear": [
+              "roles.provider"
+            ]
+          }
+        }
+      ],
+      "guides": [
+        "oda-dac2a"
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+        "exact": true,
+        "served": 1
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "official donors (DAC)",
+          "node": "DACOfficialDonors",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        }
+      ],
+      "question": "official development assistance",
+      "sentence": "Gross disbursements to Kenya from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "Gross disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/KEN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "DACOfficialDonors",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official donors (DAC)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "node": "DAC2aAidType206",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2022"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC2A",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "unit",
+          "label": "US Dollar",
+          "relation": "scope",
+          "settled_by": "assumed"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_4256dc4098cfbfde4f19ba4554c4c6f1",
+            "set": {
+              "unit": {
+                "currency": "KES",
+                "prices": "current"
+              }
+            }
+          },
+          "label": "Current Kenyan shillings",
+          "params": {
+            "unit": {
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "current"
+            }
+          },
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "unit",
+          "edit": {
+            "base": "spec_4256dc4098cfbfde4f19ba4554c4c6f1",
+            "set": {
+              "unit": {
+                "base_year": 2024,
+                "currency": "KES",
+                "prices": "constant"
+              }
+            }
+          },
+          "label": "Constant 2024 Kenyan shillings",
+          "params": {
+            "unit": {
+              "base_year": 2024,
+              "currency": "KES",
+              "noun": "Kenyan shillings",
+              "prices": "constant"
+            }
+          },
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2015,
+        "kind": "exact",
+        "places": 49,
+        "rows": 3883,
+        "rows_exact": true,
+        "series": 488,
+        "to": 2022
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_4256dc4098cfbfde4f19ba4554c4c6f1",
+        "id": "spec_4256dc4098cfbfde4f19ba4554c4c6f1"
+      },
+      "entity_axes": [
+        {
+          "members": 51,
+          "role": "provider"
+        }
+      ],
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
+      "index": 1,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+      },
+      "members": {
+        "count": 17,
+        "digest": "8b7e2e33ecff30c973463a193902868f4358ebd2c784783bf994960d2cf20b54",
+        "exact": false,
+        "served": 18
+      },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "financial flow",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "51 creditors",
+          "role": "asked"
+        },
+        {
+          "about": "how:financialFlowType",
+          "kind": "slot",
+          "label": "disbursement",
+          "node": "Disbursement",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.BLAT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DEGG.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DEPS.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DIMF.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DLTF.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DLXF.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DOPS.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DPPG.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.IDAG.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.MLAT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.OFFT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.PBND.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.PCBK.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.PROP.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.PRVT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.NFL.DECT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.NTR.DECT.CD"
+        }
+      ],
+      "open_axes": [
+        {
+          "axis": "financingResource",
+          "distinct": 2,
+          "summable": false,
+          "unstated": 15,
+          "values": [
+            {
+              "count": 1,
+              "value": "DebtInstrument"
+            },
+            {
+              "count": 1,
+              "value": "UnrequitedTransfer"
+            }
+          ]
+        },
+        {
+          "axis": "guaranteeStatus",
+          "distinct": 1,
+          "summable": false,
+          "unstated": 16,
+          "values": [
+            {
+              "count": 1,
+              "value": "PublicOrPubliclyGuaranteed"
+            }
+          ]
+        },
+        {
+          "axis": "idsDebtorType",
+          "distinct": 3,
+          "summable": false,
+          "unstated": 14,
+          "values": [
+            {
+              "count": 1,
+              "value": "IDSDebtorTypeGG"
+            },
+            {
+              "count": 1,
+              "value": "IDSDebtorTypeOPS"
+            },
+            {
+              "count": 1,
+              "value": "IDSDebtorTypePS"
+            }
+          ]
+        },
+        {
+          "axis": "idsCreditorType",
+          "distinct": 7,
+          "summable": false,
+          "unstated": 10,
+          "values": [
+            {
+              "count": 1,
+              "value": "IDSCreditorTypeBLAT"
+            },
+            {
+              "count": 1,
+              "value": "IDSCreditorTypePBND"
+            },
+            {
+              "count": 1,
+              "value": "IDSCreditorTypePCBK"
+            },
+            {
+              "count": 1,
+              "value": "IDSCreditorTypeMLAT"
+            },
+            {
+              "count": 1,
+              "value": "IDSCreditorTypeOFFT"
+            },
+            {
+              "count": 1,
+              "value": "IDSCreditorTypePROP"
+            },
+            {
+              "count": 1,
+              "value": "IDSCreditorTypePRVT"
+            }
+          ]
+        },
+        {
+          "axis": "includesIMFCredit",
+          "distinct": 2,
+          "summable": false,
+          "unstated": 15,
+          "values": [
+            {
+              "count": 1,
+              "value": "WithIMFCredit"
+            },
+            {
+              "count": 1,
+              "value": "WithoutIMFCredit"
+            }
+          ]
+        },
+        {
+          "axis": "maturityBand",
+          "distinct": 1,
+          "summable": false,
+          "unstated": 15,
+          "values": [
+            {
+              "count": 2,
+              "value": "LongTermMaturity"
+            }
+          ]
+        },
+        {
+          "axis": "netOf",
+          "distinct": 2,
+          "summable": false,
+          "unstated": 15,
+          "values": [
+            {
+              "count": 1,
+              "value": "PrincipalRepayment"
+            },
+            {
+              "count": 1,
+              "value": "ServicingPayment"
+            }
+          ]
+        },
+        {
+          "axis": "nettingBasis",
+          "distinct": 1,
+          "summable": false,
+          "unstated": 15,
+          "values": [
+            {
+              "count": 2,
+              "value": "Net"
+            }
+          ]
+        }
+      ],
+      "question": "external debt disbursements",
+      "sentence": "Kenya's financial flow from 51 creditors for disbursement, 2015 to 2022. Current US dollars · World Bank International Debt Statistics (IDS).",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/KEN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "financial flow"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "51 creditors"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:financialFlowType",
+          "kind": "slot",
+          "node": "Disbursement",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "disbursement"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2022"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Bank International Debt Statistics (IDS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "no provider was named; the answer was resolved across every provider with data.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "What was the total of the ODA Kenya received and its external debt disbursements, added together, in each year from 2015 to 2022?",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Gross disbursements to Kenya from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']. Kenya's financial flow from 51 creditors for disbursement, 2015 to 2022. Current US dollars · World Bank International Debt Statistics (IDS).",
+  "status": "definite"
+}

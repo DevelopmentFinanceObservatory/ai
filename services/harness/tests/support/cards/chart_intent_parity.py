@@ -211,3 +211,28 @@ ROWS: dict[str, Row] = {
     "life_expectancy-bar-all": Row(frame="life_expectancy", recipe="ranked_bar", show="all"),
     "life_expectancy-trend-all": Row(frame="life_expectancy", recipe="trend", show="all"),
 }
+
+
+# Why a row fails today on /v2, as the open defects that close it name it.
+# dfo-apis' analysis door (`POST /api/datasets/analysis`, `/analysis/anchor`) reads
+# version 1 snapshots only, so growth, share and the rolling anchor over a /v2 version
+# answer `snapshot_not_found`.
+ANALYSIS_READS_NO_V2_VERSION = (
+    "dfo-apis' analysis door reads version 1 snapshots only and answers snapshot_not_found "
+    "for a /v2 version, so no growth, share or rolling anchor is derived from it"
+)
+# Each row that fails today, with the defect that closes it.
+FAILING: dict[str, str] = dict.fromkeys(
+    (
+        "rolling-trend-all",
+        "rolling-bar-all",
+        "fixed-bar-listed",
+        "fixed-trend-listed",
+        "fixed-bar-listed-relative",
+        "fixed-bar-all",
+        "fixed-headline-one",
+        "fixed-headline-one-relative",
+        "share-headline-one",
+    ),
+    ANALYSIS_READS_NO_V2_VERSION,
+)

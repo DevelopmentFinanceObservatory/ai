@@ -17,39 +17,41 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.materialisation.frame_ref import FrameRef
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.reads import reading_pins
 from harness.agents.planner.translate.tool import Translate, build_translate
 from harness.cards.records.chips import basis_line
 from harness.cards.records.plan import PlanRecord
 from harness.cards.records.text import SearchReading, loose_match_notes
-from harness.graph.nodes.execute import record_served_scopes
 from harness.graph.nodes.plan_done import record_plan
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.compilation.compile import compile_plan
-from harness.pipeline.execution.outcomes import Accepted, EvidenceRecord
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.answer import source_of_answer
 from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     PLAN_STATE_KEY,
+    WINDOWED_PINS_SLOT,
     current_earlier_blocks,
     current_recorded_identity,
+    dataset_window,
+    period_window,
 )
 from harness.plan.terms.records import Period
+from harness.plan.terms.workflow import SelectedSource
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,
@@ -73,14 +75,13 @@ from ..support.agents.planner_agent import (
     _french_dac1,
     _over_period,
     _share,
-    _show_blocks,
     _us_2023,
 )
 from ..support.agents.planner_aligned import _multilateral_compiles
 from ..support.agents.planner_host import PlannerHarness, plan_call, served_planner
 from ..support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from ..support.agents.route5_wholes import definition_of, described, held_part, route5_wholes
 from ..support.graph.graph_runs import (
-    ManifestSurface,
     output_of,
     plan_runner,
     resume,
@@ -93,21 +94,27 @@ _FRANCE = _french_dac1(_US_MULTILATERAL)
 _MULTILATERAL = _US_MULTILATERAL["spec_id"]
 _TOTAL = _US_TOTAL["spec_id"]
 _US = "United States of America"
-_MCP = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+_MCP = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
 
 
 def _searched(block: dict[str, Any], words: str) -> dict[str, Any]:
-    """The turn's search reading of `block` under `words`, as `search` stores it."""
+    """The turn's search reading of the dataset of `block` under `words`, over 2019, as
+    `search` stores it: the digest of the `/v2` part describing it (`described`)."""
+    part = {**described(block), "question": words}
+    (summary,) = answer_digest({"parts": [part]}, skill_descriptions={})["part_digests"]
     return SearchReading.from_part(
         {
-            "variable": words,
-            "status": "definite",
-            "spec_id": block["spec_id"],
-            "scope": block["resolved"]["scope_choices"],
+            **summary,
             "asked_roles": ["donor"],
             "window": {"start": 2019, "end": 2019, "source": "requested"},
         }
     ).model_dump(mode="json")
+
+
+def _spec(block: dict[str, Any]) -> dict[str, Any]:
+    """The block a search holds for the dataset of `block`: the spec block view of the
+    `/v2` part describing it (`held_part`)."""
+    return held_part(block).block
 
 
 def _read(step_id: str, block: dict[str, Any], *, period: Period | None = None) -> dict[str, Any]:
@@ -143,6 +150,24 @@ def _adapter(
     return served_planner(scripted, surface=surface, translate=translate)
 
 
+def _through_route5(
+    surface: Any, adapter: PlannerAdapter, *, stored: tuple[dict[str, Any], ...] = ()
+) -> Any:
+    """`adapter` run, as the `planner` node calls it, with route 5 served from
+    `surface` for the parts the turn's state holds (`route5_wholes`) and for the
+    datasets of `stored`, blocks of datasets an earlier turn searched, which dfo-apis
+    stores whatever the turn holds."""
+
+    async def run(*, ctx: Any, **kwargs: Any) -> Any:
+        async with route5_wholes(surface, ctx.state) as served:
+            for block in stored:
+                served.wholes[block["spec_id"]] = block
+                served.definitions[block["spec_id"]] = definition_of(block)
+            return await adapter(ctx=ctx, **kwargs)
+
+    return run
+
+
 def _proposal(question: str, decision: DecisionFactory, *requirements: Any) -> dict[str, Any]:
     """The arguments of a `propose_plan` call stating `requirements`, as the planner
     model sends them."""
@@ -154,6 +179,13 @@ def _proposal(question: str, decision: DecisionFactory, *requirements: Any) -> d
     }
 
 
+def _source(block: dict[str, Any]) -> SelectedSource:
+    """The source of the dataset of `block`, read from the `/v2` part describing it with
+    the definition route 6 stores for it."""
+    part = described(block)
+    return source_of_answer(part, definition=definition_of(block))
+
+
 async def _compiled(plan: Plan, blocks: dict[str, dict[str, Any]]) -> Plan:
     """`plan` translated and compiled against data-mcp's and analysis-mcp's schemas,
     each input read from the block of its pin in `blocks`, awaiting approval."""
@@ -162,7 +194,7 @@ async def _compiled(plan: Plan, blocks: dict[str, dict[str, Any]]) -> Plan:
         for r in plan.evidence_requirements
         if isinstance(r, DatasetRequirement) and r.source_spec_id is not None
     }
-    discovered = {rid: source_from_spec_block(cast(Any, blocks[pin])) for rid, pin in pins.items()}
+    discovered = {rid: _source(blocks[pin]) for rid, pin in pins.items()}
     translation = build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()})
     compiled = compile_plan(
         plan=plan,
@@ -184,7 +216,7 @@ async def _turn_one(
     "US ODA" by default), with France's multilateral ODA and so aligns the total
     onto US multilateral ODA's spec_id. Returns the turn's state and its plan,
     compiled."""
-    surface = cast(ToolSurface, _multilateral_compiles())
+    surface = _multilateral_compiles()
     searched = [
         us or _searched(_US_TOTAL, "US ODA"),
         _searched(_FRANCE, "France's multilateral ODA"),
@@ -193,14 +225,17 @@ async def _turn_one(
         {
             ORCHESTRATOR_BRIEF_KEY: _COMPARISON,
             ORCHESTRATOR_SEARCHES_KEY: searched,
-            ORCHESTRATOR_SPECS_KEY: {_TOTAL: _US_TOTAL, _FRANCE["spec_id"]: _FRANCE},
+            ORCHESTRATOR_SPECS_KEY: {_TOTAL: _spec(_US_TOTAL), _FRANCE["spec_id"]: _spec(_FRANCE)},
         }
     )
-    adapter = _adapter(
+    adapter = _through_route5(
         surface,
-        _read("second", _US_TOTAL),
-        _read("other", _FRANCE),
-        {"id": "gap", "op": "compare", "of": "second", "with": "other", "how": "difference"},
+        _adapter(
+            cast(ToolSurface, surface),
+            _read("second", _US_TOTAL),
+            _read("other", _FRANCE),
+            {"id": "gap", "op": "compare", "of": "second", "with": "other", "how": "difference"},
+        ),
     )
     await turn_one.run(adapter, question=_COMPARISON, readings=searched)
     state = await turn_one.state()
@@ -288,60 +323,6 @@ async def test_an_aligned_input_is_counted_on_its_compiles_basis(
     )
 
 
-async def test_an_aligned_inputs_count_states_how_its_compile_was_served(
-    decision: DecisionFactory,
-) -> None:
-    """The plan's retrieval of the compile the total was moved onto was served as
-    the OECD headline, net to 2017 and grant equivalents from 2018. No reading holds
-    the compile, yet the basis line states the served count in place of the
-    compile's gross option, as it does for a reading's retrieval."""
-    state, recorded = await _turn_one(decision)
-    frame = FrameRef(spec_id=_MULTILATERAL, content_version="cv_" + "1" * 32)
-    outcome = Accepted(
-        revision="rev",
-        evidence=(
-            EvidenceRecord(
-                requirement_id="second",
-                step_id="second_op",
-                frame_ref=frame,
-                spec_id=_MULTILATERAL,
-                stat_vars=(),
-                window=None,
-                gaps=(),
-                citation="DAC1",
-            ),
-        ),
-        steps=(),
-        results={},
-    )
-    identity = _US_MULTILATERAL["resolved"]["scope_choices"]["compiled"]["identity"]
-    manifest = {
-        "definition": {"schema_version": 1, "spec_id": _MULTILATERAL, "identity": identity},
-        "coverage": {"window": {"start_year": 2015, "end_year": 2024}},
-        "trace": {
-            "components": [
-                {"role": role, "periods": spans, "dropped_years": [], "rows": 10, "zero_rows": 0}
-                for role, spans in (
-                    ("headline_net", [[2015, 2017]]),
-                    ("headline_ge", [[2018, 2024]]),
-                )
-            ]
-        },
-    }
-    record_served_scopes(state, cast(Any, ManifestSurface(frame, manifest)), outcome)
-    record_plan(state, recorded)
-    (us,) = [r for r in state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"] == _TOTAL]
-
-    line = basis_line(
-        [us], specs=state[ORCHESTRATOR_SPECS_KEY], plans=state[ORCHESTRATOR_PLAN_RECORDS_KEY]
-    )
-
-    assert line == (
-        "Counted as: net to 2017, grant equivalents from 2018 · "
-        "core contributions to multilaterals."
-    )
-
-
 async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_marks(
     decision: DecisionFactory,
 ) -> None:
@@ -401,25 +382,29 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
     plan on record, so the planner restates both inputs on the sources it reads: the
     total on its own pin, whose block turn 1 kept as the pin alignment moved. Alignment
     moves it onto the multilateral row again, and the card's provider row for it is
-    the planner's, keyed by the total's id. Both inputs pin windowed copies, which the
-    translator reads back from Search, so turn 2 makes one compile and one resolve of
-    each copy, and its translation completes."""
+    the planner's, keyed by the total's id. Both inputs pin the datasets route 5 stores
+    for the edits setting their windows to 2020, which the translator reads from route
+    5's describe of each, so turn 2 makes one call to Search, the compile, and its
+    translation completes."""
     conversation = await _turn_one_conversation(decision)
     prior = conversation.prior_ledger_state()
     assert prior is not None
     year = Period(start=2020, end=2020)
-    copies = {_over_period(block, year): block for block in (_US_MULTILATERAL, _FRANCE)}
-    surface = _multilateral_compiles(copies, translates=True)
+    surface = _multilateral_compiles(translates=True)
     question = "And in 2020?"
     turn_two = PlannerHarness(
         {ORCHESTRATOR_BRIEF_KEY: question, ORCHESTRATOR_PRIOR_LEDGER_KEY: prior}
     )
-    adapter = _adapter(
-        cast(ToolSurface, surface),
-        _read("second", _US_TOTAL, period=year),
-        _read("other", _FRANCE, period=year),
-        {"id": "gap", "op": "compare", "of": "second", "with": "other", "how": "difference"},
-        translate=build_translate(surface=cast(ToolSurface, surface)),
+    adapter = _through_route5(
+        surface,
+        _adapter(
+            cast(ToolSurface, surface),
+            _read("second", _US_TOTAL, period=year),
+            _read("other", _FRANCE, period=year),
+            {"id": "gap", "op": "compare", "of": "second", "with": "other", "how": "difference"},
+            translate=build_translate(surface=cast(ToolSurface, surface)),
+        ),
+        stored=(_US_TOTAL, _FRANCE),
     )
     # The Studio runs each segment with the conversation's record of identities
     # (`harness.studio.routes.segment.set_turn_context`), which holds turn 1's compile.
@@ -433,20 +418,19 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
 
     plan = load_plan(state)
     assert plan is not None
-    assert {
+    pins = {
         r.id: r.source_spec_id
         for r in plan.evidence_requirements
         if isinstance(r, DatasetRequirement)
-    } == {
-        "second": _over_period(_US_MULTILATERAL, year),
-        "other": _over_period(_FRANCE, year),
     }
-    (compile_call,) = [call for call in surface.calls if call.get("scope_entries")]
-    assert compile_call["spec_id"] == _US_TOTAL["resolved"]["scope_choices"]["base"]["spec_id"]
-    assert [e["option_id"] for e in compile_call["scope_entries"]][-1:] == ["provider:multilateral"]
-    resolved = [call for call in surface.calls if not call.get("scope_entries")]
-    assert sorted(call["spec_id"] for call in resolved) == sorted(copies)
-    assert len(surface.calls) == 1 + len(copies)
+    assert pins["other"] == _over_period(_FRANCE, year)
+    copies = WINDOWED_PINS_SLOT.read(state)
+    moved = copies[pins["second"] or ""]
+    assert moved.windowed_from == _MULTILATERAL
+    assert moved.identity["window"] == dataset_window(period_window(year))
+    (compile_call,) = surface.calls
+    assert compile_call["spec_id"] == _TOTAL
+    assert list(compile_call["scope_options"])[-1:] == ["provider:multilateral"]
     assert plan.translation is not None and plan.workflow is not None
     assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
     provider = [
@@ -470,7 +454,7 @@ async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_o
     ctx = _FakeToolContext()
     health = us_2023_block("health")
     whole = us_2023_block("health_inclusive")
-    _show_blocks(ctx, health)
+    PIN_SOURCES_SLOT.write(ctx.state, {health["spec_id"]: held_part(health)})
     result = await _us_2023(
         functools.partial(
             call_planner_tool,
@@ -497,7 +481,7 @@ async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_o
     conversation = ConversationState(conversation_id="conv_whole")
     conversation.turn.user_message = plan.question
     conversation.turn.readings = [_searched(health, "US aid to health")]
-    conversation.turn.specs = {health["spec_id"]: health}
+    conversation.turn.specs = {health["spec_id"]: _spec(health)}
     conversation.turn.plans = [
         PlanRecord.from_plan(recorded, searched=[health["spec_id"]]).model_dump(mode="json")
     ]

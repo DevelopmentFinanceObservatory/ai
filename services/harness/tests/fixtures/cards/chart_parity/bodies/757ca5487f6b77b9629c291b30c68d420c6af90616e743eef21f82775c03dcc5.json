@@ -1,0 +1,469 @@
+{
+  "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01M9Z1T6ER34W63QCEH9X10EK5, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01M9Z1T6ER34W63QCEH9X10EK5.",
+  "catalog_version": "2026.12.5",
+  "changed": [],
+  "component_id": "cmp_01M9Z1T6ER34W63QCEH9X10EK5",
+  "composition_id": null,
+  "composition_revision": null,
+  "fact_summary": {
+    "change": null,
+    "changed": [],
+    "defaults": [],
+    "order": {
+      "detail": null,
+      "direction": "descending",
+      "period": "2024"
+    },
+    "series": [
+      {
+        "coordinates": {
+          "financingProvider": "country/ITA",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "2.57e+09",
+        "id": "s_dbc2bd01c9260b73",
+        "label": "Italy",
+        "last_value": "2.57e+09",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/DEU",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "1.55e+09",
+        "id": "s_865cda5c6478768a",
+        "label": "Germany",
+        "last_value": "1.55e+09",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/USA",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "9.58e+08",
+        "id": "s_948e50f0d4182623",
+        "label": "United States of America",
+        "last_value": "9.58e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/BEL",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "5.74e+08",
+        "id": "s_df779cf239677d4d",
+        "label": "Belgium",
+        "last_value": "5.74e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/SWE",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "3.89e+08",
+        "id": "s_2fc6477cb2cdbff1",
+        "label": "Sweden",
+        "last_value": "3.89e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/DNK",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "1.72e+08",
+        "id": "s_58f9e6abe2b881c5",
+        "label": "Denmark",
+        "last_value": "1.72e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/PRT",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "1.58e+08",
+        "id": "s_ca40ae95e015f21b",
+        "label": "Portugal",
+        "last_value": "1.58e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/GBR",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "-3.13e+07",
+        "id": "s_48c8ddea37319805",
+        "label": "United Kingdom",
+        "last_value": "-3.13e+07",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/NOR",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "-3.35e+07",
+        "id": "s_d0e4e2bf0c3c3607",
+        "label": "Norway",
+        "last_value": "-3.35e+07",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/AUS",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "-6.19e+07",
+        "id": "s_bac4c38713c54ded",
+        "label": "Australia",
+        "last_value": "-6.19e+07",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/TUR",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "-1.54e+08",
+        "id": "s_516d6184815f2fe0",
+        "label": "Turkey",
+        "last_value": "-1.54e+08",
+        "point_count": 1
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/AUT",
+          "measurementMethod": null,
+          "provenance": "provenance/OECDDAC1",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "-1.55e+08",
+        "id": "s_914721edb504ce46",
+        "label": "Austria",
+        "last_value": "-1.55e+08",
+        "point_count": 1
+      }
+    ],
+    "series_cut": 5,
+    "source_refs": null,
+    "unit": "US Dollar",
+    "window": null
+  },
+  "latest_periods": null,
+  "period_end": "2024",
+  "period_grain": "year",
+  "period_mode": "fixed",
+  "period_start": "2024",
+  "resolved_payload": {
+    "catalog_version": "2026.12.5",
+    "component": {
+      "category_axis": {
+        "category_dimension": "financingProvider",
+        "mode": "entity",
+        "period": "2024"
+      },
+      "series": [
+        {
+          "id": "s_dbc2bd01c9260b73",
+          "label": "Italy",
+          "points": [
+            {
+              "period": "2024",
+              "value": 2569840000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_865cda5c6478768a",
+          "label": "Germany",
+          "points": [
+            {
+              "period": "2024",
+              "value": 1554580000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_948e50f0d4182623",
+          "label": "United States of America",
+          "points": [
+            {
+              "period": "2024",
+              "value": 958310000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_df779cf239677d4d",
+          "label": "Belgium",
+          "points": [
+            {
+              "period": "2024",
+              "value": 573680000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_2fc6477cb2cdbff1",
+          "label": "Sweden",
+          "points": [
+            {
+              "period": "2024",
+              "value": 388640000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_58f9e6abe2b881c5",
+          "label": "Denmark",
+          "points": [
+            {
+              "period": "2024",
+              "value": 172410000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_ca40ae95e015f21b",
+          "label": "Portugal",
+          "points": [
+            {
+              "period": "2024",
+              "value": 158040000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_48c8ddea37319805",
+          "label": "United Kingdom",
+          "points": [
+            {
+              "period": "2024",
+              "value": -31280000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_d0e4e2bf0c3c3607",
+          "label": "Norway",
+          "points": [
+            {
+              "period": "2024",
+              "value": -33460000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_bac4c38713c54ded",
+          "label": "Australia",
+          "points": [
+            {
+              "period": "2024",
+              "value": -61890000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_516d6184815f2fe0",
+          "label": "Turkey",
+          "points": [
+            {
+              "period": "2024",
+              "value": -154493261
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_914721edb504ce46",
+          "label": "Austria",
+          "points": [
+            {
+              "period": "2024",
+              "value": -154750000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_10e29a050a168b13",
+          "label": "Canada",
+          "points": [
+            {
+              "period": "2024",
+              "value": -181160000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_d34064e622b35096",
+          "label": "Switzerland",
+          "points": [
+            {
+              "period": "2024",
+              "value": -297830000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_11c88ff020032a1a",
+          "label": "South Korea",
+          "points": [
+            {
+              "period": "2024",
+              "value": -446630000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_313477b2b1d49aa9",
+          "label": "Netherlands",
+          "points": [
+            {
+              "period": "2024",
+              "value": -1213210000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_f7f046534b67659d",
+          "label": "Japan",
+          "points": [
+            {
+              "period": "2024",
+              "value": -4970750000
+            }
+          ],
+          "source_ref": "src_provenance_oecddac1_476593f5",
+          "unit": "US Dollar"
+        }
+      ],
+      "title": {
+        "authorship": "model",
+        "text": "Aid by donor"
+      },
+      "type": "bar_chart",
+      "value_axis": {
+        "label": "Officially supported export credit (net disbursements)",
+        "range": {
+          "max": null,
+          "min": null
+        },
+        "scale": "linear"
+      }
+    },
+    "component_id": "cmp_01M9Z1T6ER34W63QCEH9X10EK5",
+    "provenance": {
+      "citation": "OECD DAC1 (2026), via the Development Finance Observatory",
+      "execution_ref": null,
+      "freshness": {
+        "data_through": "2025",
+        "last_refreshed": null,
+        "next_expected": null,
+        "partial_period": false
+      },
+      "generated_at": "2026-12-16T09:09:26.114434Z",
+      "inputs": [
+        {
+          "content_version": "cv_254fd6cb8c4bbe09634a81b80a1ac68e",
+          "spec_id": "spec_24814e19149ab217a81cf55cf2c6fbc8"
+        }
+      ],
+      "refreshed_from": null,
+      "sources": [
+        {
+          "data_commons": {
+            "id": "dfo",
+            "name": "Development Finance Observatory"
+          },
+          "id": "src_provenance_oecddac1_476593f5",
+          "licence": "OECD Terms and Conditions",
+          "name": "OECD DAC1",
+          "ref": "provenance/OECDDAC1",
+          "retrieved": "2026-12-16",
+          "source": {
+            "id": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+            "name": "Organisation for Economic Co-operation and Development (OECD)"
+          },
+          "url": "https://data-explorer.oecd.org/vis?fs[0]=Topic,0%7CDevelopment%23DEV%23&fs[1]=Topic,1%7CDevelopment%23DEV%23%7COfficial%20Development%20Assistance%20%28ODA%29%23DEV_ODA%23&pg=0&fc=Topic&snb=23&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC1%40DF_DAC1&df[ag]=OECD.DCD.FSD&df[vs]=1.7&dq=._Z.....&pd=,&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0"
+        }
+      ],
+      "warnings": []
+    },
+    "revision": 1,
+    "schema_version": 1
+  },
+  "retention": null,
+  "revision": 1,
+  "write_token": "cmw_recorded"
+}

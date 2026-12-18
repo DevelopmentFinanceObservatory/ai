@@ -66,17 +66,6 @@ planner's entry on an internal failure. A translation that fails with the
 same issues it failed with before in the session is referred again marked
 `repeated`, and the adapter stops the planner's run on it.
 
-`describe` is not a tool of its own: translation calls it from code
-(`harness.pipeline.translation.discovery.definitions.fetch_definitions`), immediately before compiling, to
-fetch a genuinely `definite` source's own definition and carry it into the
-approval readback (`harness.plan.terms.workflow.SelectedSource.definition`, rendered by
-`harness.cards.plan_card.steps._sentence_dataset`). Memoized per
-requirement, keyed the way `selectable` itself is scoped
-(`requirement_revision`), so a `COMPILE_FAILED` retry within one plan
-revision reads what an earlier call already fetched rather than
-re-describing the same source. A missing or failed fetch never fails the
-compile: the readback renders what it renders without a definition.
-
 A requirement stating a breakdown reads its source's named codes up the code
 hierarchy, through the graph's node door
 (`harness.pipeline.translation.discovery.definitions.fetch_code_paths`), immediately before compiling. The
@@ -449,10 +438,12 @@ source, the same way a comparison's side does. A `PlaceLevel` becomes a
 (`observationAbout_type` for a place, `destination_type` for a flow's destination, and so on;
 `_place_level_column`), and the retrieval that filter
 reads, directly or through other filters, asks `get_data` for that column with
-`place_types: true` (`_read_by_level_filter`). Every flow retrieval asks for
-`without_party_totals: true`, so apis serves a frame holding each open side's parties
-without the donors and recipients that total other parties, under a version of its own,
-whichever verb reads it. Every kind gets `mismatches`'s
+`place_types: true` (`_read_by_level_filter`). A flow retrieval asks for no
+party-totals option: a `/v2` definition with an open party role leaves out the donors and
+recipients that total other parties (`party_totals: left_out`, dfo-apis' default), and
+the version build cuts them. Admission moves a pin whose definition keeps them to route
+5's copy that leaves them out wherever a step ranks, aggregates, or divides by a total of
+the retrieval (`_window_pins`). Every kind gets `mismatches`'s
 proof and its own operation-level checks (`entity_unresolved`,
 `entity_ambiguous`, `entity_not_on_frame` for a name the frame it is read from
 carries no column for, `keys_disjoint` for two keyed sides holding no entity in
@@ -644,17 +635,15 @@ whatever a tool answers with.** Each retrieval named in the workflow's
 looked up by whatever `spec_id` the tool's own answer happens to carry. The
 manifest `get_data` returned is read into `RetrievalEvidence` and
 `check_evidence` runs it against that bound source: a manifest under another
-spec_id or another identity is `source_drift`, the required entities have to
+dataset id is `source_drift`, the required entities have to
 be present, the period covered, each series one observation per year, rows
 returned, and its statistics present -- missing per-series statistics, `None`
 or a table with no rows alike, always refuse, since a check that cannot run is
-not a passed one. Per-series figures live in the manifest's own statistics
-artifact: `FetchSeriesStats` (`harness.pipeline.execution.statistics.default_fetch_series_stats` by
-default) resolves the manifest's `series_count` and statistics-artifact
-reference into the Arrow table `evidence_from_manifest` reads column by
-column, through `data_mcp.frames.series_statistics.fetch_series_statistics_table`; at
-25,000 series that table holds about 8 MiB where one pydantic model a series
-held about 180 MiB. A caller whose tool surface allows no real
+not a passed one. Per-series figures are computed from the version's registered
+frame: `FetchSeriesStats` (`harness.pipeline.execution.statistics.default_fetch_series_stats` by
+default) reads the frame back from the materialisation store and computes the Arrow
+table `evidence_from_retrieved` reads column by column
+(`data_mcp.frames.frame_statistics.frame_series_statistics_table`). A caller whose tool surface allows no real
 upstream call, such as the scripted studio eval
 (`testkit.harness.scripted_plan.scripted_fetch_series_stats`), injects its own. A
 series short of its period, or missing years, keeps its entities and its

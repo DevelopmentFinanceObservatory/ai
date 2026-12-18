@@ -1,4 +1,4 @@
-"""The orchestrator's `fetch` tool and its helpers: scopes, spec blocks, the fetch record and the roles a search part leaves open."""
+"""The orchestrator's `fetch` tool and its helpers: edits, spec blocks, the fetch record and the roles a search part leaves open."""
 
 from __future__ import annotations
 
@@ -11,11 +11,13 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx2
-from data_mcp.get_data.models import Breakdown, GetDataScope
+from common.apis.edit import ClearPath, EditWindow
+from data_mcp.get_data.models import Breakdown
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.tool import SearchPart
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
+from pydantic import BaseModel, ConfigDict, Field
 
 from harness.cards.records.text import SearchReading, SiblingReading
 from harness.pipeline.contracts import HarnessCode, chosen_part
@@ -23,27 +25,35 @@ from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavai
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
 from harness.pipeline.translation.discovery.resolution import resolve_definition
-from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.search.families import default_reading, is_family
-from harness.plan.state.plan_slots import earlier_block, recorded_identity, scope_unread
+from harness.pipeline.window_copy import EDIT_ARG, read_as_stored
+from harness.plan.search.alternatives import answered_part, settled_alternatives
+from harness.plan.search.dataset_definition import definition_role, read_dataset_definition
+from harness.plan.search.dataset_edit import described_count, described_count_block
+from harness.plan.search.part_reads import count_block
+from harness.plan.state.plan_slots import (
+    dataset_window,
+    earlier_block,
+    recorded_identity,
+    requested_window,
+)
 from harness.plan.state.slot import Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
 from harness.tools.budgets import (
-    held_entry,
     licensed_window,
-    period_note_entry,
     spend,
     stated_frames,
     within,
 )
 from harness.tools.call import OrchestratorCall
+from harness.turn.conversation.store.convert import HistoryOnlyError, canonical_in
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.frames import DescribedFrame, forget_plan_steps, register_frames
 from harness.turn.slots.keys import (
+    CONVERSATION_IDS_SLOT,
+    ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_FRAMES_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
-    ORCHESTRATOR_READINGS_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPEC_WARNINGS_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
@@ -62,14 +72,86 @@ _FETCHES_KEY = "orchestrator:fetches"
 _FETCHES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_FETCHES_KEY, load=view_of_dict)
 
 
-# The identity member each `get_data` scope member replaces.
-_SCOPE_REPLACES = {"entities": "entities", "window": "requested_window", "facets": "facets"}
+class FetchFacets(BaseModel):
+    """The facet axes a fetch's edit binds, each to one node; an axis left out stays as
+    the dataset binds it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    provenance: str | None = Field(default=None, description="Source node.")
+    measurement_method: str | None = Field(default=None, description="Method node.")
+    unit: str | None = Field(default=None, description="Unit node.")
 
 
-class FetchScope(GetDataScope):
-    """How a fetch narrows or widens the searched data. Each member given,
-    `entities`, `window` or `facets`, replaces that whole member of the
-    searched definition; a member left out stays as searched."""
+class FetchSet(BaseModel):
+    """What a fetch's edit sets: the members of route 5's `set`
+    (`common.apis.edit.EditSet`) the model writes. A unit, a currency or party totals
+    are Studio's to set, so the model's declaration carries none of their schemas. Names
+    and nodes are plain text here; route 5's own constraints hold them when the fetch
+    reads (`read_as_stored`), which refuses an edit outside them to correct and retry."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    roles: dict[str, list[str]] | None = Field(default=None, description="Role -> place node ids.")
+    open_roles: list[str] | None = Field(default=None, description="Roles listed member by member.")
+    window: EditWindow | None = Field(default=None, description="The years.")
+    facets: FetchFacets | None = Field(default=None, description="Facet axis -> node id.")
+
+
+class FetchEdit(BaseModel):
+    """An edit of the searched dataset, with the semantics of dfo-apis' route 5: `set`
+    replaces the roles and facet axes it names and keeps the rest, and replaces the
+    window whole; `clear` returns the roles, open roles or facet axes it names to
+    unstated. The fetch reads the dataset route 5 stores for the edit
+    (`read_as_stored`), which holds it to route 5's contract
+    (`common.apis.edit.DatasetEdit`)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    set: FetchSet | None = Field(
+        default=None,
+        description="What to change. Places are node ids as a search answer lists them; "
+        "for a place not yet searched, search first.",
+    )
+    clear: list[ClearPath] | None = Field(
+        default=None,
+        min_length=1,
+        description="Paths to unstate: roles.<role>, open_roles.<role> or facets.<axis>.",
+    )
+
+
+def _edit_arg(edit: FetchEdit, definition: Mapping[str, Any] | None) -> dict[str, Any]:
+    """`edit` as a `get_data` call's edit (`EDIT_ARG`): each role it sets, lists open or
+    clears keyed by the noun a `/v2` definition names it under (`definition_role`).
+    Unless the edit states the open roles itself, which replaces them whole, each role
+    it binds is also cleared from `open_roles`, as route 5 asks, where `definition`, the
+    dataset's stored definition, holds it open or could not be read (a clear of a role
+    not open leaves the dataset as it stands)."""
+    stated = edit.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    edit_set = dict(stated.get("set") or {})
+    if roles := edit_set.get("roles"):
+        edit_set["roles"] = {definition_role(role): refs for role, refs in roles.items()}
+    if (open_roles := edit_set.get("open_roles")) is not None:
+        edit_set["open_roles"] = list(dict.fromkeys(definition_role(r) for r in open_roles))
+    if edit_set:
+        stated["set"] = edit_set
+    cleared = [_definition_path(path) for path in stated.get("clear") or ()]
+    if edit_set.get("roles") and "open_roles" not in edit_set:
+        held_open = None if definition is None else set(definition.get("open_roles") or ())
+        cleared += [
+            f"open_roles.{role}"
+            for role in edit_set["roles"]
+            if held_open is None or role in held_open
+        ]
+    if cleared:
+        stated["clear"] = list(dict.fromkeys(cleared))
+    return stated
+
+
+def _definition_path(path: str) -> str:
+    """`path`, a clear path, with a role it names keyed as `_edit_arg` keys the set's."""
+    member, name = path.split(".", 1)
+    return f"{member}.{definition_role(name)}" if member in ("roles", "open_roles") else path
 
 
 def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | None:
@@ -80,16 +162,40 @@ def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | Non
     return block if block is not None else earlier_block(spec_id)
 
 
-async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[str, Any] | None:
-    """The spec block Search answers now for the definition on record for
-    `spec_id` (`recorded_identity`); `None` when none is on record.
+async def _offered_count_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | None:
+    """The block of `spec_id` where the newest reading offering it offers it as another
+    count of its part (`_offering`): the route 4 part describing the count's dataset
+    (`described_count`), the alternative of the offering reading's block naming it
+    (`count_block`) where dfo-apis describes none. An earlier turn keeps the offering
+    reading's block only where a plan, card or change read it
+    (`harness.turn.conversation.state.ConversationState`), so with no block of it on
+    record the count is read off route 4 alone (`described_count_block`). The count is
+    described with no words, so its block keeps the sources the offering block says its
+    part was asked for (`_resolved_sources`). `None` when no reading offers `spec_id` as
+    a count, or the offering reading's block names no such count."""
+    found = _offering(_newest_first(call.state), spec_id)
+    if found is None or found[1] is None:
+        return None
+    offering = _spec_block(call, found[1].spec_id)
+    if offering is None:
+        return await described_count_block(spec_id)
+    counted = count_block(offering, spec_id)
+    if counted is None:
+        return None
+    block = await described_count(spec_id, counted)
+    if "_resolved_sources" in offering:
+        return {**block, "_resolved_sources": offering["_resolved_sources"]}
+    return block
 
-    The definition is resolved through data-mcp (`resolve_definition`),
-    which stores it for `get_data`, and the block is Search's own part's
-    (`resolved_spec`), as `harness.pipeline.translation.discovery.discover_source._recorded_source`
-    reads a pin.
-    The resolve posts no scope entries, so the block is marked unread where
-    it states no scope choices (`scope_unread`).
+
+async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[str, Any] | None:
+    """The spec block dfo-apis describes `spec_id` with now, a dataset on record
+    (`recorded_identity`); `None` when none is on record.
+
+    The dataset is described by its spec_id through data-mcp (`resolve_definition`,
+    route 4's `{"base": spec_id}`), and the block holds route 4's part, which must name
+    `spec_id` (`resolved_spec`), as
+    `harness.pipeline.translation.discovery.discover_source._recorded_source` reads a pin.
 
     Raises:
         DefinitionNotResolvedError: If data-mcp or Search could not be
@@ -106,15 +212,9 @@ async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[
             "this server has no data-mcp surface to resolve it through", retryable=False
         )
     # No block of `spec_id` is on record, which is why it is read: the record
-    # holds its identity alone, with no block whose search rows could name it.
-    part = await resolve_definition(
-        surface,
-        spec_id=spec_id,
-        identity=recorded.identity,
-        named_by=None,
-        groups=recorded.groups,
-    )
-    block = scope_unread(resolved_spec(part, spec_id=spec_id))
+    # holds its definition alone, with no part whose names could name the sources asked.
+    part = await resolve_definition(surface, spec_id=spec_id)
+    block = resolved_spec(part, spec_id=spec_id)
     mentions = getattr(recorded, "resolved_sources", ())
     return (
         {**block, "_resolved_sources": [mention.model_dump(mode="json") for mention in mentions]}
@@ -129,12 +229,11 @@ class _Fetched:
     `result`; `series`, the spec_id `get_data` was called with where a price
     default served the part through one, every mention of which the result
     names as the part (`_named_as`); and whether the result is added to the
-    part's readings (`attach`, `_attach_fetch`), with `served` and `args`."""
+    part's readings (`attach`, `_attach_fetch`), with `args`."""
 
     result: dict[str, Any]
     series: str | None = None
     attach: bool = True
-    served: Mapping[str, Any] | None = None
     args: Mapping[str, Any] | None = None
 
 
@@ -150,6 +249,14 @@ def _named_as(value: Any, series: str, part: str) -> Any:
         return {key: _named_as(item, series, part) for key, item in value.items()}
     if isinstance(value, list):
         return [_named_as(item, series, part) for item in value]
+    return value
+
+
+def _copies_named(value: Any, copies: Mapping[str, str]) -> Any:
+    """`value`, part of a `fetch` result, with every mention of each copy over a window
+    in `copies` naming the dataset it copies: no surface the model reads names a copy."""
+    for copied, origin in copies.items():
+        value = _named_as(value, copied, origin)
     return value
 
 
@@ -174,13 +281,26 @@ def _unresolved_refusal(
     }
 
 
+def _history_only_refusal(exc: HistoryOnlyError) -> dict[str, Any]:
+    """The refusal of a `fetch` of a dataset the conversation holds as history only:
+    dfo-apis refused to import it when the conversation was converted to `/v2`
+    datasets."""
+    return {
+        "spec_id": exc.spec_id,
+        "refusal": f"{exc.spec_id} is no longer served ({exc.refused}), so it cannot be "
+        "fetched. Search again for the data.",
+        "code": ToolErrorCode.DEFINITION_NOT_HELD.value,
+    }
+
+
 def _empty_outcome(data: dict[str, Any]) -> dict[str, Any]:
     """`data`, a `get_data` outcome that served no observations, as the refusal `fetch`
-    gives for it, with apis' own `empty_result` warning when it sent one."""
+    gives for it, with the `detail` of the version's own `empty_result` warning when it
+    states one."""
     warning = next(
         (w for w in data.get("warnings") or [] if w.get("code") == HarnessCode.EMPTY_RESULT), {}
     )
-    said = f" ({warning['message']})" if warning.get("message") else ""
+    said = f" ({warning['detail']})" if warning.get("detail") else ""
     message = (
         f"This data holds no observations for the places and period asked{said}. Fetching it "
         "again unchanged returns nothing: change the places or period, or answer without it."
@@ -195,29 +315,27 @@ def _attach_fetch(
     call: OrchestratorCall,
     result: dict[str, Any],
     *,
-    served: Mapping[str, Any] | None = None,
     args: Mapping[str, Any] | None = None,
+    series: str | None = None,
 ) -> None:
-    """Add a `fetch` result to every stored search reading of its spec_id,
-    with `served`, how `get_data` says the frame was counted
-    (`harness.plan.search.scope_choices.served_facts`), when it said, and `args`, the
-    call's arguments that shape its frame (`FetchReading.args`).
+    """Add a `fetch` result to every stored search reading of its spec_id, with
+    `args`, the call's arguments that shape its frame (`FetchReading.args`), and the
+    scope alternatives of `series`, the series a price default served it through, as
+    its block states them (`FetchReading.series_options`).
 
     A spec_id that no reading of this turn holds as its own, but one offered
-    as a candidate, as another count (`SearchReading.alternatives`) or as
-    the same count in other prices (`SearchReading.other_prices`), first
-    gains a reading of its own, read from its block (`chosen_part`) with the
-    offering reading's text, skills and departures and asked parties and
+    as a candidate or as another count (`SearchReading.alternatives`), first
+    gains a reading of its own, read from its block (`chosen_part`), this turn's or
+    the one an earlier turn stored (`_spec_block`), with the offering reading's text, skills and departures and asked parties and
     its own warnings, else the offering reading's. The offering reading is
     the newest reading offering the spec_id in any of those ways, this
     turn's before the earlier turns' (`ORCHESTRATOR_PRIOR_LEDGER_KEY`), so a
     fetch of what an earlier answer offered, a count chip's included, reads as that offer, and this
     turn's offer
     wins over an older one (`_offering`). A spec_id offered as another
-    count or in other prices is a sibling, and its reading names the
-    reading it is a sibling of (`SearchReading.sibling_of`) and the count
-    it reads. Another count names the count Search elected for the part
-    (`_elected_count`), and a fetch
+    count is a sibling, and its reading names the count Search elected for the
+    part (`SearchReading.sibling_of`, `_elected_count`) and the count it reads,
+    and a fetch
     of a count Search elected, or of one any reading holds as its own
     count, is no sibling: its reading states its block's own count.
     """
@@ -226,16 +344,12 @@ def _attach_fetch(
     searches = [
         SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
     ]
-    earlier = [
-        SearchReading.model_validate(stored)
-        for stored in ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("readings") or ()
-    ]
-    newest_first = [*reversed(searches), *reversed(earlier)]
-    block = ORCHESTRATOR_SPECS_SLOT.read(state).get(spec_id)
+    newest_first = _newest_first(state)
+    block = _spec_block(call, spec_id)
     found = _offering(newest_first, spec_id)
     if block and found is not None and all(r.spec_id != spec_id for r in searches):
         offered, link = found
-        if link is not None and link.axis == "what":
+        if link is not None:
             root = _elected_count(newest_first, offered)
             elected = root == spec_id or any(
                 r.spec_id == spec_id and r.other_count_of is None for r in newest_first
@@ -256,20 +370,33 @@ def _attach_fetch(
             "open_roles": offered.open_roles,
         }
         if link is not None:
-            counted_as = link.label if link.axis == "what" else offered.counted_as
-            update |= {"sibling_of": link, "counted_as": counted_as}
+            update |= {"sibling_of": link, "counted_as": link.label}
         searches.append(chosen.model_copy(update=update))
+    series_options = settled_alternatives(_spec_block(call, series)) if series else None
     ORCHESTRATOR_SEARCHES_SLOT.write(
         state,
         [
             (
-                reading.with_fetch(result, served=served, args=args)
+                reading.with_fetch(result, args=args, series_options=series_options)
                 if reading.spec_id == spec_id
                 else reading
             ).model_dump(mode="json")
             for reading in searches
         ],
     )
+
+
+def _newest_first(state: Any) -> list[SearchReading]:
+    """The readings on record, newest first: this turn's, then the earlier turns'
+    (`ORCHESTRATOR_PRIOR_LEDGER_KEY`)."""
+    searches = [
+        SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
+    ]
+    earlier = [
+        SearchReading.model_validate(stored)
+        for stored in ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("readings") or ()
+    ]
+    return [*reversed(searches), *reversed(earlier)]
 
 
 def open_roles(part: SearchPart) -> list[str]:
@@ -287,8 +414,7 @@ def _offering(
 ) -> tuple[SearchReading, SiblingReading | None] | None:
     """The first of `readings` offering `spec_id`, with the link a reading of
     `spec_id` keeps to it: `None` for a candidate, a `SiblingReading` for
-    another count (axis `what`) or the same count in other prices (axis
-    `unit`). Each reading's candidates, other counts and other prices are
+    another count (axis `what`). Each reading's candidates and other counts are
     read together, so the newest reading offering `spec_id` wins.
     `None` when no reading offers `spec_id`."""
     for reading in readings:
@@ -296,10 +422,11 @@ def _offering(
             return reading, None
         if reading.spec_id is None:
             continue
-        for axis, offers in (("what", reading.alternatives), ("unit", reading.other_prices)):
-            label = next((offer.label for offer in offers if offer.spec_id == spec_id), None)
-            if label is not None:
-                return reading, SiblingReading(spec_id=reading.spec_id, axis=axis, label=label)
+        label = next(
+            (offer.label for offer in reading.alternatives if offer.spec_id == spec_id), None
+        )
+        if label is not None:
+            return reading, SiblingReading(spec_id=reading.spec_id, axis="what", label=label)
     return None
 
 
@@ -337,38 +464,46 @@ def asked_roles(part: SearchPart) -> list[str]:
     return list(dict.fromkeys(role for word in words if (role := party_role(word))))
 
 
-def _fetch_key(args: Mapping[str, Any], block: Mapping[str, Any] | None) -> str:
+def _fetch_key(args: Mapping[str, Any], *, definition: Mapping[str, Any] | None) -> str:
     """What a `get_data` call with `args` retrieves, as a canonical JSON key.
 
     Two calls with one key retrieve the same data. A spec_id stands for its
-    definition's identity, so the key holds the identity in its place, less
-    what the call's own arguments settle: each scope member replaces its
-    identity member. Two spec_ids whose remaining identity members agree
-    share a key.
-    A spec with no identity on record keys on its spec_id.
-
-    The identity's `open_roles` stay in the key whatever the scope binds, so
-    an open-origin spec and a plain one scoped to the same debtor key apart.
-    A scope that binds an open axis yields a key of its own, so the fetch
-    misses the cache and retrieves the matching data.
+    definition's identity, so the key holds the identity in its place, with the
+    call's edit applied to it (`_edited`), beside the call's other arguments: two
+    spec_ids whose identities agree once edited share a key. The identity is
+    `definition`, the definition dfo-apis stores for the `/v2` dataset. A spec with no
+    definition on record keys on its spec_id.
     """
-    identity = ((block or {}).get("definition") or {}).get("identity")
-    if not isinstance(identity, Mapping):
+    if definition is None:
         return json.dumps(args, sort_keys=True)
-    standing = dict(identity)
-    scope = args.get("scope") or {}
-    for member, field in _SCOPE_REPLACES.items():
-        if member in scope:
-            standing.pop(field, None)
-    retrieved = {key: value for key, value in args.items() if key != "spec_id"}
-    return json.dumps({**retrieved, "identity": standing}, sort_keys=True)
+    retrieved = {key: value for key, value in args.items() if key not in ("spec_id", EDIT_ARG)}
+    identity = _edited(definition, args.get(EDIT_ARG) or {})
+    return json.dumps({**retrieved, "identity": identity}, sort_keys=True)
+
+
+def _edited(definition: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, Any]:
+    """`definition`, a `/v2` definition, as route 5 edits it by `edit`'s `set` and
+    `clear`: `roles` and `facets` merged by key, every other member set replaced
+    whole, and each path cleared unstated."""
+    edited = dict(definition)
+    for member, value in (edit.get("set") or {}).items():
+        if member in ("roles", "facets"):
+            edited[member] = {**(definition.get(member) or {}), **value}
+        else:
+            edited[member] = value
+    for path in edit.get("clear") or ():
+        member, name = str(path).split(".", 1)
+        if member == "open_roles":
+            edited[member] = [role for role in edited.get(member) or () if role != name]
+        else:
+            edited[member] = {k: v for k, v in (edited.get(member) or {}).items() if k != name}
+    return edited
 
 
 def build_fetch(ctx: ToolContext) -> FunctionType:
     """The orchestrator's `fetch` tool over `ctx`."""
-    executor, surface, definition_surface, stated_scope, deciding = (
+    executor, definition_surface, stated_scope, deciding = (
         ctx.executor,
-        ctx.surface,
         ctx.definition_surface,
         ctx.stated_scope,
         ctx.deciding,
@@ -377,7 +512,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
     async def _fetch_once(  # noqa: PLR0911 -- one distinct refusal per way a fetch fails
         spec_id: str,
         call: OrchestratorCall,
-        scope: FetchScope | None,
+        edit: FetchEdit | None,
         stat_vars: Literal["sum", "separate"] | None,
         breakdown: Breakdown | None,
     ) -> _Fetched:
@@ -401,8 +536,8 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         # The arguments that shape the frame, kept on the reading so a chip
         # fetches the switched reading the same way.
         shaped: dict[str, Any] = {}
-        if scope is not None:
-            shaped["scope"] = scope.model_dump(exclude_none=True)
+        if edit is not None:
+            shaped["edit"] = edit.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if stat_vars is not None:
             shaped["stat_vars"] = stat_vars
         if breakdown is not None:
@@ -410,52 +545,52 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         # The `get_data` arguments of the part, built once from the model's;
         # the licensed window below is their one edit.
         args: dict[str, Any] = {"spec_id": spec_id}
-        if scope is not None:
-            args["scope"] = scope.model_dump(exclude_none=True)
-        # A stated reading wins, and a breakdown reads the family separately.
-        # A spec a plan's step retrieved keeps the plan's reading; one a
-        # search returned is read by the default reading of its family.
-        reading = stat_vars or (
-            "separate"
-            if breakdown is not None
-            else ORCHESTRATOR_READINGS_SLOT.read(call.state).get(spec_id)
-        )
         block = _spec_block(call, spec_id)
         if block is None:
-            try:
-                block = await _recorded_block(definition_surface, spec_id)
-            except (DefinitionNotResolvedError, PartNotResolvedError) as exc:
-                logger.warning("fetch: no block for %s on record: %s", spec_id, exc)
-                return _Fetched(_unresolved_refusal(spec_id, exc), attach=False)
+            # A count a reading offers is read off route 4, else a dataset on record.
+            block = await _offered_count_block(call, spec_id)
+            if block is None:
+                try:
+                    block = await _recorded_block(definition_surface, spec_id)
+                except (DefinitionNotResolvedError, PartNotResolvedError) as exc:
+                    logger.warning("fetch: no block for %s on record: %s", spec_id, exc)
+                    return _Fetched(_unresolved_refusal(spec_id, exc), attach=False)
             if block is not None:
                 ORCHESTRATOR_SPECS_SLOT.write(
                     call.state,
                     with_blocks(ORCHESTRATOR_SPECS_SLOT.read(call.state), {spec_id: block}),
                 )
-        source = None
-        if block:
-            try:
-                source = source_from_spec_block(block)
-            except ValueError:
-                logger.warning("fetch: spec block for %s is not readable as a source", spec_id)
-        window = (
-            scope.window
-            if scope is not None and scope.window is not None
-            else (((block or {}).get("definition") or {}).get("identity") or {}).get(
-                "requested_window"
-            )
+        # A `/v2` dataset's identity is the definition dfo-apis stores for it.
+        definition = (
+            await read_dataset_definition(spec_id)
+            if block is not None and answered_part(block) is not None
+            else None
         )
+        if definition is not None:
+            ORCHESTRATOR_DEFINITIONS_SLOT.write(
+                call.state, {**ORCHESTRATOR_DEFINITIONS_SLOT.read(call.state), spec_id: definition}
+            )
         window_note: dict[str, str] = {}
-        if isinstance(window, Mapping):
-            licensed, note = await licensed_window(call, window, block, stated_scope)
-            if licensed != window:
-                args["scope"] = {**args.get("scope", {}), "window": licensed}
-                shaped["scope"] = args["scope"]
-            window_note = {"window_note": note} if note else {}
-        if reading:
-            args["stat_vars"] = reading
-        elif source is not None and is_family(source):
-            args["stat_vars"] = default_reading(source).value
+        if edit is not None:
+            # The definition the edit applies to, read from route 6 where the block
+            # keeps no `/v2` part. Route 5 applies the edit whatever is read here, so
+            # a failed read only leaves an edit unchecked against it.
+            held = definition if definition is not None else await read_dataset_definition(spec_id)
+            stated = _edit_arg(edit, held)
+            # The stored read sends the definition's window as it stands; only a
+            # window the model wrote is held to the turn's licence.
+            window = requested_window((stated.get("set") or {}).get("window"))
+            if window is not None:
+                licensed, note = await licensed_window(call, window, block, stated_scope)
+                if licensed != window:
+                    stated["set"] = {**stated["set"], "window": dataset_window(licensed)}
+                    shaped["edit"] = {**shaped["edit"], "set": stated["set"]}
+                window_note = {"window_note": note} if note else {}
+            # An edit that leaves the definition as it stands reads the dataset itself.
+            if held is None or _edited(held, stated) != held:
+                args[EDIT_ARG] = stated
+        if stat_vars is not None:
+            args["stat_vars"] = stat_vars
         if breakdown is not None:
             args["breakdown"] = breakdown.model_dump()
 
@@ -478,14 +613,12 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 else {
                     "spec_id": spec_id,
                     "summary": earlier["summary"],
-                    **period_note_entry(earlier),
-                    **({"held": earlier["held"]} if earlier.get("held") else {}),
                     "frames": [{"frame": f, "view": frames[f]["view"]} for f in earlier["frames"]],
                     "same_data_as": earlier["spec_id"],
                     **window_note,
                 }
             )
-            return _Fetched(found, served=earlier.get("served"), args=shaped)
+            return _Fetched(found, args=shaped)
 
         # The part keeps its name in the result and on its reading. Its data
         # is read through the price gate, which reads the decision on its
@@ -493,11 +626,35 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         # `get_data` gets the part as asked, or the series that serves it in
         # the unit decided.
 
+        def key_of(sent: Mapping[str, Any], key_block: Mapping[str, Any] | None) -> str:
+            # The price gate keys on the part's block or on none.
+            held = definition if key_block is not None and key_block is block else None
+            return _fetch_key(sent, definition=held)
+
         def read_earlier(sent: dict[str, Any], key_block: Mapping[str, Any] | None) -> Any:
-            return answered_earlier(_fetch_key(sent, key_block))
+            return answered_earlier(key_of(sent, key_block))
+
+        # Each copy under an edit a read was answered from (`read_as_stored`), and the
+        # dataset it copies, which the frames it served are named as.
+        copies: dict[str, str] = {}
+
+        async def stored(read: dict[str, Any]) -> dict[str, Any]:
+            return await executor(tool="get_data", args=read)
 
         async def get_data(sent: dict[str, Any], seconds: float | None) -> dict[str, Any]:
-            return await within(executor(tool="get_data", args=sent), seconds)
+            data, copied = await within(read_as_stored(sent, stored), seconds)
+            if copied is not None:
+                copies[copied.spec_id] = sent["spec_id"]
+                # The copy's definition is kept as a fetched dataset's is, so a card
+                # drawn on the copy reads it (`ConversationBlocks.definition`).
+                ORCHESTRATOR_DEFINITIONS_SLOT.write(
+                    call.state,
+                    {
+                        **ORCHESTRATOR_DEFINITIONS_SLOT.read(call.state),
+                        copied.spec_id: copied.identity,
+                    },
+                )
+            return data
 
         gated = await serve_part(
             call.state,
@@ -522,7 +679,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 series=gated.served.spec_id if gated.served is not None else None,
             )
         args = gated.args
-        key = _fetch_key(args, gated.key_block)
+        key = key_of(args, gated.key_block)
         named = gated.served.spec_id if gated.served is not None else None
         if gated.error is not None:
             exc = gated.error
@@ -590,7 +747,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                     },
                 )
             # A series' refusal names the part, as its frames would.
-            return _Fetched(refused, series=named)
+            return _Fetched(_copies_named(refused, copies), series=named)
         described: list[DescribedFrame] = []
         unavailable: list[str] = []
         for ref, store_ref in stated_frames(data):
@@ -598,7 +755,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             if view.get("outcome") == "ok":
                 # The view the turn keeps names the part the model fetched,
                 # as the result does (`fetch`).
-                shown = view.get("view") or {}
+                shown = _copies_named(view.get("view") or {}, copies)
                 described.append(
                     (ref, _named_as(shown, named, spec_id) if named else shown, store_ref)
                 )
@@ -607,8 +764,6 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         found: dict[str, Any] = {
             "spec_id": spec_id,
             "summary": data.get("summary"),
-            **period_note_entry(data),
-            **held_entry(surface, data),
             "frames": register_frames(call.state, described, fetch_args=args),
             **window_note,
             **served_entry,
@@ -620,50 +775,52 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             fetches[key] = {
                 "spec_id": spec_id,
                 "summary": found["summary"],
-                **period_note_entry(found),
-                **({"held": found["held"]} if found.get("held") else {}),
                 "frames": [entry["frame"] for entry in found["frames"]],
-                **({"served": data["served"]} if data.get("served") else {}),
             }
             _FETCHES_SLOT.write(call.state, fetches)
-        return _Fetched(found, series=named, served=data.get("served"), args=shaped)
+        return _Fetched(_copies_named(found, copies), series=named, args=shaped)
 
     async def fetch(
         spec_id: str,
         call: OrchestratorCall,
-        scope: FetchScope | None = None,
+        edit: FetchEdit | None = None,
         stat_vars: Literal["sum", "separate"] | None = None,
         breakdown: Breakdown | None = None,
     ) -> dict[str, Any]:
         """Retrieve the data behind a spec_id a search returned.
 
-        `scope` narrows it to the places or period the user meant, or
-        widens it. A family of
-        indicators that adds up is retrieved as its total unless
-        `stat_vars` says otherwise: "sum" for one total, "separate" for one
-        series per indicator. `breakdown` totals the family within each
-        code of one code system at one level, e.g. `{"code_system": "crsPurpose", "level": 0}`
-        for aid by sector group.
+        Reads the dataset as stored, one series per indicator. An `edit` reads
+        a copy of the dataset with other places, years or facets: `set` replaces
+        the roles and facet axes it names and keeps the rest, and replaces the
+        window whole; `clear` unstates the paths it names. Places are node ids
+        as a search answer lists them, so the same data for a place not yet
+        searched is a search first. A `stat_vars` "sum" or a
+        `breakdown` needs a derived dataset, which this deployment cannot build:
+        such a fetch refuses `derived_dataset_unavailable`.
 
         Returns a one-line summary and the frames the data landed in, each
         with an id to chart and a view listing its dimensions and their
-        values, and a `period_note` when a newer year holds data, the year
-        served is not the elected year, or a fuller earlier year is named, the
-        `held` lines of partly reported or projected years the data holds, and a
-        `window_note` when the window's `include` asked for years the user's
-        words do not, which were left out, and `unit_served`, naming the unit
-        served when the harness chose the prices; or
+        values, a `window_note` when the window's `include` asked for years the
+        user's words do not, which were left out, and `unit_served`, naming the
+        unit served when the harness chose the prices; or
         a refusal with its `code` and reason, and the platform's
         `retry_mode` and `fix` (its details and the values to change to) when
         it gave them. The code `capability_unavailable` means this deployment
         cannot do what the call asked; `empty_result` means the data holds no
         observations for the places and period asked; `unit_not_served` means
         the data is served in one unit in this conversation and could not be
-        fetched in it over this scope. A fetch of the same data
+        fetched in it under this edit. A fetch of the same data
         as an earlier fetch this turn returns that fetch's result, with
         `same_data_as` naming its spec_id.
         """
-        fetched = await _fetch_once(spec_id, call, scope, stat_vars, breakdown)
+        # The id the model wrote may be one the conversation held before its
+        # conversion: it fetches the `/v2` dataset it became, and a dataset
+        # dfo-apis refused to import is history only.
+        try:
+            spec_id = canonical_in(CONVERSATION_IDS_SLOT.read(call.state), spec_id)
+        except HistoryOnlyError as exc:
+            return _history_only_refusal(exc)
+        fetched = await _fetch_once(spec_id, call, edit, stat_vars, breakdown)
         # The one point a fetch returns: no surface the model reads names a
         # default's series, every mention of it naming the part.
         result = (
@@ -672,7 +829,12 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             else fetched.result
         )
         if fetched.attach:
-            _attach_fetch(call, result, served=fetched.served, args=fetched.args)
+            _attach_fetch(
+                call,
+                result,
+                args=fetched.args,
+                series=fetched.series if fetched.series != spec_id else None,
+            )
         return result
 
     return fetch

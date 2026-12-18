@@ -13,10 +13,14 @@ transcript `agent_records` rows. A conversation has at most one open
 Every write is one transaction that does two things:
 
 - Fences on the conversation's lease: it reads the `conversations` row
-  `FOR SHARE` where `lease_segment_id` is the writer's segment, and raises
-  `SegmentLost` when it is not. A takeover's claim updates that row, so it
-  waits for an in-flight write to commit, and the dead segment's next write
-  finds the lease gone.
+  `FOR NO KEY UPDATE` where `lease_segment_id` is the writer's segment, and
+  raises `SegmentLost` when it is not. A takeover's claim updates that row, so
+  it waits for an in-flight write to commit, and the dead segment's next write
+  finds the lease gone. The lock is the one the cursor write's trigger takes to
+  set `conversations.last_write_xid`
+  (`0008_conversation_last_write_xid.sql`), taken first, so two writes to one
+  conversation queue at the fence and neither holds a cursor row the other
+  waits for.
 - Compare-and-swaps the cursor on the `version` its caller read, raising
   `CursorStale` when another writer moved it. A write that matches the
   version found the row exactly as its `Cursor` describes it.
@@ -404,11 +408,12 @@ def _cursor(row: Any, record_count: int, specs: _StoredSpecs) -> Cursor:
 
 _FENCE = text(
     "SELECT id, pg_current_xact_id()::text AS xact FROM conversations "
-    "WHERE id = :conversation AND lease_segment_id = :segment_id FOR SHARE"
+    "WHERE id = :conversation AND lease_segment_id = :segment_id FOR NO KEY UPDATE"
 )
 _FENCE_BY_KEY = text(
     "SELECT id FROM conversations WHERE principal = :principal "
-    "AND conversation_id = :conversation_id AND lease_segment_id = :segment_id FOR SHARE"
+    "AND conversation_id = :conversation_id AND lease_segment_id = :segment_id "
+    "FOR NO KEY UPDATE"
 )
 _HAS_OPEN_TURN = text(
     "SELECT 1 FROM turn_cursors WHERE conversation = :conversation "

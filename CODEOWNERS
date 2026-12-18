@@ -1,2 +1,8 @@
 # Owner for the whole repo (ONE Data).
 *                   @jm-rivera
+
+# The /v2 release hold: its marker, its check, and the workflow whose v2-hold job
+# runs the check and whose test job needs it.
+/.github/v2-hold                @jm-rivera
+/.github/scripts/v2_hold.sh     @jm-rivera
+/.github/workflows/ci.yml       @jm-rivera

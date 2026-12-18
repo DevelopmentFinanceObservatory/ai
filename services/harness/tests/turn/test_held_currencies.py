@@ -1,0 +1,135 @@
+"""Route 7's currencies of a dataset are held once a conversation, by dataset id, in its
+state (`harness.turn.slots.units.held_currency_offers`): on no spec block, in no model
+prompt, and on no frame but the unit offer built from them."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from harness.agents.planner.prompt.brief import render_brief
+from harness.cards.units.offer import unit_offer
+from harness.pipeline.answer_digest import answer_digest, recorded_answer_digest
+from harness.plan.search.envelope import ANSWER_ENTRY_KEY
+from harness.tools.build import build_orchestrator_tools
+from harness.tools.call import OrchestratorCall
+from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.writes import keep_turn_records
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+)
+from harness.turn.slots.searches import store_search
+from harness.turn.slots.units import held_currency_offers, held_part_records
+from testkit.harness.data_mcp_definitions import (
+    SearchStub,
+    StubDataset,
+    described_part,
+    serving_apis,
+)
+
+from ..support.cards.v2_units import v2_block
+from ..support.tools.orchestrator_tools import FakeExecutor
+
+# A currency noun no other text of the fixtures holds, so its every copy can be counted.
+_NOUN = "zorkmids of the held offer"
+_ZORKMIDS: dict[str, Any] = {
+    "id": "ZMK",
+    "label": _NOUN,
+    "current": {
+        "coverage": {"from": 2010, "to": 2022},
+        "edit": {"base": "spec_a", "set": {"unit": {"currency": "ZMK", "prices": "current"}}},
+    },
+    "constant": {
+        "coverage": {"from": 2010, "to": 2022},
+        "base_years": {"from": 2015, "to": 2022},
+        "base_year": 2022,
+        "edit": {
+            "base": "spec_a",
+            "set": {"unit": {"currency": "ZMK", "prices": "constant", "base_year": 2022}},
+        },
+    },
+}
+
+
+def _searched(
+    state: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """`state`, a turn's state, empty by default, after a search whose definite part's
+    dataset, `spec_a`, converts to zorkmids on route 7, and the parts the model reads."""
+    part = v2_block()[ANSWER_ENTRY_KEY]
+    digest = answer_digest(
+        {"parts": [part]}, skill_descriptions={}, currencies={"spec_a": [_ZORKMIDS]}
+    )
+    state = {} if state is None else state
+    return state, store_search(state, digest)
+
+
+def test_a_search_holds_its_dataset_s_currencies_once_and_off_every_block() -> None:
+    """The state holds the currencies once, under the dataset id; the stored block, the
+    parts the model reads and the planner's brief hold none, and the unit offer reads
+    them from the held map."""
+    state, readings = _searched()
+
+    assert json.dumps(state).count(_NOUN) == 1
+    assert _NOUN not in json.dumps(state[ORCHESTRATOR_SPECS_KEY])
+    assert _NOUN not in json.dumps(readings)
+    assert _NOUN not in render_brief(state, skill_descriptions={}).text
+    offer = unit_offer(
+        [state[ORCHESTRATOR_SPECS_KEY]["spec_a"]], currencies=held_currency_offers(state)
+    )
+    assert offer is not None
+    assert [currency.name for currency in offer.currencies] == [_NOUN]
+
+
+def test_a_turn_record_keeps_one_copy_that_the_next_turn_reads() -> None:
+    """The closed turn's record keeps the currencies once, beside blocks that hold none;
+    the conversation digest the orchestrator reads holds none, and the next turn reads
+    them through its prior ledger, so its search of the same dataset keeps no copy."""
+    state, _ = _searched()
+    conversation = ConversationState(conversation_id="conv")
+    conversation.begin_turn()
+    keep_turn_records(conversation, state)
+    conversation.close_turn(final_text="done")
+
+    (record,) = conversation.turns
+    assert json.dumps(record).count(_NOUN) == 1
+    assert _NOUN not in json.dumps(record.get("specs") or {})
+    assert _NOUN not in json.dumps(conversation.conversation_digest_state())
+    conversation.begin_turn()
+    later = {ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state()}
+    assert list(held_currency_offers(later)) == ["spec_a"]
+    assert list(conversation.held_currencies()) == ["spec_a"]
+    _searched(later)
+    keep_turn_records(conversation, later)
+    conversation.close_turn(final_text="again")
+    assert "currencies" not in conversation.turns[1]
+    assert json.dumps(conversation.turns).count(_NOUN) == 1
+
+
+async def test_a_second_search_of_a_held_dataset_reads_no_route_7() -> None:
+    """The conversation holds the dataset's currencies after the first search, so the
+    second search's digest reads route 7 for no dataset, where the first read it once."""
+    part = described_part("spec_a", "aid")
+    apis = SearchStub(
+        [StubDataset(part=part, definition={"base": "spec_a"}, currencies=(_ZORKMIDS,))]
+    )
+
+    async def resolver(
+        *, parts: list[dict[str, Any]], context: Any = None, held: Any = None
+    ) -> dict[str, Any]:
+        return await recorded_answer_digest({"parts": [part]}, skill_descriptions={}, held=held)
+
+    tools = {
+        fn.__name__: fn
+        for fn in build_orchestrator_tools(resolver=resolver, executor=FakeExecutor())
+    }
+    ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
+
+    async with serving_apis(apis):
+        await tools["search"](ctx, [{"variable": "aid"}])
+        assert apis.options == [("spec_a", "currency")]
+        await tools["search"](ctx, [{"variable": "aid"}])
+
+    assert apis.options == [("spec_a", "currency")]
+    assert list(held_part_records(ctx.state).currencies) == ["spec_a"]

@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Grant equivalents from 51 providers for official development assistance, 2015 to 2025. Constant 2024 US dollars, donor prices \u00b7 OECD DAC1. Constant prices leave out Taiwan in 2022, which the price deflators do not cover.",
+      "spec_id": "spec_8aaebb472d401fca1b609ffdc5bccadb",
+      "status": "definite"
+    },
+    "text": "spec_8aaebb472d401fca1b609ffdc5bccadb: Grant equivalents from 51 providers for official development assistance, 2015 to 2025. Constant 2024 US dollars, donor prices \u00b7 OECD DAC1. Constant prices leave out Taiwan in 2022, which the price deflators do not cover."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_f458bcb8b8dce7c05ec54f0a74c2c88f\"}"
+}

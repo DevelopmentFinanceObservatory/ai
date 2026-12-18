@@ -15,7 +15,7 @@ from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 
 MALAWI = "rank-top-donors-malawi"
-MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"
+MALAWI_SPEC = "spec_b16c3fbe185ba76021df55396f190946"
 # The program the task's reference payload projects to (`harness.agents.planner.draft.project`).
 MALAWI_PROGRAM = {
     "steps": [

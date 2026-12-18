@@ -35,7 +35,7 @@ from harness.agents.planner.draft.model import (
 )
 from harness.agents.planner.draft.program import OPTIONAL_ORDER
 from harness.agents.planner.submit.chain import Proposal
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import named_members, resolve_group
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.requirements import (
     DatasetRequirement,
@@ -43,6 +43,7 @@ from harness.plan.model.requirements import (
     answer_mode_of,
     inputs_of,
 )
+from harness.plan.terms.parties import flow_side
 from harness.plan.terms.workflow import SelectedSource
 
 
@@ -181,6 +182,10 @@ _REQUIREMENTS = TypeAdapter(list[EvidenceRequirement])
 _READING_STATED = ("unit", "source")
 # The requirement fields that name a requirement, which `_canonical` renames.
 _ID_FIELDS = frozenset({"id", "input_id", "left_id", "right_id", "part"})
+# The requirement fields naming a role dimension by a party word, which the compiler
+# reads by the side of the flow the word names, so "debtor" and "recipient" compile
+# alike (`harness.plan.terms.parties.flow_side`).
+_AXIS_FIELDS = ("axis", "denominator_axis")
 
 
 @dataclass(frozen=True)
@@ -198,7 +203,8 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
     validated and dumped without its defaults or `decision_ids`; a pinned read or a
     whole without its `measure`, since neither is searched for by it; a pinned read's
     parties and open sides as the refs its reading's source resolves them to
-    (`_resolved_parties`); grouped sides sorted; each requirement renamed by its
+    (`_resolved_parties`); grouped sides sorted; an axis named by a party word as the
+    side of the flow it names (`_AXIS_FIELDS`); each requirement renamed by its
     position; the answered asks sorted;
     and the results that answer under its answer mode, or the mode admission takes
     for one left unstated. The place-level filter after a read over every country
@@ -233,6 +239,9 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
         for name in ("across", "group_by"):
             if name in requirement:
                 requirement[name] = sorted(requirement[name])
+        for name in _AXIS_FIELDS:
+            if isinstance(word := requirement.get(name), str) and (side := flow_side(word)):
+                requirement[name] = f"side:{side}"
         out.append(renamed(requirement))
     answered = sorted(
         (int(a["ask"]), sorted(names.get(o, o) for o in a["outputs"])) for a in proposal.answered
@@ -276,18 +285,29 @@ def _resolved_parties(
     (`SelectedSource.open_entity_axes`) is held open where the read's `across` names
     its party word (`_open_sides`); any other side holds the parties the read names on it, else every party
     the source binds there. A name the source resolves nothing for is kept as the
-    name."""
+    name. A set the source reads as the total its dataset publishes
+    (`ResolvedGroup.total`), on a column binding no entity, binds that total, which
+    names it whatever words state the set (`_totals`)."""
     open_columns = {axis.column for axis in source.open_entity_axes or ()}
+    totals = _totals(source)
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
         members = named_members(entity, source)
+        group = None if members else resolve_group(entity, source)
         for member in members:
             named.setdefault(member.role, set()).add(member.ref)
-        if not members:
+        if group is not None and group.role in totals:
+            named.setdefault(group.role, set()).add(totals[group.role])
+        elif not members:
             named.setdefault(f"name:{entity.role}", set()).add(entity.name.casefold())
     across = set(requirement.across)
     sides = {**words, PLACE_COLUMN: PLACE_WORD}
-    columns = {entity.role for entity in source.entities} | open_columns | set(named)
+    bound: dict[str, set[str]] = {}
+    for one in source.entities:
+        bound.setdefault(one.role, set()).add(one.ref)
+    for column, total in totals.items():
+        bound[column] = {total}
+    columns = set(bound) | open_columns | set(named)
     held: list[list[Any]] = []
     for column in sorted(columns):
         refs = named.get(column, set())
@@ -295,9 +315,23 @@ def _resolved_parties(
             how = "open" if sides.get(column, column) in across else "named"
         else:
             how = "bound"
-            refs = refs or {one.ref for one in source.entities if one.role == column}
+            refs = refs or bound.get(column, set())
         held.append([column, how, sorted(refs)])
     return held
+
+
+def _totals(source: SelectedSource) -> dict[str, str]:
+    """The total each set of `source` binds as its one party, by its role column: its
+    `total`, where the column binds no entity. A part's name stating `total_of` is no
+    entity it serves (`harness.plan.search.answer.source_of_answer`), so a set read
+    as its published total, "Group of Seven" as `GroupOfSeven`, leaves its column
+    with no entity and binds its total there."""
+    columns = {one.role for one in source.entities}
+    return {
+        group.role: group.total
+        for group in source.groups
+        if group.total is not None and group.role not in columns
+    }
 
 
 def _scope_fields(requirements: Sequence[Mapping[str, Any]], lowered: Proposal) -> None:

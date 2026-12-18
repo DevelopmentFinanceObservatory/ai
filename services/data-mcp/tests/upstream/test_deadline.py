@@ -57,8 +57,6 @@ def test_the_direct_budget_keeps_the_harness_mounts_reserves() -> None:
     assert dataclasses.asdict(DIRECT_CALL_BUDGET) == {
         "deadline_s": None,
         "pre_mint_reserve_s": 50.0,
-        "mint_timeout_s": 125.0,
-        "min_mint_timeout_s": 20.0,
         "post_mint_reserve_s": 30.0,
     }
 
@@ -78,14 +76,8 @@ def test_the_external_deadline_ends_inside_the_combined_servers_call_limit() -> 
     assert EXTERNAL_CALL_LIMIT_S == 45.0
     assert EXTERNAL_CALL_MARGIN_S > 0
     assert budget.deadline_s == EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S == 42.0
-    # The mint POST and the poll stop with the post-mint reserve in hand.
+    # The version request and the job read stop with the post-mint reserve in hand.
     assert budget.deadline_s - budget.post_mint_reserve_s == 32.0
-    assert budget.mint_timeout_s == budget.deadline_s - budget.post_mint_reserve_s
-
-
-def test_only_the_direct_budget_waits_out_a_synchronous_mint() -> None:
-    assert DIRECT_CALL_BUDGET.waits_out_sync_mint is True
-    assert EXTERNAL_CALL_BUDGET.waits_out_sync_mint is False
 
 
 def test_the_current_budget_is_direct_until_an_entry_point_sets_another() -> None:
@@ -116,10 +108,8 @@ def test_a_budget_field_that_is_not_finite_and_positive_is_refused(
 @pytest.mark.parametrize(
     "changes",
     [
-        # Pre-mint work would leave the mint less than its minimum.
-        {"pre_mint_reserve_s": 49.0},
-        # The cap would refuse every mint it allows.
-        {"mint_timeout_s": 19.0},
+        # The pre-mint reserve would not cover the post-mint reserve.
+        {"pre_mint_reserve_s": 29.0},
         # Pre-mint work would get none of the deadline.
         {"deadline_s": 50.0},
     ],

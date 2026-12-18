@@ -1,0 +1,144 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_7f309bbd01ce0b5ba77dddd5f5b9cbab",
+            "id": "spec_7f309bbd01ce0b5ba77dddd5f5b9cbab"
+          },
+          "label": "Rate of Population Growth",
+          "reason": "Demographics",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_f83b262cb61a92192597fa1a5e945ec9",
+            "id": "spec_f83b262cb61a92192597fa1a5e945ec9"
+          },
+          "label": "Life Expectancy",
+          "reason": "Demographics",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2000,
+        "kind": "exact",
+        "rows": 24,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2023
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_573db2c09fc973ba56a7688cb21d6e7b",
+        "id": "spec_573db2c09fc973ba56a7688cb21d6e7b"
+      },
+      "index": 0,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 62,
+        "exact": false,
+        "served": 1
+      },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Nigeria",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2000 to 2023",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Nigeria",
+          "node": "country/NGA",
+          "role": "asked"
+        }
+      ],
+      "question": "population",
+      "sentence": "Nigeria's total population, 2000 to 2023. World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Nigeria"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "count",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "total population"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2000 to 2023"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "question": "How many people did Nigeria's population grow by between 2000 and 2023?",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Nigeria's total population, 2000 to 2023. World Development Indicators.",
+  "status": "definite"
+}

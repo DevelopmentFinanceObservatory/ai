@@ -68,6 +68,10 @@ KEY_TIMED_OUT_CALLS = "timed_out_calls"
 KEY_LICENCE = "licence"
 KEY_CARRIED_HISTORY = "carried_history"
 KEY_HISTORY_ASSIGNMENT = "history_assignment"
+# The conversation's aliases of its converted version 1 datasets, and its stamp of
+# conversion (`ConversationState.aliases`, `ConversationState.converted`).
+KEY_ALIASES = "aliases"
+KEY_CONVERTED = "v2_converted"
 # The history arms a stored assignment or turn usage may name.
 _HISTORY_ARMS: frozenset[str] = frozenset({"digest", "full"})
 KEY_TURN_USER_MESSAGE = "turn_user_message"
@@ -84,6 +88,7 @@ KEY_TURN_UNIT_DEFAULTS = "turn_unit_defaults"
 KEY_TURN_APPLIED_CHOICE = "turn_applied_choice"
 KEY_TURN_CARD_CHANGE = "turn_card_change"
 KEY_TURN_IDENTITIES = "turn_identities"
+KEY_TURN_CURRENCIES = "turn_currencies"
 KEY_TURN_CHOICE_BASELINE = "turn_choice_baseline"
 KEY_TURN_APPROVED = "turn_approved"
 KEY_TURN_USAGE = "turn_usage"
@@ -763,6 +768,12 @@ def apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
         )
     elif state.turn_index != turn_before:
         state.turn.identities = {}
+    if KEY_TURN_CURRENCIES in delta:
+        state.turn.currencies = _currencies_back(
+            delta[KEY_TURN_CURRENCIES], turn_index=state.turn_index
+        )
+    elif state.turn_index != turn_before:
+        state.turn.currencies = {}
     if KEY_TURN_USAGE in delta:
         state.turn.usage = turn_usage(delta[KEY_TURN_USAGE], trace_id=state.trace_id)
     elif state.turn.usage.trace_id != (state.trace_id or None):
@@ -812,6 +823,30 @@ def _identities_back(value: Any, *, turn_index: int) -> dict[str, dict[str, Any]
     if not isinstance(held, dict):
         return {}
     return {str(k): dict(v) for k, v in held.items() if isinstance(v, dict)}
+
+
+def _currencies_stamped(state: ConversationState) -> dict[str, Any] | None:
+    """The stored form of the open turn's `turn.currencies`: `{"turn_index",
+    "currencies"}`, stamped with the turn they belong to as its identities are
+    (`_identities_stamped`), or `None` for none."""
+    if not state.turn.currencies:
+        return None
+    return {"turn_index": state.turn_index, "currencies": state.turn.currencies}
+
+
+def _currencies_back(value: Any, *, turn_index: int) -> dict[str, list[dict[str, Any]]]:
+    """The route 7 currencies a stored `turn_currencies` holds for turn `turn_index`,
+    none for one stamped for another turn or an unstamped one (`_identities_back`)."""
+    if not isinstance(value, dict) or value.get("turn_index") != turn_index:
+        return {}
+    held = value.get("currencies")
+    if not isinstance(held, dict):
+        return {}
+    return {
+        str(k): [dict(item) for item in v if isinstance(item, dict)]
+        for k, v in held.items()
+        if isinstance(v, list)
+    }
 
 
 def _history_assignment(value: Any) -> dict[str, Any] | None:
@@ -977,6 +1012,12 @@ _DURABLE: tuple[_Durable, ...] = (
         KEY_CARRIED_HISTORY, "carried_history", load=lambda value: dict(value) if value else None
     ),
     _field(KEY_HISTORY_ASSIGNMENT, "history_assignment", load=_history_assignment),
+    _field(
+        KEY_ALIASES,
+        "aliases",
+        load=lambda value: {str(k): str(v) for k, v in (value or {}).items()},
+    ),
+    _field(KEY_CONVERTED, "converted", load=lambda value: value is True),
     _draft_field(KEY_TURN_USER_MESSAGE, "user_message"),
     _draft_field(KEY_TURN_USER_WORDS, "user_words"),
     _draft_field(KEY_TURN_FINAL_TEXT, "final_text"),
@@ -1002,6 +1043,7 @@ _DURABLE: tuple[_Durable, ...] = (
     # Loaded after the loop, against the turn index the delta leaves.
     _Durable(KEY_TURN_CARD_CHANGE, "turn.card_change", dump=_card_change_stamped, load=None),
     _Durable(KEY_TURN_IDENTITIES, "turn.identities", dump=_identities_stamped, load=None),
+    _Durable(KEY_TURN_CURRENCIES, "turn.currencies", dump=_currencies_stamped, load=None),
     _draft_field(KEY_TURN_CHOICE_BASELINE, "choice_baseline", load=lambda value: dict(value or {})),
     # Loaded after the loop, once `trace_id` holds its value from the delta.
     _Durable(

@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from harness.cards.records.search import SETTLED_STATUSES
 from harness.cards.records.text import SearchReading
+from harness.cards.units.price_decisions import part_key
 from harness.pipeline.contracts import HarnessCode, measure_choice
-from harness.pipeline.prices import measure_key
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.requirements import MAX_PLAN_ASKS
 from harness.plan.model.text import MAX_ASK_CHARS
@@ -42,7 +42,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
 )
-from harness.turn.slots.units import open_parts, prices_forms
+from harness.turn.slots.units import definitions_on_record, open_parts
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -238,16 +238,14 @@ def asks_across_years(asks: Sequence[AskedOutput]) -> list[int]:
 
 def _named_spec_ids(call: OrchestratorCall) -> set[str]:
     """Every spec_id this turn's search results named: each part's own and each
-    candidate's (`ORCHESTRATOR_SPECS_KEY`), and each other count and other
-    prices a part's result offers (`measure_choice`)."""
+    candidate's (`ORCHESTRATOR_SPECS_KEY`), and each other count a part's result
+    offers (`measure_choice`)."""
     specs = ORCHESTRATOR_SPECS_SLOT.read(call.state)
     named = set(specs)
     for block in specs.values():
-        choice = measure_choice(block or {})
         named.update(
             alternative["spec_id"]
-            for key in ("alternatives", "other_prices")
-            for alternative in choice.get(key) or ()
+            for alternative in measure_choice(block or {}).get("alternatives") or ()
         )
     return named
 
@@ -268,7 +266,7 @@ def _questions_refusal(
     part that is none of `parts`, the spec_ids of the readings whose prices
     are open (`harness.turn.slots.units.open_parts`), asks one part's unit, or
     the units of two parts measuring the same thing over other windows
-    (equal `measures`, `harness.pipeline.prices.measure_key`), in two
+    (equal `measures`, `harness.cards.units.price_decisions.part_key`), in two
     questions, asks a unit no currency serves in both prices for the parts
     it covers (`units`, `harness.turn.slots.asks.unit_asks`), offers a spec_id
     no search result this turn named (`_named_spec_ids`), or offers one
@@ -417,14 +415,18 @@ def build_ask_user(ctx: ToolContext) -> FunctionType:
         call's result.
         """
         parts = open_parts(call.state)
-        forms = prices_forms(call.state)
-        questions = [prices_question(question, parts, forms) for question in questions]
+        questions = [prices_question(question, parts) for question in questions]
         blocks = ORCHESTRATOR_SPECS_SLOT.read(call.state)
+        definitions = definitions_on_record(call.state)
         refused = _questions_refusal(
             questions,
             _named_spec_ids(call),
             parts,
-            {part: measure_key(blocks[part]) for part in parts if part in blocks},
+            {
+                part: part_key(part, block=blocks[part], definition_of=definitions)
+                for part in parts
+                if part in blocks
+            },
             unit_asks(questions, call.state),
         )
         if refused:

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import rfc8785
-from dfo_analysis_engine.hashed_fields import revision_content
+from dfo_analysis_engine.spec.hashed_fields import revision_content
 from harness.agents.orchestrator.run import StoredHistory
 from harness.cards.records.plan import PlanRecord
 from harness.db import plan_rewrite

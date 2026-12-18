@@ -1,41 +1,34 @@
-"""The statistics fetch protocol, its errors and the default fetchers."""
+"""The per-series statistics fetch, its errors, and the default label lookup."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 
-import httpx2
 import pyarrow as pa
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
+from common.materialisation.stores.holder import get_store
 from common.reading.breakdown_labels import Cell, breakdown_axis, code_label
-from common.service.call_limit import CallDeadline
-from data_mcp.export.artifact_resource import ArtifactRefusalError
-from data_mcp.frames.series_statistics import (
-    SERIES_STATISTICS_ARROW_SCHEMA,
-    SeriesStatisticsSchemaError,
-    continuing_method,
-    fetch_series_statistics_table,
-    find_statistics_artifact,
-)
-from data_mcp.get_data.manifest import Manifest
+from common.service.row_budget import RowBudgetExhausted, row_budget
+from data_mcp.frames.frame_statistics import frame_series_statistics_table
+from data_mcp.frames.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA
 from data_mcp.upstream.graph_wire import NotHeldEntry
 from data_mcp.upstream.nodes import describe_nodes
-from fastmcp.exceptions import ResourceError
-from pydantic import ValidationError
+from dfo_frame_grammar import FrameError
 
-from harness.pipeline.execution.classify import TRANSIENT_CODES
 from harness.pipeline.execution.records import EVIDENCE_ALLOWANCE_S, current_step_deadline
-from harness.pipeline.surface.tool_surface import transient
+from harness.pipeline.surface.retrieved import Retrieved
 
 logger = logging.getLogger(__name__)
 
-# Subtracted from that deadline so the fetch's own internal `asyncio.timeout`
-# always expires before the step's outer one: `asyncio.timeout` only converts
-# a cancellation into `TimeoutError` for the context whose own deadline fired,
-# so two deadlines landing at the same instant could let the outer budget's
-# cancellation reach `_check_evidence` as a bare `CancelledError` instead of
-# the `TimeoutError` `default_fetch_series_stats` reports as
-# `StatisticsUnreachableError`.
+# Subtracted from what remains of the step's budget so a read the evidence check
+# makes under its own `asyncio.timeout` always expires before the step's outer
+# one: `asyncio.timeout` only converts a cancellation into `TimeoutError` for the
+# context whose own deadline fired, so two deadlines landing at the same instant
+# could let the outer budget's cancellation reach `_check_evidence` as a bare
+# `CancelledError`.
 EVIDENCE_DEADLINE_MARGIN_S = 1.0
 
 # The most entity cells one evidence check asks names for: two requests of
@@ -53,31 +46,19 @@ RESULT_RECEIVED = "Result received; checking it"
 
 
 class StatisticsUnreachableError(Exception):
-    """A manifest's statistics artifact could not be fetched this time.
+    """A retrieval's per-series statistics could not be read this time.
 
-    A timeout, a failed connection, an HTTP 429 or 5xx, or a link lookup the
-    data service refused with a transient code (`TRANSIENT_CODES`). A later
-    try can get past it, so `Run._check_evidence` stops the step
+    A later try can get past it, so `Run._check_evidence` stops the step
     `TRANSPORT_FAILED`.
     """
 
 
 class StatisticsUnusableError(Exception):
-    """A manifest's statistics metadata cannot be trusted or read.
+    """A retrieval's per-series statistics cannot be read or trusted.
 
-    The manifest names series but carries no statistics artifact, the
-    artifact fails its digest, size, schema or series-count check, or the data
-    service refused its link or download for good. Nothing the user asked for
-    is wrong, so `Run._check_evidence` stops the step
-    `STEP_RESULT_UNUSABLE`.
+    Nothing the user asked for is wrong, so `Run._check_evidence` stops the
+    step `STEP_RESULT_UNUSABLE`.
     """
-
-
-def _is_transient(exc: Exception) -> bool:
-    """Whether a failed statistics fetch is one a later try can get past."""
-    if isinstance(exc, ArtifactRefusalError):
-        return exc.code in TRANSIENT_CODES
-    return transient(exc)
 
 
 def every_cancel_ends_run() -> bool:
@@ -85,90 +66,98 @@ def every_cancel_ends_run() -> bool:
     return True
 
 
-async def default_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
-    """The table `evidence_from_manifest` keeps as `RetrievalEvidence.series`.
+async def default_fetch_series_stats(retrieved: Retrieved) -> pa.Table | None:
+    """The table `evidence_from_retrieved` keeps as `RetrievalEvidence.series`:
+    `execute_approved_plan`'s default `fetch_series_stats`.
 
-    Fetched off `manifest`'s own statistics artifact through
-    `data_mcp.frames.series_statistics` -- the same package `get_data` (data-mcp)
-    itself uses, live in this process since the deployed topology runs
-    data-mcp in process with the harness today (`data_mcp.upstream.holder`'s
-    own docstring). `execute_approved_plan`'s default `fetch_series_stats`;
-    a caller whose tool surface allows no real upstream call passes its own.
-
-    A manifest with neither `series_count` nor a statistics artifact (an
-    old record) needs no fetch and answers `None`, matching a manifest that
-    never carried statistics at all. One that carries the artifact but no
-    `series_count` (apis mints an all-years definition that way) is
-    fetched with no row count to check. `series_count == 0` answers an empty
-    table directly, with no fetch either -- `series_issues` treats `None`
-    and no rows alike as
-    `STATISTICS_UNAVAILABLE`, so there is nothing a fetch could add for
-    a mint that resolved to no series. Otherwise this fetches every row,
-    with no cap: unlike the MCP digest's own `STATISTICS_SERIES_CAP`,
-    which only bounds what a model reads, `series_issues` is a bulk
-    coverage check that reads every series a retrieval carries, as Arrow
-    columns rather than one model a series. The fetch runs under its own
-    deadline -- `current_step_deadline`'s remaining seconds, capped at
-    `EVIDENCE_ALLOWANCE_S` and reduced by `EVIDENCE_DEADLINE_MARGIN_S` -- so
-    it gives up before the step's outer budget does and its failure is
-    reported as its own.
+    A version that holds no rows answers an empty table, which `series_issues` reads
+    as `STATISTICS_UNAVAILABLE`, as there is nothing a read could add. Any other
+    version's statistics are read from its frame (`frame_series_statistics`).
 
     Raises:
-        StatisticsUnreachableError: the fetch timed out or failed in transit
-            (`_is_transient`).
-        StatisticsUnusableError: the manifest names series but no statistics
-            artifact, or the artifact's link, download or contents failed
-            for any other reason.
+        StatisticsUnreachableError: The frame could not be read this time.
+        StatisticsUnusableError: The frame's statistics cannot be read.
     """
-    if manifest.series_count == 0:
+    if retrieved.version.coverage.rows == 0:
         return SERIES_STATISTICS_ARROW_SCHEMA.empty_table()
-    if manifest.definition is None:
-        return None
-    artifact = find_statistics_artifact(manifest)
-    if artifact is None:
-        if manifest.series_count is None:
-            return None
-        raise StatisticsUnusableError(
-            f"the manifest for {manifest.definition.spec_id}/{manifest.content_version} names "
-            f"series_count={manifest.series_count} but carries no statistics artifact"
-        )
+    return await frame_series_statistics(retrieved)
+
+
+async def frame_series_statistics(retrieved: Retrieved) -> pa.Table:
+    """The per-series statistics of the frame `retrieved.frame_ref` names, with the
+    StatVar and the entities of each series, in `SERIES_STATISTICS_ARROW_SCHEMA`.
+
+    data-mcp registers that frame in the materialisation store once its rows hash to
+    the version's `rows_sha256` (`data_mcp.get_data.version_path`), so this reads it
+    back from the store under a claim on the row budget and computes the table from its
+    rows (`data_mcp.frames.frame_statistics.frame_series_statistics_table`) in a worker
+    thread. The whole read runs under its own deadline: what remains of the step's
+    budget (`current_step_deadline`), capped at `EVIDENCE_ALLOWANCE_S` and less
+    `EVIDENCE_DEADLINE_MARGIN_S`, so it gives up before the step's budget does and its
+    failure is reported as its own.
+
+    Raises:
+        StatisticsUnreachableError: The store failed to serve the frame, the read ran
+            past its deadline, or the row budget has no room for the frame this time.
+        StatisticsUnusableError: The store holds no frame under the pair, states no row
+            count for it, holds one that fails its checks, has expired, does not
+            compute, or holds more rows than the process's row budget ever admits.
+    """
+    ref = retrieved.frame_ref
+    named = f"{ref.spec_id}/{ref.content_version}"
     step_deadline = current_step_deadline.get()
     remaining_s = step_deadline.remaining() if step_deadline is not None else EVIDENCE_ALLOWANCE_S
-    fetch_deadline = CallDeadline.after(
-        max(0.0, min(remaining_s, EVIDENCE_ALLOWANCE_S) - EVIDENCE_DEADLINE_MARGIN_S)
-    )
+    seconds = max(0.0, min(remaining_s, EVIDENCE_ALLOWANCE_S) - EVIDENCE_DEADLINE_MARGIN_S)
     try:
-        return await fetch_series_statistics_table(
-            subject_id=manifest.definition.spec_id,
-            content_version=manifest.content_version,
-            artifact=artifact,
-            expected_series=manifest.series_count,
-            continuing=continuing_method(manifest),
-            deadline=fetch_deadline,
+        async with asyncio.timeout(seconds):
+            return await _read_statistics(ref, named)
+    except TimeoutError as exc:
+        raise StatisticsUnreachableError(
+            f"the frame {named} was not read within {seconds:.1f} s"
+        ) from exc
+
+
+async def _read_statistics(ref: FrameRef, named: str) -> pa.Table:
+    """`frame_series_statistics` of the frame `ref`, `named` in its errors, with no
+    deadline of its own."""
+    try:
+        held = await get_store().open(ref)
+    except PERMANENT_STORE_ERRORS as exc:
+        raise StatisticsUnusableError(f"the frame {named} cannot be read: {exc}") from exc
+    except FrameExpired as exc:
+        raise StatisticsUnusableError(f"the frame {named} has expired") from exc
+    except Exception as exc:
+        raise StatisticsUnreachableError(f"the frame {named} could not be opened: {exc}") from exc
+    if held is None or held.num_rows is None:
+        state = "holds no frame" if held is None else "states no row count for the frame"
+        raise StatisticsUnusableError(f"the store {state} under {named}")
+    budget = row_budget()
+    if held.num_rows > budget.max_rows:
+        raise StatisticsUnusableError(
+            f"the {held.num_rows} rows of {named} exceed the {budget.max_rows} rows this "
+            "process reads at once"
         )
-    except (
-        ResourceError,
-        SeriesStatisticsSchemaError,
-        httpx2.HTTPError,
-        pa.ArrowException,
-        ValidationError,
-        KeyError,
-        TimeoutError,
-    ) as exc:
-        # The detail leaves `exc` out: an `httpx2` error names the artifact link it failed on.
-        logger.warning(
-            "executor: could not fetch or decode the statistics artifact for %s/%s: %s",
-            manifest.definition.spec_id,
-            manifest.content_version,
-            exc,
-        )
-        detail = (
-            f"the statistics artifact for {manifest.definition.spec_id}/"
-            f"{manifest.content_version} could not be fetched or read"
-        )
-        if _is_transient(exc):
-            raise StatisticsUnreachableError(detail) from exc
-        raise StatisticsUnusableError(detail) from exc
+    try:
+        claim = budget.claim(held.num_rows)
+    except RowBudgetExhausted as exc:
+        raise StatisticsUnreachableError(
+            f"the row budget has no room for the {held.num_rows} rows of {named}"
+        ) from exc
+    with claim:
+        try:
+            frame, _ = await claim.hold_through(held.read(max_rows=held.num_rows))
+        except PERMANENT_STORE_ERRORS as exc:
+            raise StatisticsUnusableError(f"the frame {named} cannot be read: {exc}") from exc
+        except FrameExpired as exc:
+            raise StatisticsUnusableError(f"the frame {named} has expired") from exc
+        except Exception as exc:
+            raise StatisticsUnreachableError(f"the frame {named} could not be read: {exc}") from exc
+        try:
+            return await claim.hold_through(asyncio.to_thread(frame_series_statistics_table, frame))
+        except (pa.ArrowException, FrameError, ValueError, TypeError) as exc:
+            raise StatisticsUnusableError(
+                f"the per-series statistics of {named} do not compute: {exc}"
+            ) from exc
 
 
 async def default_label_refs(cells: Sequence[Cell]) -> Mapping[Cell, str]:

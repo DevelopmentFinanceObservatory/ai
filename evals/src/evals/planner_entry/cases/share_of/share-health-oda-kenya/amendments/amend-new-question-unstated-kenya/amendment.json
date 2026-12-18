@@ -39,7 +39,7 @@
           }
         },
         {
-          "slot": "source_spec_8a11aefd4947af59104959f2fab852bf",
+          "slot": "source_spec_c77428d80d9db2fba5be5cf4383a810f",
           "description": "How the flow is counted.",
           "options": [
             "gross disbursements",
@@ -55,7 +55,7 @@
             "entities": null,
             "across": null,
             "measure": null,
-            "source_spec_id": "spec_8a11aefd4947af59104959f2fab852bf",
+            "source_spec_id": "spec_c77428d80d9db2fba5be5cf4383a810f",
             "stat_vars": null,
             "reduction": null,
             "group_by": null,
@@ -72,7 +72,7 @@
           }
         },
         {
-          "slot": "source_spec_e511b06cd1033739fdaf8f1d028368d3",
+          "slot": "source_spec_ddb6cc498ac820f87a01dc594b5b8671",
           "description": "How the flow is counted.",
           "options": [
             "gross disbursements",
@@ -87,7 +87,7 @@
             "entities": null,
             "across": null,
             "measure": null,
-            "source_spec_id": "spec_e511b06cd1033739fdaf8f1d028368d3",
+            "source_spec_id": "spec_ddb6cc498ac820f87a01dc594b5b8671",
             "stat_vars": null,
             "reduction": null,
             "group_by": null,
@@ -123,7 +123,7 @@
           "id": "health_aid",
           "decision_ids": [
             "crs_stat_vars",
-            "source_spec_8a11aefd4947af59104959f2fab852bf"
+            "source_spec_c77428d80d9db2fba5be5cf4383a810f"
           ],
           "measure": "Gross ODA disbursements to Kenya for health",
           "entities": [
@@ -144,7 +144,7 @@
           "source_ref": null,
           "source_exclude": false,
           "source_code": null,
-          "source_spec_id": "spec_8a11aefd4947af59104959f2fab852bf",
+          "source_spec_id": "spec_c77428d80d9db2fba5be5cf4383a810f",
           "coverage": {
             "on_missing": "report_gaps"
           },
@@ -155,7 +155,7 @@
           "kind": "dataset",
           "id": "total_aid",
           "decision_ids": [
-            "source_spec_e511b06cd1033739fdaf8f1d028368d3"
+            "source_spec_ddb6cc498ac820f87a01dc594b5b8671"
           ],
           "measure": "Gross disbursements to Kenya from official donors (DAC) for official development assistance",
           "entities": [
@@ -176,7 +176,7 @@
           "source_ref": null,
           "source_exclude": false,
           "source_code": null,
-          "source_spec_id": "spec_e511b06cd1033739fdaf8f1d028368d3",
+          "source_spec_id": "spec_ddb6cc498ac820f87a01dc594b5b8671",
           "coverage": {
             "on_missing": "report_gaps"
           },

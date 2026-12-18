@@ -34,15 +34,14 @@ from typing import Any
 import pytest
 from analysis_mcp.opspec.types import Predicate as RunnerPredicate
 from data_mcp.definitions.writes import windowed_identity
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
-from evals.planner_entry.recordings import recording_path
 from harness.agents.planner.prompt.refusals import repair_words, translation_problems
 from harness.agents.planner.translate.repairs import _compile_failure_action, permitted_repair
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
-from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.pipeline.translation.mechanical import build_translation
@@ -75,7 +74,8 @@ from harness.plan.model.requirements import (
     WholeOf,
     with_whole_sums,
 )
-from harness.plan.search.envelope import outcome_from_envelope, source_from_spec_block
+from harness.plan.search.answer import outcome_from_answer
+from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.shapes.rules import PLACE_PHRASE
@@ -125,9 +125,12 @@ from harness.plan.terms.workflow import (
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from harness.turn.slots.searches import store_search
 from pydantic import TypeAdapter, ValidationError
+from testkit import identity_v2
 
 from ...support.pipeline import three_recipients
 from ...support.pipeline.compile_plans import _draft, _pinned, _translation
+from ...support.pipeline.converted_blocks import converted_source, imported
+from ...support.search_requests import RECORDED_SEARCH_PARTS
 
 SPEC_KENYA = "spec_" + "a" * 32
 SPEC_OTHER = "spec_" + "b" * 32
@@ -224,8 +227,7 @@ def test_a_retrieval_then_an_aggregate_compiles_to_two_bound_steps(
     assert workflow is not None
     retrieve, totals = workflow.steps
     assert (retrieve.tool.server, retrieve.tool.name) == ("data-mcp", "get_data")
-    # A flow source's frame holds its open sides' parties without their group totals.
-    assert retrieve.args == {"spec_id": SPEC_KENYA, "without_party_totals": True}
+    assert retrieve.args == {"spec_id": SPEC_KENYA}
     assert retrieve.bindings == {}
     assert (totals.tool.server, totals.tool.name) == ("analysis-mcp", "aggregate")
     # The compiler wrote the frame grammar's period column; the proposal said "period".
@@ -1150,60 +1152,63 @@ def test_a_period_sum_over_groups_named_on_both_roles_is_not_wider_than_the_requ
     assert result.ok, result.issues
 
 
-_G7_PART = json.loads(
+_G7_ANSWER = json.loads(
     (
-        Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "search_part_g7_africa.json"
+        Path(__file__).parents[4]
+        / "data-mcp/tests/fixtures-v2"
+        / "aggregate--aggregate-cumulative-oda-g7-africa--recording.searches_0_envelope.json"
     ).read_text()
-)["envelope"]
+)
+# The search part the answer answers.
+_G7_ASKED = RECORDED_SEARCH_PARTS["aggregate-cumulative-oda-g7-africa"]
+# The definition dfo-apis stores for the G7 dataset.
+_G7_DEFINITION = identity_v2.made(
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["GroupOfSeven"], "recipient": ["DACAfrica"]},
+    shape={"measure": "amount", "population_type": "FinancialFlow"},
+    window={"kind": "range", "from": 1965, "to": 2024},
+)
 
 
-def _g7_part(*, refs: bool) -> dict[str, Any]:
-    """The G7 part, with the `entity_refs` apis states beside its restatement, or without them as an older Search answers."""
-    part = copy.deepcopy(_G7_PART)
-    if not refs:
-        del part["parts"][0]["entity_refs"]
-    return part
-
-
-def _stored_g7_source(*, refs: bool) -> SelectedSource:
-    """The G7 source as a pin of it reads it: the block `store_search` keeps from the digest."""
+def _stored_g7_source() -> SelectedSource:
+    """The G7 source as a pin of it reads it: the block `store_search` keeps from the
+    digest, with the definition the digest holds for its dataset."""
     state: dict[str, Any] = {}
-    store_search(state, resolver_digest(_g7_part(refs=refs)))
+    spec_id = _G7_ANSWER["parts"][0]["dataset"]["id"]
+    digest = answer_digest(
+        _G7_ANSWER,
+        skill_descriptions={},
+        request_parts=[_G7_ASKED],
+        definitions={spec_id: _G7_DEFINITION},
+    )
+    store_search(state, digest)
     (block,) = state[ORCHESTRATOR_SPECS_KEY].values()
-    return source_from_spec_block(block)
+    return source_from_spec_block(block, definition=_G7_DEFINITION)
 
 
-def _discovered_g7_source(*, refs: bool) -> SelectedSource:
-    """The G7 source as discovery reads Search's part (`outcome_from_envelope`)."""
-    return outcome_from_envelope(_g7_part(refs=refs)).sources[0]
+def _discovered_g7_source() -> SelectedSource:
+    """The G7 source as discovery reads Search's answer (`outcome_from_answer`), with
+    the definition dfo-apis stores for its dataset."""
+    source = outcome_from_answer(_G7_ANSWER, request=_G7_ASKED).sources[0]
+    return source.model_copy(update={"identity": _G7_DEFINITION})
 
 
 @pytest.mark.parametrize("read", [_stored_g7_source, _discovered_g7_source])
-@pytest.mark.parametrize(
-    ("refs", "expected"),
-    [
-        (True, []),
-        # Without `entity_refs` the name is matched by label alone, and "G7" is not "Group of Seven".
-        (False, [EvidenceIssueCode.ENTITY_MISSING]),
-    ],
-)
 def test_a_set_search_labels_otherwise_is_named_by_the_ref_its_text_bound(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
-    read: Callable[..., SelectedSource],
-    refs: bool,
-    expected: list[EvidenceIssueCode],
+    read: Callable[[], SelectedSource],
 ) -> None:
     # Search answers the text "G7", asked as the giving side, with the set
     # it labels "Group of Seven", and no graph resolve of "G7" finds it.
-    source = read(refs=refs)
+    source = read()
     oda = requirement(
         measure="gross disbursements of ODA",
         entities=[Entity(name="G7", role="donor"), Entity(name="Africa", role="recipient")],
         period=Period(start=1965, end=2024),
-        unit=Unit(currency="USD", prices="constant", base_year=2024),
+        unit=Unit(currency="USD", prices="current"),
     )
     plan = _draft([decision()], [oda, derived_requirement()])
 
@@ -1213,7 +1218,7 @@ def test_a_set_search_labels_otherwise_is_named_by_the_ref_its_text_bound(
         discovered={"annual_debt_service": source},
     )
 
-    assert [issue.finding for issue in result.issues] == expected
+    assert result.ok, result.issues
 
 
 def test_a_filter_naming_a_group_keeps_its_members(
@@ -2088,7 +2093,7 @@ def test_a_translation_that_stops_at_the_retrieval_compiles(
     assert result.workflow.terminal_steps == ("debt",)
     (step,) = result.workflow.steps
     assert step.tool.name == "get_data"
-    assert step.args == {"spec_id": SPEC_KENYA, "without_party_totals": True}
+    assert step.args == {"spec_id": SPEC_KENYA}
 
 
 @pytest.mark.parametrize(
@@ -2109,8 +2114,7 @@ def test_a_retrieval_writes_the_spec_id_and_a_family_s_reading_alone(
 ) -> None:
     # The mint resolves the family's members itself, so a retrieval posts no
     # StatVar: a family states its reading. A source serving one StatVar states
-    # nothing beside its spec_id and, for a flow source, its party totals
-    # (`test_a_translation_that_stops_at_the_retrieval_compiles`).
+    # nothing beside its spec_id (`test_a_translation_that_stops_at_the_retrieval_compiles`).
     plan = _draft([decision()], [requirement()], answer_mode=AnswerMode.SERIES)
 
     result = build(
@@ -2122,14 +2126,7 @@ def test_a_retrieval_writes_the_spec_id_and_a_family_s_reading_alone(
     assert result.issues == ()
     assert result.workflow is not None
     (step,) = result.workflow.steps
-    assert (
-        step.args
-        == {
-            "spec_id": SPEC_KENYA,
-            "without_party_totals": True,
-        }
-        | expected
-    )
+    assert step.args == {"spec_id": SPEC_KENYA} | expected
 
 
 def test_an_operation_feeding_no_terminal_is_reported(
@@ -2671,7 +2668,7 @@ def _bound_to(**unit: Any) -> dict[str, Any]:
     return {
         "unit_ref": "CurrencyUSD",
         "unit_label": "US Dollar",
-        "identity": {"facets": {"unit": {"state": "value", "request": unit}}},
+        "identity": identity_v2.made(unit=unit),
     }
 
 
@@ -3375,17 +3372,17 @@ def _summed(
     return [requirement(), multilateral, total, growth], translation
 
 
-# The identity facets of the ONE imputed multilateral definition `search` binds
+# The unit and source of the ONE imputed multilateral definition `search` binds
 # when the question states its unit: the unit is a request, so the fetched frame
 # is converted and declares the request object, while the source's own unit ref
 # stays `CurrencyUSD`.
-_REQUEST_BOUND_UNIT = {
-    "unit": {"state": "value", "request": {"currency": "USD", "prices": "current"}},
-    "provenance": {"ref": "provenance/ONEImputedMultilateralSectors", "state": "value"},
-}
+_REQUEST_BOUND_UNIT = identity_v2.made(
+    unit={"currency": "USD", "prices": "current"},
+    facets={"provenance": "provenance/ONEImputedMultilateralSectors"},
+)
 
 
-_BOUND_BY_REQUEST = {"unit_ref": "CurrencyUSD", "identity": {"facets": _REQUEST_BOUND_UNIT}}
+_BOUND_BY_REQUEST = {"unit_ref": "CurrencyUSD", "identity": _REQUEST_BOUND_UNIT}
 
 
 @pytest.mark.parametrize(
@@ -3402,14 +3399,9 @@ _BOUND_BY_REQUEST = {"unit_ref": "CurrencyUSD", "identity": {"facets": _REQUEST_
             {},
             {
                 "unit_ref": "CurrencyUSD",
-                "identity": {
-                    "facets": {
-                        "unit": {
-                            "state": "value",
-                            "request": {"currency": {"role": "origin"}, "prices": "current"},
-                        }
-                    }
-                },
+                "identity": identity_v2.made(
+                    unit={"currency": {"role": "provider"}, "prices": "current"}
+                ),
             },
             {"left_unit": "usd"},
             id="unit-request-by-role",
@@ -3539,12 +3531,6 @@ def test_a_whole_sum_side_needs_an_entity_only_where_its_requirement_pools_sever
             id="the-same-definition",
         ),
         pytest.param(
-            {"spec_id": SPEC_OTHER, "served_count": None, "shape_member_digest": "d"},
-            _USD,
-            Code.SUM_SIDES_OVERLAP,
-            id="one-family-under-two-definitions",
-        ),
-        pytest.param(
             {
                 "spec_id": SPEC_OTHER,
                 "served_count": 1,
@@ -3592,14 +3578,7 @@ def test_a_sum_that_could_count_a_flow_twice_or_mix_units_is_refused(
         _draft([decision()], requirements),
         translation,
         discovered={
-            # Two families overlap when their digests are equal.
-            "annual_debt_service": source(
-                **(
-                    {"served_count": None, "shape_member_digest": "d"}
-                    if right_source.get("shape_member_digest") == "d"
-                    else {}
-                )
-            ),
+            "annual_debt_service": source(),
             "multilateral": source(**right_source),
         },
     )
@@ -3609,8 +3588,11 @@ def test_a_sum_that_could_count_a_flow_twice_or_mix_units_is_refused(
 
 
 # The StatVar shape of a nominal series, as a definition's identity states it.
-_NOMINAL = {"shape": {"kind": "statvar_schema", "measurement_qualifier": "Nominal"}}
+_NOMINAL = identity_v2.made(shape={"measurement_qualifier": "Nominal"})
 
+
+# A described definition stating no measurement qualifier, so no price basis.
+_NO_QUALIFIER = identity_v2.made(shape={"population_type": "FinancialFlow"})
 
 # The unit WHO's domestic health spending is served in: constant US dollars
 # whose base year neither the id nor the label states.
@@ -3623,9 +3605,7 @@ _CONSTANT_UNSTATED_YEAR = {
 _OWN_UNIT = {"unit": None}
 _OWN_UNIT_PINNED = {"unit": None, "source_spec_id": SPEC_KENYA, "decision_ids": ["measure", "pin"]}
 # A definition bound by request to current euros, whatever its source's own unit.
-_REQUEST_BOUND_EUR = {
-    "unit": {"state": "value", "request": {"currency": "EUR", "prices": "current"}}
-}
+_REQUEST_BOUND_EUR = identity_v2.made(unit={"currency": "EUR", "prices": "current"})
 # Two units naming no currency the reader recognises, one in each price basis.
 _CONSTANT_UNSTATED_YEAR_NO_CURRENCY = {
     "unit_ref": "undata/UNIT_MEASURE-XDC",
@@ -3668,7 +3648,7 @@ _CURRENT_NO_CURRENCY = {
             id="another-currency-as-a-ref",
         ),
         pytest.param(
-            {"unit_ref": "CurrencyUSD", "identity": {"shape": {"kind": "statvar_schema"}}},
+            {"unit_ref": "CurrencyUSD", "identity": _NO_QUALIFIER},
             {},
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
@@ -3677,7 +3657,7 @@ _CURRENT_NO_CURRENCY = {
             id="a-ref-stating-no-price-basis",
         ),
         pytest.param(
-            {"unit_ref": "CurrencyUSD", "identity": {"shape": {"kind": "statvar_schema"}}},
+            {"unit_ref": "CurrencyUSD", "identity": _NO_QUALIFIER},
             _OWN_UNIT_PINNED,
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
@@ -3713,7 +3693,7 @@ _CURRENT_NO_CURRENCY = {
             id="an-unpinned-source-in-constant-prices",
         ),
         pytest.param(
-            _CONSTANT_UNSTATED_YEAR | {"identity": {"facets": _REQUEST_BOUND_EUR}},
+            _CONSTANT_UNSTATED_YEAR | {"identity": _REQUEST_BOUND_EUR},
             _OWN_UNIT_PINNED,
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
@@ -3785,18 +3765,12 @@ def test_two_sides_whose_frames_state_their_units_differently_are_refused_before
         ] == named
 
 
-# A definition bound by request to constant 2024 US dollars, as `search` binds
-# OECD DAC2a for "constant prices", and a series in current US dollars.
+# A `/v2` definition bound by request to constant 2024 US dollars, as `search` binds
+# OECD DAC2a for "constant prices", and a series in current US dollars. `_pinned`
+# states the variable the definition pins.
 _CONSTANT_2024_BY_REQUEST = {
     "unit_ref": "CurrencyUSD",
-    "identity": {
-        "facets": {
-            "unit": {
-                "state": "value",
-                "request": {"currency": "USD", "prices": "constant", "base_year": 2024},
-            }
-        }
-    },
+    "identity": identity_v2.made(unit={"currency": "USD", "prices": "constant", "base_year": 2024}),
 }
 _CURRENT_USD = {"unit_ref": "CurrencyUSD", "identity": _NOMINAL}
 
@@ -3927,14 +3901,7 @@ def _two_sided(
 # currency per row, which no unit known ahead covers.
 _PER_ROW_UNIT = {
     "unit_ref": "CurrencyUSD",
-    "identity": {
-        "facets": {
-            "unit": {
-                "state": "value",
-                "request": {"currency": {"role": "origin"}, "prices": "current"},
-            }
-        }
-    },
+    "identity": identity_v2.made(unit={"currency": {"role": "provider"}, "prices": "current"}),
 }
 
 
@@ -4245,43 +4212,39 @@ def test_a_total_of_two_sources_over_a_span_sums_the_yearly_series_then_the_year
     }
 
 
-# A described identity of gross ODA disbursements, the `shape` a family's
-# StatVars share.
-_ODA_SHAPE = {
-    "kind": "statvar_schema",
-    "population_type": "FinancialFlow",
-    "measured_property": "amount",
-    "stat_type": "measuredValue",
-}
+# The five-tuple of gross ODA disbursements, the `shape` a family's StatVars
+# share, and the family whose properties the CRS definitions list.
+_ODA_SHAPE = {"population_type": "FinancialFlow", "measure": "amount", "stat_type": "measuredValue"}
+_CRS_FAMILY = "oecd/crs"
 _EDUCATION = ("CRSPurposeCode110", "CRSPurposeCode112", "CRSPurposeCode11220")
 _HEALTH = ("CRSPurposeCode120", "CRSPurposeCode121", "CRSPurposeCode12220")
-
-
-# The properties the education family's identity lists; apis lists the what
-# and how slots alone, so a where-classed constraint such as
-# `comparisonRegion` is in no identity.
-_EDUCATION_SLOTS = ("crsCooperationModality", "crsPurpose", "crsTypeOfFlow")
+# Official development assistance: one flow type, every sector.
+_ODA_SLOTS = {"crsTypeOfFlow": "CRSTypeOfFlow10"}
+_ODA_CODES = {"crsTypeOfFlow": ("CRSTypeOfFlow10",)}
 
 
 def _family(
     digest: str,
     *,
+    slots: dict[str, object],
     slot_codes: dict[str, tuple[str, ...] | None] | None,
-    slots: tuple[str, ...] | None = None,
+    family: str | None = _CRS_FAMILY,
     **shape: object,
 ) -> dict:
-    """A family `search` states by member digest, its membership not served as one StatVar.
-
-    `slots` is the properties its identity lists, bound or not; `None` lists none.
-    """
-    identity: dict[str, object] = {"shape": _ODA_SHAPE | shape}
-    if slots is not None:
-        identity["slots"] = [{"property": prop, "binding": {"state": "unbound"}} for prop in slots]
+    """A family `search` states by member digest, its membership not served as one
+    StatVar, read from its `/v2` definition: the five-tuple, `slots` its `shape.slots`
+    and `family` its `family`. `slot_codes` are the codes each bound slot widens to
+    (`harness.plan.search.families.definition_slot_codes`)."""
+    definition: dict[str, object] = identity_v2.made(
+        shape=_ODA_SHAPE | shape | ({"slots": slots} if slots else {})
+    )
+    if family is not None:
+        definition["family"] = family
     return {
         "served_count": None,
         "shape_member_digest": digest,
         "shape_member_count": 40,
-        "identity": identity,
+        "identity": definition,
         "slot_codes": slot_codes,
     }
 
@@ -4291,69 +4254,100 @@ def _family(
     [
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)}},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES},
             Code.SUM_SIDES_OVERLAP,
             id="all-sectors-holds-education",
         ),
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": _HEALTH}},
+            {
+                "slots": _ODA_SLOTS | {"crsPurpose": {"exact": "CRSPurposeCode110"}},
+                "slot_codes": _ODA_CODES,
+            },
+            Code.SUM_SIDES_OVERLAP,
+            id="education-holds-its-own-code-alone",
+        ),
+        pytest.param(
+            {},
+            {
+                "slots": _ODA_SLOTS | {"crsPurpose": "CRSPurposeCode120"},
+                "slot_codes": _ODA_CODES | {"crsPurpose": _HEALTH},
+            },
             None,
             id="education-and-health-share-no-code",
         ),
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)}, "measured_property": "count"},
+            {
+                "slots": _ODA_SLOTS | {"crsPurpose": {"absent": True}},
+                "slot_codes": _ODA_CODES,
+            },
+            None,
+            id="a-sector-against-no-sector",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "measure": "count"},
             None,
             id="another-measure",
         ),
         pytest.param(
             {},
-            {"slot_codes": {"crsCooperationModality": ("CRSModalityC01",)}},
+            {
+                "slots": {"crsCooperationModality": "CRSModalityC01"},
+                "slot_codes": {"crsCooperationModality": ("CRSModalityC01",)},
+            },
             Code.SUM_OVERLAP_UNDECIDED,
             id="each-binds-a-property-the-other-leaves-open",
         ),
         pytest.param(
             {},
             {
-                "slot_codes": {"crsCooperationModality": ("CRSModalityC01",)},
-                "slots": ("crsCooperationModality", "crsPurpose", "crsTypeOfFlow"),
+                "slots": _ODA_SLOTS | {"crsPurpose": None},
+                "slot_codes": _ODA_CODES,
             },
-            Code.SUM_OVERLAP_UNDECIDED,
-            id="the-other-lists-the-bound-properties-open",
+            Code.SUM_SIDES_OVERLAP,
+            id="an-unbound-slot-admits-every-code",
         ),
-        pytest.param(
-            {"slots": _EDUCATION_SLOTS},
-            {
-                "slot_codes": {"idsCreditorType": ("IDSCreditorTypeBilateral",)},
-                "slots": ("idsCreditorType", "financialFlowType"),
-            },
-            None,
-            id="the-other-lists-no-slot-for-a-bound-property",
-        ),
-        pytest.param(
-            {"slots": _EDUCATION_SLOTS},
-            {
-                "slot_codes": {
-                    "crsTypeOfFlow": ("CRSTypeOfFlow10",),
-                    "comparisonRegion": ("africa",),
-                },
-                "slots": _EDUCATION_SLOTS,
-            },
-            Code.SUM_OVERLAP_UNDECIDED,
-            id="a-bound-where-slot-no-identity-lists",
-        ),
-        pytest.param({}, {"slot_codes": None}, Code.SUM_OVERLAP_UNDECIDED, id="slots-unread"),
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": None}},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "family": "oecd/dac2a"},
+            Code.SUM_OVERLAP_UNDECIDED,
+            id="a-slot-left-out-of-another-family",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "family": None},
+            Code.SUM_OVERLAP_UNDECIDED,
+            id="no-family-stated",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS | {"crsPurpose": "CRSPurposeCode100"}, "slot_codes": None},
+            Code.SUM_OVERLAP_UNDECIDED,
+            id="widened-codes-unstated",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS, "slot_codes": None},
+            Code.SUM_SIDES_OVERLAP,
+            id="one-binding-on-both-sides-needs-no-codes",
+        ),
+        pytest.param(
+            {},
+            {
+                "slots": _ODA_SLOTS
+                | {"crsPurpose": {"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}},
+                "slot_codes": _ODA_CODES | {"crsPurpose": None},
+            },
             Code.SUM_OVERLAP_UNDECIDED,
             id="a-set-whose-codes-are-not-stated",
         ),
         pytest.param(
             {"measurement_denominator": {"ref": "Count_Person"}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Household"},
             },
             None,
@@ -4362,7 +4356,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"unresolved": True}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
             Code.SUM_OVERLAP_UNDECIDED,
@@ -4371,7 +4366,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"unresolved": True}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"unresolved": True},
             },
             Code.SUM_OVERLAP_UNDECIDED,
@@ -4380,7 +4376,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"ref": "Count_Person"}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
             Code.SUM_SIDES_OVERLAP,
@@ -4389,7 +4386,8 @@ def _family(
         pytest.param(
             {},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
             Code.SUM_OVERLAP_UNDECIDED,
@@ -4398,7 +4396,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"unresolved": True}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": _HEALTH},
+                "slots": _ODA_SLOTS | {"crsPurpose": "CRSPurposeCode120"},
+                "slot_codes": _ODA_CODES | {"crsPurpose": _HEALTH},
                 "measurement_denominator": {"unresolved": True},
             },
             None,
@@ -4406,7 +4405,7 @@ def _family(
         ),
     ],
 )
-def test_two_families_listed_by_digest_alone_are_summed_as_their_identities_allow(
+def test_two_families_listed_by_digest_alone_are_summed_as_their_definitions_allow(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -4415,16 +4414,22 @@ def test_two_families_listed_by_digest_alone_are_summed_as_their_identities_allo
     right_family: dict[str, Any],
     code: CompileIssueCode | None,
 ) -> None:
+    """Education aid, summed with another family of the same five-tuple: a sum of
+    nested families counts the inner one twice, one of disjoint families counts
+    nothing twice, and one the definitions cannot settle is refused undecided."""
     requirements, translation = _summed(requirement)
-    education = {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": _EDUCATION}
+    education = _family(
+        "d-education",
+        slots=_ODA_SLOTS | {"crsPurpose": "CRSPurposeCode110"},
+        slot_codes=_ODA_CODES | {"crsPurpose": _EDUCATION},
+        **left_shape,
+    )
 
     result = build(
         _draft([decision()], requirements),
         translation,
         discovered={
-            "annual_debt_service": source(
-                **_family("d-education", slot_codes=education, **left_shape)
-            ),
+            "annual_debt_service": source(**education),
             "multilateral": source(spec_id=SPEC_OTHER, **_family("d-other", **right_family)),
         },
     )
@@ -4435,25 +4440,23 @@ def test_two_families_listed_by_digest_alone_are_summed_as_their_identities_allo
 
 _UGANDA = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
 _EAST_AFRICA = ResolvedEntity(role="destination", ref="EastAfrica", label="East Africa")
+# One family, read from its `/v2` definition, that both sides of a sum select.
+_ONE_FAMILY = _family("d", slots=_ODA_SLOTS, slot_codes=_ODA_CODES)
 
 
 @pytest.mark.parametrize(
     ("right_entities", "shared", "code"),
     [
-        pytest.param((_UGANDA,), {"shape_member_digest": "d"}, None, id="other-recipient"),
+        pytest.param((_UGANDA,), _ONE_FAMILY, None, id="other-recipient"),
         pytest.param(
             (_UGANDA,),
             {"served_count": 1, "shape_member_digest": member_digest(["DebtServicePaid"])},
             None,
             id="other-recipient-one-served",
         ),
-        pytest.param(
-            None, {"shape_member_digest": "d"}, Code.SUM_SIDES_OVERLAP, id="same-recipient"
-        ),
-        pytest.param((), {"shape_member_digest": "d"}, Code.SUM_SIDES_OVERLAP, id="unscoped"),
-        pytest.param(
-            (_EAST_AFRICA,), {"shape_member_digest": "d"}, Code.SUM_SIDES_OVERLAP, id="a-region"
-        ),
+        pytest.param(None, _ONE_FAMILY, Code.SUM_SIDES_OVERLAP, id="same-recipient"),
+        pytest.param((), _ONE_FAMILY, Code.SUM_SIDES_OVERLAP, id="unscoped"),
+        pytest.param((_EAST_AFRICA,), _ONE_FAMILY, Code.SUM_SIDES_OVERLAP, id="a-region"),
     ],
 )
 def test_one_family_summed_over_entities_it_binds_apart_counts_nothing_twice(
@@ -5451,7 +5454,7 @@ def test_top_countries_by_health_spending_ranks_by_the_open_place_axis(
     # the retrieval states no reading. The place axis holds every level of
     # place, so a filter keeps the countries first: its retrieval asks for
     # place types, and the filter reads them.
-    open_place = source_from_spec_block(place_scope_block)
+    open_place = converted_source(place_scope_block)
     countries_req, countries = _countries_of("health")
     rank_req, ranked = _rank_over("countries", axis="country", reads="countries")
     plan = _draft(
@@ -5488,7 +5491,7 @@ def test_a_rank_over_the_open_place_axis_without_a_level_filter_is_refused(
 ) -> None:
     # The plan cannot know which axis "country" covers, so compile, which
     # does, refuses a rank over every level of place.
-    open_place = source_from_spec_block(place_scope_block)
+    open_place = converted_source(place_scope_block)
     rank_req, ranked = _rank_over("health", axis="country")
     plan = _draft([decision(), _population_decision(decision)], [_every_country(), rank_req])
     fetch = RetrieveOperation(id="fetch", requirement_id="health", spec_id=open_place.spec_id)
@@ -5565,13 +5568,12 @@ def test_a_total_over_ids_debtors_by_country_needs_no_level_filter(
     build: Callable[..., CompileResult], decision: DecisionFactory, source: SourceFactory
 ) -> None:
     # "country" covers the debtors' flow axis, which keeps its role: it holds
-    # parties, and the retrieval serves them without the World Bank group totals.
+    # parties, and the dataset's versions hold them without the World Bank group totals.
     result = _ids_debt_total(build, decision, source, level_filter=False)
 
     assert result.ok, result.issues
     assert result.workflow is not None
     retrieve, total = result.workflow.steps
-    assert retrieve.args["without_party_totals"] is True
     assert "place_types" not in retrieve.args
     assert total.args["group_by"] == ["time_period"]
 
@@ -5590,7 +5592,6 @@ def test_a_level_filter_over_ids_debtors_reads_the_debtors_type_column(
     retrieve, countries, _ = result.workflow.steps
     assert (retrieve.args["spec_id"] == SPEC_KENYA) is not windowed
     assert retrieve.args["place_types"] is True
-    assert retrieve.args["without_party_totals"] is True
     assert countries.args == {
         "predicates": [
             {
@@ -5632,7 +5633,7 @@ def test_a_series_of_every_place_asks_for_no_place_types_and_no_party_totals(
 ) -> None:
     # No place-level filter reads the retrieval, so its frame carries no type
     # column, and a place source holds no flow party whose totals to leave out.
-    open_place = source_from_spec_block(place_scope_block)
+    open_place = converted_source(place_scope_block)
     plan = _draft([decision()], [_every_country()], answer_mode=AnswerMode.SERIES)
     fetch = RetrieveOperation(id="fetch", requirement_id="health", spec_id=open_place.spec_id)
 
@@ -5661,15 +5662,12 @@ _DONOR_FAMILY_AXES = ("crsCooperationModality", "crsPurpose", "crsTypeOfFinance"
 
 
 def _donor_family_stating_no_summable(role_open_block: dict[str, Any]) -> SelectedSource:
-    """The recorded education-aid block as an apis service that predates `Slot.summable` serves it.
-
-    Every slot loses its `summable`, which `harness.plan.search.envelope` reads as false,
-    so no axis the family varies along may be summed. Nothing else changes.
-    """
+    """The recorded education-aid dataset described with no axis its family varies along
+    stated summable, so none may be summed. Nothing else changes."""
     block = copy.deepcopy(role_open_block)
     for slot in block["resolved"]["slots"]:
         slot.pop("summable", None)
-    return source_from_spec_block(block)
+    return converted_source(block)
 
 
 def _rank_donors(
@@ -5714,7 +5712,7 @@ def test_top_donors_to_kenya_ranks_by_the_open_origin_axis(
     # columns, and the rank reads one measure per donor. The rank keeps the
     # donors and reduces Kenya and the years away. A plural party places as
     # its singular does.
-    kenya_from_every_donor = source_from_spec_block(role_open_block)
+    kenya_from_every_donor = converted_source(role_open_block)
 
     result = _rank_donors(build, decision, kenya_from_every_donor, party)
 
@@ -5722,9 +5720,8 @@ def test_top_donors_to_kenya_ranks_by_the_open_origin_axis(
     assert result.workflow is not None
     retrieve, rank = result.workflow.steps
     assert retrieve.args == {
-        "spec_id": role_open_block["spec_id"],
+        "spec_id": imported(role_open_block)[0],
         "stat_vars": "sum",
-        "without_party_totals": True,
     }
     assert result.workflow.sources[0].stat_var_reading_set_by is ReadingSetBy.RULE
     assert retrieve.expected_role_keys == _frame_role_columns(["destination", "origin"])
@@ -5778,7 +5775,7 @@ def test_top_creditors_nigeria_pays_rank_over_the_open_creditor_axis(
     # "Who does Nigeria pay the most in debt service for PPG debt in 2024
     # (top 5)" is answered by the by-creditor source search elects for an open
     # creditor, which ranks Nigeria's 17 creditors and keeps five.
-    source = source_from_spec_block(_nigeria_ppg_service_to_every_creditor(role_open_block))
+    source = converted_source(_nigeria_ppg_service_to_every_creditor(role_open_block))
     debt = DatasetRequirement(
         id="debt",
         decision_ids=["measure"],
@@ -5828,7 +5825,7 @@ def test_top_donors_of_one_type_are_refused_over_the_open_origin_axis(
     # "Top bilateral donors of education aid to Kenya": the recorded block's
     # open `origin` holds all 55 donors, multilateral agencies among them,
     # so a rank over it would rank every donor under the narrower name.
-    result = _rank_donors(build, decision, source_from_spec_block(role_open_block), party)
+    result = _rank_donors(build, decision, converted_source(role_open_block), party)
 
     assert _codes(result) == [Code.SOURCE_UNUSABLE]
     assert f"{party!r} is not a party a source's open axis holds" in result.issues[0].reason
@@ -5851,7 +5848,7 @@ def test_top_donor_countries_are_refused_over_the_open_origin_axis(
     # narrows the donors to countries, and the recorded block's open `origin`
     # holds all 55 donors, agencies among them. The refusal names the word
     # that covers them all.
-    result = _rank_donors(build, decision, source_from_spec_block(role_open_block), party)
+    result = _rank_donors(build, decision, converted_source(role_open_block), party)
 
     assert _codes(result) == [Code.SOURCE_UNUSABLE]
     (issue,) = result.issues
@@ -5877,7 +5874,7 @@ def test_a_narrower_or_other_population_is_refused_over_the_open_place_axis(
     # "Top 5 African countries by health spending per person": the recorded
     # block's open `observationAbout` holds all 193 countries, so the rank
     # would answer with the world's top 5.
-    open_place = source_from_spec_block(place_scope_block)
+    open_place = converted_source(place_scope_block)
     rank_req, ranked = _rank_over("health", axis=population)
     plan = _draft(
         [decision(), _population_decision(decision)],
@@ -5931,7 +5928,7 @@ def test_a_rank_over_a_donor_family_the_plan_reads_summed_asks_for_the_sum(
     result = _rank_donors(
         build,
         decision,
-        source_from_spec_block(role_open_block),
+        converted_source(role_open_block),
         stat_vars=StatVarReading.SUM,
     )
 
@@ -5939,9 +5936,8 @@ def test_a_rank_over_a_donor_family_the_plan_reads_summed_asks_for_the_sum(
     assert result.workflow is not None
     retrieve, rank = result.workflow.steps
     assert retrieve.args == {
-        "spec_id": role_open_block["spec_id"],
+        "spec_id": imported(role_open_block)[0],
         "stat_vars": "sum",
-        "without_party_totals": True,
     }
     assert result.workflow.sources[0].stat_var_reading_set_by is ReadingSetBy.PLAN
     assert rank.args == {"rank_by": ["origin"], "ascending": False, "aggregation": "mean"}
@@ -5949,15 +5945,16 @@ def test_a_rank_over_a_donor_family_the_plan_reads_summed_asks_for_the_sum(
 
 
 @pytest.mark.parametrize("reader", ["nothing", "filter", "growth", "join", "aggregate-by-party"])
-def test_a_flow_retrieval_leaves_out_party_totals_whatever_reads_it(
+def test_a_flow_retrieval_asks_get_data_for_no_party_totals_cut_whatever_reads_it(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
     source: SourceFactory,
     reader: str,
 ) -> None:
-    # The frame of a flow retrieval holds each open side's parties without their
-    # group totals for every verb that reads it, and for none at all.
+    # The dataset's definition states whether its versions hold the group totals of
+    # its open sides (`party_totals`), and admission moves a pin that keeps them where
+    # a step collapses it, so the retrieval writes its spec_id alone for every verb.
     debt = requirement()
     discovered = {"annual_debt_service": source()}
     operations: list[Operation] = [_retrieve()]
@@ -6031,7 +6028,7 @@ def test_a_flow_retrieval_leaves_out_party_totals_whatever_reads_it(
 
     assert result.ok, result.issues
     assert result.workflow is not None
-    assert result.workflow.steps[0].args == {"spec_id": SPEC_KENYA, "without_party_totals": True}
+    assert result.workflow.steps[0].args == {"spec_id": SPEC_KENYA}
 
 
 def test_grouping_by_entity_over_an_open_axis_naming_no_entity_is_refused(
@@ -6092,7 +6089,7 @@ def test_a_rank_over_a_one_member_scope_is_refused(
     place_scope_block["resolved"]["scope"]["members"] = [
         {"ref": "Earth", "label": "World", "entity_type": "Place", "role": "observationAbout"}
     ]
-    worldwide = source_from_spec_block(place_scope_block)
+    worldwide = converted_source(place_scope_block)
     countries_req, countries = _countries_of("health")
     rank_req, ranked = _rank_over("countries", axis="country", reads="countries")
     plan = _draft(
@@ -6288,7 +6285,7 @@ def test_an_open_axis_with_an_unknown_count_or_one_below_two_is_source_unusable(
     # axis holds no population, so it is refused before approval. Two listed
     # members rank.
     place_scope_block["resolved"]["scope"]["members"] = members
-    scope = source_from_spec_block(place_scope_block)
+    scope = converted_source(place_scope_block)
     countries_req, countries = _countries_of("health")
     rank_req, ranked = _rank_over("countries", axis="country", reads="countries")
     plan = _draft(
@@ -6327,7 +6324,7 @@ def test_an_axis_less_share_of_over_an_open_axis_is_offered_its_axis(
     # operation that drops the plan's axis. Each side keeps its countries
     # first, since a share over every level of place is refused before this.
     keyed = "key the step on 'country' with `axis`"
-    open_place = source_from_spec_block(place_scope_block)
+    open_place = converted_source(place_scope_block)
     population = _every_country(id="population", measure="population")
     spenders_req, spenders = _countries_of("health", filter_id="spenders")
     peoples_req, peoples = _countries_of(
@@ -6403,7 +6400,7 @@ def test_a_whole_side_over_an_open_axis_is_entity_required(
     # 193 countries, so it cannot say which of them it reads. The plan
     # refuses it (`harness.plan.shapes.roles.open_on_whole_side`), and the compiler reads
     # the same rule for a compare whose side departs from its requirement's.
-    open_place = source_from_spec_block(place_scope_block)
+    open_place = converted_source(place_scope_block)
     kenya = requirement(
         id="kenya_health",
         measure="health spending per person",
@@ -6673,28 +6670,65 @@ _DAC_HUMANITARIAN_BLOCK = (
     / "pipeline"
     / "search_spec_dac_humanitarian.json"
 )
+_RECORDINGS_V2 = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
+# The definitions dfo-apis stores for the datasets dev Search answered "humanitarian aid
+# by DAC donor in 2019 and 2023" and "the top ten recipients of IDA's disbursements in
+# 2022" with: each binds its provider and leaves its recipients open.
+_DAC_HUMANITARIAN_DEFINITION = identity_v2.made(
+    family="provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["groups/OECD.DAC"]},
+    open_roles=["recipient"],
+    shape={"measure": "amount", "population_type": "FinancialFlow"},
+    window={"kind": "range", "from": 2019, "to": 2023},
+)
+_IDA_DEFINITION = identity_v2.made(
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    roles={"provider": ["InternationalDevelopmentAssociation"]},
+    open_roles=["recipient"],
+    shape={"measure": "amount", "population_type": "FinancialFlow"},
+    window={"kind": "range", "from": 2022, "to": 2022},
+)
+
+
+def _searched_source(question: str, definition: dict[str, Any]) -> SelectedSource:
+    """The source a pin of the dataset dev Search's `/v2` answer for the recorded question
+    `question` names reads, `definition` the one dfo-apis stores for it: the block
+    `store_search` keeps from the digest, with the rows the question's words bound."""
+    answer = json.loads(
+        (_RECORDINGS_V2 / f"rank--{question}--recording.searches_0_envelope.json").read_text()
+    )
+    spec_id = answer["parts"][0]["dataset"]["id"]
+    state: dict[str, Any] = {}
+    store_search(
+        state,
+        answer_digest(
+            answer,
+            skill_descriptions={},
+            request_parts=[RECORDED_SEARCH_PARTS[question]],
+            definitions={spec_id: definition},
+        ),
+    )
+    return source_from_spec_block(state[ORCHESTRATOR_SPECS_KEY][spec_id], definition=definition)
 
 
 def _dac_humanitarian_searched() -> SelectedSource:
     """Dev `search`'s source for "humanitarian aid by DAC donor in 2019 and 2023",
-    labelling the set "OECD Development Assistance Committee", with the row it
-    bound for "Development Assistance Committee": `DACCountriesTotal`, then the
-    32 members."""
-    part = json.loads(_NAMED_SETS.read_text())["searches"]["rank-dac-humanitarian-2019-and-2023"]
-    return outcome_from_envelope({"parts": [part]}).sources[0]
-
-
-_NAMED_SETS = Path(__file__).parent.parent.parent / "fixtures" / "agents" / "search_named_sets.json"
+    labelling the set "the 32 Development Assistance Committee members", with the row it
+    bound for the set: `groups/OECD.DAC`, then the 32 members."""
+    return _searched_source("rank-dac-humanitarian-2019-and-2023", _DAC_HUMANITARIAN_DEFINITION)
 
 
 @pytest.mark.parametrize(
     "read_dac",
     [
         pytest.param(
-            lambda: source_from_spec_block(json.loads(_DAC_HUMANITARIAN_BLOCK.read_text())["spec"]),
+            lambda: converted_source(json.loads(_DAC_HUMANITARIAN_BLOCK.read_text())["spec"]),
             id="stored-without-rows",
         ),
-        pytest.param(_dac_humanitarian_searched, id="searched-with-rows"),
+        pytest.param(
+            _dac_humanitarian_searched,
+            id="searched-with-rows",
+        ),
     ],
 )
 @pytest.mark.parametrize(
@@ -6753,9 +6787,6 @@ def test_humanitarian_aid_by_dac_donor_ranks_only_with_a_reduction(
     assert _codes(result) == codes
 
 
-_IDA_RECORDING = recording_path("rank-top-ida-recipients-2022")
-
-
 @pytest.mark.parametrize(
     ("donor", "codes"),
     [
@@ -6777,13 +6808,11 @@ def test_a_rank_of_recipients_beside_one_named_donor_needs_no_reduction_only_for
     # block. IDA binds `origin` alone, so each recipient holds one row. The DAC
     # block binds the group's 32 members there, so each recipient holds 32.
     if donor.startswith("International"):
-        (search,) = json.loads(_IDA_RECORDING.read_text())["searches"]
-        block = search["envelope"]["parts"][0]["spec"]
+        flows = _searched_source("rank-top-ida-recipients-2022", _IDA_DEFINITION)
         year = 2022
     else:
-        block = json.loads(_DAC_HUMANITARIAN_BLOCK.read_text())["spec"]
+        flows = converted_source(json.loads(_DAC_HUMANITARIAN_BLOCK.read_text())["spec"])
         year = 2023
-    flows = source_from_spec_block(block)
     aid = DatasetRequirement(
         id="aid",
         decision_ids=["measure"],
@@ -7600,7 +7629,7 @@ def test_a_keyed_quotient_over_an_open_axis_on_both_sides_divides_member_by_memb
     # neither side names a member of its key, and the two sides hold them
     # under different columns. The population keeps its countries first, as
     # any reader of an open place axis does.
-    open_place = source_from_spec_block(place_scope_block)
+    open_place = converted_source(place_scope_block)
     aid = DatasetRequirement(
         id="aid",
         decision_ids=["measure"],
@@ -10878,14 +10907,25 @@ def _spec_blocks(value: Any) -> dict[str, dict[str, Any]]:
     return found
 
 
+def _converted_ids(value: Any, blocks: dict[str, dict[str, Any]]) -> Any:
+    """`value` with each version 1 id of `blocks` replaced by the `/v2` id its dataset
+    imports to (`imported`), as the conversion of a stored conversation replaces it."""
+    text = json.dumps(value)
+    for spec_id, block in blocks.items():
+        text = text.replace(spec_id, imported(block)[0])
+    return json.loads(text)
+
+
 def test_a_recorded_share_of_a_donor_s_aid_to_a_region_holds_its_part(
     build: Callable[..., CompileResult],
 ) -> None:
     # UK ODA to Africa as a share of all UK ODA, as a live planner proposed it, on
     # the constant-price sources Search answered it with. The part binds the UK
     # and Africa's total, the whole the UK alone. The plan reads the part's
-    # family separately, which the share refuses for its shape alone.
-    arguments = _UK_ODA["calls"][1]["arguments"]
+    # family separately, which the share refuses for its shape alone. The recorded
+    # blocks and pins are read as a converted conversation holds them.
+    blocks = _spec_blocks(_UK_ODA["searches"]["constant"])
+    arguments = _converted_ids(_UK_ODA["calls"][1]["arguments"], blocks)
     requirements = TypeAdapter(list[EvidenceRequirement]).validate_python(
         arguments["evidence_requirements"]
     )
@@ -10901,16 +10941,13 @@ def test_a_recorded_share_of_a_donor_s_aid_to_a_region_holds_its_part(
         answered=arguments["answered"],
         status=PlanStatus.DRAFT,
     )
-    blocks = _spec_blocks(_UK_ODA["searches"]["constant"])
+    converted = {imported(block)[0]: converted_source(block) for block in blocks.values()}
     pins = {
         requirement.id: requirement.source_spec_id
         for requirement in requirements
         if isinstance(requirement, DatasetRequirement) and requirement.source_spec_id
     }
-    sources = {
-        requirement_id: source_from_spec_block(blocks[spec_id])
-        for requirement_id, spec_id in pins.items()
-    }
+    sources = {requirement_id: converted[spec_id] for requirement_id, spec_id in pins.items()}
 
     result = build(plan, build_translation(plan, pins), discovered=sources)
 
@@ -10930,8 +10967,10 @@ def test_a_recorded_g7_share_divides_by_the_whole_its_part_compiles_to(
 ) -> None:
     # G7 aid to Africa as a share of all G7 aid, the eval task's reference plan, on
     # the blocks Search answered it with. The whole Search derived binds the G7 on
-    # `origin` and the developing-countries total on `destination`.
-    payload = _G7_SHARE_TASK["reference_payload"]
+    # `origin` and the developing-countries total on `destination`. The recorded
+    # blocks are read as a converted conversation holds them.
+    blocks = _spec_blocks(_G7_SHARE_RECORDING["searches"]) | _spec_blocks(_G7_WHOLE_ANSWER)
+    payload = _converted_ids(_G7_SHARE_TASK["reference_payload"], blocks)
     requirements = TypeAdapter(list[EvidenceRequirement]).validate_python(
         payload["evidence_requirements"]
     )
@@ -10944,12 +10983,12 @@ def test_a_recorded_g7_share_divides_by_the_whole_its_part_compiles_to(
         answered=payload["answered"],
         status=PlanStatus.DRAFT,
     )
-    blocks = _spec_blocks(_G7_SHARE_RECORDING["searches"]) | _spec_blocks(_G7_WHOLE_ANSWER)
-    pins = {
+    recorded = {
         "g7_africa_aid": "spec_2a634c06dc3937cc8692b41d25268397",
         "g7_total_aid": "spec_39ed9e4e43cac5bf1fc156ef783093f0",
     }
-    sources = {rid: source_from_spec_block(blocks[spec_id]) for rid, spec_id in pins.items()}
+    sources = {rid: converted_source(blocks[spec_id]) for rid, spec_id in recorded.items()}
+    pins = {rid: source.spec_id for rid, source in sources.items()}
 
     result = build(plan, build_translation(plan, pins), discovered=sources)
 

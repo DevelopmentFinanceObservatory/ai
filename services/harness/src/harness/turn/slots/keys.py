@@ -66,10 +66,6 @@ ORCHESTRATOR_CALLS_SLOT: Final[Slot[Mapping[str, int]]] = Slot(
 )
 ORCHESTRATOR_BRIEF_KEY = "orchestrator:brief"  # the question the planner drafts for
 ORCHESTRATOR_BRIEF_SLOT: Final[Slot[str | None, str]] = Slot(ORCHESTRATOR_BRIEF_KEY)
-ORCHESTRATOR_READINGS_KEY = "orchestrator:readings"  # spec_id -> a plan step's stat_vars reading
-ORCHESTRATOR_READINGS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
-    ORCHESTRATOR_READINGS_KEY, load=view_of
-)
 # Every search part this turn read, oldest first, as `SearchReading` JSON
 # (`harness.cards.records.plan`), failed parts included; `fetch` adds its outcome
 # to the readings of its spec_id.
@@ -82,15 +78,6 @@ ORCHESTRATOR_SEARCHES_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
 ORCHESTRATOR_PLAN_RECORDS_KEY = "orchestrator:plan_records"
 ORCHESTRATOR_PLAN_RECORDS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     ORCHESTRATOR_PLAN_RECORDS_KEY, load=tuple_of
-)
-# Compile spec_id -> how a plan step's retrieval of it was served, as
-# `harness.plan.search.scope_choices.served_facts` JSON, for each compile alignment moved
-# inputs onto (`harness.plan.state.plan_slots.aligned_pins`), which no search reading holds.
-# Written by `execute` (`record_served_scopes`), read by `plan_done`
-# (`record_plan`) into the plan record's `PlanSource.aligned_basis`.
-ORCHESTRATOR_ALIGNED_SERVED_KEY = "orchestrator:aligned_served"
-ORCHESTRATOR_ALIGNED_SERVED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
-    ORCHESTRATOR_ALIGNED_SERVED_KEY, load=view_of_dict
 )
 # spec_id -> the warnings of the search part that returned it, as `search`
 # stores its block under `ORCHESTRATOR_SPECS_KEY`.
@@ -157,7 +144,7 @@ ORCHESTRATOR_PRICE_DECISIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_PRICE_DECISIONS_KEY, load=view_of
 )
 # The series a `fetch` or a card change served a part through in constant
-# prices by default this turn -> its links, `{"part", "unit", "sibling", "facets"}`
+# prices by default this turn -> its links, `{"part", "unit", "facets"}`
 # (`harness.cards.units.series.Served.link`, `record_unit_default`): a
 # later fetch of the part over those facets, this turn or a later one, is
 # served through the series with no resolve, and a card change on the
@@ -166,6 +153,27 @@ ORCHESTRATOR_PRICE_DECISIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
 ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 ORCHESTRATOR_UNIT_DEFAULTS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_UNIT_DEFAULTS_KEY, load=view_of
+)
+# The definition dfo-apis stores for each `/v2` dataset a read this turn fetched
+# it for (`harness.plan.search.dataset_definition.read_dataset_definition`), by
+# its spec_id: a part's decisions on prices are keyed by what it measures
+# (`harness.turn.slots.units.definitions_on_record`), and the turn keeps each
+# with its identities (`harness.turn.conversation.store.writes.keep_turn_records`).
+ORCHESTRATOR_DEFINITIONS_KEY = "orchestrator:definitions"
+ORCHESTRATOR_DEFINITIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_DEFINITIONS_KEY, load=view_of
+)
+# The currencies dfo-apis converts each dataset this turn read route 7 for to, by its
+# dataset id (`harness.plan.search.dataset_definition.read_currency_offer`), each a
+# `CurrencyOption` as JSON: a `/v2` dataset a search, a planner's search or a card's
+# unit change settled on, read beside its definition (`ORCHESTRATOR_DEFINITIONS_KEY`).
+# The turn keeps them with its record
+# (`TurnDraft.currencies`), and a later turn reads them as the prior ledger's
+# `currencies` (`harness.turn.slots.units.held_currency_offers`): the conversation's
+# one copy of each dataset's currencies, which no spec block holds.
+ORCHESTRATOR_CURRENCIES_KEY = "orchestrator:currencies"
+ORCHESTRATOR_CURRENCIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_CURRENCIES_KEY, load=view_of
 )
 # The search readings of the conversation's earlier turns, with the warnings
 # of the spec_ids they name, the spec_ids whose block an earlier turn
@@ -178,6 +186,15 @@ ORCHESTRATOR_PRIOR_LEDGER_KEY = "orchestrator:prior_ledger"
 ORCHESTRATOR_PRIOR_LEDGER_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_PRIOR_LEDGER_KEY, load=view_of
 )
+# The conversation's ids from before its records were converted to `/v2` datasets:
+# `aliases`, each version 1 id to its `/v2` id, and `history_only`, each id
+# dfo-apis refused to import to its refusal's code
+# (`harness.turn.conversation.store.convert.conversation_ids`), seeded by
+# `harness.studio.answers.turn_opening`; unset when it holds neither. Read only
+# where the model names a dataset by id (a pin, a fetch), through
+# `harness.turn.conversation.store.convert.canonical_in`.
+CONVERSATION_IDS_KEY = "conversation:ids"
+CONVERSATION_IDS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(CONVERSATION_IDS_KEY, load=view_of)
 # The orchestrator's conversation while its run waits on a hand-back, as
 # `harness.agents.orchestrator.run.StoredHistory` JSON, written and taken by the
 # `orchestrate` node. The write that closes the turn drops it.

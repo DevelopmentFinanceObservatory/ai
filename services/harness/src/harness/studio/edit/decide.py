@@ -112,7 +112,7 @@ _EDIT_READ_S = 20.0
 _EDIT_WRITES = 2
 
 # Lineage reads that ran past their bound, held until they finish their cleanup, and
-# kinds reads the edit stopped waiting for, left to run on so a `get_data` mint they
+# kinds reads the edit stopped waiting for, left to run on so a version read they
 # sent ends.
 _ABANDONED_READS: set[asyncio.Task[Any]] = set()
 
@@ -406,10 +406,11 @@ class _EditReader:
     """An edit's reads of its card's frame for `decide_with_reads`: the rows the store
     holds under `pair` (`placement_facts`) within `_read_bound`, a read that fails or
     runs out leaving them unread, logged with `frame_ref` and `pair` and kept in
-    `unread`; the members' kinds, minted again through `get_data` (`member_kinds`),
+    `unread`; the members' kinds, read from the frame's own stored version
+    (`member_kinds`),
     and whether they can be read (`reads_kinds`), each within `_time_before_writes`,
     or `write_deadline_s` (`Settings.mcp_call_timeout_s`, one call's deadline) when
-    the turn states no bound, and shielded, so a `get_data` mint sent goes on to its
+    the turn states no bound, and shielded, so a version read sent goes on to its
     end and a repeat of the edit finds it; either refuses for now when it fails or
     runs out (`KindsUnread`); and whether the frame rolls, which `view` says."""
 
@@ -1128,13 +1129,15 @@ def revised_card(
     was stored as, encoded again from the revised card, so its offers name
     the places and years the revision draws, and a card cut to its largest
     members stays cut. The card is stored by `kept_card`, as a written or
-    swapped card is, and `places` (Search's places door) applies only to
+    swapped card is, and `places` (the route 7 reader) applies only to
     the offers served. A revised card that cannot be read as one that
     offers changes offers none, since the offers the old card held describe
     a card the canvas no longer shows. `cut` says whether the edit cut the card to
     its largest members, None to keep the card's own (`harness.cards.units.card.encoded`)."""
     held = UnitCard.from_json((conversation.components.get(component_id) or {}).get(CARD_UNIT_KEY))
-    blocks = ConversationBlocks(conversation.turn.specs, conversation.turns)
+    blocks = ConversationBlocks(
+        conversation.turn.specs, conversation.turns, definitions=conversation.held_definition
+    )
     drawn = unit_card(component, lineage, blocks, total=held.total if held is not None else None)
     if drawn is None:
         return _RevisedOffers(card=None, changes=None)
@@ -1145,7 +1148,8 @@ def revised_card(
     if card.roles is not None or held is None:
         card = encoded(card, block, intent=intent, cut=cut, component=component)
     fact_summary = component.get("fact_summary")
-    if not kept_card(card, block, fact_summary=fact_summary):
+    currencies = conversation.held_currencies()
+    if not kept_card(card, block, fact_summary=fact_summary, currencies=currencies):
         return _RevisedOffers(card=None, changes=None)
     changes = card_changes(card, block, fact_summary=fact_summary, places=places)
     return _RevisedOffers(card=card.as_json(), changes=changes)

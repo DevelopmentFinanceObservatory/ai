@@ -41,7 +41,7 @@ from data_mcp import server as data_server
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
-from harness.agents.host.surface import build_studio_surface, digest_lists_meta
+from harness.agents.host.surface import build_studio_surface, child_executor, digest_lists_meta
 from harness.pipeline.surface.capabilities import call_timeouts
 from harness.pipeline.surface.context import (
     current_caller_turn,
@@ -56,7 +56,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
     transient,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from mcp import MCPError
@@ -197,7 +196,7 @@ async def test_a_get_data_past_its_deadline_is_cancelled() -> None:
     # Keyed by op. The default is far past the op's own deadline, which ends the call.
     surface = ParentSurface(
         servers=(data,),
-        executor=vouched_executor,
+        executor=child_executor,
         call_timeouts={"get_data": 0.2},
         default_call_timeout_s=10.0,
     )
@@ -259,7 +258,7 @@ async def test_a_fault_the_call_raises_is_a_failed_call(
             with contextlib.suppress(asyncio.CancelledError):
                 await asyncio.sleep(0)
             assert task.cancelling() == 1
-        return await ParentSurface(servers=(analysis,), executor=vouched_executor).call_tool(
+        return await ParentSurface(servers=(analysis,), executor=child_executor).call_tool(
             op="aggregate", arguments={}
         )
 
@@ -315,7 +314,7 @@ async def test_a_child_fault_fails_the_call_from_the_servers_answer(
         "record_event",
         lambda name, *, level, metadata: outcomes.append(metadata["outcome"]),
     )
-    surface = ParentSurface(servers=(analysis,), executor=vouched_executor)
+    surface = ParentSurface(servers=(analysis,), executor=child_executor)
 
     with pytest.raises(ToolSurfaceUnavailableError) as raised:
         await surface.call_tool(op="aggregate", arguments={})
@@ -352,7 +351,7 @@ async def test_a_caller_that_cannot_be_named_fails_before_the_child_runs(
 
     with pytest.raises(ToolSurfaceUnavailableError) as raised:
         await ParentSurface(
-            servers=(analysis,), executor=vouched_executor, caller=unreadable
+            servers=(analysis,), executor=child_executor, caller=unreadable
         ).call_tool(op="aggregate", arguments={})
 
     assert isinstance(raised.value.__cause__, RuntimeError)
@@ -384,7 +383,7 @@ async def test_a_cancelled_caller_cancels_its_call(monkeypatch: pytest.MonkeyPat
         lambda name, *, level, metadata: outcomes.append(metadata["outcome"]),
     )
     step = asyncio.create_task(
-        ParentSurface(servers=(analysis,), executor=vouched_executor).call_tool(
+        ParentSurface(servers=(analysis,), executor=child_executor).call_tool(
             op="aggregate", arguments={}
         )
     )
@@ -425,7 +424,7 @@ async def test_a_call_names_its_caller_turn_and_shared_surface(
         }
 
     result = await ParentSurface(
-        servers=(analysis,), executor=vouched_executor, caller=lambda: caller
+        servers=(analysis,), executor=child_executor, caller=lambda: caller
     ).call_tool(op="aggregate", arguments={})
 
     assert result.structured_content == dict(zip(("caller", "turn", "surface"), named, strict=True))
@@ -445,7 +444,7 @@ async def test_a_call_naming_another_surface_inside_shared_work_is_refused() -> 
 
     surface = ParentSurface(
         servers=(analysis,),
-        executor=vouched_executor,
+        executor=child_executor,
         caller=lambda: CallerTurn(None, None, "website"),
     )
 
@@ -518,7 +517,7 @@ async def test_a_call_reaches_the_child_that_lists_its_op() -> None:
             _probe("data-mcp", "get_data", ran=ran),
             _probe("analysis-mcp", "aggregate", ran=ran),
         ),
-        executor=vouched_executor,
+        executor=child_executor,
     )
 
     fetched = await surface.call_tool(op="get_data", arguments={})
@@ -559,7 +558,7 @@ async def test_the_real_children_route_each_op_to_the_server_that_serves_it(
     for child, answer in zip(children, answers, strict=True):
         child.middleware.insert(0, answer)
     try:
-        result = await ParentSurface(servers=children, executor=vouched_executor).call_tool(
+        result = await ParentSurface(servers=children, executor=child_executor).call_tool(
             op=op, arguments={}
         )
     finally:
@@ -577,7 +576,7 @@ async def test_calls_route_by_the_latest_listing_and_list_only_when_none_is_held
     data = _probe("data-mcp", "get_data", ran=ran)
     listings = _Listings()
     data.add_middleware(listings)
-    surface = ParentSurface(servers=(data,), executor=vouched_executor)
+    surface = ParentSurface(servers=(data,), executor=child_executor)
 
     await surface.call_tool(op="get_data", arguments={})
     await surface.call_tool(op="get_data", arguments={})
@@ -621,7 +620,7 @@ async def test_an_op_with_no_single_server_is_refused_before_any_child_runs(
     ran: list[str] = []
     surface = ParentSurface(
         servers=tuple(_probe(name, *tools, ran=ran) for name, tools in servers),
-        executor=vouched_executor,
+        executor=child_executor,
     )
     outcomes = _outcomes(monkeypatch)
 
@@ -673,7 +672,7 @@ async def test_a_listing_that_fails_fails_the_call_as_the_listing_failed(
     outcomes = _outcomes(monkeypatch)
 
     with pytest.raises(ToolSurfaceUnavailableError) as raised:
-        await ParentSurface(servers=(data,), executor=vouched_executor).call_tool(
+        await ParentSurface(servers=(data,), executor=child_executor).call_tool(
             op="get_data", arguments={}
         )
 
@@ -694,7 +693,7 @@ async def test_a_listing_past_its_deadline_is_recorded_as_a_timeout(
 
     with pytest.raises(ToolSurfaceUnavailableError) as raised:
         await ParentSurface(
-            servers=(data,), executor=vouched_executor, list_timeout_s=0.05
+            servers=(data,), executor=child_executor, list_timeout_s=0.05
         ).call_tool(op="get_data", arguments={})
 
     assert raised.value.retryable
@@ -718,7 +717,7 @@ async def test_any_other_fault_of_the_routing_listing_is_recorded_and_raised(
 
     with pytest.raises(ToolSurfaceUnavailableError) as raised:
         await ParentSurface(
-            servers=(_probe("data-mcp", "get_data", ran=ran),), executor=vouched_executor
+            servers=(_probe("data-mcp", "get_data", ran=ran),), executor=child_executor
         ).call_tool(op="get_data", arguments={})
 
     assert type(raised.value.__cause__) is ValueError
@@ -739,7 +738,7 @@ async def test_a_cancel_while_the_call_is_routed_is_recorded(
     data.add_middleware(listings)
     outcomes = _outcomes(monkeypatch)
     step = asyncio.create_task(
-        ParentSurface(servers=(data,), executor=vouched_executor).call_tool(
+        ParentSurface(servers=(data,), executor=child_executor).call_tool(
             op="get_data", arguments={}
         )
     )
@@ -773,7 +772,7 @@ async def test_an_in_process_call_records_its_io_on_its_own_span(
         return ToolResult(content=f"summed {frame_ref}")
 
     surface = ParentSurface(
-        servers=(analysis,), executor=vouched_executor, caller=current_caller_turn
+        servers=(analysis,), executor=child_executor, caller=current_caller_turn
     )
 
     async def run() -> trace.Span:

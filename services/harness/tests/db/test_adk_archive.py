@@ -26,6 +26,7 @@ from ..support.db.adk_tables import (
     session,
     table_names,
     table_rows,
+    through_the_last_migration,
 )
 
 
@@ -217,10 +218,7 @@ async def _archived_by_startup(engine: AsyncEngine, tmp_path: Path) -> None:
     that applied 0005 and recorded it."""
     await migrate_through_0004(engine, tmp_path)
     await execute(engine, *ADK_V1_DDL, *ADK_ROWS)
-    assert await apply_pending(engine) == [
-        adk_archive.ARCHIVE_MIGRATION.name,
-        "0006_lineage_warnings.sql",
-    ]
+    assert await apply_pending(engine) == through_the_last_migration()
 
 
 async def _recorded(engine: AsyncEngine) -> bool:

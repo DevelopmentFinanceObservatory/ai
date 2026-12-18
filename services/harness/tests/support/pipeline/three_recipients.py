@@ -1,8 +1,9 @@
 """One definition binding three recipients, and plans reading it.
 
-`source` is the definition dev `search` answered for ODA to Afghanistan,
-Somalia and Haiti in 2020 by every donor (`SPEC_THREE`): it binds all three on
-`destination` and leaves `origin` open. `top_donors_plan` is the plan for the
+`source` is the dataset dev `search` answered for ODA to Afghanistan,
+Somalia and Haiti in 2020 by every donor (`SPEC_THREE`), read from its route 4 part
+(`part`) with the definition dfo-apis stores for it (`DEFINITION`): it binds all three
+recipients and leaves the providers open, 85 of them. `top_donors_plan` is the plan for the
 top six donors to each: one read of that definition per recipient, each naming
 its one recipient, and a population rank of donors over each. `filtered=True`
 adds a filter keeping each read's recipient before its rank.
@@ -12,8 +13,6 @@ definition and ranks it among every recipient.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from typing import Any
 
 from harness.plan.checks.references import AnswerMode
@@ -28,7 +27,7 @@ from harness.plan.model.requirements import (
     FilterRequirement,
     RankRequirement,
 )
-from harness.plan.search.envelope import outcome_from_envelope
+from harness.plan.search.answer import source_of_answer
 from harness.plan.terms.records import (
     EntityIn,
     Period,
@@ -38,10 +37,9 @@ from harness.plan.terms.records import (
     ValueThreshold,
 )
 from harness.plan.terms.workflow import SelectedSource
+from testkit import identity_v2
 
-_PART = Path(__file__).parents[2] / "fixtures" / "pipeline" / "search_part_three_recipients.json"
-
-SPEC_THREE = "spec_7c3168c2ab0de66325025c37b3c0e924"
+SPEC_THREE = "spec_ab387d3c06be9cea0806acd0aeb05425"
 RECIPIENTS = ("Afghanistan", "Somalia", "Haiti")
 REFS = {
     "Afghanistan": "country/AFG",
@@ -49,16 +47,76 @@ REFS = {
     "Haiti": "country/HTI",
 }
 
+# The definition dfo-apis stores for `SPEC_THREE`, as route 5 imported dev Search's
+# reading of the question (`services/data-mcp/tests/fixtures-v2/imports.json`).
+DEFINITION: dict[str, Any] = identity_v2.made(
+    facets={"provenance": "provenance/ONEDAC2aBilateral"},
+    family="provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    open_roles=["provider"],
+    party_totals="kept",
+    roles={"recipient": sorted(REFS.values())},
+    shape={
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net",
+        },
+        "stat_type": "measuredValue",
+    },
+    window={"from": 2020, "kind": "range", "to": 2020},
+)
+
 
 def part() -> dict[str, Any]:
-    """Search's part for the definition, as dev answered it."""
-    return json.loads(_PART.read_text())["envelope"]["parts"][0]
+    """Search's route 4 part for the dataset, as dev answered the question: net ODA
+    disbursements to the three recipients in 2020, one StatVar summing its components,
+    over 85 providers."""
+    recipients = [
+        {"about": "where:", "kind": "recipient", "label": name, "node": ref, "role": "asked"}
+        for name, ref in REFS.items()
+    ]
+    return {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": SPEC_THREE, "href": f"/v2/datasets/{SPEC_THREE}"},
+        "sentence": (
+            "Net disbursements (bilateral flows) to Afghanistan, Haiti, and Somalia from 85 "
+            "providers for official development assistance in 2020. Current US dollars · "
+            "OECD DAC2a."
+        ),
+        "coverage": {"kind": "exact", "from": 2020, "to": 2020, "rows": 223},
+        "members": {"count": 1, "exact": True, "served": 1},
+        "names": [
+            *recipients,
+            {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "US Dollar",
+                "node": "CurrencyUSD",
+                "role": "served",
+            },
+            {
+                "about": "source:",
+                "kind": "source",
+                "label": "OECD DAC2a (bilateral flows)",
+                "node": "provenance/ONEDAC2aBilateral",
+                "role": "served",
+            },
+        ],
+        "entity_axes": [{"role": "provider", "members": 85}],
+        "alternatives": [],
+        "warnings": [{"code": "sums_components", "severity": "info"}],
+    }
 
 
 def source() -> SelectedSource:
-    """The definition as discovery reads Search's part (`outcome_from_envelope`)."""
-    (only,) = outcome_from_envelope(json.loads(_PART.read_text())["envelope"]).sources
-    return only
+    """The dataset as discovery reads Search's part with its stored definition
+    (`source_of_answer`)."""
+    answered = part()
+    return source_of_answer(answered, definition=DEFINITION)
 
 
 def read_id(recipient: str) -> str:

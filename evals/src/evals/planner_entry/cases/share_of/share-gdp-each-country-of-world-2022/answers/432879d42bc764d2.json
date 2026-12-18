@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "World's GDP, 1960 to 2025. Current US dollars \u00b7 World Development Indicators.",
+      "spec_id": "spec_d782de9f786bc54b28f49e051894a1fd",
+      "status": "definite"
+    },
+    "text": "spec_d782de9f786bc54b28f49e051894a1fd: World's GDP, 1960 to 2025. Current US dollars \u00b7 World Development Indicators."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_d4a94a531911408c77ee539926eb2fcd\"}"
+}

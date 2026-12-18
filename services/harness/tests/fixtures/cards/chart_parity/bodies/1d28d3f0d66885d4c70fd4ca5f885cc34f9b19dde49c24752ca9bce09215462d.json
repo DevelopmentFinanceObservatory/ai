@@ -1,0 +1,123 @@
+{
+  "coverage": [
+    "1960",
+    "2025"
+  ],
+  "dimensions": [
+    {
+      "holds_null": false,
+      "name": "stat_var",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal"
+      ]
+    },
+    {
+      "holds_null": false,
+      "name": "financingProvider",
+      "plural": true,
+      "total_count": 30,
+      "truncated": false,
+      "values": [
+        "DACCountriesTotal",
+        "DACEUMembers",
+        "DACNonDACCountries",
+        "GroupOfSeven",
+        "country/AUS",
+        "country/AUT",
+        "country/BEL",
+        "country/CAN",
+        "country/CHE",
+        "country/CZE",
+        "country/DEU",
+        "country/DNK",
+        "country/ESP",
+        "country/FIN",
+        "country/FRA",
+        "country/GBR",
+        "country/GRC",
+        "country/IRL",
+        "country/ITA",
+        "country/JPN",
+        "country/KOR",
+        "country/NLD",
+        "country/NOR",
+        "country/NZL",
+        "country/PRT",
+        "country/RUS",
+        "country/SVN",
+        "country/SWE",
+        "country/TUR",
+        "country/USA"
+      ]
+    },
+    {
+      "holds_null": false,
+      "name": "unit",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "CurrencyUSD"
+      ]
+    },
+    {
+      "holds_null": true,
+      "name": "measurementMethod",
+      "plural": false,
+      "total_count": 0,
+      "truncated": false,
+      "values": []
+    },
+    {
+      "holds_null": false,
+      "name": "provenance",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "provenance/OECDDAC1"
+      ]
+    }
+  ],
+  "labels": {
+    "CurrencyUSD": "US Dollar",
+    "DACCountriesTotal": "DAC countries",
+    "DACEUMembers": "DAC EU members",
+    "DACNonDACCountries": "non-DAC countries (DAC)",
+    "GroupOfSeven": "Group of Seven",
+    "country/AUS": "Australia",
+    "country/AUT": "Austria",
+    "country/BEL": "Belgium",
+    "country/CAN": "Canada",
+    "country/CHE": "Switzerland",
+    "country/CZE": "Czech Republic",
+    "country/DEU": "Germany",
+    "country/DNK": "Denmark",
+    "country/ESP": "Spain",
+    "country/FIN": "Finland",
+    "country/FRA": "France",
+    "country/GBR": "United Kingdom",
+    "country/GRC": "Greece",
+    "country/IRL": "Ireland",
+    "country/ITA": "Italy",
+    "country/JPN": "Japan",
+    "country/KOR": "South Korea",
+    "country/NLD": "Netherlands",
+    "country/NOR": "Norway",
+    "country/NZL": "New Zealand",
+    "country/PRT": "Portugal",
+    "country/RUS": "Russia",
+    "country/SVN": "Slovenia",
+    "country/SWE": "Sweden",
+    "country/TUR": "Turkey",
+    "country/USA": "United States of America",
+    "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal": "Officially supported export credit (net disbursements)",
+    "provenance/OECDDAC1": "OECD DAC1"
+  },
+  "period_grain": "year",
+  "selects_per_period": false,
+  "series_count": 30
+}

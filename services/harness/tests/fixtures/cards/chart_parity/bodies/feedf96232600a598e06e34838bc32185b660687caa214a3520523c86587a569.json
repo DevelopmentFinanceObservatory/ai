@@ -1,0 +1,102 @@
+{
+  "coverage": [
+    "2019/2022",
+    "2019/2022"
+  ],
+  "dimensions": [
+    {
+      "name": "stat_var",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+      ]
+    },
+    {
+      "name": "financingProvider",
+      "plural": true,
+      "total_count": 88,
+      "truncated": true,
+      "values": [
+        "AfricanDevelopmentBank",
+        "AfricanDevelopmentBankGroup",
+        "AfricanDevelopmentFund",
+        "CentralEmergencyResponseFund",
+        "ChildrensInvestmentFundFoundation",
+        "ConradNHiltonFoundation",
+        "DACCountriesTotal",
+        "DACEUMembers",
+        "DACEUMembersAndEUInstitutions",
+        "DACMultilaterals",
+        "DACNonDACCountries",
+        "DACOfficialDonors",
+        "DACOtherMultilateralOrganisations",
+        "DACPrivateDonors",
+        "DACRegionalDevelopmentBanks",
+        "DACUnitedNations",
+        "DACWorldBank",
+        "DavidAndLucilePackardFoundation",
+        "EuropeanUnionInstitutions",
+        "FondationBotnar",
+        "FoodAndAgricultureOrganization",
+        "FordFoundation",
+        "GatesFoundation",
+        "Gavi",
+        "GlobalEnvironmentFacility",
+        "GlobalFund",
+        "GroupOfSeven",
+        "IKEAFoundation",
+        "InternationalAtomicEnergyAgency",
+        "InternationalDevelopmentAssociation",
+        "InternationalFundForAgriculturalDevelopment",
+        "InternationalLabourOrganization",
+        "JohnDAndCatherineTMacArthurFoundation",
+        "JointUnitedNationsProgrammeOnHIVAIDS",
+        "LEGOFoundation",
+        "MastercardFoundation",
+        "OPECFundForInternationalDevelopment",
+        "OakFoundation",
+        "PostcodeLotteryGroup",
+        "RockefellerFoundation",
+        "SwedishPostcodeLottery",
+        "UBSOptimusFoundation",
+        "UnitedNationsChildrensFund",
+        "UnitedNationsDevelopmentCoordinationOffice",
+        "UnitedNationsDevelopmentProgramme",
+        "UnitedNationsHighCommissionerForRefugees",
+        "UnitedNationsPopulationFund",
+        "WellcomeTrust",
+        "WilliamAndFloraHewlettFoundation",
+        "WorldBankGroup"
+      ]
+    },
+    {
+      "name": "unit",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "RelativeChange"
+      ]
+    },
+    {
+      "name": "measurementMethod",
+      "plural": false,
+      "total_count": 0,
+      "truncated": false,
+      "values": []
+    },
+    {
+      "name": "provenance",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "provenance/ONEDAC2aBilateral"
+      ]
+    }
+  ],
+  "period_grain": "year",
+  "series_count": 88
+}

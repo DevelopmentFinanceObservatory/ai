@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "GDP across 215 places, 1960 to 2025. Current US dollars \u00b7 World Development Indicators. Assumed: every place.",
+      "spec_id": "spec_a4d16f50d25187dc79d35313c7818aea",
+      "status": "definite"
+    },
+    "text": "spec_a4d16f50d25187dc79d35313c7818aea: GDP across 215 places, 1960 to 2025. Current US dollars \u00b7 World Development Indicators. Assumed: every place."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_09e2d8a9553f35db9b6f09f7b8e4888c\"}"
+}

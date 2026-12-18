@@ -3,12 +3,14 @@
 A task (`task.json` in its case folder, `recordings.CASES_DIR`) states a user's
 question, the searches the orchestrator ran for it, and the brief and asks its `plan`
 tool handed over. Its recording (`recording.json` beside it) holds what data-mcp
-answered: each search's envelope, and the answers to each skill a planner may load,
+answered: each search's route 4 answer, and the answers to each skill a planner may load,
 stored in the case's `answers/`, and under `translation` every call the translation of
 each of the task's payloads makes. An entry replays them through production code:
 
 - the orchestrator's own `search` tool (`harness.tools`) reads each
-  recorded envelope through `resolver_digest` and stores the readings, spec blocks and
+  recorded answer through `recorded_answer_digest`, Studio's digest, its route 6 and
+  route 7 reads answered from the search's recorded `apis` exchanges (`search_digest`),
+  and stores the readings, spec blocks and
   warnings as a served turn does (`harness.turn.slots.searches.store_search`), and its `plan`
   tool checks the asks and records the hand-off (`orchestrator_state`);
 - the planner's tool calls read the recording through `RecordedSurface`, and
@@ -40,6 +42,9 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, cast
 
+import httpx2
+from common.apis.client import LiveApisClient
+from common.materialisation.records.record_lookup import record_lookup_swapped
 from data_mcp.search.tool import SearchContext
 from data_mcp.skills.client import name_get_skill_in_call_lines
 from data_mcp.upstream import resolution
@@ -51,7 +56,7 @@ from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.reads.source_reads import read_full_history
 from harness.agents.planner.submit.chain import first_year_reads
 from harness.agents.planner.translate.tool import build_translate
-from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import (
@@ -62,6 +67,7 @@ from harness.pipeline.surface.tool_surface import (
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
 from harness.plan.model.plan import Plan
+from harness.plan.search.dataset_definition import PartRecords
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import current_recorded_identity
 from harness.plan.state.slot import SessionState
@@ -92,6 +98,38 @@ PERIOD_REFUSAL = ProblemCode.PERIOD_REDUCTION_UNSTATED.value
 # --- Translation replay --------------------------------------------------------------
 
 type LiveCall = Callable[[str, Mapping[str, object]], Awaitable[dict[str, Any]]]
+# One dfo-apis exchange made live (`record.py`): the method, the path with its query,
+# and the JSON body sent, `None` for none; answered with what a recording keeps of the
+# response (`RecordedSurface.apis_exchange`).
+type LiveApisCall = Callable[[str, str, Any], Awaitable[dict[str, Any]]]
+
+# The tool name a recording files a dfo-apis exchange under (`apis_key`).
+APIS_EXCHANGE = "dfo-apis"
+
+
+def apis_key(method: str, path: str, body: Any) -> str:
+    """The key a recording files one dfo-apis exchange under: `method` and `path`, its
+    query included, then the JSON body sent (`surface_key`)."""
+    return surface_key(f"{APIS_EXCHANGE} {method} {path}", {"body": body})
+
+
+def _apis_keepable(answer: Mapping[str, Any]) -> bool:
+    """Whether a recording keeps `answer`, a dfo-apis response: anything but a refusal
+    to retry later, a `5xx` or a `/v2` problem whose `action` is `retry`."""
+    body = answer.get("body")
+    return answer["status"] < 500 and not (isinstance(body, dict) and body.get("action") == "retry")
+
+
+# The `/v2` problem a dfo-apis exchange the recording lacks is answered with: retry
+# later, as an apis that did not answer is.
+_APIS_UNRECORDED = {
+    "type": "about:blank",
+    "title": "Not recorded",
+    "status": 503,
+    "code": "upstream_unavailable",
+    "action": "retry",
+    "detail": "the recording holds no answer for this dfo-apis exchange",
+}
 
 
 async def _live_answer(
@@ -276,12 +314,41 @@ def search_context_meta(context: SearchContext | None) -> dict[str, Any] | None:
     return context.model_dump(mode="json", exclude_none=True)
 
 
+async def search_digest(
+    answer: Mapping[str, Any],
+    *,
+    skill_descriptions: Mapping[str, str],
+    request_parts: Sequence[Mapping[str, Any]],
+    held: PartRecords | None,
+    reads: RecordedSurface,
+) -> dict[str, Any]:
+    """The digest `harness.studio.clients.resolver.McpResolver` returns for `answer`
+    (`recorded_answer_digest`): the route 6 definition and route 7 currencies of each
+    definite part's dataset that `held` lacks, read through the dfo-apis client `reads`
+    answers (`RecordedSurface.apis`), so a recorder keeps those exchanges and a replay
+    answers them from what it kept.
+
+    Raises:
+        harness.pipeline.contracts.ResolverError: The answer is `declined`.
+    """
+    async with reads.apis():
+        return await recorded_answer_digest(
+            answer,
+            skill_descriptions=skill_descriptions,
+            request_parts=request_parts,
+            held=held,
+        )
+
+
 class RecordedResolver:
     """The orchestrator's `Resolver`, answering each search from a recording, in order.
 
     A call whose arguments differ from the recorded call's is refused
     (`RecordingMismatchError`), so a task edited after recording cannot replay stale
-    answers. A search is compared by its parts and context.
+    answers, as is a call recorded as a version 1 search envelope, which no reader
+    digests, and one whose digest reads a dataset's route 6 or route 7 record the call's
+    `apis` exchanges do not hold (`search_digest`). A search is compared by its parts and
+    context.
     """
 
     def __init__(self, calls: Sequence[Mapping[str, Any]]) -> None:
@@ -292,6 +359,7 @@ class RecordedResolver:
         *,
         parts: list[dict[str, Any]],
         context: SearchContext | None = None,
+        held: PartRecords | None = None,
     ) -> dict[str, Any]:
         if not self._calls:
             raise RecordingMismatchError(f"no recorded search left for {parts!r}")
@@ -303,7 +371,24 @@ class RecordedResolver:
         recorded = {key: call.get(key) for key in asked}
         if asked != recorded:
             raise RecordingMismatchError(f"search {asked} was recorded as {recorded}")
-        return resolver_digest(call["envelope"])
+        if "answer" not in call:
+            raise RecordingMismatchError(
+                f"search {asked} was recorded as a version 1 envelope; record it again"
+            )
+        reads = RecordedSurface(call.get("apis") or {})
+        digest = await search_digest(
+            call["answer"],
+            skill_descriptions=call.get("skill_descriptions") or {},
+            request_parts=parts,
+            held=held,
+            reads=reads,
+        )
+        if reads.misses:
+            raise RecordingMismatchError(
+                f"search {asked} was recorded without its dataset read {reads.misses[0]}; "
+                "record it again"
+            )
+        return digest
 
     def left(self) -> int:
         return len(self._calls)
@@ -332,16 +417,64 @@ class RecordedSurface:
     call `propose_plan` makes to admit a `whole_of`, and kept in `added` under its key. A
     live call that raised, or answered a refusal to retry later, is kept out and listed in
     `failures`.
+
+    The planner reaches dfo-apis too, through the process's dfo-apis client
+    (`common.materialisation.records.record_lookup.record_lookup_client`): route 5 for a
+    dataset's edit, whole or window, route 4 to describe the dataset it stored, and route 6
+    for its definition. `apis` installs a client whose every exchange this surface answers
+    (`apis_exchange`), filed under `apis_key` beside the tool calls, and made through
+    `live_apis` where the recording lacks it.
     """
 
     def __init__(
-        self, results: Mapping[str, Mapping[str, Any]], *, live: LiveCall | None = None
+        self,
+        results: Mapping[str, Mapping[str, Any]],
+        *,
+        live: LiveCall | None = None,
+        live_apis: LiveApisCall | None = None,
     ) -> None:
         self._results = dict(results)
         self._live = live
+        self._live_apis = live_apis
         self.misses: list[str] = []
         self.added: dict[str, dict[str, Any]] = {}
         self.failures: list[str] = []
+
+    async def apis_exchange(self, request: httpx2.Request) -> httpx2.Response:
+        """dfo-apis' response to `request` as the recording holds it, made through
+        `live_apis` where it holds none. One the recording lacks with no `live_apis` is
+        answered as an apis that did not answer is, and listed in `misses`; a live one
+        that raised, or answered a refusal to retry later, is kept out and listed in
+        `failures`."""
+        path = request.url.path + (f"?{request.url.query.decode()}" if request.url.query else "")
+        body = json.loads(request.content) if request.content else None
+        key = apis_key(request.method, path, body)
+        if key not in self._results and self._live_apis is not None:
+            try:
+                answer = await self._live_apis(request.method, path, body)
+            except BaseException as exc:
+                self.failures.append(f"{key}: {type(exc).__name__}: {exc}")
+                raise
+            if not _apis_keepable(answer):
+                self.failures.append(f"{key}: refused for now: {answer.get('body')}")
+                return _apis_response(answer)
+            self._results[key] = self.added[key] = answer
+        if key not in self._results:
+            self.misses.append(key)
+            return httpx2.Response(503, json=_APIS_UNRECORDED)
+        return _apis_response(self._results[key])
+
+    def apis(self) -> contextlib.AbstractAsyncContextManager[LiveApisClient]:
+        """A dfo-apis client answered by `apis_exchange`, which the block's context and the
+        tasks it starts read in place of the installed client (`record_lookup_swapped`),
+        and which closes on exit."""
+        return record_lookup_swapped(
+            LiveApisClient(
+                base_url="http://apis.recorded",
+                transport=httpx2.MockTransport(self.apis_exchange),
+                max_attempts=1,
+            )
+        )
 
     async def list_tools(self) -> list[ToolSchema]:
         return []
@@ -378,6 +511,14 @@ class RecordedSurface:
         if op == "get_skill":
             result = result.model_copy(update={"text": name_get_skill_in_call_lines(result.text)})
         return result
+
+
+def _apis_response(answer: Mapping[str, Any]) -> httpx2.Response:
+    """The response `answer`, a dfo-apis exchange as a recording keeps it, states."""
+    headers = {"location": answer["location"]} if answer.get("location") else None
+    if answer.get("body") is None:
+        return httpx2.Response(answer["status"], headers=headers)
+    return httpx2.Response(answer["status"], json=answer["body"], headers=headers)
 
 
 # --- The orchestrator's hand-off -----------------------------------------------------
@@ -539,7 +680,7 @@ def with_translation(run: EntryRun, translated: Translated, *, misses: Sequence[
 
 def inputs_digest(task: Task, recording: Mapping[str, Any]) -> str:
     """A digest of what a run of `task` shows the planner: the question, the searches,
-    the brief and asks, and the recorded search envelopes and tool answers. Runs pair
+    the brief and asks, and the recorded search answers and tool answers. Runs pair
     only where their digests agree. An ask not marked `across_years` digests without
     that field, and the searches digest as `Search` models, so a baseline stored with an
     older shape of either pairs only where the digests agree."""
@@ -571,10 +712,19 @@ async def first_year_gaps(state: Mapping[str, Any], recording: Mapping[str, Any]
     (`harness.agents.planner.submit.chain.first_year_reads`) that `recording` holds no answer for,
     by the key `RecordedSurface` looks each up under."""
     surface = RecordedSurface(recording["tools"])
-    for identity in first_year_reads(cast(SessionState, state)):
+    for spec_id in first_year_reads(cast(SessionState, state)):
         with contextlib.suppress(DefinitionNotResolvedError):
-            await read_full_history(surface, identity)
+            await read_full_history(surface, spec_id)
     return surface.misses
+
+
+def apis_installed(tools: object) -> contextlib.AbstractAsyncContextManager[Any]:
+    """The block an entry runs in over `tools`: the dfo-apis client `tools` answers
+    (`RecordedSurface.apis`) where it is a recorded surface, and nothing where it is a
+    surface of another kind, whose reads are made some other way."""
+    if isinstance(tools, RecordedSurface):
+        return tools.apis()
+    return contextlib.nullcontext()
 
 
 def recorded_surface(
@@ -597,6 +747,7 @@ __all__ = [
     "RecordedSurface",
     "TaskStateError",
     "Translated",
+    "apis_installed",
     "eval_module",
     "first_year_gaps",
     "inputs_digest",
@@ -605,6 +756,7 @@ __all__ = [
     "quiet_logs",
     "recorded_surface",
     "search_context_meta",
+    "search_digest",
     "surface_key",
     "translate_snapshot",
     "with_translation",

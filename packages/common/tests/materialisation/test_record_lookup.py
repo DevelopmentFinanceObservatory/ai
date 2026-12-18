@@ -28,7 +28,9 @@ from common.materialisation.records.record_lookup import (
     aclose_record_lookup,
     install_record_lookup,
     named_record,
+    record_lookup_client,
     record_lookup_held,
+    record_lookup_swapped,
     reset_record_lookup,
     set_record_lookup,
 )
@@ -116,13 +118,20 @@ def _named(**members: Any) -> httpx2.Response:
 
 
 class _Apis:
-    """dfo-apis' rendering name route, answering `name`."""
+    """dfo-apis' rendering name route, answering `name`, and its `/v2` version route,
+    which `holder.frame_mint_record` asks first of a pair the store lacks
+    (`record_lookup.served_version`), answering 404 `not_found` since no pair here is a
+    `/v2` version. `paths` keeps the rendering name reads, `version_paths` the version reads."""
 
     def __init__(self, *, name: httpx2.Response | Exception | None = None) -> None:
         self.name = _named() if name is None else name
         self.paths: list[str] = []
+        self.version_paths: list[str] = []
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/v2/datasets/"):
+            self.version_paths.append(request.url.path)
+            return httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404})
         self.paths.append(request.url.path)
         if isinstance(self.name, Exception):
             raise self.name
@@ -584,6 +593,25 @@ async def test_a_lookup_its_last_service_closed_is_still_held_until_reset() -> N
     assert record_lookup_held()
     await reset_record_lookup()
     assert not record_lookup_held()
+
+
+async def test_concurrent_swaps_each_answer_their_own_task() -> None:
+    """Two tasks each swap a client in; each reads through its own while both blocks are
+    open, and the installed client stands after them."""
+    install_record_lookup(base_url="http://apis.test")
+    installed = record_lookup_client()
+    both_in = asyncio.Barrier(2)
+
+    async def swapped(name: str) -> tuple[bool, bool]:
+        client = LiveApisClient(base_url=f"http://{name}.test", max_attempts=1)
+        async with record_lookup_swapped(client):
+            await both_in.wait()
+            own = record_lookup_client() is client
+            await both_in.wait()
+            return own, record_lookup_client() is client
+
+    assert await asyncio.gather(swapped("a"), swapped("b")) == [(True, True), (True, True)]
+    assert record_lookup_client() is installed
 
 
 async def test_leaving_the_call_cancels_a_read_no_reader_waits_on() -> None:

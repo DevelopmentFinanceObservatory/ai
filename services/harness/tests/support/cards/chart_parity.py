@@ -10,10 +10,8 @@ A frame is fetched once per test through Studio's `fetch` (`Surfaces.fetched`), 
 `/mcp` charts the pair Studio's frame is served under. A derived frame is made by
 analysis-mcp's verbs on that fetch (`Surfaces.growth`).
 
-Three steps of production are stood in for, not run:
+Two steps of production are stood in for, not run:
 
-- `search`: it registers each spec it returns in data-mcp's definition store, from which
-  `/mcp` reads a frame's window. `_searched` puts dfo-apis' recorded definition there.
 - A plan's analysis step and `harness.graph.answer.link_evidence_to_terminal_frames`:
   Studio registers a plan step's frame from its `describe_frame` view and links its
   lineage to the retrievals it rests on. `Surfaces.derived` calls `register_frames` and
@@ -34,14 +32,13 @@ from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-import httpx2
 from analysis_mcp.runner import verbs
+from common.materialisation.records.record_lookup import (
+    aclose_record_lookup,
+    install_record_lookup,
+)
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
-from data_mcp.definitions.holder import get_store as get_definition_store
-from data_mcp.definitions.identity import verify_write
-from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.pipeline.surface.context import current_conversation_id
@@ -52,21 +49,22 @@ from harness.studio.refresh import build_live_refresh
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.tools.charts import Chart
-from harness.tools.fetch import FetchScope
+from harness.tools.fetch import FetchEdit, FetchSet
 from harness.turn.slots.frames import frame_id_for, register_frames
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
 
 from .chart_parity_platform import Exchange, Platform
 
-# DAC2a net ODA to Kenya from every provider (133 over 2015 to 2022, the window its
-# definition states; 143 over 1960 to 2024 fetched over every year).
-KENYA_BY_DONOR = "spec_28638d32538a8783857fafd607ea9249"
-# Commitments by donor, 57 providers, where only Austria and Portugal hold 2025.
-COMMITMENTS_BY_DONOR = "spec_f4d817439396d1b3f0272b968057de0e"
-# Export credits by donor, 30 providers, the same shape.
-EXPORT_CREDITS_BY_DONOR = "spec_5de7be5b99efeb23cfa10b9b71ad20ac"
-# Life expectancy by place, 1,917 places at country and Eurostat NUTS levels.
-LIFE_EXPECTANCY_BY_PLACE = "spec_223055ec3f19f26afb2467a1d33cb93e"
+# The `/v2` datasets route 5 imports the parity rows' version 1 identities to.
+# DAC2a net ODA to Kenya from every provider over 2015 to 2022, the window its
+# definition states; fetched over every year, it reads route 5's copy over every year.
+KENYA_BY_DONOR = "spec_0b64f10a976ac8da64ef99607f42221d"
+# Commitments by donor over every year.
+COMMITMENTS_BY_DONOR = "spec_5f1973deba513a335a36788de1c166ae"
+# Export credits by donor over every year, the same shape.
+EXPORT_CREDITS_BY_DONOR = "spec_24814e19149ab217a81cf55cf2c6fbc8"
+# Life expectancy by place over every year, at country and Eurostat NUTS levels.
+LIFE_EXPECTANCY_BY_PLACE = "spec_999860e798252a3368e08288150a61bc"
 
 _COMPONENTS = "/api/presentation/components"
 # The periods a rolling growth spans, counted back from the latest.
@@ -149,22 +147,6 @@ def outcome(writes: list[Exchange], view: Mapping[str, Any], refused: str | None
     )
 
 
-async def _searched(spec_id: str) -> None:
-    """Put the definition dfo-apis' registry holds for `spec_id` in data-mcp's definition
-    store, as `search` registers each spec it returns (`data_mcp.search.tool`), so
-    `/mcp` reads a frame's window from it as it does after a search."""
-    async with httpx2.AsyncClient(base_url=DataMcpSettings().dfo_apis_url) as apis:
-        answer = await apis.get(f"/api/datasets/{spec_id}")
-    answer.raise_for_status()
-    definition = answer.json()["definition"]
-    stored = StoredDefinition(
-        spec_id=spec_id,
-        schema_version=definition["schema_version"],
-        canonical_bytes=verify_write(definition["identity"], spec_id),
-    )
-    await get_definition_store().put_many([stored])
-
-
 @dataclass(frozen=True, kw_only=True)
 class Held:
     """A frame both surfaces chart: Studio's id for it, the pair it is served under,
@@ -189,11 +171,9 @@ class Surfaces:
         return Held(frame=frame, ref=dict(entry["ref"]), view=dict(entry["view"]))
 
     async def fetched(self, spec_id: str, *, every_year: bool = False) -> Held:
-        """Studio's `fetch` of `spec_id`, over every year where `every_year` says, once
-        the definition store holds `spec_id` as a search that returned it leaves it."""
-        await _searched(spec_id)
-        scope = FetchScope(window={"kind": "all"}) if every_year else None
-        fetched = await self.tools["fetch"](spec_id, self.call, scope=scope)
+        """Studio's `fetch` of `spec_id`, over every year where `every_year` says."""
+        edit = FetchEdit(set=FetchSet(window={"kind": "all"})) if every_year else None
+        fetched = await self.tools["fetch"](spec_id, self.call, edit=edit)
         assert "frames" in fetched, fetched
         [frame] = fetched["frames"]
         return self._registered(frame["frame"])
@@ -303,7 +283,8 @@ class Surfaces:
 
 @contextlib.asynccontextmanager
 async def surfaces(platform: Platform) -> AsyncIterator[Surfaces]:
-    """Both surfaces as the harness server builds them, under one conversation."""
+    """Both surfaces as the harness server builds them, under one conversation, with
+    the process's dfo-apis lookup client installed as data-mcp installs it."""
     current_conversation_id.set(platform.conversation)
     settings = Settings()
     refresh = build_live_refresh(settings=settings)
@@ -323,7 +304,14 @@ async def surfaces(platform: Platform) -> AsyncIterator[Surfaces]:
     public = refresh.rolling_cards(
         surface=MCP_SURFACE, max_replays=settings.live_refresh_max_in_flight
     )
-    async with Client(build_combined_mcp(settings=settings, rolling_cards=public)) as client:
+    # The harness's own reads of dfo-apis (a dataset's definition, a route 5 copy) go
+    # through the lookup client a service holding a frame store installs.
+    install_record_lookup(base_url=settings.dfo_apis_url)
+    async with (
+        contextlib.AsyncExitStack() as closers,
+        Client(build_combined_mcp(settings=settings, rolling_cards=public)) as client,
+    ):
+        closers.push_async_callback(aclose_record_lookup)
         yield Surfaces(
             platform=platform,
             provenance=provenance,

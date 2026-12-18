@@ -1,0 +1,34 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "@undata/who/SERIES-MAL_DOM_EXP|value|measuredValue||",
+        "identity_version": 2,
+        "roles": {
+          "place": [
+            "country/KEN"
+          ]
+        },
+        "shape": {
+          "measure": "value",
+          "population_type": "undata/who/SERIES-MAL_DOM_EXP",
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_a738f2d39eb4edd6645a31e538e3146e",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_a738f2d39eb4edd6645a31e538e3146e/versions"
+      }
+    },
+    "location": "/v2/datasets/spec_a738f2d39eb4edd6645a31e538e3146e",
+    "status": 201
+  },
+  "call": "dfo-apis POST /v2/datasets {\"body\":{\"base\":\"spec_1952410c98297b2551d5d4f457cf1919\",\"set\":{\"window\":{\"from\":2015,\"kind\":\"range\",\"to\":2024}}}}"
+}

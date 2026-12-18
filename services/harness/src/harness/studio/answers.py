@@ -38,9 +38,15 @@ from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.turn.conversation.approval import ApprovalDecision
 from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
 from harness.turn.conversation.state import ConversationState, tool_error_response
+from harness.turn.conversation.store.convert import (
+    HistoryOnlyError,
+    canonical_id,
+    conversation_ids,
+)
 from harness.turn.slots.asks import CarriedRef, TurnInput
 from harness.turn.slots.keys import (
     APPLY_CHOICE_SLOT,
+    CONVERSATION_IDS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
 )
 from harness.wire.base import ErrorCode, ToolError
@@ -350,11 +356,7 @@ def _scope_chip_refusal(
     answer is the conversation's latest."""
     found = stored_choice(readings, pick.choice_id)
     reading, choice = found if found is not None else (None, None)
-    option = (
-        next((o for o in choice.options if o.option_id == pick.option_id), None)
-        if choice is not None
-        else None
-    )
+    option = choice.alternatives.option(pick.option_id) if choice is not None else None
     if (
         not latest
         or reading is None
@@ -365,7 +367,7 @@ def _scope_chip_refusal(
         return "scope_choice_stale", CHIP_STALE_NOTE
     if option is None:
         return "switch_option_unavailable", "That option is not offered here."
-    if option.availability.status == "unavailable":
+    if option.status == "unavailable":
         return (
             "switch_option_unavailable",
             f"{option.label} cannot be counted for this answer.",
@@ -411,10 +413,10 @@ async def card_move(
     same way, `change_not_offered` for a value outside the card's offer and
     `change_no_data` for years its data holds none of, pointer
     `/apply_change`. A change of places reads the places its role can change
-    to through `places`, Search's places door, or takes them from `listed`
+    to through `places`, the places read (route 7), or takes them from `listed`
     when an earlier check read them, and a door that cannot be read refuses
     it 503 `transient_unavailable`, `place_options_unavailable`, to retry;
-    an apis that serves no places door refuses it 503 `capability_unavailable`,
+    an apis that mounts no /v2 datasets routes refuses it 503 `capability_unavailable`,
     as `/places` does. Any change of places is refused the same way while
     `places_gated` says cards offer no places, by the deployment's setting or
     because it learnt apis serves none (`harness.cards.units.place_options.places_offered`).
@@ -427,6 +429,7 @@ async def card_move(
             conversation.turns,
             conversation.turn.readings,
             body.apply_unit,
+            currencies=conversation.held_currencies(),
         )
     elif body.apply_change is not None:
         if places_gated and isinstance(body.apply_change.change, PlacesChange):
@@ -440,6 +443,7 @@ async def card_move(
             body.apply_change,
             reader=places,
             listed=listed,
+            definitions=conversation.held_definition,
         )
     else:
         return None
@@ -467,7 +471,7 @@ async def card_move(
 
 
 def places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
-    """The 503 for a read of Search's places door that failed or missed its
+    """The 503 for a read of the places from route 7 that failed or missed its
     deadline (`harness.cards.units.place_options.read_role_places`): retry shortly."""
     return tool_error_response(
         ToolError(
@@ -504,6 +508,53 @@ def change_request_line(move: UnitMove | ChangeMove) -> str:
         return f"Change {move.title} to {move.words}."
     words = unit_words(move.unit, move.offer)
     return f"Change {move.title} to {words[:1].lower()}{words[1:]}."
+
+
+def canonical_request(
+    conversation: ConversationState, body: TurnRequest
+) -> TurnRequest | JSONResponse:
+    """`body` with each dataset id its chip, unit change or card change names as the
+    dataset `conversation` holds under it (`canonical_id`): a version 1 id its records
+    were converted from names the `/v2` dataset they hold. An id naming a dataset the
+    conversation holds as history only is refused 422 `dataset_history_only`, at the
+    member's pointer: the client searches again."""
+    updates: dict[str, Any] = {}
+    try:
+        if (pick := body.apply_choice) is not None:
+            spec_id = canonical_id(conversation, pick.spec_id)
+            head, sep, axis = pick.choice_id.partition(":")
+            updates["apply_choice"] = pick.model_copy(
+                update={
+                    "spec_id": spec_id,
+                    "choice_id": f"{canonical_id(conversation, head)}{sep}{axis}",
+                    "option_id": canonical_id(conversation, pick.option_id),
+                }
+            )
+        if (unit := body.apply_unit) is not None:
+            updates["apply_unit"] = unit.model_copy(
+                update={"spec_id": canonical_id(conversation, unit.spec_id)}
+            )
+        if (change := body.apply_change) is not None:
+            updates["apply_change"] = change.model_copy(
+                update={"spec_id": canonical_id(conversation, change.spec_id)}
+            )
+    except HistoryOnlyError as exc:
+        member = next(
+            name
+            for name in ("apply_choice", "apply_unit", "apply_change")
+            if getattr(body, name) is not None
+        )
+        return tool_error_response(
+            ToolError(
+                error=ErrorCode.CONSTRAINT_VIOLATION,
+                retry=RetryMode.DO_NOT_RETRY,
+                constraint_id=exc.code,
+                detail="That data is no longer available here. Search for it again.",
+                pointer=f"/{member}",
+            ),
+            status_code=422,
+        )
+    return body.model_copy(update=updates) if updates else body
 
 
 def turn_refusal_or_chip(
@@ -561,7 +612,7 @@ def turn_opening(
     seeds: list[Any] | dict[str, Any] | None = None
     if isinstance(body.seed_spec, list):
         # Each seed as the `seed` node takes it, or the refusal its
-        # step fails with: no posted Spec block enters the turn.
+        # step fails with.
         seeds = seeds_slot(body.seed_spec)
     elif body.seed_spec is not None:
         # One reference, the reserved shape: `graph.seed` reports it unused.
@@ -596,6 +647,10 @@ def turn_opening(
     ledger = conversation.prior_ledger_state()
     if ledger:
         ORCHESTRATOR_PRIOR_LEDGER_SLOT.write(state, ledger)
+    # The ids an earlier message or card may still name from before the
+    # conversation's conversion, which a pin or a fetch the model writes reads.
+    if (ids := conversation_ids(conversation)) is not None:
+        CONVERSATION_IDS_SLOT.write(state, ids)
     # The conversation's licence to read partly reported and projected
     # years, which the turn's read of the user's words updates and
     # `keep_turn_records` keeps back.
@@ -782,7 +837,7 @@ def composition_refusal(
 
 def places_not_served_response() -> JSONResponse:
     """The 503 `capability_unavailable` of a deployment whose cards offer no
-    change of places, by its setting or because apis serves no options door."""
+    change of places, by its setting or because apis mounts no /v2 datasets routes."""
     return tool_error_response(
         ToolError(
             error=ErrorCode.CAPABILITY_UNAVAILABLE,

@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Total population in Egypt, Ethiopia, and Nigeria, 1960 to 2025. World Development Indicators.",
+      "spec_id": "spec_2e9710f45efd8e5eb71f25e2819c2d7f",
+      "status": "definite"
+    },
+    "text": "spec_2e9710f45efd8e5eb71f25e2819c2d7f: Total population in Egypt, Ethiopia, and Nigeria, 1960 to 2025. World Development Indicators."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_d972e443e7706eff4be95da9b3a7644f\"}"
+}

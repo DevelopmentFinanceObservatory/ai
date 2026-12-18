@@ -1,0 +1,34 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "@Person|count|measuredValue||",
+        "identity_version": 2,
+        "roles": {
+          "place": [
+            "country/MWI"
+          ]
+        },
+        "shape": {
+          "measure": "count",
+          "population_type": "Person",
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2021
+        }
+      },
+      "id": "spec_9e98f1a0480188b0c550082bc71b5a61",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_9e98f1a0480188b0c550082bc71b5a61/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_9e98f1a0480188b0c550082bc71b5a61 {\"body\":null}"
+}

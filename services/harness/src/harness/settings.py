@@ -105,7 +105,11 @@ class Settings(BaseServiceSettings):
 
     `dfo_apis_url` (`DFO_APIS_URL`) is the origin of dfo-apis, which the planner's
     stated-scope reader (`harness.wiring.build_stated_scope_reader`) and the live
-    refresh (`harness.studio.refresh.build_live_refresh`) call.
+    refresh (`harness.studio.refresh.build_live_refresh`) call. The stated-scope reader
+    posts to `POST /api/search/stated-scope-read` with `datasets_first_party_principal`
+    (`DATASETS_FIRST_PARTY_PRINCIPAL`, the variable presentation-mcp's setting of the
+    same name reads); apis serves that route only with its v2 search mount on and admits
+    only the publish principal.
     `database_url` and the `session_store_*` fields together select the
     harness's Postgres database (`harness.db.engine.build_database`), which
     holds the studio's conversations: no database when none of them is set
@@ -162,10 +166,7 @@ class Settings(BaseServiceSettings):
     which is what the bucket protects. The
     defaults, 20 a second with a burst of 60, are the values production runs,
     where about one outside tool call in 900 refuses `rate_limited`, from this
-    bucket or the in-flight cap. The apis mint slots outside `get_data` calls
-    can hold are capped in data-mcp, per instance, by `EXTERNAL_MINT_CONCURRENCY`
-    (`data_mcp.settings.Settings.external_mint_concurrency`), which counts a
-    mint until apis has stopped running it. None of these limits applies
+    bucket or the in-flight cap. None of these limits applies
     to Studio's in-process calls.
 
     `combined_mcp_max_in_flight` caps the tool calls and resource reads the
@@ -301,6 +302,8 @@ class Settings(BaseServiceSettings):
     early_mint_wait_s: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     # The origin of dfo-apis (`DFO_APIS_URL`).
     dfo_apis_url: str = "http://localhost:8083"
+    # The publish principal the stated-scope reader sends (`DATASETS_FIRST_PARTY_PRINCIPAL`).
+    datasets_first_party_principal: str | None = None
     # The combined server's limits for outside callers; see the class docstring.
     combined_mcp_requests_per_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
     combined_mcp_burst: int = Field(default=60, ge=1)

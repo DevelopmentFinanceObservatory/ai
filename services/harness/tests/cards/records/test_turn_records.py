@@ -23,6 +23,7 @@ from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.cards.records.search import refusals_in_force
 from harness.cards.records.text import (
     CandidateReading,
+    FetchReading,
     SearchReading,
     SiblingReading,
     WindowReading,
@@ -38,18 +39,14 @@ from harness.cards.units.prices import (
     price_default,
     prices_form,
 )
-from harness.pipeline.contracts import reading_facts
+from harness.pipeline.contracts import SENTENCE_KEY, reading_facts
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, search_pin_slot
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
 from harness.plan.model.text import CUT_MARKER
-from harness.plan.search.scope_choices import (
-    SERVED_OTHERWISE,
-    ServedComponent,
-    ServedRole,
-    ServedScope,
-    served_facts,
-)
+from harness.plan.search.alternatives import PartAlternatives
+from harness.plan.search.answer import spec_block_view
+from harness.plan.search.dataset_definition import held_currency_map
 from harness.plan.state.plan_slots import RefusedSpec
 from harness.wire.units import UnitChoice, UnitPrices
 
@@ -62,10 +59,30 @@ from ...support.cards.turn_records import (
     scoped_part,
     served_identity,
     served_manifest,
-    switchable_scope,
+    stored_served,
+    switchable_options,
     top_donors_plan,
 )
+from ...support.cards.v2_units import CURRENT_USD, constant_usd, unit_option, v2_block
 from ...support.plan.split_plan import SPEC_DEBT, stored_split_plan
+
+
+def _axis(part: dict[str, Any], axis: str) -> dict[str, Any]:
+    """The scope alternatives `part` lists on `axis`, as its stored reading keeps them."""
+    return next(held for held in part["scope_options"]["axes"] if held["axis"] == axis)
+
+
+def _keep_axes(part: dict[str, Any], *axes: str) -> None:
+    """Leave `part` listing alternatives on `axes` alone."""
+    held = part["scope_options"]["axes"]
+    part["scope_options"]["axes"] = [one for one in held if one["axis"] in axes]
+
+
+def _activate(part: dict[str, Any], axis: str, option_id: str) -> None:
+    """Make `option_id` the active option of `part`'s `axis`."""
+    for option in _axis(part, axis)["options"]:
+        option["active"] = option["id"] == option_id
+
 
 _BILATERAL_SPEC = "spec_4b23d29a5d384574e1a40d2ffb22e952"
 _IMPUTED_SPEC = "spec_d483f9b9d15fc52a1e1652ca32546c96"
@@ -273,7 +290,8 @@ def test_plan_record_reads_each_source_no_search_returned() -> None:
 def test_a_later_turns_reading_of_a_source_states_how_it_is_counted() -> None:
     """A translator-found source offering net beside gross reaches a later
     turn's ledger, through the stored record, with both counts and the net
-    spec_id. A price alternative is listed under other prices."""
+    spec_id. A stored price alternative is left out: a part lists other prices
+    on its unit axis."""
     raw = copy.deepcopy(FIXTURE["plans"]["guatemala_top_donors"])
     (source,) = raw["workflow"]["sources"]
     net, constant = "spec_" + "e" * 32, "spec_" + "f" * 32
@@ -292,9 +310,9 @@ def test_a_later_turns_reading_of_a_source_states_how_it_is_counted() -> None:
     rendered = render_readings(readings, budget=10_000)
 
     assert (
-        f"   counted as gross disbursements; other counts: net disbursements [{net}]; "
-        f"other prices: constant prices [{constant}]"
+        f"   counted as gross disbursements; other counts: net disbursements [{net}]"
     ) in rendered.text.splitlines()
+    assert constant not in rendered.text
     assert rendered.other_counts == (net,)
 
 
@@ -573,15 +591,14 @@ def test_comparison_intent_survives_reading_serialization(separate: bool | None)
     [
         ({"other_count_of": "spec_gross"}, "spec_gross"),
         ({"sibling_of": {"spec_id": "spec_gross", "axis": "what"}}, "spec_gross"),
-        ({"sibling_of": {"spec_id": "spec_gross", "axis": "unit"}}, None),
     ],
-    ids=["stored-before-sibling-of", "another-count", "other-prices"],
+    ids=["stored-before-sibling-of", "another-count"],
 )
 def test_a_stored_sibling_reading_names_the_reading_that_offered_it(
     stored: dict[str, Any], count_of: str | None
 ) -> None:
     """A reading stored with `other_count_of` reads as another count of the
-    reading it names. A sibling on axis `unit` has no `other_count_of`."""
+    reading it names."""
     reading = SearchReading.model_validate(
         {"text": "aid", "status": "chosen", "spec_id": "spec_net", **stored}
     )
@@ -646,16 +663,22 @@ def test_a_reading_keeps_and_renders_the_years_its_read_held_back() -> None:
     rendering, so a later turn's model sees projections exist, and whether the
     read served them."""
     runs = [
-        {"kind": "partial", "source": "dfo/crs", "start_year": 2025, "end_year": 2025},
+        {"partial": True, "source": "dfo/crs", "start_year": 2025, "end_year": 2025},
         {
-            "kind": "projected",
+            "partial": False,
             "served": True,
             "source": "dfo/ids",
             "start_year": 2026,
             "end_year": 2030,
         },
     ]
-    block = {"spec_id": "spec_ids", "resolved": {"coverage": {"kind": "bare", "held_back": runs}}}
+    part = {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": "spec_ids", "href": "/v2/datasets/spec_ids"},
+        "coverage": {"kind": "bare", "held_back_runs": runs},
+    }
+    block = spec_block_view(part)
 
     reading = SearchReading.from_part(
         {"variable": "debt service", "status": "definite", "spec_id": "spec_ids"}
@@ -670,51 +693,52 @@ def test_a_reading_keeps_and_renders_the_years_its_read_held_back() -> None:
     assert render_readings([stored], budget=10_000).text.splitlines()[2] == (
         "   coverage bare; held: 2025 partial, left out; held: 2026-2030 projected, served"
     )
-    unheld = {**block, "resolved": {"coverage": {"kind": "bare"}}}
-    assert "held_back" not in reading_facts(unheld)
+    unheld = {**part, "coverage": {"kind": "bare"}}
+    assert "held_back" not in reading_facts(spec_block_view(unheld))
 
 
 def test_a_reading_keeps_its_parts_scope_choices_and_a_reading_without_stores_no_key() -> None:
     reading = SearchReading.from_part(scoped_part())
     dumped = reading.model_dump(mode="json")
-    unscoped = SearchReading.from_part({**scoped_part(), "scope": None})
+    unscoped = SearchReading.from_part({**scoped_part(), "scope_options": None})
 
-    assert reading.scope is not None
-    assert [(c.axis, c.active, c.provenance) for c in reading.scope.choices] == [
-        ("sector", "sector:120", "explicit"),
+    assert [
+        (c.axis, c.active, c.alternatives.active.settled_by if c.alternatives.active else None)
+        for c in reading.held_choices
+    ] == [
+        ("sector", "sector:120", "asked"),
         ("region", "region:members_only", "carried"),
-        ("measure_basis", "measure_basis:gross", "default"),
+        ("measure_basis", "measure_basis:gross", "assumed"),
     ]
     assert SearchReading.model_validate_json(json.dumps(dumped)) == reading
-    assert dumped["scope"]["base"] == scoped_part()["scope"]["base"]
-    assert "scope" not in unscoped.model_dump(mode="json")
+    assert "scope_options" not in unscoped.model_dump(mode="json")
 
 
-@pytest.mark.parametrize("repinned", [False, True], ids=["searched", "compiled-again"])
+def _source_block(spec_id: str, source: str) -> dict[str, Any]:
+    """The spec block of a `/v2` part `spec_id` whose source name is `source`."""
+    part = {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        "names": [{"kind": "source", "node": "dc/base/OECD_DAC1", "label": source}],
+    }
+    return spec_block_view(part)
+
+
 @pytest.mark.parametrize(
     ("block", "name"),
     [
-        pytest.param(
-            {"resolved": {"shape": {"label": "gross disbursements (health)"}}},
-            "gross disbursements (health)",
-            id="measure",
-        ),
-        pytest.param(
-            {"resolved": {"facets": {"provenance": {"label": "OECD DAC1"}}}},
-            "OECD DAC1",
-            id="dataset-title",
-        ),
+        pytest.param(_source_block("spec_x", "OECD DAC1"), "OECD DAC1", id="dataset-title"),
+        pytest.param(v2_block(), "these figures", id="no-source-named"),
     ],
 )
 def test_a_part_with_no_words_of_its_own_is_named_by_what_it_counts_never_its_spec_id(
-    repinned: bool, block: dict[str, Any], name: str
+    block: dict[str, Any], name: str
 ) -> None:
-    """A reading with no question text and no sentence, as Search answered it or
-    compiled again from a choice, is named by what its block measures, else by its
-    dataset's title, in the "Counted as" line and every sentence naming it."""
+    """A reading with no question text and no sentence is named by the title of the
+    dataset its `/v2` part names, else "these figures", in the "Counted as" line and
+    every sentence naming it."""
     part = {**scoped_part(), "variable": None}
-    if repinned:
-        part["scope"]["entries"][0]["origin"] = {"kind": "choice", "choice_id": "c"}
     reading = SearchReading.from_part(part)
     assert (reading.text, reading.sentence) == (None, None)
 
@@ -724,114 +748,63 @@ def test_a_part_with_no_words_of_its_own_is_named_by_what_it_counts_never_its_sp
     assert str(reading.spec_id) not in named
 
 
-def test_each_scope_choice_renders_one_line_that_sheds_its_label_with_the_detail() -> None:
-    reading = SearchReading.from_part(scoped_part())
-    head = f'"health aid" definite {reading.spec_id}'
-
-    whole = render_readings([reading], budget=10_000).text
-    shed = render_readings([reading, reading], budget=600).text
-
-    assert whole.splitlines()[2:] == [
-        "   scope sector: sector:120 health, CRS 120 alone (explicit; 1 of 1 other options "
-        "available)",
-        "   scope region: region:members_only Africa's countries only (carried; 1 of 1 other "
-        "options available)",
-        "   scope measure_basis: measure_basis:gross gross disbursements (default; 1 of 2 other "
-        "options available)",
-    ]
-    # The oldest reading folds to its head; the other keeps one line per choice, unlabelled.
-    assert shed.splitlines()[1:] == [
-        f"1. {head}",
-        f"2. {head}",
-        "   scope sector: sector:120 (explicit; 1 of 1 other options available)",
-        "   scope region: region:members_only (carried; 1 of 1 other options available)",
-        "   scope measure_basis: measure_basis:gross (default; 1 of 2 other options available)",
-    ]
-
-
-def test_a_fetch_keeps_how_its_figures_were_served_on_a_reading_with_scope_choices() -> None:
-    facts = served_facts(served_manifest(served_identity()))
-    assert facts is not None
-    scoped = SearchReading.from_part(example_part()).with_fetch({"summary": "30"}, served=facts)
-    unscoped = SearchReading.from_part({**example_part(), "scope": None}).with_fetch(
-        {"summary": "30"}, served=facts
-    )
-
-    assert scoped.fetch is not None
-    assert scoped.fetch.served == ServedScope(
-        spec_id="spec_served",
-        roles=(
-            ServedRole(role="origin", members=1),
-            ServedRole(role="destination", members=2, residuals=("DACAfricaUnallocated",)),
-        ),
-        measured_property="amount",
-        netting_basis="Gross",
-        components=(ServedComponent(role="whole", periods=((2015, 2024),)),),
-    )
-    assert SearchReading.model_validate_json(scoped.model_dump_json()) == scoped
-    assert unscoped.model_dump(mode="json")["fetch"] == {"summary": "30", "refusal_code": None}
-    assert served_facts({"coverage": {}}) is None
-
-
-@pytest.mark.parametrize(
-    ("identity", "line"),
-    [
-        pytest.param(None, EXAMPLE_LINE, id="no-served-record"),
-        pytest.param(served_identity(), EXAMPLE_LINE, id="served-as-chosen"),
-        pytest.param(
-            served_identity(residuals=False),
-            "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-            "Africa's countries only · "
-            "gross disbursements, current USD.",
-            id="buckets-dropped",
-        ),
-        pytest.param(
-            served_identity(places=["country/GHA"]),
-            "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-            "gross disbursements, current USD.",
-            id="fetched-one-country-of-the-region",
-        ),
-        pytest.param(
-            served_identity(netting="Net"),
-            "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-            "Africa incl. regional buckets · net disbursements.",
-            id="served-net",
-        ),
-        pytest.param(
-            served_identity(netting=None, measured_property="commitment"),
-            "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-            "Africa incl. regional buckets · "
-            "gross disbursements, current USD (the figures served differ from this choice).",
-            id="served-on-no-listed-basis",
-        ),
-    ],
-)
-def test_the_basis_line_states_each_choice_as_the_figures_were_served(
-    identity: dict[str, Any] | None, line: str
-) -> None:
-    assert basis_line([fetched_part(example_part(), identity)], specs={}, plans=[]) == line
-
-
 def test_the_basis_line_states_each_label_as_search_wrote_it() -> None:
     """The line holds no copy of its own for an option: a label search wrote
     as the option id is stated as written."""
     part = scoped_part()
-    for choice in part["scope"]["choices"]:
-        for option in choice["options"]:
-            option["label"] = option["option_id"]
+    for axis in part["scope_options"]["axes"]:
+        for option in axis["options"]:
+            option["label"] = option["id"]
 
     assert basis_line([fetched_part(part)], specs={}, plans=[]) == (
         "Counted as: sector:120 · region:members_only · measure_basis:gross."
     )
 
 
+def test_the_basis_line_names_the_unit_of_the_series_a_default_served() -> None:
+    """A part searched in current dollars and fetched through the series a price default
+    serves it in states the series' basis, as the series' own scope alternatives label
+    it, so the line names the unit the figures are in."""
+    part = scoped_part()
+    options = copy.deepcopy(part["scope_options"])
+    for axis in options["axes"]:
+        for option in axis["options"]:
+            if option["id"] == "measure_basis:gross":
+                option["label"] = "gross disbursements, constant 2024 USD"
+    series = PartAlternatives.model_validate(options)
+    reading = SearchReading.from_part(part).with_fetch(
+        {"summary": "30 observations"}, series_options=series
+    )
+    stored = SearchReading.model_validate_json(reading.model_dump_json())
+
+    line = basis_line([stored.model_dump(mode="json")], specs={}, plans=[])
+
+    assert line is not None
+    assert "gross disbursements, constant 2024 USD" in line
+    assert "current USD" not in line
+
+
+def _plan_step_served(reading: SearchReading, identity: dict[str, Any]) -> SearchReading:
+    """`reading` as a plan step's retrieval stored it, with the served record of a v1
+    retrieval of `identity` (`stored_served`)."""
+    served = stored_served(served_manifest(identity))
+    return reading.model_copy(update={"fetch": FetchReading(plan_step=True, served=served)})
+
+
+def _fetched_served(reading: SearchReading, manifest: dict[str, Any]) -> SearchReading:
+    """`reading` after a fetch returned data, holding the served record a stored v1
+    retrieval of `manifest` keeps (`stored_served`)."""
+    fetched = reading.with_fetch({"summary": "30 observations"})
+    assert fetched.fetch is not None
+    served = stored_served(manifest)
+    return fetched.model_copy(update={"fetch": fetched.fetch.model_copy(update={"served": served})})
+
+
 def test_a_plan_steps_served_record_leaves_the_planners_ledger_text_as_it_was() -> None:
-    """A reading a plan step retrieved keeps its served record for the basis
+    """A reading a plan step retrieved holds its stored served record for the basis
     line, and the planner reads it as no fetch reached it."""
     searched = SearchReading.from_part(example_part())
-    retrieved = searched.with_served(
-        served_facts(served_manifest(served_identity(residuals=False)))
-    )
+    retrieved = _plan_step_served(searched, served_identity(residuals=False))
     planned = {"sources": [{"spec_id": searched.spec_id}]}
 
     assert retrieved.fetch is not None and retrieved.fetch.served is not None
@@ -841,8 +814,8 @@ def test_a_plan_steps_served_record_leaves_the_planners_ledger_text_as_it_was() 
             == render_readings([searched], budget=budget).text
         )
     assert SearchReading.model_validate_json(retrieved.model_dump_json()) == retrieved
-    assert "Africa's countries only" in (
-        basis_line([retrieved.model_dump(mode="json")], specs={}, plans=[planned]) or ""
+    assert (
+        basis_line([retrieved.model_dump(mode="json")], specs={}, plans=[planned]) == EXAMPLE_LINE
     )
 
 
@@ -864,7 +837,7 @@ def test_the_basis_line_states_the_count_search_elected_once(offers: dict[str, A
     """A part whose count search elected states it, whatever else it offers,
     and a part whose scope holds a count basis states that clause alone."""
     elected = {"counted_as": "gross disbursements", **offers}
-    unscoped = fetched_part({**example_part(), "scope": None, **elected})
+    unscoped = fetched_part({**example_part(), "scope_options": None, **elected})
     scoped = fetched_part({**example_part(), **elected})
 
     assert basis_line([unscoped], specs={}, plans=[]) == "Counted as: gross disbursements."
@@ -874,7 +847,7 @@ def test_the_basis_line_states_the_count_search_elected_once(offers: dict[str, A
 def test_the_basis_line_is_none_for_parts_unused_refused_or_without_a_basis() -> None:
     searched = SearchReading.from_part(example_part()).model_dump(mode="json")
     refused = SearchReading.from_part(example_part()).with_fetch({"code": "over_ceiling"})
-    unscoped = fetched_part({**example_part(), "scope": None})
+    unscoped = fetched_part({**example_part(), "scope_options": None})
     planned = {"sources": [{"spec_id": example_part()["spec_id"]}]}
 
     assert (
@@ -889,26 +862,23 @@ def test_a_fetched_two_choice_reading_offers_a_chip_per_option_search_can_serve(
     CRS 120 and 130 and grant equivalents; net, out of reach beside CRS 120
     alone, gives none. A reading the turn did not fetch, or a plan step
     retrieved, offers no chip."""
-    scope = switchable_scope()
-    scope["choices"] = [c for c in scope["choices"] if c["axis"] != "region"]
-    part = {**scoped_part(), "scope": scope}
+    part = {**scoped_part(), "scope_options": switchable_options()}
+    _keep_axes(part, "sector", "measure_basis")
     searched = SearchReading.from_part(part)
-    facts = served_facts(served_manifest(served_identity()))
-    assert facts is not None
-    planned = searched.with_served(facts)
+    planned = _plan_step_served(searched, served_identity())
 
     chips = scope_chips([fetched_part(part)], specs={})
 
     assert chips == [
         ScopeChip(
             label="health (CRS 120) and population and reproductive health (CRS 130)",
-            choice_id=f"{scope['id']}:sector",
+            choice_id=f"{searched.spec_id}:sector",
             option_id="sector:120+130",
             spec_id=searched.spec_id,
         ),
         ScopeChip(
             label="grant equivalents",
-            choice_id=f"{scope['id']}:measure_basis",
+            choice_id=f"{searched.spec_id}:measure_basis",
             option_id="measure_basis:grant_equivalent",
             spec_id=searched.spec_id,
         ),
@@ -917,46 +887,44 @@ def test_a_fetched_two_choice_reading_offers_a_chip_per_option_search_can_serve(
     assert scope_chips([planned.model_dump(mode="json")], specs={}) == []
 
 
-_TWO_YEARS = {"kind": "range", "start_year": 2015, "end_year": 2020}
+_TWO_YEARS = {"kind": "range", "from": 2015, "to": 2020}
 
 
 @pytest.mark.parametrize(
-    ("scopes", "region_chip"),
+    ("edits", "region_chip"),
     [
-        ([{"window": _TWO_YEARS}], True),
-        ([{"entities": {"destination": ["Ghana", "Kenya"]}}], False),
-        ([{"window": _TWO_YEARS}, {"entities": {"destination": ["Ghana"]}}], False),
+        ([{"set": {"window": _TWO_YEARS}}], True),
+        ([{"set": {"roles": {"recipient": ["country/GHA", "country/KEN"]}}}], False),
+        (
+            [{"set": {"window": _TWO_YEARS}}, {"set": {"roles": {"recipient": ["country/GHA"]}}}],
+            False,
+        ),
     ],
     ids=["period-only", "places-named", "places-named-by-a-later-fetch"],
 )
 def test_a_fetch_that_named_its_places_offers_no_region_chip(
-    scopes: list[dict[str, Any]], region_chip: bool
+    edits: list[dict[str, Any]], region_chip: bool
 ) -> None:
     """The chip refetches with each of the answer's fetches, and places one of
-    them names replace the region's members, so a region option would change
-    nothing; the other choices still offer theirs. No served record is needed
-    to tell."""
+    their edits names set the role the region's members bind, so a region option
+    would change nothing. The other choices still offer theirs. No served record
+    is needed to tell."""
     reading = SearchReading.from_part(scoped_part())
-    for scope in scopes:
-        reading = reading.with_fetch({"summary": "30 observations"}, args={"scope": scope})
+    for edit in edits:
+        reading = reading.with_fetch({"summary": "30 observations"}, args={"edit": edit})
 
     options = [chip.option_id for chip in scope_chips([reading.model_dump(mode="json")], specs={})]
 
     assert reading.fetch is not None
-    assert [args["scope"] for args in reading.fetch.args] == scopes
+    assert [args["edit"] for args in reading.fetch.args] == edits
     assert ("region:members_and_residuals" in options) is region_chip
     assert "sector:120+130" in options
 
 
 def _education_part() -> dict[str, Any]:
-    """`_scoped_part` asked for as education aid, under its own spec_id and base, so its
+    """`scoped_part` asked for as education aid, under its own spec_id, so its
     choices are its own."""
-    part = {**scoped_part(), "variable": "education aid", "spec_id": "spec_edu"}
-    scope = part["scope"]
-    scope["id"] = scope["base"]["spec_id"] = "spec_edu_base"
-    for choice in scope["choices"]:
-        choice["id"] = f"spec_edu_base:{choice['axis']}"
-    return part
+    return {**scoped_part(), "variable": "education aid", "spec_id": "spec_edu"}
 
 
 def test_chips_run_by_axis_name_their_part_when_several_offer_them_and_stop_at_four() -> None:
@@ -979,7 +947,9 @@ def test_a_choice_offers_chips_only_on_its_newest_reading() -> None:
     (`stored_choice`), so only the newer reading offers chips, each named as
     the only part offering them."""
     older = fetched_part(scoped_part())
-    newer = fetched_part({**scoped_part(), "spec_id": "spec_switched"})
+    newer = fetched_part(
+        {**scoped_part(), "spec_id": "spec_switched", "choice_base": scoped_part()["spec_id"]}
+    )
 
     assert scope_chips([older, newer], specs={}) == scope_chips([newer], specs={})
 
@@ -988,14 +958,12 @@ def test_chips_name_their_part_only_when_the_chips_offered_span_several_parts() 
     """Health offers four chips before education's measure-basis chip, which
     the cut to four leaves out, so the chips offered name no part."""
     health = scoped_part()
-    sector = next(c for c in health["scope"]["choices"] if c["axis"] == "sector")
+    sector = _axis(health, "sector")
     sector["options"].append(
-        {**sector["options"][0], "option_id": "sector:121", "label": "CRS 121"}
+        {**sector["options"][0], "id": "sector:121", "label": "CRS 121", "active": False}
     )
     education = _education_part()
-    education["scope"]["choices"] = [
-        c for c in education["scope"]["choices"] if c["axis"] == "measure_basis"
-    ]
+    _keep_axes(education, "measure_basis")
 
     chips = scope_chips([fetched_part(health), fetched_part(education)], specs={})
 
@@ -1015,10 +983,9 @@ def test_the_turn_after_a_chip_reverses_it_only_by_moving_its_choice_back(
     reverses it when its newest reading of that choice is back on CRS 120,
     and keeps it otherwise, a turn that read no part with the choice included."""
     part = scoped_part()
-    scope = part["scope"]
-    scope["choices"][0]["active"] = active
+    _activate(part, "sector", active)
     applied = {
-        "choice_id": f"{scope['id']}:sector",
+        "choice_id": f"{part['spec_id']}:sector",
         "option_id": "sector:120+130",
         "from_option_id": "sector:120",
     }
@@ -1180,46 +1147,27 @@ def _composite_manifest(identity: dict[str, Any], **periods: list[list[int]]) ->
     }
 
 
-def test_a_fetch_keeps_the_components_of_a_composite_frame() -> None:
-    # Minted by dfo-apis' `tests/datasets_api/test_mint_composite.py` client.
-    manifest = json.loads(
-        (
-            Path(__file__).parents[4]
-            / "data-mcp/tests/fixtures/get_data/mint_composite_kenya_education.json"
-        ).read_text()
-    )
-
-    facts = served_facts(manifest)
-
-    assert facts is not None
-    assert facts["components"] == [
-        {"role": "bilateral", "periods": [[2020, 2021]]},
-        {"role": "imputed", "periods": [[2020, 2021]]},
-    ]
-
-
+# The provider axis of a part counted with imputed multilateral aid, as the words asked,
+# served for 2011 to 2024 alone.
 _INCLUSIVE = {
-    "id": "spec_choice:provider",
     "axis": "provider",
-    "rule": "provider_scope",
-    "provenance": "explicit",
-    "active": "provider:inclusive",
     "options": [
         {
-            "option_id": "provider:bilateral",
+            "axis": "provider",
+            "id": "provider:bilateral",
             "label": "bilateral aid only",
-            "binding": {"kind": "provider", "scope": "bilateral"},
-            "availability": {"status": "available"},
+            "active": False,
+            "available": True,
         },
         {
-            "option_id": "provider:inclusive",
+            "axis": "provider",
+            "id": "provider:inclusive",
             "label": "including imputed multilateral aid",
-            "binding": {"kind": "provider", "scope": "inclusive"},
-            "availability": {
-                "status": "partial",
-                "years": [[2011, 2024]],
-                "code": "imputed_coverage",
-            },
+            "active": True,
+            "settled_by": "asked",
+            "available": True,
+            "reason": "imputed_coverage",
+            "years": [[2011, 2024]],
         },
     ],
 }
@@ -1271,149 +1219,36 @@ def test_the_basis_line_states_a_composite_frame_from_its_served_components(
     choices: list[dict[str, Any]], manifest: dict[str, Any], line: str
 ) -> None:
     part = example_part()
-    part["scope"]["choices"].extend(copy.deepcopy(choices))
-    reading = SearchReading.from_part(part).with_fetch(
-        {"summary": "30 observations"}, served=served_facts(manifest)
-    )
+    part["scope_options"]["axes"].extend(copy.deepcopy(choices))
+    reading = _fetched_served(SearchReading.from_part(part), manifest)
 
     assert basis_line([reading.model_dump(mode="json")], specs={}, plans=[]) == line
 
 
-@pytest.mark.parametrize(
-    ("published", "clause"),
-    [
-        (None, "bilateral aid only"),
-        ("contributions", f"including imputed multilateral aid ({SERVED_OTHERWISE})"),
-        ("multilateral", f"including imputed multilateral aid ({SERVED_OTHERWISE})"),
-    ],
-    ids=[
-        "bilateral-the-only-other",
-        "a-contributions-total-offered-too",
-        "a-multilateral-total-offered-too",
-    ],
-)
-def test_figures_with_no_imputed_component_name_bilateral_only_when_nothing_else_fits(
-    published: str | None, clause: str
-) -> None:
-    """An inclusive choice served with no imputed component: the figures are
-    bilateral flows alone or a published total counting core contributions to
-    multilaterals, with or without bilateral flows, which the record does not
-    tell apart. With only a bilateral option besides, they read as it; with
-    such a total's option offered too, the choice says the figures differ
-    from it."""
-    choice = copy.deepcopy(_INCLUSIVE)
-    if published is not None:
-        choice["options"].append(
-            {
-                "option_id": f"provider:{published}",
-                "label": "core contributions to multilaterals",
-                "binding": {"kind": "provider", "scope": published},
-                "availability": {"status": "available"},
-            }
-        )
-    part = example_part()
-    part["scope"]["choices"].append(choice)
-    reading = SearchReading.from_part(part).with_fetch(
-        {"summary": "30 observations"}, served=served_facts(served_manifest(served_identity()))
-    )
-
-    line = basis_line([reading.model_dump(mode="json")], specs={}, plans=[])
-
-    assert line == EXAMPLE_LINE.removesuffix(".") + f" \u00b7 {clause}."
+_NET_ODA = "Net ODA disbursements from the United States"
 
 
-def _total_block(spec_id: str, netting: str) -> dict[str, Any]:
-    """The spec block Search returns for US ODA counted on `netting`, with
-    the labels it names the measure and the concept by, as dfo-apis writes it."""
-    label = f"{netting.lower()} disbursements (official development assistance)"
-    return {
-        "spec_id": spec_id,
-        "resolved": {
-            "measure_label": f"{netting.lower()} disbursements",
-            "shape": {"label": label},
-            "concept_label": "official development assistance",
-        },
-    }
-
-
-@pytest.mark.parametrize(
-    ("switched", "total_name"),
-    [
-        pytest.param(True, "official development assistance", id="switched-to-net"),
-        pytest.param(False, '"ODA gross disbursements"', id="unswitched"),
-    ],
-)
-def test_a_part_compiled_from_its_choice_is_named_by_searchs_label_for_what_it_serves(
-    switched: bool, total_name: str
-) -> None:
-    """A share of US aid to health: a switch of the total's basis to net
-    re-pins it, and the reading keeps the words written for the gross pin.
-    Search's label for the net pin names it instead. An unswitched total
-    keeps its words."""
-    total = example_part("ODA gross disbursements", measure_basis="measure_basis:gross")
-    total["spec_id"] = "spec_total"
-    if switched:
-        basis = next(c for c in total["scope"]["choices"] if c["axis"] == "measure_basis")
-        basis["active"] = "measure_basis:net"
-        total["scope"]["entries"] = [
-            {
-                "axis": "measure_basis",
-                "option_id": "measure_basis:net",
-                "provenance": "explicit",
-                "origin": {"kind": "choice", "choice_id": basis["id"]},
-            }
-        ]
-    specs = {"spec_total": _total_block("spec_total", "Net" if switched else "Gross")}
-    readings = [fetched_part(example_part(sector="sector:120")), fetched_part(total)]
-
-    basis = "net disbursements" if switched else "gross disbursements, current USD"
-    shared = "Africa incl. regional buckets" + ("" if switched else f" · {basis}")
-    health_own = " · gross disbursements, current USD" if switched else ""
-    total_own = f" · {basis}" if switched else ""
-    assert basis_line(readings, specs=specs, plans=[]) == (
-        f'Counted as: {shared}; "health aid": health (CRS 120){health_own}; '
-        f"{total_name}: {_HEALTH_ALL}{total_own}."
-    )
-
-
-_BEFORE_CONCEPTS = {
-    "measure_label": "gross disbursements",
-    "shape": {"label": "gross disbursements (official development assistance)"},
-}
-
-
-def _health_share_basis_line(resolved: dict[str, object], *, total_region: bool = False) -> str:
+def _health_share_basis_line(*, sentence: str | None = None, total_region: bool = False) -> str:
     """The basis line of a share of health aid in all official development
-    assistance, whose total was compiled again from its basis choice and so
-    is named by Search's names for its block, `resolved`. With `total_region`
-    the total keeps its region choice, a clause of its own that names it."""
+    assistance, its total counted on the basis health aid shares, under Search's
+    `sentence` for its pin. With `total_region` the total keeps its region choice, a
+    clause of its own."""
     health = example_part(sector="sector:120+130")
-    scope = health["scope"]
-    scope["choices"] = [c for c in scope["choices"] if c["axis"] != "region"]
-    sector = next(c for c in scope["choices"] if c["axis"] == "sector")
-    next(o for o in sector["options"] if o["option_id"] == "sector:120+130")["label"] = (
+    _keep_axes(health, "sector", "measure_basis")
+    next(o for o in _axis(health, "sector")["options"] if o["id"] == "sector:120+130")["label"] = (
         "health incl. population and reproductive health (CRS 120 + 130)"
     )
     bilateral = copy.deepcopy(_INCLUSIVE)
-    bilateral["active"] = "provider:bilateral"
+    for option in bilateral["options"]:
+        option["active"] = option["id"] == "provider:bilateral"
     bilateral["options"][0]["label"] = "bilateral flows only"
-    scope["choices"].append(bilateral)
+    health["scope_options"]["axes"].append(bilateral)
 
     total = example_part("ODA gross disbursements")
     total["spec_id"] = "spec_total"
-    total_scope = total["scope"]
-    kept = ("measure_basis", "region") if total_region else ("measure_basis",)
-    total_scope["choices"] = [c for c in total_scope["choices"] if c["axis"] in kept]
-    basis = next(c for c in total_scope["choices"] if c["axis"] == "measure_basis")
-    total_scope["entries"] = [
-        {
-            "axis": "measure_basis",
-            "option_id": "measure_basis:gross",
-            "provenance": "explicit",
-            "origin": {"kind": "choice", "choice_id": basis["id"]},
-        }
-    ]
-    specs = {"spec_total": {"spec_id": "spec_total", "resolved": resolved}}
+    total[SENTENCE_KEY] = sentence
+    _keep_axes(total, *(("measure_basis", "region") if total_region else ("measure_basis",)))
+    specs = {"spec_total": _source_block("spec_total", "OECD DAC1")}
     return basis_line([fetched_part(health), fetched_part(total)], specs=specs, plans=[])
 
 
@@ -1424,129 +1259,14 @@ _HEALTH_CLAUSES = (
 )
 
 
-@pytest.mark.parametrize(
-    "resolved",
-    [
-        pytest.param(
-            {**_BEFORE_CONCEPTS, "concept_label": "official development assistance"},
-            id="concept",
-        ),
-        pytest.param(_BEFORE_CONCEPTS, id="no-concept"),
-    ],
-)
+@pytest.mark.parametrize("sentence", [_NET_ODA, None], ids=["sentence", "no-sentence"])
 def test_the_basis_line_reads_each_clause_once_and_leaves_out_a_part_with_none_of_its_own(
-    resolved: dict[str, object],
+    sentence: str | None,
 ) -> None:
     """A share of health aid in all official development assistance, the
     total counted on the basis health aid shares. The basis reads once, and
     the total, left with no clause of its own, goes unnamed."""
-    assert _health_share_basis_line(resolved) == f"{_HEALTH_CLAUSES}."
-
-
-def test_the_basis_line_names_a_total_by_its_concept() -> None:
-    """The same share, the total also counted on a region. The total was
-    compiled again from its basis choice, so Search's names for its block
-    name it: its `concept_label`, which states no measure, since its measure is
-    one of the shared clauses."""
-    resolved = {**_BEFORE_CONCEPTS, "concept_label": "official development assistance"}
-
-    assert _health_share_basis_line(resolved, total_region=True) == (
-        f"{_HEALTH_CLAUSES}; official development assistance: Africa incl. regional buckets."
-    )
-
-
-def test_a_total_from_a_search_stating_no_concept_is_named_by_searchs_label_as_written() -> None:
-    """The same share from a Search that sends no `concept_label`: the total is
-    named by its shape label as Search composed it, measure included, so the
-    measure reads in the name and again in the shared clauses."""
-    assert _health_share_basis_line(_BEFORE_CONCEPTS, total_region=True) == (
-        f"{_HEALTH_CLAUSES}; gross disbursements (official development assistance): "
-        "Africa incl. regional buckets."
-    )
-
-
-@pytest.mark.parametrize(
-    ("provenance", "code", "why"),
-    [
-        ("carried", None, "an earlier choice did not apply here"),
-        ("explicit", "stated_choice_not_applied", "the option you asked for is not available here"),
-    ],
-    ids=["carried", "stated"],
-)
-def test_a_partial_option_and_a_dropped_entry_say_why(
-    provenance: str, code: str | None, why: str
-) -> None:
-    part = example_part()
-    scope = part["scope"]
-    basis = next(choice for choice in scope["choices"] if choice["axis"] == "measure_basis")
-    basis["options"][0]["availability"] = {
-        "status": "partial",
-        "years": [[2011, 2024]],
-        "code": "imputed_coverage",
-        "detail": {},
-    }
-    origin = (
-        {"kind": "choice", "choice_id": "earlier:region"}
-        if provenance == "carried"
-        else {"kind": "text", "text": "African countries", "start": 0, "end": 17}
-    )
-    dropped = {
-        "entry": {
-            "axis": "region",
-            "option_id": "region:members_only",
-            "provenance": provenance,
-            "origin": origin,
-        },
-        "cause": "no_summed_region",
-    }
-    scope["dropped_entries"] = [dropped if code is None else {**dropped, "code": code}]
-
-    assert basis_line([fetched_part(part)], specs={}, plans=[]) == (
-        "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-        "Africa incl. regional buckets · gross disbursements, current USD (imputed "
-        f"multilateral aid covers only some years: 2011-2024) · {why}: Africa's countries only."
-    )
-
-
-@pytest.mark.parametrize("from_this_turn", [True, False], ids=["turn-own-search", "user-choice"])
-def test_a_carried_entry_that_changed_nothing_adds_no_clause_unless_the_user_made_it(
-    from_this_turn: bool,
-) -> None:
-    # A second search of a turn carries the first search's choices in. Search drops a
-    # carried entry for an axis the part has no choice on (`axis_absent`) and one whose
-    # option the part already holds (`entry_on_axis`); neither changed the figures, so
-    # the line says nothing of them when the turn's own search carried them. An entry
-    # carried from an earlier turn's choice is the user's, and its clause stays.
-    part = example_part()
-    own = f"{part['scope']['id']}:region"
-
-    def carried(axis: str, option_id: str, cause: str) -> dict[str, Any]:
-        return {
-            "entry": {
-                "axis": axis,
-                "option_id": option_id,
-                "provenance": "carried",
-                "origin": {
-                    "kind": "choice",
-                    "choice_id": own if from_this_turn else "earlier_turn:region",
-                },
-            },
-            "code": "carried_choice_not_applied",
-            "cause": cause,
-        }
-
-    part["scope"]["dropped_entries"] = [
-        carried("provider", "provider:inclusive", "axis_absent"),
-        carried("region", "region:members_and_residuals", "entry_on_axis"),
-    ]
-
-    line = basis_line([fetched_part(part)], specs={}, plans=[])
-
-    clause = REASON_COPY["carried_choice_not_applied"]
-    if from_this_turn:
-        assert line == EXAMPLE_LINE
-    else:
-        assert clause in line
+    assert _health_share_basis_line(sentence=sentence) == f"{_HEALTH_CLAUSES}."
 
 
 def _filtered_top_donors(role: str, *, names: list[str] | None = None) -> dict[str, Any]:
@@ -1607,58 +1327,6 @@ def _filtered_top_donors(role: str, *, names: list[str] | None = None) -> dict[s
         {**top, "bindings": {"frame_ref": {"from_step": "kept", "output": "frame_ref"}}},
     ]
     return PlanRecord.from_plan(Plan.model_validate(raw)).model_dump(mode="json")
-
-
-@pytest.mark.parametrize(
-    ("narrowed", "clause"),
-    [
-        ("donor", "bilateral: read as only donor countries"),
-        ("recipient", "the option you asked for is not available here"),
-        ("donor names", "the option you asked for is not available here"),
-        (None, "the option you asked for is not available here"),
-    ],
-    ids=[
-        "filter-on-the-axis-role",
-        "filter-on-another-role",
-        "names-on-the-axis-role",
-        "no-filter",
-    ],
-)
-def test_a_stated_entry_a_plan_filter_met_reads_as_the_filter(
-    narrowed: str | None, clause: str
-) -> None:
-    # "now only bilateral aid" over a per-donor table: Search drops
-    # `provider:bilateral`, which the table has no axis for, and the plan
-    # keeps the donor countries by a filter. The line names that reading.
-    # With no level kept on the donors, or only a list of donors named ("which
-    # G7 donors gave the most bilateral aid"), which applies no class, the
-    # entry still reads as not applied.
-    part = example_part()
-    part["scope"]["dropped_entries"] = [
-        {
-            "entry": {
-                "axis": "provider",
-                "option_id": "provider:bilateral",
-                "provenance": "explicit",
-                "origin": {"kind": "text", "text": "now only bilateral aid", "start": 9, "end": 18},
-            },
-            "code": "stated_choice_not_applied",
-            "cause": "axis_absent",
-        }
-    ]
-    plans = []
-    if narrowed is not None:
-        record = (
-            _filtered_top_donors("donor", names=["Canada", "France", "Germany", "Italy"])
-            if narrowed == "donor names"
-            else _filtered_top_donors(narrowed)
-        )
-        record["sources"][0]["spec_id"] = part["spec_id"]
-        plans.append(record)
-
-    assert basis_line([fetched_part(part)], specs={}, plans=plans) == (
-        f"{EXAMPLE_LINE.removesuffix('.')} · {clause}."
-    )
 
 
 # Every reason code `resolved.scope_choices` names.
@@ -1801,20 +1469,10 @@ def test_a_qualifier_refusal_preserves_its_meaning_when_detail_is_shed_or_folded
 
 _WEAK = {"code": "retrieval_score_weak", "severity": "info"}
 _CLOSEST = {"code": "closest_match", "text": "You asked for X. This shows Y."}
-_CRS = "provenance/OECDCreditorReportingSystem"
-_LOOSE_BLOCK = {
-    "resolved": {
-        "facets": {"provenance": {"ref": _CRS, "account": "provider"}},
-        "sentence_plan": [
-            {"kind": "slot", "text": "Health aid", "segment": "heading"},
-            {"kind": "text", "text": ", 2015 to 2020.", "segment": "heading"},
-            {"kind": "text", "text": " ", "segment": "byline"},
-            {"kind": "slot", "text": "US dollars", "segment": "byline"},
-            {"kind": "text", "text": " · ", "segment": "byline"},
-            {"kind": "slot", "text": "OECD CRS", "segment": "byline"},
-        ],
-    }
-}
+_HEALTH_AID = "Health aid, 2015 to 2020 (US dollars, OECD CRS)."
+# The spec block of a `/v2` part served in current US dollars, its unit named by the
+# currency node.
+_LOOSE_BLOCK = v2_block(spec_id="spec_h")
 
 
 @pytest.mark.parametrize(
@@ -1883,6 +1541,7 @@ def test_a_loose_match_the_turn_used_is_noted_with_what_it_covers_and_lacks(
         "text": "aid for health",
         "status": "chosen",
         "spec_id": "spec_h",
+        "sentence": _HEALTH_AID,
         "asked_roles": ["recipient"],
         **reading,
     }
@@ -1893,99 +1552,57 @@ def test_a_loose_match_the_turn_used_is_noted_with_what_it_covers_and_lacks(
     assert notes == expected
 
 
-_USD = {"ref": "undata/UNIT_MEASURE-CR_USD", "label": "United States dollars"}
-_WDI = {"ref": "dc/base/WorldDevelopmentIndicators"}
-_EARTH = {"axis": "observationAbout", "members": [{"ref": "Earth", "label": "World"}]}
 _NO_PARTIES = ", with no donor or recipient detail"
-_WORLDWIDE = ", a worldwide total with no breakdown by country"
+_YEAR = {"label": "Year", "params": {}}
 
 
 @pytest.mark.parametrize(
-    ("resolved", "asked_roles", "lacks"),
+    ("block", "asked_roles", "lacks"),
     [
         pytest.param(
-            {"facets": {"provenance": {"ref": "undata/p/SDG"}, "unit": _USD}},
+            _LOOSE_BLOCK,
             ["donor", "recipient"],
             _NO_PARTIES,
-            id="parties-asked-of-a-currency-series-outside-a-flow-table",
+            id="parties-asked-of-a-currency-series",
         ),
+        pytest.param(_LOOSE_BLOCK, [], "", id="no-party-asked-of-a-currency-series"),
         pytest.param(
-            {"facets": {"provenance": _WDI, "unit": _USD}},
-            [],
-            "",
-            id="no-party-asked-of-a-currency-series",
-        ),
-        pytest.param(
-            {"facets": {"provenance": _WDI, "unit": {"ref": "Year"}}},
+            v2_block(served=_YEAR, node="Year", spec_id="spec_h"),
             ["recipient"],
             "",
             id="a-party-asked-of-a-unit-that-is-no-currency",
         ),
         pytest.param(
-            {"facets": {"provenance": {"ref": "undata/p/SDG"}}},
+            v2_block(node=None, spec_id="spec_h"),
             ["recipient"],
             "",
-            id="a-party-asked-of-no-unit-and-no-flow-table",
+            id="a-party-asked-of-a-part-naming-no-unit",
         ),
         pytest.param(
-            {"facets": {"provenance": {"ref": "provenance/NewFlows", "account": "provider"}}},
-            ["recipient"],
-            _NO_PARTIES,
-            id="a-party-asked-of-no-unit-in-a-provider-flows-table",
-        ),
-        pytest.param({"facets": {}}, ["recipient"], "", id="a-block-that-names-no-dataset-or-unit"),
-        pytest.param(
-            {"facets": {"provenance": {"ref": "undata/p/SDG"}, "unit": _USD}, "scope": _EARTH},
-            [],
-            _WORLDWIDE,
-            id="a-worldwide-series-and-no-party-asked",
+            _LOOSE_BLOCK, ["creditor"], ", with no creditor or debtor detail", id="a-creditor-asked"
         ),
         pytest.param(
-            {"facets": {"provenance": {"ref": "undata/p/SDG"}, "unit": _USD}, "scope": _EARTH},
-            ["donor"],
-            ", a worldwide total with no breakdown by country and no donor or recipient detail",
-            id="a-worldwide-series-and-a-party-asked",
-        ),
-        pytest.param(
-            {"facets": {"provenance": _WDI, "unit": _USD}},
-            ["creditor"],
-            ", with no creditor or debtor detail",
-            id="a-creditor-asked",
-        ),
-        pytest.param(
-            {"facets": {"provenance": _WDI, "unit": _USD}},
+            _LOOSE_BLOCK,
             ["importer", "exporter"],
             ", with no exporter or importer detail",
             id="trade-parties-asked",
         ),
         pytest.param(
-            {"facets": {"provenance": _WDI, "unit": _USD}},
+            _LOOSE_BLOCK,
             ["debtor", "donor"],
             ", with no creditor, debtor, donor, or recipient detail",
             id="parties-of-two-flows-asked",
         ),
-        pytest.param(
-            {
-                "facets": {"provenance": _WDI, "unit": _USD},
-                "scope": {
-                    "axis": "observationAbout",
-                    "members": [{"ref": "Earth"}, {"ref": "country/KEN"}],
-                },
-            },
-            [],
-            "",
-            id="a-scope-of-more-than-the-world",
-        ),
     ],
 )
 def test_a_loose_match_states_what_its_series_lacks(
-    resolved: dict[str, Any], asked_roles: list[str], lacks: str
+    block: dict[str, Any], asked_roles: list[str], lacks: str
 ) -> None:
-    block = {"resolved": {**_LOOSE_BLOCK["resolved"], **resolved}}
     stored = {
         "text": "health spending",
         "status": "chosen",
         "spec_id": "spec_h",
+        "sentence": _HEALTH_AID,
         "departures": [_CLOSEST],
         "asked_roles": asked_roles,
         "fetch": {"summary": "6 observations"},
@@ -2054,154 +1671,77 @@ def test_plan_record_names_the_requirements_the_model_wrote(decision: Any) -> No
     ]
 
 
-_USD = {"basis": "fallback", "ref": "CurrencyUSD", "label": "US Dollar", "currency": "USD"}
-_CONSTANT_OFFER = {"spec_id": "spec_c", "label": "constant prices"}
 _SEVERAL_YEARS = {"start": 2015, "end": 2023, "source": "requested"}
-_BOTH_BASES = [
-    {"prices": "current", "via": "served"},
-    {"prices": "constant", "via": "unit_request"},
-]
-_CONVERSION = {
-    "currencies": [
-        {
-            "code": "USD",
-            "noun": "US dollars",
-            "current_years": {"start_year": 2000, "end_year": 2023},
-            "constant_years": {"start_year": 2000, "end_year": 2023},
-            "base_year_min": 2000,
-            "base_year_max": 2023,
-        }
-    ],
-    "default_base_year": 2023,
-}
+_EUROS = unit_option("EUR", "euros")
+_CONSTANT_2022_USD = unit_option("USD", "US dollars", base_year=2022)
+_CONSTANT_2022_EUR = unit_option("EUR", "euros", base_year=2022)
+_YEARS = {"label": "Years"}
 
 
 @pytest.mark.parametrize(
-    ("window", "unit", "unit_request", "other_prices", "options"),
+    ("window", "block", "options"),
     [
         (
             _SEVERAL_YEARS,
-            _USD,
-            None,
-            [],
+            v2_block(_CONSTANT_2022_USD),
             [{"label": "current prices"}, {"label": "constant prices"}],
         ),
         (
             _SEVERAL_YEARS,
-            _USD,
-            None,
-            [_CONSTANT_OFFER],
-            [{"label": "current prices"}, _CONSTANT_OFFER],
-        ),
-        (
-            _SEVERAL_YEARS,
-            {
-                **_USD,
-                "basis": "bound",
-                "request_basis": {"currency": "bound", "prices": "fallback"},
-            },
-            {"currency": "EUR", "prices": "current"},
-            [],
+            v2_block(_CONSTANT_2022_EUR, served=_EUROS, node=None),
             [{"label": "current prices"}, {"label": "constant prices"}],
         ),
-        ({"start": 2023, "end": 2023, "source": "requested"}, _USD, None, [_CONSTANT_OFFER], []),
+        ({"start": 2023, "end": 2023, "source": "requested"}, v2_block(_CONSTANT_2022_USD), []),
         (
             _SEVERAL_YEARS,
-            {
-                "basis": "bound",
-                "ref": "ConstantUSD_2022",
-                "label": "Constant US Dollar",
-                "request_basis": {"currency": "bound", "prices": "bound", "base_year": "bound"},
-            },
-            {"currency": "USD", "prices": "constant", "base_year": 2022},
-            [],
+            v2_block(unit_option("USD", "US dollars"), served=_CONSTANT_2022_USD, node=None),
             [],
         ),
-        (
-            _SEVERAL_YEARS,
-            {**_USD, "basis": "bound", "request_basis": {"currency": "bound", "prices": "bound"}},
-            {"currency": "USD", "prices": "current"},
-            [],
-            [],
-        ),
-        (_SEVERAL_YEARS, {"basis": "fallback", "ref": "Year", "label": "Years"}, None, [], []),
-        (_SEVERAL_YEARS, {"basis": "fallback", "ref": "ConstantUSD_2022"}, None, [], []),
-        (None, _USD, None, [], []),
+        (_SEVERAL_YEARS, v2_block(_CONSTANT_2022_USD, served=_YEARS, node=None), []),
+        (None, v2_block(_CONSTANT_2022_USD), []),
     ],
     ids=[
         "several-years-unstated",
-        "several-years-unstated-with-offer",
-        "currency-stated-prices-unstated",
+        "served-in-another-currency",
         "one-year",
-        "stated-constant",
-        "stated-current",
+        "served-constant",
         "not-money",
-        "native-constant",
         "no-window",
     ],
 )
 def test_prices_are_open_over_several_years_of_current_money_the_user_left_unpriced(
-    window: dict[str, Any] | None,
-    unit: dict[str, Any],
-    unit_request: dict[str, Any] | None,
-    other_prices: list[dict[str, str]],
-    options: list[dict[str, str]],
+    window: dict[str, Any] | None, block: dict[str, Any], options: list[dict[str, str]]
 ) -> None:
-    identity: dict[str, Any] = {}
-    if unit_request is not None:
-        identity["facets"] = {"unit": {"state": "value", "request": unit_request}}
-    block = {
-        "spec_id": "spec_a",
-        "definition": {"identity": identity},
-        "resolved": {
-            "facets": {"unit": unit},
-            "price_bases": _BOTH_BASES,
-            "unit_conversion": _CONVERSION,
-        },
-    }
-
-    assert open_prices(block, window=window, other_prices=other_prices) == options
-
-
-def _open_block(**resolved: Any) -> dict[str, Any]:
-    """A part whose prices are open by every check but the price_bases gate."""
-    return {
-        "spec_id": "spec_a",
-        "definition": {"identity": {}},
-        "resolved": {"facets": {"unit": _USD}, **resolved},
-    }
+    """A part served in current money over several years, listing constant prices on its
+    unit axis, offers both prices; one read over one year or none, served in constant
+    prices, or not money offers none."""
+    assert open_prices(block, window=window) == options
 
 
 @pytest.mark.parametrize(
-    ("resolved", "other_prices", "form"),
+    ("block", "form"),
     [
-        ({"price_bases": _BOTH_BASES, "unit_conversion": _CONVERSION}, [], "unit"),
-        ({"price_bases": _BOTH_BASES}, [_CONSTANT_OFFER], "options"),
-        ({"price_bases": _BOTH_BASES}, [{"label": "constant prices"}], "closed"),
-        ({"price_bases": _BOTH_BASES}, [], "closed"),
-        ({"price_bases": [{"prices": "current", "via": "served"}]}, [_CONSTANT_OFFER], "closed"),
-        ({"price_bases": []}, [_CONSTANT_OFFER], "closed"),
-        ({"unit_conversion": _CONVERSION}, [_CONSTANT_OFFER], "closed"),
+        (v2_block(_CONSTANT_2022_USD), "unit"),
+        (v2_block(), "closed"),
+        (v2_block(constant_usd(2022, available=False)), "closed"),
+        (v2_block(_EUROS), "closed"),
+        (v2_block(_CONSTANT_2022_USD, served=_YEARS, node=None), "closed"),
+        ({"spec_id": "spec_a", "resolved": {}}, "closed"),
     ],
     ids=[
         "convertible",
-        "alternative-route-with-spec-id",
-        "alternative-route-without-spec-id",
-        "no-route-to-constant-data",
-        "current-served-alone",
+        "no-other-unit",
+        "constant-unavailable",
+        "current-in-another-currency-alone",
         "not-money",
-        "price_bases-absent",
+        "no-v2-part",
     ],
 )
 def test_prices_form_is_closed_unless_the_harness_can_serve_both_bases(
-    resolved: dict[str, Any], other_prices: list[dict[str, str]], form: str
+    block: dict[str, Any], form: str
 ) -> None:
-    block = _open_block(**resolved)
-
-    assert prices_form(block, window=_SEVERAL_YEARS, other_prices=other_prices) == form
-    assert bool(open_prices(block, window=_SEVERAL_YEARS, other_prices=other_prices)) == (
-        form != "closed"
-    )
+    assert prices_form(block, window=_SEVERAL_YEARS) == form
+    assert bool(open_prices(block, window=_SEVERAL_YEARS)) == (form != "closed")
 
 
 def test_a_stored_reading_carrying_a_category_reads_back() -> None:
@@ -2219,157 +1759,142 @@ def test_a_stored_reading_carrying_a_category_reads_back() -> None:
     assert SearchReading.model_validate(reading.model_dump()) == reading
 
 
-# dev Search's block for US total ODA, net disbursements, 2010 to 2023, in
-# current US dollars, with the units it converts into: US dollars in constant
-# prices at a base year from 1960 to 2025, completing to 2024
-# (`fixtures/turn/share_wholes_through_search.json`).
-_US_TOTAL = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
-    ).read_text()
-)["us_total"]["part"]
-_TREND = {"start": 2010, "end": 2022, "source": "requested"}
-
-
-def _us_total(**resolved: Any) -> dict[str, Any]:
-    """`_US_TOTAL` with each of `resolved` set on its `resolved` block, `None` removing a key."""
-    block = copy.deepcopy(_US_TOTAL)
-    for key, value in resolved.items():
-        if value is None:
-            block["resolved"].pop(key, None)
-        else:
-            block["resolved"][key] = value
-    return block
-
-
-def _usd_range(high: int) -> dict[str, Any]:
-    """`_US_TOTAL`'s conversion with US dollars alone, its base years ending at `high`."""
-    conversion = copy.deepcopy(_US_TOTAL["resolved"]["unit_conversion"])
-    conversion["currencies"] = [
-        {**currency, "base_year_max": high}
-        for currency in conversion["currencies"]
-        if currency["code"] == "USD"
-    ]
-    return conversion
-
-
-def _sibling_block() -> dict[str, Any]:
-    """`_US_TOTAL` served in constant prices only as another reading, `spec_c`,
-    whose unit id names constant 2022 US dollars."""
-    block = _us_total(
-        unit_conversion=None,
-        price_bases=[
-            {"prices": "current", "via": "served"},
-            {"prices": "constant", "via": "alternative"},
-        ],
+@pytest.mark.parametrize(
+    ("stored", "sibling_of"),
+    [
+        (
+            {
+                "other_prices": [{"spec_id": "spec_c", "label": "constant prices"}],
+                "sibling_of": {"spec_id": "spec_b", "axis": "what", "label": "net"},
+            },
+            SiblingReading(spec_id="spec_b", axis="what", label="net"),
+        ),
+        ({"sibling_of": {"spec_id": "spec_b", "axis": "unit", "label": "constant prices"}}, None),
+    ],
+    ids=["other-prices", "fetched-in-other-prices"],
+)
+def test_a_stored_reading_holding_other_prices_reads_back_without_them(
+    stored: dict[str, Any], sibling_of: SiblingReading | None
+) -> None:
+    """A turn record holding a reading's other prices, or a reading fetched as one of
+    them, still loads: the other prices and the link to them are dropped, and a link to
+    another count is kept."""
+    reading = SearchReading.model_validate(
+        {"text": "aid", "status": "definite", "spec_id": "spec_a", **stored}
     )
-    identity = {
-        **block["definition"]["identity"],
-        "facets": {"unit": {"state": "value", "ref": "ConstantUSD_2022"}},
-    }
-    block["resolved"]["alternative_measures"] = [
-        {
-            "axis": "unit",
-            "label": "constant prices",
-            "definition": {"spec_id": "spec_c", "identity": identity},
-        }
-    ]
-    return block
+
+    assert reading.sibling_of == sibling_of
+    assert "other_prices" not in reading.model_dump()
 
 
-def _bound_prices() -> dict[str, Any]:
-    block = _us_total()
-    block["resolved"]["facets"]["unit"]["request_basis"] = {"prices": "bound"}
-    return block
-
-
-def _native_constant() -> dict[str, Any]:
-    block = _us_total()
-    block["resolved"]["facets"]["unit"]["ref"] = "ConstantUSD_2022"
-    return block
-
-
-def _in_euros() -> dict[str, Any]:
-    """`_US_TOTAL` as Search reads it in current euros, by the request form."""
-    block = _us_total()
-    block["definition"]["identity"]["facets"] = {
-        "unit": {"state": "value", "request": {"currency": "EUR", "prices": "current"}}
-    }
-    return block
-
-
+_TREND = {"start": 2010, "end": 2022, "source": "requested"}
 _CONSTANT_2024 = UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=2024)
 
 
+def _held_usd(spec_id: str, *, high: int, base_year: int) -> dict[str, list[dict[str, Any]]]:
+    """Route 7's currencies of the dataset `spec_id`: US dollars at current prices and at
+    constant prices at a base year from 1960 to `high`, completing an unnamed one to
+    `base_year`."""
+    coverage = {"from": 2010, "to": 2022}
+    unit = {"currency": "USD", "prices": "constant", "base_year": base_year}
+    current = {"currency": "USD", "prices": "current"}
+    return {
+        spec_id: [
+            {
+                "id": "USD",
+                "label": "US dollars",
+                "current": {
+                    "coverage": coverage,
+                    "edit": {"base": spec_id, "set": {"unit": current}},
+                },
+                "constant": {
+                    "coverage": coverage,
+                    "base_years": {"from": 1960, "to": high},
+                    "base_year": base_year,
+                    "edit": {"base": spec_id, "set": {"unit": unit}},
+                },
+            }
+        ]
+    }
+
+
+_HELD = held_currency_map(
+    {
+        **_held_usd("spec_a", high=2025, base_year=2024),
+        **_held_usd("spec_b", high=2023, base_year=2023),
+        **_held_usd("spec_c", high=2025, base_year=2030),
+    }
+)
+
+
 @pytest.mark.parametrize(
-    ("blocks", "window", "other_prices", "expected"),
+    ("blocks", "window", "expected"),
     [
-        ([_us_total()], _TREND, [], PriceDefault(_CONSTANT_2024, "unit_request")),
+        ([v2_block()], _TREND, PriceDefault(_CONSTANT_2024)),
         (
-            [_us_total(unit_conversion={**_usd_range(2025), "default_base_year": 2030})],
+            [v2_block(spec_id="spec_c")],
             _TREND,
-            [],
-            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2025}), "unit_request"),
+            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2025})),
         ),
         (
-            [_us_total(), _us_total(unit_conversion=_usd_range(2023))],
+            [v2_block(), v2_block(spec_id="spec_b")],
             _TREND,
-            [],
-            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2023}), "unit_request"),
+            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2023})),
         ),
+        ([v2_block()], {"start": 2022, "end": 2022, "source": "elected"}, "single_period"),
+        ([v2_block()], None, "single_period"),
         (
-            [_sibling_block()],
+            [v2_block(unit_option("USD", "US dollars"), served=_CONSTANT_2022_USD, node=None)],
             _TREND,
-            [_CONSTANT_OFFER],
-            PriceDefault(
-                _CONSTANT_2024.model_copy(update={"base_year": 2022}), "sibling", "spec_c"
-            ),
+            "not_current_money",
         ),
-        ([_us_total()], {"start": 2022, "end": 2022, "source": "elected"}, [], "single_period"),
-        ([_us_total()], None, [], "single_period"),
-        ([_bound_prices()], _TREND, [], "prices_bound"),
-        ([_native_constant()], _TREND, [], "not_current_money"),
-        ([_us_total(price_bases=None)], _TREND, [], "bases_not_listed"),
+        ([v2_block(spec_id="spec_d")], _TREND, "constant_not_served"),
         (
-            [_us_total(price_bases=[{"prices": "current", "via": "served"}])],
+            [v2_block(), v2_block(spec_id="spec_d")],
             _TREND,
-            [],
             "constant_not_served",
         ),
         (
-            [_us_total(), _us_total(price_bases=[{"prices": "current", "via": "served"}])],
+            [v2_block(), v2_block(_CONSTANT_2022_EUR, served=_EUROS, node=None, spec_id="spec_d")],
             _TREND,
-            [],
-            "constant_not_served",
+            "no_shared_unit",
         ),
-        ([_us_total(), _in_euros()], _TREND, [], "no_shared_unit"),
+        (
+            [v2_block(constant_usd(2015), constant_usd(2022), spec_id="spec_d")],
+            _TREND,
+            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2022})),
+        ),
+        ([v2_block(served={**CURRENT_USD, "settled_by": "asked"})], _TREND, "prices_bound"),
+        (
+            [v2_block(served={**CURRENT_USD, "settled_by": "assumed"})],
+            _TREND,
+            PriceDefault(_CONSTANT_2024),
+        ),
     ],
     ids=[
         "trend-in-current-dollars",
         "default-base-year-clamped",
         "parts-share-the-base-years-both-serve",
-        "constant-reading-offered",
         "one-year",
         "no-window",
-        "prices-the-user-stated",
         "already-constant",
-        "price-bases-absent",
         "current-only",
         "one-part-current-only-moves-none",
         "parts-in-different-currencies",
+        "v2-part-listing-constant-units",
+        "price-basis-asked",
+        "currency-alone-asked",
     ],
 )
 def test_a_trend_in_current_money_defaults_to_constant_prices(
-    blocks: list[dict[str, Any]],
-    window: dict[str, Any] | None,
-    other_prices: list[dict[str, str]],
-    expected: PriceDefault | str,
+    blocks: list[dict[str, Any]], window: dict[str, Any] | None, expected: PriceDefault | str
 ) -> None:
     """Figures read over several years in current money whose prices the user
-    left open default to constant prices at the latest base year every part
-    serves, or to the constant reading Search offers beside the part; any
-    other part stays in the prices it is served in, with the reason."""
-    found = price_default(blocks, window=window, other_prices=other_prices)
+    left open default to constant prices at the base year route 7 completes an
+    unnamed one to, clamped into the base years every part serves, or the latest a
+    part's unit axis lists; any other part stays in the prices it is served in, with
+    the reason."""
+    found = price_default(blocks, window=window, currencies=_HELD)
 
     if isinstance(expected, str):
         assert found == NoPriceDefault(expected)
@@ -2377,43 +1902,35 @@ def test_a_trend_in_current_money_defaults_to_constant_prices(
         assert found == expected
 
 
+# dfo-apis' recorded answer for health aid to Nigeria, whose part lists its unit
+# options: current and constant 2024 US dollars, Nigerian naira and euros.
+_UNIT_ROWS = (
+    Path(__file__).parents[2]
+    / "fixtures/answers_v2/unit_rows/answer-definite-fetch.exchanges_0_response_json.json"
+)
+
+
 def test_the_recorded_trend_block_is_one_whose_prices_are_open() -> None:
-    """The control: dev Search's US total ODA block over 2010 to 2022 asks its
-    prices in the "unit" form, served in current US dollars."""
-    assert prices_form(_US_TOTAL, window=_TREND, other_prices=[]) == "unit"
+    """The control: a recorded dfo-apis part served in current US dollars, read over
+    several years, asks its prices in the "unit" form."""
+    (part,) = json.loads(_UNIT_ROWS.read_text())["parts"]
 
-
-def test_a_scope_choice_counts_the_options_served_for_some_years_apart() -> None:
-    part = scoped_part()
-    basis = next(c for c in part["scope"]["choices"] if c["axis"] == "measure_basis")
-    grant = next(o for o in basis["options"] if o["option_id"] == "measure_basis:grant_equivalent")
-    grant["availability"] = {"status": "partial", "detail": {}}
-
-    text = render_readings([SearchReading.from_part(part)], budget=10_000).text
-
-    assert (
-        "   scope measure_basis: measure_basis:gross gross disbursements "
-        "(default; 0 of 2 other options available, 1 partial)"
-    ) in text.splitlines()
+    assert prices_form(spec_block_view(part), window=_TREND) == "unit"
 
 
 _COUNTS = [CandidateReading(spec_id=f"spec_{n}", label=f"count {n}") for n in "ab"]
-_PRICES = [CandidateReading(spec_id="spec_p", label="constant prices")]
 
 
 @pytest.mark.parametrize(
     ("cap", "text"),
     [
         pytest.param(
-            None,
-            "counted as gross; other counts: count a [spec_a], count b [spec_b]; "
-            "other prices: constant prices [spec_p]",
-            id="no-cap",
+            None, "counted as gross; other counts: count a [spec_a], count b [spec_b]", id="no-cap"
         ),
         pytest.param(
             64,
             "counted as gross; other counts: count a [spec_a]",
-            id="the-second-count-is-left-out-whole-and-every-offer-after-it",
+            id="the-second-count-is-left-out-whole",
         ),
         pytest.param(20, "", id="nothing-fits"),
     ],
@@ -2421,20 +1938,7 @@ _PRICES = [CandidateReading(spec_id="spec_p", label="constant prices")]
 def test_a_count_text_leaves_out_an_offer_past_the_cap_whole_with_every_offer_after_it(
     cap: int | None, text: str
 ) -> None:
-    assert measure_choice_text("gross", _COUNTS, other_prices=_PRICES, cap=cap) == text
-
-
-def test_a_count_text_lists_no_prices_once_a_count_was_left_out() -> None:
-    """The prices would fit the cap on their own; they follow a left-out count, so go too."""
-    counts = [
-        CandidateReading(spec_id="spec_a", label="a"),
-        CandidateReading(spec_id="spec_b", label="b" * 60),
-    ]
-    prices = [CandidateReading(spec_id="spec_p", label="p")]
-
-    text = measure_choice_text("gross", counts, other_prices=prices, cap=80)
-
-    assert text == "counted as gross; other counts: a [spec_a]"
+    assert measure_choice_text("gross", _COUNTS, cap=cap) == text
 
 
 _SPEC = "spec_" + "1" * 32

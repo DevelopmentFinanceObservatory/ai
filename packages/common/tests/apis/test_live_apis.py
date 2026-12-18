@@ -10,15 +10,18 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis import client as live_apis
-from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider
+from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER, ApisAuthError, AuthProvider
 from common.apis.client import (
     PRINCIPAL_HEADER,
     RECIPE_NOT_FOUND,
     SPEC_NOT_FOUND,
     LiveApisClient,
 )
+from common.apis.edit import DatasetEdit
 from common.apis.errors import (
     RESPONSE_INVALID,
+    ROUTE_GROUP_ABSENT,
+    ApisRouteGroupAbsent,
     LiveApisError,
     LiveApisNotConfigured,
     LiveApisTransportError,
@@ -228,6 +231,225 @@ async def test_read_version_definition_answer_outside_the_contract_is_invalid(
     async with make_client(Calls(ok(answer))) as client:
         with pytest.raises(LiveApisError) as raised:
             await client.read_version_definition(spec_id=SPEC, content_version=CV)
+
+    assert raised.value.code == RESPONSE_INVALID
+
+
+# post_dataset_edit and describe_dataset
+
+# A route 4 answer dfo-apis' client scenarios record (`answer-definite-fetch`), whose
+# part offers each available scope option it does not count on with its ready edit.
+V2_ANSWER: dict[str, Any] = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "dfo_apis_v2_answer.json").read_text()
+)
+V2_PART = V2_ANSWER["parts"][0]
+V2_EDIT = next(
+    alternative["edit"]
+    for alternative in V2_PART["alternatives"]
+    if alternative.get("id") == "provider:inclusive"
+)
+V2_DATASET_EDIT = DatasetEdit.model_validate(V2_EDIT)
+
+
+async def test_post_dataset_edit_posts_the_answers_edit_as_it_is() -> None:
+    stored = {"id": V2_PART["dataset"]["id"], "kind": "base"}
+    calls = Calls(ok(stored, status=201))
+
+    async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
+        dataset = await client.post_dataset_edit(edit=V2_DATASET_EDIT)
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == ("POST", "/v2/datasets")
+    assert body_of(request) == V2_EDIT
+    assert PRINCIPAL_HEADER not in request.headers
+    assert dataset == stored
+
+
+@pytest.mark.parametrize("answer", [{"kind": "base"}, []], ids=["no-id", "not-an-object"])
+async def test_post_dataset_edit_answer_outside_the_contract_is_invalid(answer: object) -> None:
+    async with make_client(Calls(ok(answer))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_edit(edit=V2_DATASET_EDIT)
+
+    assert raised.value.code == RESPONSE_INVALID
+
+
+async def test_post_dataset_edit_raises_an_option_apis_cannot_apply() -> None:
+    async with make_client(Calls(problem(422, "requested_option_unavailable"))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_edit(edit=V2_DATASET_EDIT)
+
+    assert (raised.value.status, raised.value.code) == (422, "requested_option_unavailable")
+
+
+_V2_WHOLE = {"axis": "donor"}
+_MINTED_WHOLE = {
+    "axis": "donor",
+    "kind": "sum_of_members",
+    "option": {"id": "donor:every", "label": "every donor"},
+}
+
+
+async def test_post_dataset_whole_posts_the_base_and_axis_alone() -> None:
+    stored = {"id": SPEC, "kind": "base", "whole": _MINTED_WHOLE}
+    calls = Calls(ok(stored, status=201))
+
+    async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
+        dataset = await client.post_dataset_whole(base=V2_PART["dataset"]["id"], whole=_V2_WHOLE)
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == ("POST", "/v2/datasets")
+    assert body_of(request) == {"base": V2_PART["dataset"]["id"], "whole": _V2_WHOLE}
+    assert dataset == stored
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{"kind": "base", "whole": _MINTED_WHOLE}, {"id": SPEC, "kind": "base"}],
+    ids=["no-id", "no-whole"],
+)
+async def test_post_dataset_whole_answer_outside_the_contract_is_invalid(answer: object) -> None:
+    async with make_client(Calls(ok(answer))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
+
+    assert raised.value.code == RESPONSE_INVALID
+
+
+@pytest.mark.parametrize(
+    ("action", "retryable"), [("fix", False), ("retry", True)], ids=["fix", "retry"]
+)
+async def test_a_v2_problem_states_its_code_action_cause_pointer_and_alternatives(
+    action: str, retryable: bool
+) -> None:
+    alternative = {
+        "relation": "edit",
+        "label": "official donors' total",
+        "edit": {"base": SPEC, "whole": {"axis": "donor", "option": "donor:official"}},
+    }
+    body = {
+        "code": "whole_unavailable",
+        "action": action,
+        "status": 422,
+        "detail": "no whole",
+        "cause": "part_is_whole",
+        "pointer": "/whole",
+        "alternatives": [alternative],
+    }
+    answer = httpx2.Response(422, json=body, headers={"content-type": "application/problem+json"})
+
+    async with make_client(Calls(answer)) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
+
+    error = raised.value
+    assert (error.status, error.code, error.retryable) == (422, "whole_unavailable", retryable)
+    assert (error.cause, error.pointer, error.alternatives) == (
+        "part_is_whole",
+        "/whole",
+        (alternative,),
+    )
+
+
+_ROUTING_404 = {"code": "not_found", "action": "stop", "status": 404, "detail": "Not Found"}
+_PROBLEM_JSON = {"content-type": "application/problem+json"}
+
+
+@pytest.mark.parametrize(
+    ("call", "setting"),
+    [
+        (lambda c: c.post_dataset_whole(base=SPEC, whole=_V2_WHOLE), "DFO_V2_MOUNT_DATASETS"),
+        (lambda c: c.describe_dataset(dataset_id=SPEC), "DFO_V2_MOUNT_SEARCH"),
+    ],
+    ids=["route-5", "route-4"],
+)
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx2.Response(404, json=_ROUTING_404, headers=_PROBLEM_JSON),
+        httpx2.Response(404, json={"detail": "Not Found"}),
+    ],
+    ids=["v2-not-found", "bare-404"],
+)
+async def test_a_404_from_an_unmounted_v2_route_raises_its_route_group_absent(
+    call: Callable[[LiveApisClient], Awaitable[object]], setting: str, answer: httpx2.Response
+) -> None:
+    calls = Calls(answer)
+
+    async with make_client(calls) as client:
+        with pytest.raises(ApisRouteGroupAbsent) as raised:
+            await call(client)
+
+    error = raised.value
+    assert (error.status, error.code, error.retryable) == (404, ROUTE_GROUP_ABSENT, False)
+    assert error.setting == setting
+    assert len(calls.requests) == 1
+
+
+async def test_an_unknown_base_dataset_is_no_absent_route_group() -> None:
+    body = {"code": "dataset_unknown", "action": "fix", "status": 404, "detail": "no dataset"}
+    answer = httpx2.Response(404, json=body, headers=_PROBLEM_JSON)
+
+    async with make_client(Calls(answer)) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
+
+    assert not isinstance(raised.value, ApisRouteGroupAbsent)
+    assert raised.value.code == "dataset_unknown"
+
+
+async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page() -> None:
+    edit = {
+        "base": SPEC,
+        "set": {"unit": {"currency": "EUR", "prices": "constant", "base_year": 2015}},
+    }
+    first = {
+        "items": [{"id": "2015", "label": "2015", "active": False, "edit": edit}],
+        "next_page_token": "t",
+    }
+    calls = Calls(ok(first), ok({"items": [{"id": "2016", "label": "2016", "active": True}]}))
+
+    async with make_client(calls) as client:
+        items = await client.read_base_year_options(dataset_id=SPEC, currency="EUR")
+
+    assert [item["id"] for item in items] == ["2015", "2016"]
+    first_page, second_page = (request.url.params for request in calls.requests)
+    assert (first_page["role"], first_page["currency"], "page_token" in first_page) == (
+        "base_year",
+        "EUR",
+        False,
+    )
+    assert (second_page["currency"], second_page["page_token"]) == ("EUR", "t")
+
+
+async def test_an_options_page_repeating_a_page_token_is_invalid() -> None:
+    # Calls repeats its last answer, so a client reading on would never stop.
+    calls = Calls(ok({"items": [{"id": "2015", "label": "2015"}], "next_page_token": "t"}))
+
+    async with make_client(calls) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_base_year_options(dataset_id=SPEC, currency="EUR")
+
+    assert raised.value.code == RESPONSE_INVALID
+    assert len(calls.requests) == 2
+
+
+async def test_describe_dataset_posts_the_base_and_returns_the_answer() -> None:
+    calls = Calls(ok(V2_ANSWER))
+
+    async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
+        answer = await client.describe_dataset(dataset_id=V2_PART["dataset"]["id"])
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == ("POST", "/v2/search/resolve")
+    assert body_of(request) == {"base": V2_PART["dataset"]["id"]}
+    assert answer == V2_ANSWER
+
+
+async def test_describe_dataset_answer_with_no_parts_is_invalid() -> None:
+    async with make_client(Calls(ok({"status": "complete"}))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.describe_dataset(dataset_id=SPEC)
 
     assert raised.value.code == RESPONSE_INVALID
 
@@ -728,6 +950,51 @@ async def test_read_stated_scopes_reads_named_years_and_projection() -> None:
     assert (without.named_years, without.projection) == ((), False)
 
 
+async def test_read_stated_scopes_first_party_posts_the_read_route_with_the_principal() -> None:
+    """The same body and the same parsed readings as the v1 route, on the first-party
+    path and with the datasets principal."""
+    answer = ok({"readings": [NET_BILATERAL, TOTAL_ODA]})
+    v1, first_party = Calls(answer), Calls(answer)
+
+    async with make_client(v1) as client:
+        expected = await client.read_stated_scopes(texts=["net bilateral ODA", "total ODA"])
+    async with make_client(first_party) as client:
+        readings = await client.read_stated_scopes(
+            texts=["net bilateral ODA", "total ODA"], first_party=True
+        )
+
+    (request,) = first_party.requests
+    assert (request.method, request.url.path) == ("POST", "/api/search/stated-scope-read")
+    assert request.headers[PRINCIPAL_HEADER] == DATASETS_PRINCIPAL
+    assert body_of(request) == body_of(v1.requests[0])
+    assert readings == expected
+
+
+async def test_read_stated_scopes_first_party_needs_the_datasets_principal() -> None:
+    calls = Calls(ok({"readings": [TOTAL_ODA]}))
+
+    async with make_client(calls, datasets_principal=None) as client:
+        with pytest.raises(LiveApisNotConfigured):
+            await client.read_stated_scopes(texts=["total ODA"], first_party=True)
+
+    assert calls.requests == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [(problem(403, "forbidden"), "forbidden"), (problem(404, "not_found"), "not_found")],
+    ids=["not-the-publish-principal", "v2-search-mount-off"],
+)
+async def test_read_stated_scopes_first_party_refusals_raise_the_apis_error(
+    answer: httpx2.Response, code: str
+) -> None:
+    async with make_client(Calls(answer)) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_stated_scopes(texts=["total ODA"], first_party=True)
+
+    assert (raised.value.status, raised.value.code) == (answer.status_code, code)
+
+
 @pytest.mark.parametrize(
     "answer",
     [
@@ -781,107 +1048,57 @@ async def test_a_refusal_with_no_problem_document_is_retryable_where_it_can_pass
     )
 
 
-# read_entity_options
+# read_place_options
 
 
 @pytest.mark.parametrize(
-    ("window", "coverage"),
+    ("limit", "pages", "listed", "truncated"),
     [
-        ({"kind": "range", "start_year": 2015, "end_year": 2023}, True),
-        ({"kind": "all"}, False),
-        ({"kind": "latest"}, False),
+        (5, 2, ["country/KEN", "country/UGA", "country/TZA"], False),
+        (2, 2, ["country/KEN", "country/UGA"], True),
+        (1, 1, ["country/KEN"], True),
     ],
-    ids=["range", "all", "latest"],
+    ids=["every-page", "cut-on-the-second-page", "cut-on-the-first-page"],
 )
-async def test_read_entity_options_posts_the_identity_and_role_and_reads_each_place(
-    window: dict[str, Any], coverage: bool
+async def test_read_place_options_reads_route_7_for_the_role_until_its_limit(
+    limit: int, pages: int, listed: list[str], truncated: bool
 ) -> None:
-    """Coverage is asked for under a range alone. A place whose coverage
-    holds no data in the window is left out, and one listed with no coverage
-    is kept."""
-    identity = {
-        "stat_var": "dcid:Aid",
-        "entities": {"destination": ["country/KEN"]},
-        "requested_window": window,
+    """Route 7 is read page by page for the role, and stops once more places than
+    `limit` are listed, which it reports as truncated."""
+    first = {
+        "items": [
+            {"id": "country/KEN", "label": "Kenya", "coverage": {"from": 2000, "to": 2023}},
+            {"id": "country/UGA", "label": "Uganda"},
+        ],
+        "next_page_token": "t",
     }
-    answer = {
-        "options": {
-            "items": [
-                {"value": {"ref": {"ref": "country/KEN", "label": "Kenya"}}},
-                {"value": {"ref": {"ref": "country/UGA"}}, "coverage": None},
-                {"value": {"text": "no ref"}},
-                {
-                    "value": {"ref": {"ref": "country/TZA", "label": "Tanzania"}},
-                    "coverage": {"kind": "exact", "has_data": False, "observation_count": 0},
-                },
-                {
-                    "value": {"ref": {"ref": "country/RWA", "label": "Rwanda"}},
-                    "coverage": {"kind": "exact", "has_data": True, "observation_count": 9},
-                },
-            ],
-            "truncated": True,
-        }
-    }
-    calls = Calls(ok(answer))
+    calls = Calls(ok(first), ok({"items": [{"id": "country/TZA", "label": "Tanzania"}]}))
 
     async with make_client(calls) as client:
-        listed = await client.read_entity_options(identity=identity, role="destination")
+        items, more = await client.read_place_options(
+            dataset_id=SPEC, role="recipient", limit=limit
+        )
 
-    (request,) = calls.requests
-    assert (request.method, request.url.path) == ("POST", "/api/search/options")
-    assert body_of(request) == {
-        "schema_version": 1,
-        "identity": identity,
-        "for": {"role": "destination", "scope": "peers"},
-        "include_coverage": coverage,
-    }
-    assert listed == (
-        (("country/KEN", "Kenya"), ("country/UGA", "country/UGA"), ("country/RWA", "Rwanda")),
-        True,
-    )
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"value": "country/KEN"},
-        {"value": {"ref": "country/KEN"}},
-        "country/KEN",
-        {"value": {"ref": {"ref": "country/TZA", "label": 7}}},
-    ],
-    ids=["value-text", "ref-text", "item-text", "label-number"],
-)
-async def test_read_entity_options_leaves_out_an_item_outside_the_contract(
-    bad: object, caplog: pytest.LogCaptureFixture
-) -> None:
-    """One bad item leaves the rest of the list readable, and is logged."""
-    answer = {
-        "options": {
-            "items": [bad, {"value": {"ref": {"ref": "country/KEN", "label": "Kenya"}}}],
-            "truncated": False,
-        }
-    }
-    calls = Calls(ok(answer))
-
-    async with make_client(calls) as client:
-        with caplog.at_level("WARNING"):
-            listed = await client.read_entity_options(identity={}, role="destination")
-
-    assert listed == ((("country/KEN", "Kenya"),), False)
-    assert [r.name for r in caplog.records if r.levelname == "WARNING"] == ["common.apis.client"]
+    assert ([item["id"] for item in items], more) == (listed, truncated)
+    assert len(calls.requests) == pages
+    for request in calls.requests:
+        assert (request.method, request.url.path) == ("GET", f"/v2/datasets/{SPEC}/options")
+        assert request.url.params["role"] == "recipient"
+    if pages == 2:
+        assert calls.requests[1].url.params["page_token"] == "t"
 
 
 @pytest.mark.parametrize(
     "answer",
-    [{"options": {}}, {"items": []}, {"options": {"items": "country/KEN"}}],
-    ids=["no-items", "no-options", "items-text"],
+    [{"options": {"items": []}}, {"items": "country/KEN"}, {"items": ["country/KEN"]}],
+    ids=["v1-options", "items-text", "item-text"],
 )
-async def test_read_entity_options_answer_outside_the_contract_is_invalid(answer: object) -> None:
+async def test_read_place_options_page_outside_the_contract_is_invalid(answer: object) -> None:
     calls = Calls(ok(answer))
 
     async with make_client(calls) as client:
         with pytest.raises(LiveApisError) as raised:
-            await client.read_entity_options(identity={}, role="destination")
+            await client.read_place_options(dataset_id=SPEC, role="recipient", limit=10)
 
     assert raised.value.code == RESPONSE_INVALID
 
@@ -1138,6 +1355,30 @@ async def test_live_routes_refuse_an_unset_live_principal_before_any_request(
 
     assert calls.requests == []
     assert auth.calls == 0
+
+
+async def test_refresh_and_publish_reuse_the_invoker_id_token() -> None:
+    calls = Calls(ok(RECIPE), ok({}))
+
+    async def cloud_run_auth() -> Mapping[str, str]:
+        return {TOKEN_HEADER: "Bearer header.payload.signature"}
+
+    async with make_client(calls, auth=cloud_run_auth) as client:
+        await client.read_recipe(spec_id=OPS, content_version=OCV)
+        await client.render(component_id="cmp_1", revision=1, frame=FRAME)
+
+    assert [request.headers["x-dfo-principal"] for request in calls.requests] == [
+        DATASETS_PRINCIPAL,
+        LIVE_PRINCIPAL,
+    ]
+    assert [request.headers[SERVICE_TOKEN_HEADER] for request in calls.requests] == [
+        "header.payload.signature",
+        "header.payload.signature",
+    ]
+    assert all(
+        request.headers[TOKEN_HEADER] == "Bearer header.payload.signature"
+        for request in calls.requests
+    )
 
 
 async def test_no_principal_value_reaches_an_error_message_or_repr() -> None:

@@ -1,10 +1,12 @@
-"""Naming the groups a pinned source holds across a requirement."""
+"""Naming the groups a pinned source holds across a requirement, or the totals it reads in their place."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
 from typing import NamedTuple
+
+from common.apis.identity_view import is_version_2
 
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.describe import current_draft
@@ -23,20 +25,33 @@ from harness.plan.model.plan import (
     split_of,
     with_authored_requirements,
 )
-from harness.plan.model.requirements import DatasetRequirement, Entity
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    DatasetRequirement,
+    Entity,
+    RankRequirement,
+    inputs_of,
+)
+from harness.plan.search.answer import role_column
+from harness.plan.search.groups import mapping, strings
 from harness.plan.state.held_plan import save_plan
 from harness.plan.state.slot import SessionState
 from harness.plan.terms.parties import flow_side, party_role
+from harness.plan.terms.records import Reduction
 from harness.plan.terms.workflow import SelectedSource
 
 logger = logging.getLogger(__name__)
 
 
 class NamedGroup(NamedTuple):
-    """A group `name_pinned_groups` named on a requirement in place of one `across` word."""
+    """A group `name_pinned_groups` named on a requirement in place of one `across` word.
+
+    `entity` is `None` where the pin holds the word's side at its total over every
+    member (`_totals_side`), which names no party.
+    """
 
     requirement_id: str
-    entity: Entity
+    entity: Entity | None
     across: str
 
 
@@ -57,7 +72,11 @@ async def name_pinned_groups(
     and every reader sums the side away, so either reading gives the
     group's figure. Where every reader ranks over the side instead, the
     group is named for its members, so the rank orders the members the pin
-    held. A side held to named
+    held. A `/v2` pin whose definition reads the side as its total over every
+    member, binding no party on it and asking for none member by member
+    (`_totals_side`), drops the word and names nothing in its place, where every
+    reader sums the side away (`_sums_side_away`): the total is the figure
+    summing every member gives. A side held to named
     members alone is left as it is: widening it changes the scope, which the
     planner decides (`DiscoveryLog.scope_kept`). So is the total a share or
     quotient divides by when the group is the numerator's own
@@ -124,7 +143,7 @@ async def name_pinned_groups(
                 "left %r with across %r: naming %r in its place does not validate: %s",
                 requirement.id,
                 [group.across for group in groups],
-                [group.entity.name for group in groups],
+                [group.entity.name if group.entity else "its total" for group in groups],
                 exc,
             )
             continue
@@ -144,6 +163,8 @@ def _with_groups_named(
 ) -> tuple[Plan, Plan, DatasetRequirement]:
     """`plan`, and `written` as the model wrote it, with `requirement` naming each group's entity in place of its `across` word, and that requirement.
 
+    A group with no entity drops its word and names nothing.
+
     `written` is `authored(plan)`, and the rewritten `plan` the split of the
     rewritten `written` (`harness.plan.model.plan.with_authored_requirements`).
 
@@ -151,10 +172,11 @@ def _with_groups_named(
         ValueError: If the rewritten requirement or plan does not validate.
     """
     dropped = {group.across for group in groups}
+    named = [group.entity for group in groups if group.entity is not None]
     rewritten = DatasetRequirement.model_validate(
         {
             **requirement.model_dump(),
-            "entities": [*requirement.entities, *(group.entity for group in groups)],
+            "entities": [*requirement.entities, *named],
             "across": [word for word in requirement.across if word not in dropped],
         }
     )
@@ -191,14 +213,22 @@ async def _groups_named(
     in "G7's share of ODA to Kenya" with the total pinned to G7, or when
     the pin's source cannot be read, leaves every side `across` asks for
     open, or holds none of them to one group.
+
+    A word whose side the pin's source holds at its total over every member
+    (`_totals_side`) is dropped with no entity named, where every reader sums
+    that side away (`_sums_side_away`), whether or not it names a group on
+    another side: "health ODA to Kenya and Ghana" read across every donor and
+    summed per recipient and year reads the pin's total over the providers.
     """
     summed = summed_by_every_reader(plan, requirement.id)
     ranked = frozenset() if summed else ranked_sides(plan, requirement.id)
-    roles = [
-        (word, role)
-        for word in requirement.across
-        if (role := party_role(word)) and (summed or flow_side(word) in ranked)
-    ]
+    roles: list[tuple[str, str, bool, bool]] = []
+    for word in requirement.across:
+        role = party_role(word)
+        named = summed or flow_side(word) in ranked
+        totalled = _sums_side_away(plan, requirement.id, word)
+        if role is not None and (named or totalled):
+            roles.append((word, role, named, totalled))
     if not roles:
         return None
     read = await pin_source(
@@ -216,11 +246,65 @@ async def _groups_named(
         plan, requirement, source
     ):
         return None
-    groups = tuple(
-        NamedGroup(requirement.id, entity, word)
-        for word, role in roles
-        if (entity := group_named(source, word, role, members=not summed)) is not None
-    )
+    groups: list[NamedGroup] = []
+    for word, role, named, totalled in roles:
+        if named and (entity := group_named(source, word, role, members=not summed)) is not None:
+            groups.append(NamedGroup(requirement.id, entity, word))
+        elif totalled and _totals_side(source, word):
+            groups.append(NamedGroup(requirement.id, None, word))
     if not groups:
         return None
-    return groups, source if honoured else None
+    return tuple(groups), source if honoured else None
+
+
+def _sums_side_away(plan: Plan, requirement_id: str, word: str) -> bool:
+    """Whether every requirement of `plan` reading `requirement_id` sums away the side
+    of the flow the `across` word `word` names, so it computes the same figure from
+    every member of that side as from their total: an aggregate with reduction `sum`,
+    which sums an open side whatever it groups by, or a rank with reduction `sum` over
+    an `axis` on no side or the other one, which sums the side within each member it
+    ranks. False when nothing reads `requirement_id`, whose own rows keep every member
+    apart, or `word` names no side."""
+    side = flow_side(word)
+    readers = [
+        reader for reader in plan.evidence_requirements if requirement_id in inputs_of(reader)
+    ]
+    return (
+        side is not None
+        and bool(readers)
+        and all(
+            isinstance(reader, AggregateRequirement | RankRequirement)
+            and reader.reduction is Reduction.SUM
+            and (
+                isinstance(reader, AggregateRequirement)
+                or (reader.axis is not None and flow_side(reader.axis) != side)
+            )
+            for reader in readers
+        )
+    )
+
+
+def _totals_side(source: SelectedSource, word: str) -> bool:
+    """Whether `source`, a `/v2` dataset, holds the side of the flow the `across` word
+    `word` names at its total over every member.
+
+    It binds a party or leaves an axis open on the other side, so the dataset is a
+    flow, and states none on this side: no party bound (`SelectedSource.entities`), no
+    axis open (`SelectedSource.open_entity_axes`), and no role of its definition
+    (`SelectedSource.identity`) in `roles` or `open_roles`, where a role named in
+    neither reads as the total over that role. False for a source read with no `/v2`
+    definition."""
+    side = flow_side(word)
+    definition = source.identity
+    if side is None or definition is None or not is_version_2(definition):
+        return False
+    columns = (
+        *(entity.role for entity in source.entities),
+        *(axis.column for axis in source.open_entity_axes or ()),
+        *(
+            role_column(role)
+            for role in (*mapping(definition.get("roles")), *strings(definition.get("open_roles")))
+        ),
+    )
+    stated = {flow_side(column) for column in columns}
+    return side not in stated and bool(stated - {None})

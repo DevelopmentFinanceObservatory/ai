@@ -46,8 +46,8 @@ from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, Self
 
 from common.materialisation.frame_ref import FrameRef
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
-from dfo_analysis_engine.rolling import ANCHOR_KEY_PATTERN
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.spec.rolling import ANCHOR_KEY_PATTERN
 from dfo_frame_grammar.grammar import ComposedUnit as ComposedUnitCell
 from dfo_frame_grammar.grammar import StatVarPart as StatVarPartCell
 from dfo_frame_grammar.grammar import UnitCell, UnitRequest, unit_cell_from_json
@@ -234,7 +234,7 @@ class _SlicePairOpSpec(_OpSpecBase):
     heterogeneous unit refusal never blocks resolving the other.
 
     `on` pairs the two sides member by member, as dfo-apis'
-    `dfo_analysis_engine.engine.paired` computes it. It maps each member column
+    `dfo_analysis_engine.paired_verbs.paired` computes it. It maps each member column
     of the call's `data` side to the column of its `other` side holding the
     same entities, as `{"destination": "observationAbout"}`, or lists columns
     both sides name alike, which it stores as each column mapped to itself.
@@ -292,7 +292,7 @@ class GrowthOpSpec(_OpSpecBase):
     """`growth`'s own endpoint policy parameters.
 
     `window_start`/`window_end` are whole calendar years (`YYYY`) -- the
-    endpoint policy (`dfo_analysis_engine.engine.growth`'s own docstring) reads each
+    endpoint policy (`dfo_analysis_engine.verbs.growth`'s own docstring) reads each
     entity's rows in those two years and counts coverage over the integer
     calendar span between them, so both are pinned to that
     format at the schema layer rather than the general `time_period` grammar
@@ -307,7 +307,7 @@ class GrowthOpSpec(_OpSpecBase):
     `(value_end - value_start) / value_start`, undefined -- and refused --
     over a zero or sign-crossing base; `absolute` computes
     `value_end - value_start` directly, defined over any base including
-    zero or a sign crossing (`dfo_analysis_engine.engine.growth`'s own docstring).
+    zero or a sign crossing (`dfo_analysis_engine.verbs.growth`'s own docstring).
     A `Literal` rather than `AggregateOpSpec.aggregation`'s open,
     engine-enforced `str`: the vocabulary is fixed at two members forever,
     so there is no retry-friendlier engine refusal being traded away by
@@ -361,7 +361,7 @@ class RankOpSpec(_OpSpecBase):
     `True`, the window's periods stay apart: each period is ranked on its
     own, and the output carries one row per entity per period whose own
     `value` is that entity's rank *position* in that period, not the
-    measured value the collapsing mode emits (`dfo_analysis_engine.engine.rank`'s
+    measured value the collapsing mode emits (`dfo_analysis_engine.verbs.rank`'s
     own module docstring). `aggregation` still means "reduce to one value
     before ranking", now per (entity, period) cell rather than per entity,
     needed only when a cell carries more than one row.
@@ -478,7 +478,7 @@ class ShareOfOpSpec(_TwoSidedOpSpec):
     own docstring explains). `numerator_entity`/`denominator_entity` narrow
     each side; empty binds nothing, and -- unlike `compare`'s ambiguous-
     slice refusal -- more than one row per period on a side is not an
-    error here, it is summed (`dfo_analysis_engine.engine.share_of`'s own
+    error here, it is summed (`dfo_analysis_engine.paired_verbs.share_of`'s own
     docstring: "fsum for any summed side").
 
     `numerator_unit`/`denominator_unit` pin each side's unit independently,
@@ -508,7 +508,7 @@ class ShareOfOpSpec(_TwoSidedOpSpec):
 class QuotientOfOpSpec(_TwoSidedOpSpec):
     """`quotient_of`'s parameters: `ShareOfOpSpec`'s two slices and keying,
     divided per key and period over the periods each key shares with its
-    denominator (`dfo_analysis_engine.engine.quotient_of`).
+    denominator (`dfo_analysis_engine.paired_verbs.quotient_of`).
 
     A non-empty `denominator_by` names every `numerator_by` column. A
     partial mapping pairs the columns it leaves out with nothing, so it is
@@ -540,7 +540,7 @@ class JoinOpSpec(_OpSpecBase):
 
     `join_keys` names the role columns to match rows on, beyond the
     `time_period` every join also matches on implicitly
-    (`dfo_analysis_engine.engine.join`'s own docstring). Left empty (the default),
+    (`dfo_analysis_engine.verbs.join`'s own docstring). Left empty (the default),
     the engine auto-detects the role columns both frames declare in common;
     a non-empty tuple pins the key list explicitly instead of relying on
     that auto-detection. The key list stays minimal and closed: no facet

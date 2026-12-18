@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Ghana's external debt service owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+      "spec_id": "spec_a208efacf4523571ed96cc547ae93fdd",
+      "status": "definite"
+    },
+    "text": "spec_a208efacf4523571ed96cc547ae93fdd: Ghana's external debt service owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_1f76743949599b74f2ed530d0688fba8\"}"
+}

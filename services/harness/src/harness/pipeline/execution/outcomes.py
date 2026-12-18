@@ -177,9 +177,9 @@ class StepRecord(StrictModel):
     beside it (`step_list_lines`, `harness.pipeline.execution.ledger.RunRecord.list_lines`).
 
     `frame_ref` is the pair later steps read the frame by. `manifest_ref` is
-    the manifest's own pair for a `get_data` step whose `frame_ref` differs
-    from it (a frame minted with extra columns,
-    `harness.pipeline.execution.artifacts.manifest_frame_ref`), and `None` otherwise.
+    the pair of the version a `get_data` step read, when its `frame_ref` differs
+    from it (a frame read with its places' types, `Retrieved.version_ref`), and
+    `None` otherwise.
     """
 
     step_id: Identifier
@@ -897,6 +897,7 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "spec_not_exportable": Remedy.REPLAN,
     "member_not_resolvable": Remedy.REPLAN,
     "rollup_not_summable": Remedy.REPLAN,
+    "derived_dataset_unavailable": Remedy.REPLAN,
     # A member-cardinality or candidate-window ceiling is fixed by the spec's
     # own definition, so the user narrows the topic or names a breakdown. A
     # ceiling a narrower request avoids is a method choice.

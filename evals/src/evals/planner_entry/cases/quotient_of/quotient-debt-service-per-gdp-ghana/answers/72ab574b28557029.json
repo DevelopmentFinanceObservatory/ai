@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Ghana's GDP, 1960 to 2025. Current US dollars \u00b7 World Development Indicators.",
+      "spec_id": "spec_d93f1e662808130769d9636d1f04031a",
+      "status": "definite"
+    },
+    "text": "spec_d93f1e662808130769d9636d1f04031a: Ghana's GDP, 1960 to 2025. Current US dollars \u00b7 World Development Indicators."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_8a62cddab37fa65046e9156b45f68dda\"}"
+}

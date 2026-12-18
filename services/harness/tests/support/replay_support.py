@@ -1,15 +1,15 @@
 """What the `harness.cards.rolling.recipe_replay` and `harness.studio.refresh` tests share:
 the apis service's recipe read, replay lookup and versions route as a fake behind
-`httpx2.MockTransport`, its mint and snapshot of one dataset as a canned upstream,
+`httpx2.MockTransport`, its `/v2` version routes for one dataset as a canned upstream,
 and frames of that dataset at two versions, each version named by the token its
 canonical frame mints.
 """
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
+import os
 import re
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
@@ -18,12 +18,15 @@ from typing import Any
 import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
-from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream.client import DATASETS_PREFIX, GATED_PREFIXES, UpstreamClient
+from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
+
+from .studio.stored_versions import stored_versions
 
 PRINCIPAL = "datasets-principal-7f3a"
 SPEC = "spec_" + "a" * 32
@@ -110,6 +113,9 @@ def _recorded_identities(node: object) -> Iterator[tuple[str, ...]]:
 def _runner_execution_identity() -> dict[str, str]:
     """The execution identity of the runner `fixtures/runner_replies.json` was
     recorded from. Every reply must name the same one."""
+    if os.getenv("RUNNER_RECORD_PACKAGE") == "harness":
+        # Before the first answer there is no recorded identity to read.
+        return vars(current_execution_identity()).copy()
     identities = set(_recorded_identities(json.loads(_RUNNER_REPLIES.read_text())))
     assert len(identities) == 1, f"{_RUNNER_REPLIES.name} names {sorted(identities)}"
     (identity,) = identities
@@ -273,89 +279,34 @@ class FakeApis:
 
 
 class Upstream:
-    """apis' mint for one dataset: the current version's manifest, its frame
-    file by artifact digest, and the version's snapshot, which lists its canonical
-    frame beside the frame file. `move` serves other rows as the next version.
-    `options` lists the `options` of every mint request, in order."""
+    """dfo-apis' `/v2` version routes for one dataset (`StoredVersions`): the version
+    request answers the facts of `SPEC`'s latest version, and the rows route its files at
+    signed storage URLs. `move` stores other rows as the next version.
+    `version_requests` counts the version requests (`POST /v2/datasets/{id}/versions`),
+    and `read` lists the format of each file the storage GET read, in order."""
 
-    def __init__(self) -> None:
-        self.content_version = FIRST
-        self._files: dict[str, bytes] = {}
-        self._digest, self._canonical_digest = self._stored(FIRST_VALUES)
-        self.mints = 0
-        self.options: list[dict[str, Any]] = []
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._versions = stored_versions(monkeypatch)
+        self.version_requests = 0
+        self.content_version = self.move(FIRST_VALUES)
 
-    def _stored(self, values: Mapping[str, Mapping[str, float]]) -> tuple[str, str]:
-        buf = io.BytesIO()
-        pq.write_table(pa.Table.from_pylist(reporter_rows(values)), buf)
-        canonical = frame_to_parquet_bytes(reporter_frame(values))
-        digests = []
-        for data in (buf.getvalue(), canonical):
-            digest = f"sha256:{hashlib.sha256(data).hexdigest()}"
-            self._files[digest] = data
-            digests.append(digest)
-        return digests[0], digests[1]
+    @property
+    def read(self) -> list[str]:
+        return self._versions.read
 
     def move(self, values: Mapping[str, Mapping[str, float]]) -> str:
-        """Serve `values` as the next version, and return its `content_version`."""
-        self.content_version = version_of(values)
-        self._digest, self._canonical_digest = self._stored(values)
-        return self.content_version
+        """Store `values` as the latest version, and return its `content_version`, the
+        token of its canonical frame (`version_of`)."""
+        buf = io.BytesIO()
+        pq.write_table(pa.Table.from_pylist(reporter_rows(values)), buf)
+        stored = self._versions.add(spec_id=SPEC, frame_file=buf.getvalue(), citation=("OECD DAC",))
+        assert stored == version_of(values)
+        self.content_version = stored
+        return stored
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == f"/api/datasets/{SPEC}/{self.content_version}":
-            return httpx2.Response(200, json=self._snapshot())
-        assert request.url.path == "/api/datasets", request.url.path
-        self.mints += 1
-        self.options.append(json.loads(request.content)["options"])
-        return httpx2.Response(200, json=self._manifest())
-
-    def _snapshot(self) -> dict[str, Any]:
-        manifest = self._manifest()
-        listed = manifest["artifacts"][0]
-        manifest["artifacts"].append(
-            listed
-            | {
-                "artifact_digest": self._canonical_digest,
-                "rendering": {"format": "frame"},
-                "bytes": len(self._files[self._canonical_digest]),
-                "url": f"/api/datasets/{SPEC}/{self.content_version}/files/canonical",
-            }
-        )
-        return manifest
-
-    def _manifest(self) -> dict[str, Any]:
-        return {
-            "schema_version": 1,
-            "definition": {
-                "schema_version": 1,
-                "spec_id": SPEC,
-                "identity": {
-                    "identity_version": "spec1",
-                    "shape": {"id": "OdaNetDisbursement", "kind": "stat_var"},
-                    "entities": {"reporter": list(REPORTERS)},
-                    "facets": {"unit": {"ref": "USD", "state": "value"}},
-                    "requested_window": {"kind": "all"},
-                    "slots": [],
-                },
-            },
-            "content_version": self.content_version,
-            "coverage": {"rows": 12, "dimensions": [{"label": "years", "count": 4}]},
-            "citation": {"text": "OECD DAC", "sources": []},
-            "trace": {"graph_revision": "g1", "facets": []},
-            "warnings": [],
-            "artifacts": [
-                {
-                    "artifact_digest": self._digest,
-                    "rendering": {"bundle": False, "format": "parquet", "layout": "frame"},
-                    "bytes": len(self._files[self._digest]),
-                    "media_type": "application/vnd.apache.parquet",
-                    "created_at": "2026-08-11T00:00:00+00:00",
-                    "tier": "working",
-                    "url": "/links/should-not-be-fetched",
-                }
-            ],
-        }
-
-    async def fetch(self, *, artifact_digest: str, **_: Any) -> bytes:
-        return self._files[artifact_digest]
+        answer = self._versions.answer(request)
+        assert answer is not None, f"unexpected call to {request.method} {request.url.path}"
+        if request.method == "POST":
+            self.version_requests += 1
+        return answer

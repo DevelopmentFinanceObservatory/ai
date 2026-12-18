@@ -26,6 +26,14 @@ outside any MCP request. `vouched_caller_headers` forwards it to dfo-apis
 beside a `conversation:` caller, so dfo-apis logs each delivery with the turn
 that caused it.
 
+A Studio conversation also names whom it serves, the end caller: the caller
+the website identified for the turn's request, an `ip:` visitor or a `user:`
+account (`WEBSITE_CALLER`), which the harness reads from that request's
+`x-dfo-caller` and names with `set_supplied_end_caller`. `vouched_caller_headers`
+sends it to dfo-apis in `END_CALLER_HEADER` beside a `conversation:` caller, and
+dfo-apis's `/v2` routes count the call's allowance under it. The conversation
+stays the caller every log, lease and frame names.
+
 Work several requests join, such as a replay two Studio conversations wait on,
 runs in `shared_work_context` and names no caller and no turn. It names the
 surface of the request that started it instead (`current_surface`,
@@ -56,6 +64,11 @@ CALLER_PRINCIPAL_HEADER = "x-dfo-caller-principal"
 # Sent beside `CALLER_HEADER` for a `CONVERSATION_CALLER`: the Studio turn the
 # call serves, by its wire trace id (`current_turn`).
 TURN_HEADER = "x-dfo-turn"
+
+# Sent beside `CALLER_HEADER` for a `CONVERSATION_CALLER`: the `WEBSITE_CALLER` the
+# Studio turn serves (`current_end_caller`), whose allowance dfo-apis's `/v2` routes
+# count the call under.
+END_CALLER_HEADER = "x-dfo-end-caller"
 
 # The form of a turn id: the trace id `harness.turn.conversation.state` mints per turn.
 TURN = re.compile(r"tr_[0-9a-f]{16}")
@@ -133,6 +146,7 @@ ANONYMOUS_WRITER = "anonymous"
 
 _supplied: ContextVar[str | None] = ContextVar("supplied_caller", default=None)
 _supplied_turn: ContextVar[str | None] = ContextVar("supplied_turn", default=None)
+_supplied_end_caller: ContextVar[str | None] = ContextVar("supplied_end_caller", default=None)
 # Set by `shared_work_context`: the context runs work several requests join, so
 # the current MCP request's headers name none of them.
 _shared_work: ContextVar[bool] = ContextVar("shared_work", default=False)
@@ -190,6 +204,16 @@ def current_turn() -> str | None:
             return None
         turn = values[0].strip()
     return turn if TURN.fullmatch(turn) else None
+
+
+def current_end_caller() -> str | None:
+    """The caller the current Studio conversation serves, `set_supplied_end_caller`'s,
+    or `None` when it names none or one outside the `WEBSITE_CALLER` form. `None`
+    inside `shared_work_context`, which serves no single caller."""
+    if _shared_work.get():
+        return None
+    caller = _supplied_end_caller.get()
+    return caller if caller is not None and WEBSITE_CALLER.fullmatch(caller) else None
 
 
 def current_user_agent() -> str | None:
@@ -285,8 +309,9 @@ def vouched_caller_headers(
     `invalid`), which only a call whose `clientInfo` reached the server carries.
     dfo-apis counts that client's or account's allowance. For a
     `CONVERSATION_CALLER` from the harness: `CALLER_PRINCIPAL_HEADER` and
-    `CALLER_HEADER`, and `TURN_HEADER` when `current_turn` names the turn,
-    with no surface, user agent or MCP client, since
+    `CALLER_HEADER`, `TURN_HEADER` when `current_turn` names the turn, and
+    `END_CALLER_HEADER` when `current_end_caller` names whom the conversation
+    serves, with no surface, user agent or MCP client, since
     dfo-apis reads Studio from the caller's prefix and the User-Agent is the
     harness's own. For shared work (`current_shared_surface`):
     `CALLER_PRINCIPAL_HEADER` and `SURFACE_HEADER` as the shared surface, with
@@ -320,6 +345,8 @@ def vouched_caller_headers(
     elif CONVERSATION_CALLER.fullmatch(caller):
         if (turn := current_turn()) is not None:
             headers[TURN_HEADER] = turn
+        if (end_caller := current_end_caller()) is not None:
+            headers[END_CALLER_HEADER] = end_caller
     else:
         return {}
     return headers
@@ -366,6 +393,17 @@ def set_supplied_turn(turn: str | None) -> None:
     in process carry the turn its MCP calls name.
     """
     _supplied_turn.set(turn)
+
+
+def set_supplied_end_caller(caller: str | None) -> None:
+    """Make `current_end_caller` return `caller` for the rest of the current context.
+    `None` names no end caller.
+
+    The harness names the visitor or account a Studio turn serves this way, beside its
+    conversation (`set_supplied_caller`), so every dfo-apis call the turn makes counts
+    under that caller's allowance.
+    """
+    _supplied_end_caller.set(caller)
 
 
 def shared_work_context(*, surface: str | None) -> Context:

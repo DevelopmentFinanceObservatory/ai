@@ -156,6 +156,8 @@ Settings load from environment variables using `presentation_mcp.settings.Settin
 | `CHART_WORKER_WARM`              | `true`                  | Starts the chart worker process and loads its fonts at startup. `false` starts it on the first render, which the test suites use                                                                                                                                                                                                                                                                              |
 | `PORT`                           | `8080`                  | Port for the streamable HTTP transport                                                                                                                                                                                                                                                                                                                                                                        |
 
+On Cloud Run, calls with the publish or refresh principal also send the same Google ID token used for invocation in `x-dfo-service-token`. Apis can compare the workload identity with the existing grant before changing enforcement.
+
 ## Running tests
 
 Run the test suite with pytest from the workspace root or the service directory.

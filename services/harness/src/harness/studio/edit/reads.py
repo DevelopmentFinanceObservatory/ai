@@ -8,8 +8,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, get_args
 
+from common.apis.edit import EditSet, EditWindow
+
 from harness.cards.charts.facts import ChartType
-from harness.cards.frames.provenance import CardLineage, ProvenanceStore
+from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.records.text import TURN_CARD_RUNS, SearchReading, held_back_line
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
@@ -17,7 +19,6 @@ from harness.cards.units.card import (
     ScopeYears,
     SummedFrame,
     UnitCard,
-    bound_facets,
     encoded,
     stored_block,
     unit_card,
@@ -26,22 +27,25 @@ from harness.cards.units.changes import (
     basis_window,
     card_changes,
     card_unit_change,
+    drawn_window,
     facets_held,
     kept_card,
     scope_needs_years,
     years_held,
-    years_identity,
 )
 from harness.cards.units.moves import ChangeMove, UnitMove
 from harness.cards.units.series import Served, default_entry
 from harness.cards.units.switch import UnitResubmitted, scope_years
-from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
 from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.plan.search.dataset_definition import definition_role
+from harness.plan.search.envelope import with_origin_showing_keys
 from harness.plan.search.scope_choices import mark_planner_axes
+from harness.plan.state.plan_slots import WindowedPin
 from harness.studio.edit.events import CardSwap, EditClosed, EditEvent, SwapLanded
 from harness.studio.translate.fatal import failure_detail
 from harness.studio.translate.recording import RecordingExecutor
@@ -65,7 +69,7 @@ CHART_TYPES: frozenset[ChartType] = frozenset(get_args(ChartType.__value__))
 
 
 # The key of a card's digest entry naming the `get_data` arguments that draw
-# a card a change fetched over a scope, which the model reads, so a follow-up
+# a card drawing route 5's copy of its spec, which the model reads, so a follow-up
 # fetch draws what the card shows.
 FETCHED_KEY = "fetched_with"
 
@@ -92,16 +96,21 @@ _AGGREGATE = "aggregate"
 
 @dataclass(frozen=True)
 class Read:
-    """What a change reads its data as: the spec and scope `get_data`
-    fetches, the Search blocks and readings it adds to the turn, and its words
-    for the step label and the record ("in constant 2023 US dollars",
-    "for 2010 to 2024")."""
+    """What a change reads its data as: the spec whose Search block the card reads
+    (`spec_id`), the dataset `get_data` reads (`dataset`, `None` for that spec) under
+    `edit`, route 5's `set` and `clear` of it (`EDIT_ARG`, `None` for none), the
+    Search blocks and readings it adds to the turn, and its words for the step label
+    and the record ("in constant 2023 US dollars", "for 2010 to 2024"). `copy` is the
+    dataset route 5 stored for the edit, with its definition, once the gate read it
+    (`harness.pipeline.window_copy.read_as_stored`)."""
 
     spec_id: str
-    scope: dict[str, Any] | None
+    edit: dict[str, Any] | None
     specs: dict[str, Any]
     readings: list[dict[str, Any]]
     phrase: str
+    dataset: str | None = None
+    copy: WindowedPin | None = None
     # For a card drawn on a series a fetch served by default, the part it
     # stood for and the unit it is served in, which name the change in the
     # series' place (`DefaultedPart`), and the series the change fetches
@@ -151,7 +160,9 @@ def _defaulted_part(conversation: ConversationState, spec_id: str) -> DefaultedP
     link, part_block, unit = held
     facets = link.get("facets")
     return DefaultedPart(
-        link["part"], default_entry(part_block, unit), dict(facets) if facets else None
+        link["part"],
+        default_entry(part_block, unit, currencies=conversation.held_currencies()),
+        dict(facets) if facets else None,
     )
 
 
@@ -253,18 +264,26 @@ def basis_move(
     them (`default_of`), so the data API elects no other over the wider years."""
     if not isinstance(move, ChangeMove) or not move.card.single or move.card.total is not None:
         return move, None
-    window = move.scope.get("window")
+    definition = conversation.held_definition(move.edit.base)
+    edit_set = move.edit.set or EditSet()
+    # A change of places reads route 7's edit of the dataset pinned to the drawn year,
+    # whose window the edit leaves as it stands.
+    drawn_year = drawn_window(move.card, definition)
+    window = edit_set.window or (
+        EditWindow.model_validate(drawn_year) if drawn_year is not None else None
+    )
     if (
         stored.get("type") != "stat_card"
         or not isinstance(stored.get("change"), Mapping)
-        or not isinstance(window, Mapping)
-        or not isinstance(drawn_at := window.get("end_year"), int)
+        or window is None
+        or not isinstance(drawn_at := window.to, int)
+        or not isinstance(window.from_, int)
         or drawn is None
         or not (len(drawn) == 4 and drawn.isdigit())
     ):
         return move, None
     block = stored_block(conversation.turn.specs, conversation.turns, move.card.spec_id)
-    if not facets_held(move.card, block):
+    if not facets_held(move.card, definition):
         return move, None
     if (held := default_of(conversation, move.card.spec_id)) is not None and not set(
         move.card.facets or {}
@@ -274,24 +293,29 @@ def basis_move(
     years = years_held(block) if block is not None else None
     first_year = offered.first_year if offered is not None else years[0] if years else None
     widened = basis_window(
-        window,
+        {"start_year": window.from_, "end_year": drawn_at},
         stored,
         years_moved=isinstance(move.change, WindowChange),
         first_year=first_year,
     )
-    return replace(move, scope={**move.scope, "window": widened}), drawn_at
+    wider = window.model_copy(update={"from_": widened["start_year"]})
+    edit = move.edit.model_copy(update={"set": edit_set.model_copy(update={"window": wider})})
+    return replace(move, edit=edit), drawn_at
 
 
 async def with_years(
     surface: ToolSurface, conversation: ConversationState, card: UnitCard, read: Read
 ) -> UnitCard:
-    """`card` with the years its spec holds over the places its scope names,
-    read from Search (`harness.cards.units.switch.scope_years`) when its scope names
-    other places than the spec's block and the card holds none for them: one
-    Search read of the card's spec over those places, with the facets and
-    `include` its fetch binds (`harness.cards.units.changes.years_identity`), made only
-    after a change that leaves the card on other places than its block's. A
-    read that fails leaves the card with no years, and it offers none
+    """`card` with the years its spec holds over the places its copy binds, when its
+    copy binds other places than the spec's block and the card holds none for them.
+
+    They are the years route 4 stated for the copy the change read (`read.copy`) where
+    that copy is the card's spec with those places set and nothing else changed, by the
+    spec's definition on record (`_scope_copy`) or else by the edit the copy was stored
+    for (`_placed_copy`), so the change's one route 5 edit serves both. Otherwise Search is
+    read for them (`harness.cards.units.switch.scope_years`): one route 5 edit of the
+    card's spec setting those places as its roles, described on route 4. A read that
+    fails leaves the card with no years, and it offers none
     (`harness.cards.units.changes.card_changes`)."""
     block = read.specs.get(read.spec_id) or stored_block(
         conversation.turn.specs, conversation.turns, read.spec_id
@@ -309,7 +333,16 @@ async def with_years(
         == {r: sorted(v) for r, v in entities.items()}
     ):
         return card
-    years = await scope_years(surface, identity=years_identity(card, block))
+    copy = _scope_copy(
+        read.copy, conversation.held_definition(card.spec_id), entities
+    ) or _placed_copy(read.copy, read.edit, card.spec_id, entities)
+    if copy is not None and copy.block is not None:
+        held_years = years_held(copy.block)
+        years = (
+            (held_years[0], held_years[1], tuple(held_years[2])) if held_years is not None else None
+        )
+    else:
+        years = await scope_years(surface, base=card.spec_id, roles=entities)
     if years is None:
         return replace(card, years=None)
     first, last, gaps = years
@@ -319,6 +352,78 @@ async def with_years(
             spec_id=card.spec_id, entities=entities, first=first, last=last, gaps=gaps
         ),
     )
+
+
+def _scope_copy(
+    copy: WindowedPin | None,
+    definition: Mapping[str, Any] | None,
+    entities: Mapping[str, list[str]],
+) -> WindowedPin | None:
+    """`copy` where its definition is `definition`, the card's spec's, with the places
+    `entities` set on its roles and nothing else changed: the dataset route 5 stores for
+    the edit `scope_years` would post, since route 5 names a dataset by its definition.
+    `None` for any other copy, or with no definition on record."""
+    if copy is None or definition is None:
+        return None
+    roles = {
+        **{definition_role(r): sorted(refs) for r, refs in (definition.get("roles") or {}).items()},
+        **{definition_role(r): sorted(refs) for r, refs in entities.items()},
+    }
+    stored = dict(copy.identity)
+    stored_roles = {
+        definition_role(r): sorted(refs) for r, refs in (stored.pop("roles", None) or {}).items()
+    }
+    expected = {k: v for k, v in definition.items() if k != "roles"}
+    return copy if stored == expected and stored_roles == roles else None
+
+
+def _placed_copy(
+    copy: WindowedPin | None,
+    edit: Mapping[str, Any] | None,
+    base: str,
+    entities: Mapping[str, list[str]],
+) -> WindowedPin | None:
+    """`copy` where route 5 stored it for `edit`, an edit of `base` (`EDIT_ARG`) that
+    sets the places on roles and the facets the card was drawn in and nothing else, and
+    it binds the places `entities` on each of their roles: the dataset `scope_years`
+    would post for, read with no definition of `base` on record. `None` otherwise."""
+    if copy is None or copy.windowed_from != base or not edit:
+        return None
+    edit_set = edit.get("set")
+    if set(edit) != {"set"} or not isinstance(edit_set, Mapping):
+        return None
+    if "roles" not in edit_set or set(edit_set) - {"roles", "facets"}:
+        return None
+    bound = {
+        definition_role(r): sorted(refs) for r, refs in (copy.identity.get("roles") or {}).items()
+    }
+    return (
+        copy
+        if all(bound.get(definition_role(r)) == sorted(refs) for r, refs in entities.items())
+        else None
+    )
+
+
+def carried_edit(drawn: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The route 5 `set` (`EDIT_ARG`) that reads another dataset under the places, the
+    roles left open and the window `drawn`, the `/v2` definition of the copy a card
+    draws, states: each replaces its member of the other dataset's definition, the
+    places role by role. `None` where it states none of them."""
+    edit_set = {
+        member: drawn[member]
+        for member in ("roles", "open_roles", "window")
+        if drawn.get(member) is not None
+    }
+    return {"set": edit_set} if edit_set else None
+
+
+def _places_edit(card: UnitCard) -> dict[str, Any] | None:
+    """The route 5 `set` (`EDIT_ARG`) binding the places `card` draws, each role under
+    its `/v2` definition noun; `None` where the card states none."""
+    if not card.places:
+        return None
+    roles = {definition_role(role): list(refs) for role, refs in card.places.items()}
+    return {"set": {"roles": roles}}
 
 
 def read_again(move: UnitMove, resubmitted: UnitResubmitted) -> list[dict[str, Any]]:
@@ -332,28 +437,6 @@ def read_again(move: UnitMove, resubmitted: UnitResubmitted) -> list[dict[str, A
     )
 
 
-def served_retrieval(lineage: CardLineage | None) -> tuple[str, Mapping[str, Any]] | None:
-    """The spec_id the one retrieval a written card's `lineage` reads is
-    served under, and its identity, as `harness.cards.units.card.unit_card` reads
-    them: the member's served spec_id and its manifest's
-    `definition.identity`. `None` for a card on more than one retrieval, and
-    for a member that states either not at all, since a served spec with no
-    identity on record cannot be read again or resubmitted later."""
-    if lineage is None or len(lineage.lineage) != 1:
-        return None
-    (member,) = lineage.lineage
-    spec_id = member.served_ref["spec_id"]
-    if not isinstance(spec_id, str) or not spec_id:
-        return None
-    identity = (member.manifest.get("definition") or {}).get("identity")
-    if not isinstance(identity, Mapping):
-        logger.info(
-            "the lineage of %s states no identity, so the turn names the card's own spec", spec_id
-        )
-        return None
-    return spec_id, identity
-
-
 # How long the read again of a changed card's retrieval may take. The card has
 # landed, and the read only adds a reading to the turn's record, so it must not
 # hold the turn open for long.
@@ -364,33 +447,26 @@ async def drawn_readings(
     surface: ToolSurface,
     *,
     spec_id: str,
-    identity: Mapping[str, Any],
     origin: Mapping[str, Any],
     reading: Callable[[], SearchReading | None],
     variable: str,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
-    """The readings, as JSON, and the block of the part Search answers for
-    `identity`, the one a changed card's retrieval is served under as
-    `spec_id`: one `resolve_definition` call within
-    `DRAWN_READ_DEADLINE_S`, its part read as `_part_readings` reads one,
-    named `variable` and asked as `reading` gives. `None`, with a warning
-    naming `spec_id` and the reason, when Search refuses it, cannot answer in
-    time, or answers a part that is not `definite` under `spec_id` with its
-    identity (`resolved_spec`), or when anything else raises: the card has
-    landed, so no fault here fails the turn.
-
-    The block and the readings hold the rows and source constraints of the
-    search that served `origin`, the block of the card's own spec, where they
-    still name the parties Search answers for `identity`
-    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`): a change of years
-    keeps them all, and a change of places drops the rows of the side it moves."""
+    """The readings, as JSON, and the block of the part Search answers for the
+    retrieval a changed card drew, the stored dataset `spec_id`: one
+    `resolve_definition` call within `DRAWN_READ_DEADLINE_S` describing it (route 4's
+    `{"base": spec_id}`), its part read as `_part_readings` reads one, named `variable`
+    and asked as `reading` gives. The block keeps the rows of `origin`'s search, the
+    block of the card's own spec, that still name the parties the drawn part binds
+    (`harness.plan.search.envelope.with_origin_showing_keys`). `None`, with a warning
+    naming `spec_id` and the reason, when Search refuses it, cannot answer in time, or
+    answers a part that is not `definite` under `spec_id` (`resolved_spec`), or when
+    anything else raises: the card has landed, so no fault here fails the turn."""
     try:
         async with asyncio.timeout(DRAWN_READ_DEADLINE_S):
-            part = await resolve_definition(
-                surface, spec_id=spec_id, identity=identity, named_by=origin
-            )
+            part = await resolve_definition(surface, spec_id=spec_id)
         resolved = resolved_spec(part, spec_id=spec_id)
-        return _part_readings(part, reading=reading(), variable=variable), dict(resolved)
+        block = with_origin_showing_keys(resolved, origin=origin)
+        return _part_readings(part, reading=reading(), variable=variable), block
     except TimeoutError:
         logger.warning(
             "the retrieval %s a changed card drew was not read again within %s s; "
@@ -430,7 +506,7 @@ def _part_readings(
 ) -> list[dict[str, Any]]:
     """The readings, as JSON, of `part`, a part Search answered, named
     `variable` and asked as `reading` was, when given."""
-    digest = resolver_digest({"parts": [dict(part)]})
+    digest = answer_digest({"parts": [dict(part)]}, skill_descriptions={})
     for read in digest.get("part_digests") or ():
         read["variable"] = variable
     if reading is not None:
@@ -481,12 +557,12 @@ def swapped(
     can change carries its `unit_change` and `card_changes` and keeps its
     `UnitCard` with its entry (`harness.cards.units.card`), its Search block read
     from `specs` and else from the conversation, places among its offers
-    where `places` says Search's places door is on. `card` is the `UnitCard` a
+    where `places` says the places read (route 7) is on. `card` is the `UnitCard` a
     change fetched the new card as, or the old card's for an Edit Card
     rebuild, which draws the same frame. Without it the card is read off its
     frame (`unit_card`). Its encoding follows `intent`, the new card's
-    written intent (`harness.cards.units.card.encoded`). A card that a change
-    fetched over a scope names its `get_data` arguments in its entry
+    written intent (`harness.cards.units.card.encoded`). A card drawing route 5's
+    copy of its spec names the `get_data` arguments that read the copy in its entry
     (`FETCHED_KEY`), which the next turn's model reads. `also` makes the
     write's other changes, and `specs` joins the turn's blocks once it
     commits. `rewrite` rewrites the words of the slot's card meta for a
@@ -500,7 +576,7 @@ def swapped(
     the old. A swap that does not `closes` leaves the edit open for the
     `ChangeRecorded` that ends it on `closed`, and sets `landed` once its
     write commits. `fetched`, when given, is the card's `FETCHED_KEY` in
-    place of its spec over its scope, and `unit_served` the unit it is served
+    place of the dataset it draws, and `unit_served` the unit it is served
     in where it names the part a default's series stood for
     (`UNIT_SERVED_KEY`). `cut` says whether an edit cut the new card to its
     largest members, None to keep the card's own (`harness.cards.units.card.encoded`)."""
@@ -508,7 +584,12 @@ def swapped(
     created = component_created(component, step_id=step_id, plan=plan)
     token = recorder.write_token(component)
     lineage = recorder.card_lineage(component)
-    blocks = ConversationBlocks(conversation.turn.specs, conversation.turns, specs)
+    blocks = ConversationBlocks(
+        conversation.turn.specs,
+        conversation.turns,
+        specs,
+        definitions=conversation.held_definition,
+    )
     # A card on a sum reads its sum off the card it was fetched or rebuilt
     # as, which names the frame the sum gave and the retrieval it read: the
     # lineage of the written card must name both.
@@ -523,17 +604,21 @@ def swapped(
         block = blocks.get(card.spec_id)
         if not unencoded:
             card = encoded(card, block, intent=intent, cut=cut, component=component)
-        created.unit_change = card_unit_change(card, block)
+        created.unit_change = card_unit_change(
+            card, block, currencies=conversation.held_currencies()
+        )
         created.card_changes = card_changes(
             card, block, fact_summary=component.get("fact_summary"), places=places
         )
-    # The facets a later fetch of the card binds, which the next turn's model
-    # reads with the rest of its `get_data` arguments.
-    fetched_facets = bound_facets(card, blocks.get(card.spec_id)) if card is not None else None
     kept = (
         card.as_json()
         if card is not None
-        and kept_card(card, blocks.get(card.spec_id), fact_summary=component.get("fact_summary"))
+        and kept_card(
+            card,
+            blocks.get(card.spec_id),
+            fact_summary=component.get("fact_summary"),
+            currencies=conversation.held_currencies(),
+        )
         else None
     )
     runs = card_runs(component, lineage)
@@ -559,15 +644,21 @@ def swapped(
             entry[FETCHED_KEY] = dict(fetched)
             if unit_served is not None:
                 entry[UNIT_SERVED_KEY] = dict(unit_served)
-        elif card is not None and card.scope:
+        elif card is not None and card.dataset_id:
             named = _defaulted_part(work, card.spec_id)
+            # A card names the dataset it draws, which binds its places, years and
+            # facets.
             if named is None:
-                entry[FETCHED_KEY] = card.fetch_args(
-                    card.spec_id, card.scope, facets=fetched_facets
-                )
+                entry[FETCHED_KEY] = card.fetch_args(card.dataset_id)
             else:
-                # A card on a default's series names the part it stood for.
-                entry[FETCHED_KEY] = card.fetch_args(named.spec_id, card.scope, facets=named.facets)
+                # A card on a default's series names the part it stood for, under the
+                # places, roles left open and window of the copy it draws, or the
+                # places it draws where no turn holds that copy's definition.
+                drawn = work.held_definition(card.dataset_id)
+                entry[FETCHED_KEY] = card.fetch_args(
+                    named.spec_id,
+                    edit=carried_edit(drawn) if drawn is not None else _places_edit(card),
+                )
                 entry[UNIT_SERVED_KEY] = named.unit_served
         if card is not None and card.total is not None:
             entry[SUMMED_KEY] = {"tool": "aggregate", "arguments": dict(card.total.parameters)}

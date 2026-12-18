@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from common.apis.identity_view import engine_view, identity_window, is_version_2
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.entities import RetrievalEvidence, coverage_severity, named_members
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.groups import identity_side
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Period, Severity
+from harness.plan.terms.workflow import ResolvedGroup
 
 # --- Period -------------------------------------------------------------------
 
@@ -75,7 +77,7 @@ def asked_for(period: Period, evidence: RetrievalEvidence) -> str:
     is judged against `period`.
     """
     asked = f"the requirement asks for {period.start}-{period.end}"
-    requested = (evidence.identity or {}).get("requested_window")
+    requested = identity_window(evidence.identity or {})
     if not isinstance(requested, dict) or requested.get("kind") != "range":
         return asked
     start, end = requested.get("start_year"), requested.get("end_year")
@@ -106,11 +108,19 @@ def scope_issues(
     no one, such as the recipients beside a donor it names, are bound wider
     than the requirement (`SCOPE_ENTITIES_WIDER`). With no name resolved, as
     at run time when a manifest's entities carry no label, nothing is compared.
+
+    Either identity version is compared, through its engine view. A ref that is
+    a named set's own node, as a version 2 definition binds Africa by `africa`,
+    is compared as the parties the source resolves on that set's role column,
+    the rows Search bound for it (`DACAfrica`, or the set's members), as a
+    requirement naming the set is (`named_members`). The window is compared in
+    the engine form (`identity_window`), a version 2 `latest` window as the year it
+    elects (`_requested_window`).
     """
     if not evidence.identity:
         return []
     issues: list[EvidenceIssue] = []
-    bound = _identity_entities(evidence.identity.get("entities"))
+    bound = _identity_entities(engine_view(evidence.identity).get("entities"), evidence)
     if bound is not None:
         named = _named_axes(requirement, evidence)
         for axis in sorted(named.keys() & bound.keys()):
@@ -118,10 +128,30 @@ def scope_issues(
         unnamed = sorted(bound.keys() - named.keys())
         if named and unnamed:
             issues.append(_unnamed_axes_issue(requirement, {axis: bound[axis] for axis in unnamed}))
-    requested = evidence.identity.get("requested_window")
+    requested = _requested_window(evidence)
     if isinstance(requested, dict):
         issues.extend(_scope_window_issues(requirement, requested))
     return issues
+
+
+def _requested_window(evidence: RetrievalEvidence) -> dict[str, JsonValue] | None:
+    """The years `evidence`'s identity asks for, in the engine form (`identity_window`).
+
+    A version 2 definition's `latest` window is the year Search elected, the last year
+    the source's coverage states (`harness.pipeline.answer_digest.answer_window`), so it
+    reads as a range over that one year, and as nothing to compare where the coverage
+    states no window (`period_issues` reports that). A version 1 `latest` window stays
+    as stated: the latest observation of each series, which no fixed period holds."""
+    identity = evidence.identity or {}
+    requested = identity_window(identity)
+    if not (
+        isinstance(requested, dict) and requested.get("kind") == "latest" and is_version_2(identity)
+    ):
+        return requested
+    if evidence.window is None:
+        return None
+    year = evidence.window.end
+    return {"kind": "range", "start_year": year, "end_year": year}
 
 
 def _named_axes(
@@ -137,7 +167,9 @@ def _named_axes(
     return named
 
 
-def _identity_entities(entities: JsonValue) -> dict[str, set[str]] | None:
+def _identity_entities(
+    entities: JsonValue, evidence: RetrievalEvidence
+) -> dict[str, set[str]] | None:
     """The refs an identity's `entities` binds, by the axis each key names
     (`harness.plan.search.groups.identity_side`); `None` when it states none.
 
@@ -154,19 +186,51 @@ def _identity_entities(entities: JsonValue) -> dict[str, set[str]] | None:
     the filter, which is an unfiltered definition wider than the requirement,
     not one binding nothing. dfo-apis refuses a role with an empty list at
     Search and at the mint alike, so a key with no ref binds nothing.
+
+    A ref naming one of the source's sets on the key's axis reads as the parties
+    the source resolves for that set (`_set_parties`).
     """
     if not isinstance(entities, dict):
         return None
     bound: dict[str, set[str]] = {}
     for key, values in entities.items():
+        axis = identity_side(key)
         refs = (
             {value for value in values if isinstance(value, str)}
             if isinstance(values, list)
             else set()
         )
-        if refs:
-            bound.setdefault(identity_side(key), set()).update(refs)
+        for ref in refs:
+            bound.setdefault(axis, set()).update(_set_parties(ref, axis, evidence) or {ref})
     return bound or None
+
+
+def _set_parties(ref: str, axis: str, evidence: RetrievalEvidence) -> set[str]:
+    """The refs of the parties `evidence` resolves for the set `ref` names on `axis`, the
+    rows Search bound for it. `ref` names a set by its own node, its registry id, or the
+    party its dataset publishes as the set's total (`ResolvedGroup.ref`, `group_id`,
+    `total`), so a definition binding Africa by `africa` or by `DACAfrica` names one set.
+    A set read as its published total is the party on its role column that any of those
+    names; a set read as its members is every party on its column, since no row says
+    which set's members it is. Empty where `ref` names no such set or the source
+    resolves no party for it."""
+    groups = [
+        group
+        for group in evidence.groups
+        if ref in _set_names(group) and identity_side(group.role) == axis
+    ]
+    totals = {group.role: _set_names(group) for group in groups if group.total is not None}
+    return {
+        one.ref
+        for one in evidence.entities
+        if (one.role in totals and one.ref in totals[one.role])
+        or (one.role not in totals and any(group.role == one.role for group in groups))
+    }
+
+
+def _set_names(group: ResolvedGroup) -> set[str]:
+    """The refs that name `group`: its own node, its registry id, and its published total."""
+    return {name for name in (group.ref, group.group_id, group.total) if name is not None}
 
 
 def _unnamed_axes_issue(

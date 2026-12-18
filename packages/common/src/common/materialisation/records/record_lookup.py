@@ -57,8 +57,10 @@ is `FrameNotNamed`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import logging
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -105,7 +107,11 @@ _SERVER_ERROR = 500
 
 @dataclass(frozen=True, kw_only=True)
 class FrameNotNamed:
-    """dfo-apis names no frame by the pair."""
+    """dfo-apis names no frame by the pair. `version` is the `/v2` dataset version the
+    pair stands for, when it is one (`holder.frame_mint_record`): such a frame has no
+    mint record, and no version 1 route reads it."""
+
+    version: FrameRef | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -148,6 +154,10 @@ class _Installed:
 
 
 _installed = _Installed()
+# The client `record_lookup_swapped` answers the lookup with in the current context.
+_swapped: contextvars.ContextVar[LiveApisClient | None] = contextvars.ContextVar(
+    "record_lookup_swapped", default=None
+)
 _logger = logging.getLogger(__name__)
 
 
@@ -185,17 +195,32 @@ def set_record_lookup(client: LiveApisClient | None) -> None:
     _installed.base_url = None
 
 
+@contextlib.asynccontextmanager
+async def record_lookup_swapped(client: LiveApisClient) -> AsyncGenerator[LiveApisClient]:
+    """Answer the lookup with `client` inside the block, in the context the block runs
+    in and the tasks it starts there. Concurrent blocks in other tasks each answer with
+    their own client, and the installed client is untouched. On exit `client` is
+    closed."""
+    token = _swapped.set(client)
+    try:
+        yield client
+    finally:
+        _swapped.reset(token)
+        await client.aclose()
+
+
 def record_lookup_client() -> LiveApisClient | None:
-    """The dfo-apis client the lookup asks, `None` when no service installed one. Other
-    reads of dfo-apis by the same process share it, such as a stored definition the
-    process's own definition store misses."""
-    return _installed.client
+    """The dfo-apis client the lookup asks: the one `record_lookup_swapped` holds in this
+    context, else the installed one, `None` when no service installed one. Other reads of
+    dfo-apis by the same process share it, such as a stored definition the process's own
+    definition store misses."""
+    return _swapped.get() or _installed.client
 
 
 def record_lookup_held() -> bool:
-    """Whether a lookup client is installed, or the last service holding one closed it:
-    the state `reset_record_lookup` clears."""
-    return _installed.client is not None or _installed.closed
+    """Whether a lookup client is installed or swapped in, or the last service holding
+    one closed it: the state `reset_record_lookup` clears."""
+    return record_lookup_client() is not None or _installed.closed
 
 
 async def reset_record_lookup() -> None:
@@ -223,7 +248,7 @@ async def aclose_record_lookup() -> None:
 async def named_record(ref: FrameRef, *, logger: logging.Logger) -> NamedRecord:
     """The record of the `spec_` frame `ref` as dfo-apis names it now. See the module
     docstring. Failures are logged on `logger`, the caller's own."""
-    client = _installed.client
+    client = record_lookup_client()
     try:
         return await _looked_up(client, ref, logger=logger)
     except Exception as exc:
@@ -249,6 +274,91 @@ async def named_record(ref: FrameRef, *, logger: logging.Logger) -> NamedRecord:
         # same on every retry, so the pair goes on as given and dfo-apis answers it.
         logger.exception("rendering name of %s/%s failed", ref.spec_id, ref.content_version)
         return NameOutsideContract()
+
+
+async def served_version(ref: FrameRef, *, logger: logging.Logger) -> FrameRef | NameUnread | None:
+    """The `/v2` dataset version dfo-apis serves under the `spec_` pair `ref`, read from
+    the version route (`LiveApisClient.read_dataset_version`) before any version 1 route
+    is asked of a pair the store does not hold, or `None` for a pair that is no `/v2`
+    version: a `not_found` or `dataset_unknown`, a 308 for a pinned version 1 `cv_`, any
+    other refusal of the pair, and a lookup that answers no pair (none installed, an
+    answer outside the contract, a fault in this code, each logged). `NameUnread` for a
+    read a retry may mend, as `named_record` reads one: a failed or timed-out call, a
+    5xx, a refused token (401), anything marked retryable, a closed lookup, or too
+    little of the call's deadline left to ask."""
+    client = record_lookup_client()
+    if client is None:
+        return NameUnread() if _installed.closed else None
+    deadline = current_call_deadline()
+    budget = LOOKUP_TIMEOUT_S if deadline is None else min(LOOKUP_TIMEOUT_S, deadline.remaining())
+    if budget < MIN_LOOKUP_S:
+        logger.warning(
+            "version %s/%s not asked: %.2fs of the call left",
+            ref.spec_id,
+            ref.content_version,
+            budget,
+        )
+        return NameUnread()
+    return await _read_version(client, ref, budget=budget, logger=logger)
+
+
+async def _read_version(
+    client: LiveApisClient, ref: FrameRef, *, budget: float, logger: logging.Logger
+) -> FrameRef | NameUnread | None:
+    """What dfo-apis' version route answers of `ref` within `budget` seconds."""
+    try:
+        async with asyncio.timeout(budget):
+            facts = await client.read_dataset_version(
+                dataset_id=ref.spec_id, content_version=ref.content_version
+            )
+        return FrameRef(spec_id=str(facts["dataset"]), content_version=str(facts["id"]))
+    except TimeoutError:
+        logger.warning(
+            "version %s/%s unread within %.1fs", ref.spec_id, ref.content_version, budget
+        )
+        return NameUnread()
+    except LiveApisError as exc:
+        return _version_refused(ref, exc, logger=logger)
+    except Exception as exc:
+        if isinstance(exc, httpx2.HTTPError | ApisAuthError) or (
+            isinstance(exc, RuntimeError) and client.is_closed
+        ):
+            logger.warning(
+                "version %s/%s unread: %s", ref.spec_id, ref.content_version, type(exc).__name__
+            )
+            return NameUnread()
+        # Broad on purpose, as `named_record`'s: the pair goes on to the version 1 lookup.
+        logger.exception("version %s/%s failed", ref.spec_id, ref.content_version)
+        return None
+
+
+def _version_refused(
+    ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger
+) -> NameUnread | None:
+    """What a refused or failed version read says of `ref` (`served_version`)."""
+    if (
+        isinstance(exc, LiveApisTransportError)
+        or exc.retryable
+        or exc.status == _UNAUTHENTICATED
+        or (exc.status is not None and exc.status >= _SERVER_ERROR)
+    ):
+        logger.warning(
+            "version %s/%s unread: status=%s code=%s",
+            ref.spec_id,
+            ref.content_version,
+            exc.status,
+            exc.code,
+        )
+        return NameUnread()
+    if exc.code == RESPONSE_INVALID or exc.status in _CREDENTIAL_STATUSES:
+        logger.error(
+            "version %s/%s refused: status=%s code=%s",
+            ref.spec_id,
+            ref.content_version,
+            exc.status,
+            exc.code,
+        )
+    return None
 
 
 async def _looked_up(

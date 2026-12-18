@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Kenya's external debt service owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+      "spec_id": "spec_df03b12a9b9180b152a9394f62d0890b",
+      "status": "definite"
+    },
+    "text": "spec_df03b12a9b9180b152a9394f62d0890b: Kenya's external debt service owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_c5a593c8c3d1536a59f3591e7ae3d62e\"}"
+}

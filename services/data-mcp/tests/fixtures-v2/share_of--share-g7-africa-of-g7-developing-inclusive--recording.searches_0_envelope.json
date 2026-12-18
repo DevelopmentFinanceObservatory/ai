@@ -1,0 +1,218 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-crs",
+    "oda-imputed-multilateral-sectors"
+  ],
+  "parts": [
+    {
+      "dataset": {
+        "href": "/v2/datasets/spec_f6baeca82f636fad45ffacb8b526b197",
+        "id": "spec_f6baeca82f636fad45ffacb8b526b197"
+      },
+      "departures": [
+        {
+          "about": "how:crsTypeOfFlow",
+          "code": "scope_limited",
+          "detail": "This check covered only ODA and gross."
+        }
+      ],
+      "guides": [
+        "oda-crs",
+        "oda-imputed-multilateral-sectors"
+      ],
+      "index": 0,
+      "members": {
+        "count": 2600,
+        "digest": "3674ffc136f2f5c2da202ee6a02bcea05f924da2046346ae4a4c5a7961e2d898",
+        "exact": true,
+        "served": 3956
+      },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "all recipients",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "the 7 Group of Seven members",
+          "node": "GroupOfSeven",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2011 to 2024",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS) and ONE Imputed Multilateral Sectors",
+          "node": "provenance/ONEBilateralAndImputedMultilateral",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "provider",
+          "label": "Canada",
+          "member_of": "GroupOfSeven",
+          "node": "country/CAN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Germany",
+          "member_of": "GroupOfSeven",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "France",
+          "member_of": "GroupOfSeven",
+          "node": "country/FRA",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "United Kingdom",
+          "member_of": "GroupOfSeven",
+          "node": "country/GBR",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Italy",
+          "member_of": "GroupOfSeven",
+          "node": "country/ITA",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Japan",
+          "member_of": "GroupOfSeven",
+          "node": "country/JPN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "United States",
+          "member_of": "GroupOfSeven",
+          "node": "country/USA",
+          "role": "asked"
+        }
+      ],
+      "question": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid",
+      "refusal": {
+        "action": "fix",
+        "code": "denominator_not_available",
+        "detail": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. No other dataset serves this."
+      },
+      "sentence": "Official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. OECD Creditor Reporting System (CRS) and ONE Imputed Multilateral Sectors.",
+      "status": "no_data",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "all recipients"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "GroupOfSeven",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "the 7 Group of Seven members"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2011 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/ONEBilateralAndImputedMultilateral",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD Creditor Reporting System (CRS) and ONE Imputed Multilateral Sectors"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        },
+        {
+          "code": "skills_not_matchable",
+          "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        },
+        {
+          "code": "sums_components",
+          "severity": "info"
+        }
+      ]
+    }
+  ],
+  "question": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. This check covered only ODA and gross.",
+  "status": "no_data",
+  "warnings": [
+    {
+      "code": "artifact_pair_stale",
+      "detail": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+      "severity": "warn"
+    }
+  ]
+}

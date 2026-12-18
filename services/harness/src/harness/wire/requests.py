@@ -18,6 +18,7 @@ from pydantic_core import PydanticCustomError
 
 from harness.wire.base import SpecRef, WireModel
 from harness.wire.cards import CardMeta, ComponentRef, ComponentRefIntent, LayoutHint
+from harness.wire.seed import MAX_OPERATION_PHRASE_CHARS, MAX_SEED_OPERATIONS
 from harness.wire.units import (
     ApplyChange,
     ApplyChoice,
@@ -59,15 +60,11 @@ def _known_prompt_source(value: object) -> PromptSource | None:
 # one per definite part.
 MAX_SEEDS = 6
 
-# The largest Spec block a seed may carry, in bytes of compact JSON. The dev
-# Search API's blocks for CRS flows measure 300 to 420 KB, most of it the 200
-# stat_var items the block lists and its trace; a population block, 42 KB.
-MAX_SEED_SPEC_BYTES = 1_048_576
-
 # The largest `/api/studio/turn` body the route reads (`harness.studio.routes.router`'s
-# `_BoundedTurnRoute`): six seeds at the cap, and room for the rest of the
-# request.
-MAX_TURN_REQUEST_BYTES = MAX_SEEDS * MAX_SEED_SPEC_BYTES + 65_536
+# `_BoundedTurnRoute`): room for six seeds, each an id and its operations with every
+# phrase character escaped as a JSON surrogate pair at worst (12 bytes), and for the
+# rest of the request.
+MAX_TURN_REQUEST_BYTES = MAX_SEEDS * MAX_SEED_OPERATIONS * MAX_OPERATION_PHRASE_CHARS * 12 + 65_536
 
 # The most characters of the user's own words an interrupt carries: an amendment
 # (`InterruptResponse.payload`) or a free-text answer (`TextAnswer.text`). The planner's
@@ -141,17 +138,17 @@ class TurnRequest(WireModel):
     doc 2's fixtures omit it; resolved in favour of the lenient parse).
 
     `seed_spec` carries the Search results a "... in Studio" action hands
-    over, one per definite part. Each item is parsed as a `Seed` before the
-    turn's session is created (`harness.seeds.seeds_slot`), and the session
-    keeps the `Seed` alone, so one the harness cannot use fails its own step
-    in the turn and leaves the request standing. A seeded request
-    cannot also edit a card: the edit route runs no graph, so its seeds
-    would go unread.
+    over, one per definite part: each `/v2` part's `dataset` and `steps`
+    (`harness.wire.seed.Seed`), or an older page's version 1 spec block and
+    operations (`harness.wire.seed.VersionOneSeed`). Each item is read before the
+    turn's session is created (`harness.graph.seeds.seeds_slot`), so one the
+    harness cannot use fails its own step in the turn and leaves the request
+    standing. A seeded request cannot also edit a card: the edit route runs
+    no graph, so its seeds would go unread.
 
     `seed_spec` also takes one `{spec_id, content_version}` reference, the
-    shape the member was reserved with. A reference carries no Spec block,
-    so it seeds nothing: the turn runs from the question, as it did while
-    the member was reserved, and the `seed` node reports the unused
+    shape the member was reserved with. A reference seeds nothing: the turn
+    runs from the question, and the `seed` node reports the unused
     reference as a failed step.
 
     `apply_choice` carries a chip's choice, option, answer turn and reading,

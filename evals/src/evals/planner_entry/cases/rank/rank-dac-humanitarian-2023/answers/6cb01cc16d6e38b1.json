@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to 170 recipients and 23 unallocated amounts from 32 providers for emergency response, reconstruction and rehabilitation, and disaster preparedness, 1983 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
+      "spec_id": "spec_f1c0a0ff212c4aad445025ef4e6d1f0f",
+      "status": "definite"
+    },
+    "text": "spec_f1c0a0ff212c4aad445025ef4e6d1f0f: Gross ODA disbursements to 170 recipients and 23 unallocated amounts from 32 providers for emergency response, reconstruction and rehabilitation, and disaster preparedness, 1983 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_5d2e3e38ca49e7a9224d4e38266cee47\"}"
+}

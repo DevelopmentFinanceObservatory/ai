@@ -140,7 +140,7 @@ union). `GET /api/studio/state` takes query parameters and no body.
   re-render from the current manifest and retry. Removing a block does not
   delete the component; it stays addressable.
 
-`/turn` reads at most 6,356,992 bytes of body, `/composition` 1,048,576 bytes, and `/cancel` and `/resume` 4,096 bytes each. A longer body is refused with 413 `resource_exhausted` before it is parsed. A `remove` or `pin` operation takes about 60 bytes, so a `/composition` body holds about 17,000 of them.
+`/turn` reads at most 180,736 bytes of body, `/composition` 1,048,576 bytes, and `/cancel` and `/resume` 4,096 bytes each. A longer body is refused with 413 `resource_exhausted` before it is parsed. A `remove` or `pin` operation takes about 60 bytes, so a `/composition` body holds about 17,000 of them.
 
 ## The SSE stream
 
@@ -343,55 +343,56 @@ same words.
 
 ## Seeds from Search
 
-`TurnRequest.seed_spec` is a list of 1 to `MAX_SEEDS` (6) `Seed`s, each
-`{spec, operations}`, or `null`. The reserved single
-`{spec_id, content_version}` reference shape still parses and seeds
-nothing, since a
-reference carries no Spec block to start from: the turn runs from the
-question, and the `seed` node reports the reference in a failed step,
-`seed_reference_unused`.
+`TurnRequest.seed_spec` is a list of 1 to `MAX_SEEDS` (6) seeds, or `null`.
+The reserved single `{spec_id, content_version}` reference shape still
+parses and seeds nothing: the turn runs from the question, and the `seed`
+node reports the reference in a failed step, `seed_reference_unused`.
 
-- `spec` is a definite part's Search API Spec block (`SeedSpec`), capped
-  at `MAX_SEED_SPEC_BYTES` as posted. The harness keeps its `spec_id`,
-  its `definition`, and `resolved.entity_groups`, the sets a role's
-  places were asked for as, which it posts again beside the identity when
-  it resolves the seed. It keeps a set only on a role the identity binds
-  and with a name of 1 to 120 characters, drops any other set, and drops
-  every other member as it reads the seed. A client may leave `resolved`
-  out.
-- `operations` are the question's operations on it (`SeedOperation`):
-  `{verb, phrase, over, target_year}`, with no other member, at most
-  `MAX_SEED_OPERATIONS` (8) of them. `target_year` is the year a forecast
-  projects to, 1000 to 2200, set on a `forecast` alone.
+A seed takes one of two forms. A `Seed` is a definite `/v2` Search part's
+own members, copied verbatim: `{dataset, steps}`.
 
-A seed is browser input, so every member the harness keeps is bounded
-(`harness.wire.seed`'s and `harness.wire.requests`'s `MAX_SEED_*`, each stating the Search API limit it
-comes from). The harness reads nothing else of it. Every label,
-sentence, coverage count, headline, slot and summability flag a seeded
-turn uses comes from the Search API's own answer for the seed's
-identity, which is held to the same bounds (`SpecBlock`). A seed or an
-answer past a bound is refused whole.
+- `dataset` is the part's `dataset` member, `{id, href}`, its `id` `spec_`
+  and 32 lowercase hex digits.
+- `steps` are the part's steps Studio reads (`SeedStep`): `{verb, phrase,
+  over, period}`, with no other member, at most `MAX_SEED_OPERATIONS` (8) of
+  them, each phrase at most 200 characters. `period` is the year a forecast
+  projects to, 1000 to 2200, set on a `forecast` alone. The steps are the
+  one thing the harness reads of a seed that the Search API cannot give
+  from the id.
+
+A `VersionOneSeed` is the form an older Search page writes: `{spec,
+operations}`, the part's version 1 spec block and its operations
+(`SeedOperation`, `{verb, phrase, over, target_year}`, bounded as steps
+are). The harness reads the block's `spec_id` and the version 1 identity
+its `definition.identity` states, and asks the Search API's route 5 for the
+`/v2` dataset that identity imports to, as a stored conversation's
+conversion does, so the seed keeps the series the user saw. An import route
+5 refuses for good drops the seed (`seed_dropped`); one that fails for now
+fails its step `service_unavailable`.
+
+A seed carries no other member: one with any other is refused. Every label,
+sentence, coverage count and definition a seeded turn uses comes from the
+Search API's own description of the dataset.
 
 The wire holds the items unparsed, and the route refuses a body past
 `MAX_TURN_REQUEST_BYTES` before parsing it. A seeded request cannot
 carry an `edit` `component_ref`. The workflow's `seed` node, the first of
 every turn, reads each item once as a `Seed` (`harness.graph.seeds.take_seeds`),
 so one the harness cannot use fails its own `seed-<n>` step
-(`seed_invalid`, `identity_mismatch`, or `seed_duplicate` for a `spec_id`
-an earlier usable seed names) and the others go on.
+(`seed_invalid`, or `seed_duplicate` for a dataset id an earlier usable
+seed names, or that an imported version 1 seed reads) and the others go on.
 
-The node then resolves every usable seed's identity again, all at once:
-one `resolve_definition` call per seed to data-mcp, in process, which posts the identity alone to the Search API's
-`dataset_resubmit` door and stores the definition Search answers with,
-so the `get_data` that retrieves the seed reads it wherever data-mcp
-runs. The turn waits for the slowest answer. A seed data-mcp or Search
-could not be reached for fails its step (`service_unavailable`); when
-that leaves no seed, the `seeds` step fails too. A seed whose identity
-Search refuses, no longer resolves to a definite part, or resolves to
-another `spec_id`, or whose answer the harness cannot read, is dropped:
-its step fails as `seed_dropped`, with the reason and a request to
-search for it again. The `seeds` step is recorded on every turn that
-posts a list of seeds, counting the seeds kept, none included.
+The node then describes every usable seed's dataset, all at once: one
+`resolve_definition` call per seed to data-mcp, in process, which posts
+the id alone to the Search API's route 4 (`{"base": id}`), and a read of
+the definition route 6 stores for it. The turn waits for the slowest
+answer. A seed data-mcp or Search could not be reached for fails its step
+(`service_unavailable`); when that leaves no seed, the `seeds` step fails
+too. A seed whose id Search refuses, no longer describes as a definite
+part, or describes as another dataset, or whose answer the harness cannot
+read, is dropped: its step fails as `seed_dropped`, with the reason and a
+request to search for it again. The `seeds` step is recorded on every turn
+that posts a list of seeds, counting the seeds kept, none included.
 
 The seeds kept become definite parts of one search, read from Search's
 answer, so the turn's agent holds them as it holds any search result,
@@ -403,7 +404,9 @@ reason, for the agent to tell the user. The agent fetches or plans with a
 kept seed's `spec_id` with no `search` call. With no seed kept, the turn
 goes on from the question alone. The node retrieves nothing.
 
-Fixture: `request-11-turn-seeded.json`.
+Fixtures: `request-11-turn-seeded.json`, `request-24-turn-seeded-forecast.json`
+(a forecast part's `dataset` and `steps`, its year in `period`) and
+`request-25-turn-seeded-version-1.json` (an older page's spec block).
 
 ## A question that names no place
 
@@ -609,7 +612,7 @@ Every stream, from `/turn`, `/interrupt` and `/resume`, names the index of the t
 
 ### `GET /api/studio/state`
 
-`GET /api/studio/state?conversation_id=<id>&since=<n>` answers `ConversationRead` as a JSON body. It takes no lock and no lease, so it answers while a turn streams on any instance, and it changes nothing. An unknown `conversation_id` answers 404 `not_found`. Members with no value are left out, as frames leave them out.
+`GET /api/studio/state?conversation_id=<id>&since=<n>` answers `ConversationRead` as a JSON body. It takes no lock and no lease, so it answers while a turn streams on any instance, and it changes nothing but the one conversion of a conversation stored before `/v2` datasets (see [A conversation stored before `/v2` datasets](#a-conversation-stored-before-v2-datasets)). An unknown `conversation_id` answers 404 `not_found`. Members with no value are left out, as frames leave them out.
 
 | Member         | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -916,6 +919,20 @@ A page can hold a place for each card a turn is about to draw, so the canvas sho
 - A removal is reported at most once, whichever mode each request of a turn asks for, and exactly once except in the case above. A removal reported by a segment, at its drain or as it ends, is not sent again by a later `/interrupt` or `/resume` in either mode. A removal an earlier segment left marked goes out from the later stream at its first drain, ahead of that drain's frames, without `hold_removals`, and held to that stream's next drawing line or its end with it.
 
 Each member is left out when it has no value. `event-24-activity-step-coming-cards.json` shows a running line with `coming`, and `event-06-component-created.json` a card naming its placeholder.
+
+## A conversation stored before `/v2` datasets
+
+A conversation stored before Studio read `/v2` datasets holds version 1 dataset ids. The first request on it, `GET /api/studio/state` and `GET /api/studio/places` included, converts its records once: each version 1 dataset becomes the `/v2` dataset dfo-apis imports it to, and every read and stream after that names the `/v2` id. A turn left open on a version 1 dataset closes `abandoned`, so a plan it awaited approval for is set aside and the user asks again.
+
+| Case                                                                                                  | Answer                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| the conversion cannot finish yet, such as when dfo-apis does not answer                               | 503 `transient_unavailable`, `retry_after_delay`, `constraint_id: "conversation_converting"`, `retry_after_seconds: 2` |
+| the conversion can never finish                                                                       | 503 `capability_unavailable`, `do_not_retry`, `constraint_id: "conversation_unconvertible"`                            |
+| `apply_choice`, `apply_unit` or `apply_change` names a dataset the conversation holds as history only | 422 `constraint_violation`, `do_not_retry`, `constraint_id: "dataset_history_only"`, `pointer` the member              |
+
+On `conversation_converting`, send the same request again after `retry_after_seconds`; nothing of the conversation was served or changed. On `conversation_unconvertible`, start a new conversation.
+
+A dataset dfo-apis refuses to import stays in the conversation as history only: its turns keep their replies, and no chip, unit change or card change can name it. On `dataset_history_only`, search again for the data. A request naming a version 1 id the conversation converted reads the `/v2` dataset it became.
 
 ## Sample fixture values
 

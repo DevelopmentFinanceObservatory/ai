@@ -65,21 +65,7 @@ class RetrievalEvidence(StrictModel):
     its rows, so only discovery leaves `has_data` unknown.
 
     `stat_vars` is coverage: the dcids of the series the fetched statistics
-    actually carried observations for, used only by `series_issues`. `resolved_stat_vars`
-    is the definition's binding at execution -- every stat_var the manifest's
-    `trace` says the spec resolved to, whether or not that stat_var's series
-    holds any observations -- and is what `STAT_VAR_MEMBERSHIP_DRIFT` compares
-    against the binding recorded at approval. It is `None` at discovery
-    origin, where there is no execution trace yet, and `None` at manifest
-    origin when the trace carries no `resolved_stat_vars` at all; either way
-    membership treats that as unverified, never as an empty binding.
-
-    `family_member_digest` and `family_member_count` are the manifest
-    `trace`'s account of the family the mint admitted before it reduced it
-    to `resolved_stat_vars`: the digest `search` states as
-    `resolved.shape.member_digest`, over the same population. Both are
-    `None` when the trace states none, as an apis service that predates the
-    fields does and as one that cannot state the whole family does.
+    actually carried observations for, used only by `series_issues`.
 
     `series` is the manifest's statistics artifact itself, in
     `data_mcp.frames.series_statistics.SERIES_STATISTICS_ARROW_SCHEMA` plus a
@@ -135,9 +121,6 @@ class RetrievalEvidence(StrictModel):
     spec_id: SpecId
     has_data: bool | None
     stat_vars: tuple[str, ...] = ()
-    resolved_stat_vars: tuple[str, ...] | None = None
-    family_member_digest: str | None = None
-    family_member_count: int | None = None
     entities: tuple[ResolvedEntity, ...] = ()
     open_entity_axes: tuple[OpenEntityAxis, ...] | None = None
     groups: tuple[ResolvedGroup, ...] = ()
@@ -508,7 +491,7 @@ def _place_axis(
     flow role, and every member it holds stays in, organisations included.
     A CRS donor axis covered by "country" holds the agencies beside the
     donor countries. The retrieval serves the axis without its group totals
-    (`get_data`'s `without_party_totals`), and the data's residuals stay in.
+    (the definition's `party_totals: left_out`), and the data's residuals stay in.
     Two such flow axes leave the word naming neither, and the
     reason asks for each party to be stated.
     """
@@ -680,20 +663,27 @@ def _named_group(
 
 
 def _group_present(
-    entity: Entity, evidence: RetrievalEvidence, approved: SelectedSource | None
+    entity: Entity,
+    evidence: RetrievalEvidence,
+    approved: SelectedSource | None,
+    group: ResolvedGroup,
 ) -> bool:
-    """Whether the retrieval holds the set `entity` names (`_named_group`), as its members or its published total.
+    """Whether the retrieval holds `group`, the set `entity` names (`_named_group`), as its members or its published total.
 
-    Called once `_named_group` found the set. At discovery naming one of the
-    source's sets is enough. A manifest names only refs, so at run time the
-    retrieval has to hold at least one of the entities the approved source
-    resolved on the set's column (`named_members`).
+    At discovery naming one of the source's sets is enough. A manifest names
+    only refs, so at run time the retrieval has to hold one of the entities
+    the approved source resolved on the set's column (`named_members`), or
+    the set's own ref or its published total (`ResolvedGroup.total`). A `/v2`
+    definition binds the total, such as `DACCountriesTotal` for "DAC
+    countries", while its source may resolve the set's node on the column,
+    or no entity there at all.
     """
     if evidence.origin == "discovery":
         return True
     assert approved is not None  # `_named_group` finds no set without it at run time
-    members = {one.ref for one in named_members(entity, approved)}
-    return any(one.ref in members for one in evidence.entities)
+    refs = {one.ref for one in named_members(entity, approved)}
+    refs.update(ref for ref in (group.ref, group.total) if ref is not None)
+    return any(one.ref in refs for one in evidence.entities)
 
 
 def _group_reading_issues(
@@ -990,7 +980,7 @@ def _entity_findings(
     missing: list[Entity] = []
     for entity in requirement.entities:
         group = _named_group(entity, evidence, approved)
-        if group is not None and _group_present(entity, evidence, approved):
+        if group is not None and _group_present(entity, evidence, approved, group):
             issues.extend(_group_reading_issues(requirement, entity, group))
             continue
         rows = _search_bound(entity, evidence, approved) if entity.members else ()

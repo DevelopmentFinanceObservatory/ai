@@ -11,21 +11,23 @@ from __future__ import annotations
 
 import functools
 import json
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager, suppress
-from dataclasses import dataclass, replace
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+import httpx2
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.writes import windowed_identity
+from common.apis.client import LiveApisClient
+from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.agents.planner.submit.pins import statement
 from harness.cards.plan_card.display import choice_id, shown_decisions
 from harness.cards.records.text import SearchReading
 from harness.graph.nodes import switch as switch_module
 from harness.graph.nodes.switch import SwitchFailedError
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.evidence.check import check_evidence
 from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.pipeline.results import Outcome, ProblemCode
@@ -44,7 +46,7 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     WholeOf,
 )
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PIN_WARNINGS_STATE_KEY,
@@ -54,26 +56,26 @@ from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     PIN_VERDICTS_STATE_KEY,
     WINDOWED_PINS_SLOT,
-    PinSource,
-    RecordedDefinition,
     aligned_pins,
-    current_recorded_identity,
+    dataset_window,
     period_window,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction
-from harness.plan.terms.workflow import ResolvedGroup
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY
 from testkit.harness.scripted_genai import ScriptedGenai
 
 from ...support.agents.basis_alignment import (
     HEALTH,
     TOTAL,
+    TOTAL_BILATERAL,
+    TOTAL_GROSS,
     TOTAL_GROSS_BILATERAL,
-    ProviderCompiles,
     WholeCompiles,
     basis_block,
     provider_block,
+    searched_answer,
     us_2023_block,
 )
 from ...support.agents.decision_drafts import drafts
@@ -83,40 +85,85 @@ from ...support.agents.planner_agent import (
     _difference,
     _FakeToolContext,
     _reduced,
-    _show_blocks,
 )
 from ...support.agents.planner_aligned import (
     _GROSS,
     _NET,
-    _gross_compared_with_net_average,
     _gross_compiles,
     _left_on_net,
+    gross_and_net_average_parts,
 )
 from ...support.agents.planner_host import node_ctx, served_planner
 from ...support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from ...support.agents.route5_wholes import (
+    Route5Wholes,
+    compiled_answer,
+    definition_of,
+    described,
+    held_part,
+    minted_id,
+)
 
 _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
 
 
-@contextmanager
-def definitions_on_record(definitions: Mapping[str, RecordedDefinition]) -> Iterator[None]:
-    """Put `definitions`, by spec_id, on record inside the block
-    (`harness.plan.state.plan_slots.recorded_identity`), each looked up before what the
-    conversation recorded, as `harness.studio` puts a Studio conversation's
-    record in `current_recorded_identity`."""
-    outer = current_recorded_identity.get()
+def _show_parts(ctx: _FakeToolContext, *blocks: Mapping[str, Any]) -> None:
+    """Hold each of `blocks`' datasets in `ctx` as a settled `/v2` part the planner was
+    shown this entry (`held_part`)."""
+    PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held_part(block) for block in blocks})
 
-    def lookup(spec_id: str) -> RecordedDefinition | None:
-        found = definitions.get(spec_id)
-        if found is None and outer is not None:
-            return outer(spec_id)
-        return found
 
-    token = current_recorded_identity.set(lookup)
+# What a route 5 options edit stores: the block of the dataset the edit of `base`
+# onto `options` is, `None` where dfo-apis refuses it.
+type _Compile = Callable[[str, tuple[str, ...]], Mapping[str, Any] | None]
+
+
+class _Route5:
+    """dfo-apis' route 5 and route 4 for a switch: an options edit (`{base, options}`)
+    stores the dataset `compile` answers for it, which route 4 describes and route 6
+    reads, and is refused `requested_option_unavailable` where `compile` answers
+    none; every other request is `Route5Wholes`' over `surface` and `state`. `edits`
+    holds each options edit as posted."""
+
+    def __init__(self, compile: _Compile, surface: Any, state: SessionState) -> None:
+        self.compile = compile
+        self.served = Route5Wholes(surface, state)
+        self.edits: list[dict[str, Any]] = []
+
+    async def handle(self, request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content) if request.content else {}
+        if request.url.path != "/v2/datasets" or "options" not in body:
+            return await self.served.handle(request)
+        self.edits.append(body)
+        block = self.compile(str(body["base"]), tuple(body["options"]))
+        if block is None:
+            refusal = {"code": "requested_option_unavailable", "action": "fix", "status": 422}
+            return httpx2.Response(422, json=refusal)
+        copied = json.loads(json.dumps(block))
+        self.served.wholes[copied["spec_id"]] = copied
+        self.served.definitions[copied["spec_id"]] = {
+            **definition_of(copied),
+            "options": sorted(body["options"]),
+        }
+        return httpx2.Response(201, json={"id": copied["spec_id"], "kind": "base"})
+
+
+@asynccontextmanager
+async def _serving(compile: _Compile, surface: Any, state: SessionState) -> AsyncIterator[_Route5]:
+    """`_Route5` over `compile`, `surface` and `state` as the process's dfo-apis
+    client inside the block."""
+    route5 = _Route5(compile, surface, state)
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test",
+            transport=httpx2.MockTransport(route5.handle),
+            max_attempts=1,
+        )
+    )
     try:
-        yield
+        yield route5
     finally:
-        current_recorded_identity.reset(token)
+        await reset_record_lookup()
 
 
 def _counted_on_grant_equivalents() -> dict[str, Any]:
@@ -158,13 +205,29 @@ def _counted_net() -> dict[str, Any]:
 
 
 class _Resubmits:
-    """A tool surface answering each resubmit of the DAC1 part by the basis its last
-    entry counts: gross as `_GROSS`, grant equivalents as
-    `_counted_on_grant_equivalents`, net as `_counted_net`. Every other tool is
-    unreachable."""
+    """data-mcp's `resolve_definition` and dfo-apis' route 5 over the DAC1 part, by the
+    basis an edit counts: gross as `_GROSS`, grant equivalents as
+    `_counted_on_grant_equivalents`, net as `_counted_net`. A call posting no options
+    describes the pin it names as it stands; one posting options, and route 5's options
+    edit (`compile`), answer the part on the basis posted, recorded in `posted`. Every
+    other tool is unreachable."""
 
     def __init__(self) -> None:
         self.posted: list[str] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
+
+    def _blocks(self) -> dict[str, dict[str, Any]]:
+        return {
+            "measure_basis:gross": _GROSS,
+            "measure_basis:grant_equivalent": _counted_on_grant_equivalents(),
+            "measure_basis:net": _counted_net(),
+        }
+
+    def compile(self, base: str, options: tuple[str, ...]) -> dict[str, Any]:
+        del base
+        option = options[-1]
+        self.posted.append(option)
+        return json.loads(json.dumps(self._blocks()[option]))
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -175,15 +238,13 @@ class _Resubmits:
         del on_progress
         if op != "resolve_definition":
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
-        option = arguments["scope_entries"][-1]["option_id"]
-        self.posted.append(option)
-        block = {
-            "measure_basis:gross": _GROSS,
-            "measure_basis:grant_equivalent": _counted_on_grant_equivalents(),
-            "measure_basis:net": _counted_net(),
-        }[option]
-        part = {"status": "definite", "spec": json.loads(json.dumps(block))}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        options = tuple(arguments.get("scope_options") or ())
+        if options:
+            block = self.compile(arguments["spec_id"], options)
+        else:
+            held = {b["spec_id"]: b for b in (*self._blocks().values(), _left_on_net())}
+            block = json.loads(json.dumps(held[arguments["spec_id"]]))
+        return compiled_answer(block, self.definitions, options=options)
 
 
 class _RevisingPlanner:
@@ -206,23 +267,19 @@ class _RevisingPlanner:
 
 
 def _searched(block: Mapping[str, Any]) -> dict[str, Any]:
-    """The turn's search reading of `block`, as `search` stores it."""
-    return SearchReading.from_part(
-        {
-            "variable": "US total ODA",
-            "status": "definite",
-            "spec_id": block["spec_id"],
-            "scope": block["resolved"]["scope_choices"],
-            "asked_roles": ["donor"],
-        }
-    ).model_dump(mode="json")
+    """The turn's search reading of the dataset of `block`, as `search` stores it: the
+    digest of the `/v2` part describing it (`described`), asked for the US total
+    with the donor role."""
+    part = {**described(block), "question": "US total ODA"}
+    (summary,) = answer_digest({"parts": [part]}, skill_descriptions={})["part_digests"]
+    return SearchReading.from_part({**summary, "asked_roles": ["donor"]}).model_dump(mode="json")
 
 
 async def _aligned_plan(decision: DecisionFactory) -> tuple[_FakeToolContext, Plan]:
     """The session of a turn that searched the gross and the net total and proposed
     the comparison, and the plan it holds."""
     ctx = _FakeToolContext()
-    plan = await _gross_compared_with_net_average(ctx, decision)
+    plan = await gross_and_net_average_parts(ctx, decision)
     ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [_searched(_GROSS), _searched(_left_on_net())]
     return ctx, plan
 
@@ -241,40 +298,60 @@ def _basis_row(plan: Plan, requirement_id: str) -> Decision:
 
 async def _switch(
     ctx: _FakeToolContext, plan: Plan, row: Decision, option_id: str
-) -> _RevisingPlanner:
+) -> tuple[_RevisingPlanner, _Route5]:
     """Switch `row` of `plan` on the card to `option_id`, as the switch node does.
-    Returns the planner the revision ran through."""
+    Returns the planner the revision ran through and the route 5 it posted to."""
     surface = _Resubmits()
     planner = _RevisingPlanner(cast(ToolSurface, surface))
     # The revision's translation has no Search to discover through, so the switch
     # ends refused; what admission recorded is what these tests read.
-    with suppress(SwitchFailedError):
-        await switch_module._switched_plan(
-            node_ctx(state=ctx.state),
-            plan,
-            choice_id=choice_id(plan, row),
-            option_id=option_id,
-            planner=cast(Any, planner),
-            surface=cast(ToolSurface, surface),
-        )
-    return planner
+    async with _serving(surface.compile, surface, ctx.state) as route5:
+        with suppress(SwitchFailedError):
+            await switch_module._switched_plan(
+                node_ctx(state=ctx.state),
+                plan,
+                choice_id=choice_id(plan, row),
+                option_id=option_id,
+                planner=cast(Any, planner),
+                surface=cast(ToolSurface, surface),
+            )
+    return planner, route5
 
 
-@pytest.mark.parametrize("row", ["first", "second"], ids=["users-row", "aligned-row"])
+@pytest.mark.parametrize(
+    ("row", "realigned"), [("first", True), ("second", False)], ids=["users-row", "aligned-row"]
+)
 async def test_a_switch_moves_only_the_requirements_its_row_is_for(
-    decision: DecisionFactory, row: str
+    decision: DecisionFactory, row: str, *, realigned: bool
 ) -> None:
     """The total pins the gross source as the user's own, and the average was moved
     onto the same spec_id by alignment, each with its own basis row. A switch of
-    either row to grant equivalents posts one resubmit and re-pins the requirement
-    that row is for alone."""
+    either row to grant equivalents posts the ready edit of the gross part onto grant
+    equivalents and re-pins the requirement that row is for alone. Where the row is
+    the total's, the average, its basis still the planner's, follows the total:
+    admission aligns it from its own net pin onto grant equivalents, a second edit."""
     ctx, plan = await _aligned_plan(decision)
 
-    planner = await _switch(ctx, plan, _basis_row(plan, row), "measure_basis:grant_equivalent")
+    planner, route5 = await _switch(
+        ctx, plan, _basis_row(plan, row), "measure_basis:grant_equivalent"
+    )
 
+    switched = {"base": _GROSS["spec_id"], "options": ["measure_basis:grant_equivalent"]}
+    aligned = {"base": _NET, "options": ["measure_basis:grant_equivalent"]}
+    assert route5.edits == ([switched, aligned] if realigned else [switched])
     (revision,) = planner.revisions
     assert [r["id"] for r in revision["evidence_requirements"]] == [row]
     assert [r["source_spec_id"] for r in revision["evidence_requirements"]] == [_GRANT_EQUIVALENT]
+    (admitted,) = planner.admitted
+    assert {
+        r.id: r.source_spec_id
+        for r in admitted.evidence_requirements
+        if isinstance(r, DatasetRequirement)
+    } == (
+        {"first": _GRANT_EQUIVALENT, "second": _GRANT_EQUIVALENT}
+        if realigned
+        else {"first": _GROSS["spec_id"], "second": _GRANT_EQUIVALENT}
+    )
 
 
 async def test_a_switch_of_the_aligned_row_makes_the_input_the_users_own(
@@ -286,7 +363,9 @@ async def test_a_switch_of_the_aligned_row_makes_the_input_the_users_own(
     total stays on its gross pin under its own row."""
     ctx, plan = await _aligned_plan(decision)
 
-    planner = await _switch(ctx, plan, _basis_row(plan, "second"), "measure_basis:grant_equivalent")
+    planner, _ = await _switch(
+        ctx, plan, _basis_row(plan, "second"), "measure_basis:grant_equivalent"
+    )
 
     (admitted,) = planner.admitted
     assert admitted.version > plan.version
@@ -318,7 +397,7 @@ async def test_a_switch_of_the_aligned_row_back_to_its_own_basis_keeps_the_input
     row the user's, and the comparison keeps the contrast the user chose."""
     ctx, plan = await _aligned_plan(decision)
 
-    planner = await _switch(ctx, plan, _basis_row(plan, "second"), "measure_basis:net")
+    planner, _ = await _switch(ctx, plan, _basis_row(plan, "second"), "measure_basis:net")
 
     (admitted,) = planner.admitted
     pins = {
@@ -333,28 +412,23 @@ async def test_a_switch_of_the_aligned_row_back_to_its_own_basis_keeps_the_input
     assert row.chosen != _basis_row(admitted, "first").chosen
 
 
-@dataclass(frozen=True)
-class _Recorded:
-    """A definition a search in the conversation recorded
-    (`harness.plan.state.plan_slots.RecordedDefinition`)."""
-
-    identity: Mapping[str, Any]
-    groups: tuple[ResolvedGroup, ...] = ()
-
-
 async def test_a_switch_of_the_aligned_row_holds_when_another_input_pins_its_stated_source(
     decision: DecisionFactory,
 ) -> None:
     """The plan also reads the net average on its own, pinning the net source the
-    average states directly, and both sources' identities are on record over 2023.
+    average states directly, and the definitions held beside both sources' parts are
+    over 2023.
     The average's moved row still fixes the net pin the average states, and a switch
     of that row posts from the net reading and re-pins the average alone."""
     ctx = _FakeToolContext()
+    window = dataset_window(period_window(Period(start=2023, end=2023)))
     PIN_SOURCES_SLOT.write(
         ctx.state,
         {
-            _GROSS["spec_id"]: PinSource(block=_GROSS, settled=True),
-            _NET: PinSource(block=_left_on_net(), settled=True),
+            block["spec_id"]: held_part(
+                block, definition={**definition_of(block), "window": window}
+            )
+            for block in (_GROSS, _left_on_net())
         },
     )
     question = (
@@ -372,30 +446,23 @@ async def test_a_switch_of_the_aligned_row_holds_when_another_input_pins_its_sta
             source_spec_id=pin,
         )
 
-    window = period_window(Period(start=2023, end=2023))
-    with definitions_on_record(
-        {
-            spec_id: _Recorded({"requested_window": window, "spec_id": spec_id})
-            for spec_id in (_GROSS["spec_id"], _NET)
-        }
-    ):
-        result = await call_planner_tool(
-            planner_tools(surface=cast(ToolSurface, _gross_compiles()))[PROPOSE_PLAN],
-            question=question,
-            answer_mode=AnswerMode.COMPUTED,
-            decisions=drafts([decision()]),
-            answered=[AskAnswer(ask=0, outputs=(_COMPARE, "three"))],
-            evidence_requirements=[
-                dataset("first", _GROSS["spec_id"]),
-                dataset("second", _NET),
-                dataset("alone", _NET),
-                _reduced("one", "first", Reduction.SUM),
-                _reduced("two", "second", Reduction.MEAN),
-                _reduced("three", "alone", Reduction.MEAN),
-                _difference("one", "two"),
-            ],
-            tool_context=ctx,
-        )
+    result = await call_planner_tool(
+        planner_tools(surface=cast(ToolSurface, _gross_compiles()))[PROPOSE_PLAN],
+        question=question,
+        answer_mode=AnswerMode.COMPUTED,
+        decisions=drafts([decision()]),
+        answered=[AskAnswer(ask=0, outputs=(_COMPARE, "three"))],
+        evidence_requirements=[
+            dataset("first", _GROSS["spec_id"]),
+            dataset("second", _NET),
+            dataset("alone", _NET),
+            _reduced("one", "first", Reduction.SUM),
+            _reduced("two", "second", Reduction.MEAN),
+            _reduced("three", "alone", Reduction.MEAN),
+            _difference("one", "two"),
+        ],
+        tool_context=ctx,
+    )
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
     assert plan is not None
@@ -404,7 +471,7 @@ async def test_a_switch_of_the_aligned_row_holds_when_another_input_pins_its_sta
     assert row.fixes.source_spec_id == _NET
     ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [_searched(_left_on_net())]
 
-    planner = await _switch(ctx, plan, row, "measure_basis:grant_equivalent")
+    planner, _ = await _switch(ctx, plan, row, "measure_basis:grant_equivalent")
 
     (revision,) = planner.revisions
     assert [(r["id"], r["source_spec_id"]) for r in revision["evidence_requirements"]] == [
@@ -417,15 +484,34 @@ _HEALTH_INCLUSIVE = f"spec_{'7' * 32}"
 
 
 class _ProviderResubmits:
-    """A tool surface answering each resubmit with the options it posts, each
-    posted axis explicit, and recording each resubmit's spec_id and posted
-    options in `posted`: of the US total, posting a provider scope and a basis,
-    as `_TOTAL_GROSS_INCLUSIVE`; of US health aid, which Search counts gross,
-    posting a provider scope, as `_HEALTH_INCLUSIVE`. A resubmit posting
-    anything else is refused, as is every other tool."""
+    """dfo-apis' route 5 options edit (`compile`) onto a provider scope, each posted
+    axis explicit, and data-mcp's `resolve_definition` over the datasets `state` holds:
+    a call posting no options describes the dataset it names as `state` holds it, and
+    one posting options answers as the edit does. An edit of US health aid, which
+    Search counts gross, onto a provider scope stores `_HEALTH_INCLUSIVE`; an edit of
+    the US total or a compile of it onto a provider scope stores
+    `_TOTAL_GROSS_INCLUSIVE`, counted gross. An edit posting no provider scope is
+    refused, as is every other tool."""
 
-    def __init__(self) -> None:
-        self.posted: list[tuple[str, dict[str, str]]] = []
+    def __init__(self, state: SessionState) -> None:
+        self.state = state
+        self.definitions: dict[str, dict[str, Any]] = {}
+
+    def compile(self, base: str, options: tuple[str, ...]) -> dict[str, Any] | None:
+        provider = [o for o in options if option_axis(o) == "provider"]
+        if len(provider) != 1:
+            return None
+        health = base == HEALTH
+        block = provider_block(
+            _HEALTH_INCLUSIVE if health else _TOTAL_GROSS_INCLUSIVE,
+            narrow=health,
+            active=provider[0],
+        )
+        posted = {option_axis(o) for o in options}
+        for choice in block["resolved"]["scope_choices"]["choices"]:
+            if choice["axis"] in posted:
+                choice["provenance"] = "explicit"
+        return block
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -436,26 +522,77 @@ class _ProviderResubmits:
         del on_progress
         if op != "resolve_definition":
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
-        posted = {e["axis"]: e["option_id"] for e in arguments["scope_entries"]}
-        self.posted.append((arguments["spec_id"], posted))
-        health = arguments["spec_id"].startswith(HEALTH)
-        if "provider" not in posted or ("measure_basis" in posted) == health:
-            return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
-        block = provider_block(
-            _HEALTH_INCLUSIVE if health else _TOTAL_GROSS_INCLUSIVE,
-            narrow=health,
-            active=posted["provider"],
-            basis="measure_basis:gross" if health else posted["measure_basis"],
+        options = tuple(arguments.get("scope_options") or ())
+        block = (
+            self.compile(arguments["spec_id"], options)
+            if options
+            else _held_block(self.state, arguments["spec_id"])
         )
-        scope = block["resolved"]["scope_choices"]
-        scope["id"] = scope["base"]["spec_id"] = arguments["spec_id"]
-        scope["base"]["identity"] = arguments["identity"]
-        scope["entries"] = arguments["scope_entries"]
-        for choice in scope["choices"]:
-            choice["id"] = f"{arguments['spec_id']}:{choice['axis']}"
-            choice["provenance"] = "explicit"
-        part = {"status": "definite", "spec": block}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        if block is None:
+            return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
+        return compiled_answer(block, self.definitions, options=options)
+
+
+def _held_block(state: SessionState, spec_id: str) -> dict[str, Any] | None:
+    """A copy of the block of `spec_id` `state` holds, `None` where it holds none."""
+    source = held_sources(state).get(spec_id)
+    block = source.spec_block(spec_id) if source is not None else None
+    return json.loads(json.dumps(block)) if isinstance(block, Mapping) else None
+
+
+# The dataset route 5 stores for an edit chain from `TOTAL`, by the provider and the
+# basis it counts once every edit is applied (`_ProviderEdits`).
+_TOTAL_EDITED = {
+    ("provider:bilateral", "measure_basis:grant_equivalent"): TOTAL_BILATERAL,
+    ("provider:inclusive", "measure_basis:gross"): TOTAL_GROSS,
+    ("provider:bilateral", "measure_basis:gross"): TOTAL_GROSS_BILATERAL,
+}
+
+
+class _ProviderEdits:
+    """data-mcp's `resolve_definition` over the US donor total, as `Route5Wholes`
+    forwards each route 5 options edit (`{base, options}`, one option per edit): an
+    edit of `TOTAL`, inclusive and in grant equivalents, or of a dataset an earlier
+    edit stored, answers the total counted on every option posted along the chain,
+    each posted axis explicit, under the id `_TOTAL_EDITED` gives it, with its stored
+    definition in `definitions` (`compiled_answer`). Each call's arguments are
+    recorded in `calls`."""
+
+    def __init__(self) -> None:
+        self.calls: list[Mapping[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
+        self._counted: dict[str, dict[str, str]] = {
+            TOTAL: {
+                "provider": "provider:inclusive",
+                "measure_basis": "measure_basis:grant_equivalent",
+            }
+        }
+        self._posted: dict[str, set[str]] = {TOTAL: set()}
+
+    async def list_tools(self) -> list[Any]:
+        return []
+
+    async def call_tool(
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
+    ) -> ToolCallResult:
+        del on_progress
+        assert op == "resolve_definition", op
+        self.calls.append(arguments)
+        base = arguments["spec_id"]
+        counted = {**self._counted[base]}
+        posted = set(self._posted[base])
+        for option in arguments["scope_options"]:
+            counted[option_axis(option)] = option
+            posted.add(option_axis(option))
+        spec_id = _TOTAL_EDITED[(counted["provider"], counted["measure_basis"])]
+        self._counted[spec_id], self._posted[spec_id] = counted, posted
+        block = provider_block(
+            spec_id, narrow=False, active=counted["provider"], basis=counted["measure_basis"]
+        )
+        for choice in block["resolved"]["scope_choices"]["choices"]:
+            if choice["axis"] in posted:
+                choice["provenance"] = "explicit"
+        return compiled_answer(block, self.definitions, options=sorted(counted.values()))
 
 
 def _us_dataset(requirement_id: str, measure: str, pin: str) -> DatasetRequirement:
@@ -474,17 +611,18 @@ async def _bilateral_share(ctx: _FakeToolContext, decision: DecisionFactory) -> 
     """Propose US health aid, which the user asked for bilateral, as a share of the
     US total, which Search counts in grant equivalents with imputed multilateral
     flows, and return the plan. Alignment compiles the total on gross and
-    bilateral in one resubmit (`TOTAL_GROSS_BILATERAL`). The turn's searches are
+    bilateral with one route 5 edit per option (`TOTAL_GROSS_BILATERAL`, through
+    `_ProviderEdits`). The turn's searches are
     the two shown sources."""
     health = provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit")
     total = provider_block(
         TOTAL, narrow=False, active="provider:inclusive", basis="measure_basis:grant_equivalent"
     )
-    _show_blocks(ctx, health, total)
+    _show_parts(ctx, health, total)
     question = "What share of US bilateral aid goes to health?"
     ctx.state[ASKS_STATE_KEY] = [question]
     result = await call_planner_tool(
-        planner_tools(surface=cast(ToolSurface, ProviderCompiles()))[PROPOSE_PLAN],
+        planner_tools(surface=cast(ToolSurface, _ProviderEdits()))[PROPOSE_PLAN],
         question=question,
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -525,18 +663,19 @@ def _provider_row(plan: Plan, requirement_id: str) -> Decision:
 async def _switch_provider(
     ctx: _FakeToolContext, plan: Plan, row: Decision, surface: _ProviderResubmits
 ) -> _RevisingPlanner:
-    """Switch `row` of `plan` on the card to imputed multilateral flows, Search
-    answering through `surface`. Returns the planner the revision ran through."""
+    """Switch `row` of `plan` on the card to imputed multilateral flows, Search and
+    route 5 answering through `surface`. Returns the planner the revision ran through."""
     planner = _RevisingPlanner(cast(ToolSurface, surface))
-    with suppress(SwitchFailedError):
-        await switch_module._switched_plan(
-            node_ctx(state=ctx.state),
-            plan,
-            choice_id=choice_id(plan, row),
-            option_id="provider:inclusive",
-            planner=cast(Any, planner),
-            surface=cast(ToolSurface, surface),
-        )
+    async with _serving(surface.compile, surface, ctx.state):
+        with suppress(SwitchFailedError):
+            await switch_module._switched_plan(
+                node_ctx(state=ctx.state),
+                plan,
+                choice_id=choice_id(plan, row),
+                option_id="provider:inclusive",
+                planner=cast(Any, planner),
+                surface=cast(ToolSurface, surface),
+            )
     return planner
 
 
@@ -549,10 +688,15 @@ async def test_a_switch_of_one_axis_a_compile_moved_leaves_the_other_the_planner
     ctx = _FakeToolContext()
     plan = await _bilateral_share(ctx, decision)
 
-    planner = await _switch_provider(ctx, plan, _provider_row(plan, "total"), _ProviderResubmits())
+    planner = await _switch_provider(
+        ctx, plan, _provider_row(plan, "total"), _ProviderResubmits(ctx.state)
+    )
 
     (admitted,) = planner.admitted
-    assert admitted.requirement("total").source_spec_id == _TOTAL_GROSS_INCLUSIVE
+    pin = admitted.requirement("total").source_spec_id
+    copies = WINDOWED_PINS_SLOT.read(ctx.state)
+    assert pin is not None and pin in copies, pin
+    assert copies[pin].windowed_from == _TOTAL_GROSS_INCLUSIVE
     by_axis = {
         d.scope.axis: d.resolved_by
         for d in admitted.decisions
@@ -587,7 +731,7 @@ async def _pinning_the_compile(
     plan = await _bilateral_share(ctx, decision)
     ids = [f"bilateral{index}" if index else "bilateral" for index in range(len(measures))]
     amended = await call_planner_tool(
-        planner_tools(surface=cast(ToolSurface, ProviderCompiles()))[PROPOSE_PLAN],
+        planner_tools(surface=cast(ToolSurface, _ProviderEdits()))[PROPOSE_PLAN],
         answered=[AskAnswer(ask=0, outputs=("share", *(f"of_{rid}" for rid in ids)))],
         evidence_requirements=[
             requirement
@@ -625,28 +769,32 @@ async def test_a_compile_two_requirements_pin_switches_only_under_words_they_sha
 ) -> None:
     """Two requirements pin the compile directly, and the switch re-pins both and
     stores one reading of the switched dataset. Worded alike, it is stored under
-    their words. Worded apart, the switch is refused before any resubmit: one
+    their words. Worded apart, the switch is refused before any edit: one
     reading would name one of them wrongly."""
     ctx = _FakeToolContext()
     plan = await _pinning_the_compile(ctx, decision, *measures)
-    surface = _ProviderResubmits()
+    surface = _ProviderResubmits(ctx.state)
     planner = _AcceptingPlanner()
-    switching = switch_module._switched_plan(
-        node_ctx(state=ctx.state),
-        plan,
-        choice_id=choice_id(plan, _provider_row(plan, "bilateral")),
-        option_id="provider:inclusive",
-        planner=cast(Any, planner),
-        surface=cast(ToolSurface, surface),
-    )
+
+    async with _serving(surface.compile, surface, ctx.state) as route5:
+        switching = switch_module._switched_plan(
+            node_ctx(state=ctx.state),
+            plan,
+            choice_id=choice_id(plan, _provider_row(plan, "bilateral")),
+            option_id="provider:inclusive",
+            planner=cast(Any, planner),
+            surface=cast(ToolSurface, surface),
+        )
+        if stored is None:
+            with pytest.raises(SwitchFailedError) as refused:
+                await switching
+        else:
+            await switching
 
     if stored is None:
-        with pytest.raises(SwitchFailedError) as refused:
-            await switching
         assert refused.value.code == switch_module.SCOPE_CHOICE_NOT_APPLIED
-        assert (surface.posted, planner.revisions) == ([], [])
+        assert (route5.edits, planner.revisions) == ([], [])
         return
-    await switching
     texts = [
         r["text"]
         for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]
@@ -665,7 +813,7 @@ async def test_a_switch_of_a_row_of_a_compile_pinned_directly_posts_from_the_com
     health's. A switch of the row posts the compile's scope, whether or not the total
     it was compiled from has a stored reading, and health's from the block it was
     shown with when it has none, re-pins each requirement onto its own
-    resubmit, and holds the switched compile under the words and parties of the
+    edit, and holds the switched compile under the words and parties of the
     requirement pinning it, with none of the total's provenance."""
     ctx = _FakeToolContext()
     plan = await _pinning_the_compile(ctx, decision, "US bilateral ODA")
@@ -675,31 +823,22 @@ async def test_a_switch_of_a_row_of_a_compile_pinned_directly_posts_from_the_com
     ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [
         r for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"] not in unread
     ]
-    surface = _ProviderResubmits()
+    surface = _ProviderResubmits(ctx.state)
     planner = _AcceptingPlanner()
 
-    await switch_module._switched_plan(
-        node_ctx(state=ctx.state),
-        plan,
-        choice_id=choice_id(plan, _provider_row(plan, "bilateral")),
-        option_id="provider:inclusive",
-        planner=cast(Any, planner),
-        surface=cast(ToolSurface, surface),
-    )
+    async with _serving(surface.compile, surface, ctx.state) as route5:
+        await switch_module._switched_plan(
+            node_ctx(state=ctx.state),
+            plan,
+            choice_id=choice_id(plan, _provider_row(plan, "bilateral")),
+            option_id="provider:inclusive",
+            planner=cast(Any, planner),
+            surface=cast(ToolSurface, surface),
+        )
 
-    assert surface.posted == [
-        (
-            f"{HEALTH}_base",
-            {
-                "sector": "sector:120",
-                "region": "region:members_only",
-                "provider": "provider:inclusive",
-            },
-        ),
-        (
-            f"{TOTAL}_base",
-            {"measure_basis": "measure_basis:gross", "provider": "provider:inclusive"},
-        ),
+    assert sorted(route5.edits, key=lambda edit: edit["base"]) == [
+        {"base": HEALTH, "options": ["provider:inclusive"]},
+        {"base": TOTAL_GROSS_BILATERAL, "options": ["provider:inclusive"]},
     ]
     (revision,) = planner.revisions
     assert {r["id"]: r["source_spec_id"] for r in revision["evidence_requirements"]} == {
@@ -721,18 +860,41 @@ async def test_a_switch_of_a_row_of_a_compile_pinned_directly_posts_from_the_com
 
 
 class _Resolves:
-    """A tool surface answering each resubmit as Search does, recording each call's
-    arguments in `calls`; every other call is refused. The answer is the block, among
-    `blocks`, of the dataset whose base it posts from, with each posted option active
-    and explicit. Its identity is the base identity posted, its window kept, with a
-    slot binding each posted option, and its spec_id is the one that identity hashes
-    to, so its block puts it on record (`harness.plan.state.plan_slots.identity_on_record`). With
-    `searched`, its `search` answers that part."""
+    """dfo-apis' route 5 options edit (`compile`) and data-mcp's `resolve_definition`
+    over `blocks`, the blocks of the datasets Search found, and the datasets the
+    session holds.
 
-    def __init__(self, *blocks: Mapping[str, Any], searched: dict[str, Any] | None = None) -> None:
-        self.blocks = {b["resolved"]["scope_choices"]["base"]["spec_id"]: b for b in blocks}
-        self.calls: list[Mapping[str, Any]] = []
+    An edit of one of `blocks`, or of a dataset an earlier edit stored, onto scope
+    options answers the found block counted on every option posted so far, each
+    active and explicit, under the id route 5 stores its definition under (`minted_id`). A
+    `resolve_definition` call posting options answers the same, and one posting none
+    describes the dataset it names as `state` holds it. Each edit and compile is
+    recorded in `calls` as the base it was posted from and the options it posts. With
+    `searched`, its `search` answers that part, its `/v2` part carrying the part's
+    `warnings`."""
+
+    def __init__(
+        self,
+        *blocks: Mapping[str, Any],
+        state: SessionState,
+        searched: dict[str, Any] | None = None,
+    ) -> None:
+        self.blocks = {b["spec_id"]: b for b in blocks}
+        self.state = state
         self.searched = searched
+        self.calls: list[dict[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
+        self._made: dict[str, tuple[str, dict[str, str]]] = {}
+
+    def compile(self, base: str, options: tuple[str, ...]) -> dict[str, Any] | None:
+        self.calls.append({"base": base, "options": list(options)})
+        origin, counted = self._made.get(base, (base, {}))
+        if origin not in self.blocks:
+            return None
+        counted = {**counted, **{option_axis(o): o for o in options}}
+        block = _counted_block(self.blocks[origin], counted)
+        self._made[block["spec_id"]] = (origin, counted)
+        return block
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -742,68 +904,62 @@ class _Resolves:
     ) -> ToolCallResult:
         del on_progress
         if op == "search" and self.searched is not None:
-            envelope = {"parts": [json.loads(json.dumps(self.searched))]}
-            return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
-        if op != "resolve_definition" or "scope_entries" not in arguments:
+            answer = searched_answer(json.loads(json.dumps(self.searched)), self.definitions)
+            # The `/v2` part carries the warnings Search gave its words.
+            (part,) = (answer.meta or {})[SEARCH_ANSWER_META_KEY]["parts"]
+            part["warnings"] = list(self.searched.get("warnings") or ())
+            return answer
+        if op != "resolve_definition":
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
-        self.calls.append(arguments)
-        posted = {e["axis"]: e["option_id"] for e in arguments["scope_entries"]}
-        identity = json.loads(json.dumps(arguments["identity"]))
-        identity["slots"] = [
-            *identity["slots"],
-            *(
-                {"property": f"scope_{axis}", "binding": {"state": "value", "ref": option}}
-                for axis, option in sorted(posted.items())
-            ),
-        ]
-        spec_id = spec_id_for(canonicalize(identity))
-        block = json.loads(json.dumps(self.blocks[arguments["spec_id"]]))
-        block["spec_id"] = spec_id
-        block["definition"] = {**block["definition"], "identity": identity}
-        scope = block["resolved"]["scope_choices"]
-        scope["base"]["identity"] = arguments["identity"]
-        scope["compiled"] = {**scope["compiled"], "spec_id": spec_id, "identity": identity}
-        scope["entries"] = arguments["scope_entries"]
-        for choice in scope["choices"]:
-            if choice["axis"] in posted:
-                choice["active"], choice["provenance"] = posted[choice["axis"]], "explicit"
-        part = {"status": "definite", "spec": block}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        options = tuple(arguments.get("scope_options") or ())
+        block = (
+            self.compile(arguments["spec_id"], options)
+            if options
+            else _held_block(self.state, arguments["spec_id"])
+        )
+        if block is None:
+            return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
+        return compiled_answer(block, self.definitions, options=options)
+
+
+def _counted_block(block: Mapping[str, Any], counted: Mapping[str, str]) -> dict[str, Any]:
+    """`block` counted on the option `counted` names for each axis, each active and
+    explicit, under the id route 5 stores its definition under (`minted_id`)."""
+    copied = json.loads(json.dumps(block))
+    for choice in copied["resolved"]["scope_choices"]["choices"]:
+        if choice["axis"] in counted:
+            choice["active"], choice["provenance"] = counted[choice["axis"]], "explicit"
+    copied["spec_id"] = minted_id(definition_of(copied))
+    return copied
 
 
 @dataclass(frozen=True)
 class _ClosedShare:
     """A share over one year whose inputs Search found over another window, and
     the session that proposed it: `aligned` is the input admission compiled, through
-    `surface`, from the base identity Search gave."""
+    `surface`, from the dataset Search found."""
 
     ctx: _FakeToolContext
     surface: _Resolves | WholeCompiles
-    recorded: dict[str, _Recorded]
     period: Period
     aligned: str
     requirements: tuple[EvidenceRequirement, ...]
     question: str
 
 
-def _over_latest(*blocks: dict[str, Any]) -> dict[str, _Recorded]:
-    """Set each of `blocks`' base identity over the latest year, as Search answers a
-    question naming none, and return each base identity as the search recorded it."""
+def _over_latest(*blocks: dict[str, Any]) -> None:
+    """Set each of `blocks`' identity over the latest year, as Search answers a question
+    naming none, so the definition route 6 stores for its dataset (`definition_of`),
+    held beside its shown part, is over the latest year; no search records one."""
     for block in blocks:
-        block["resolved"]["scope_choices"]["base"]["identity"]["requested_window"] = {
-            "kind": "latest"
-        }
-    return {
-        block["spec_id"]: _Recorded(block["resolved"]["scope_choices"]["base"]["identity"])
-        for block in blocks
-    }
+        block["definition"]["identity"]["requested_window"] = {"kind": "latest"}
 
 
 def _closed_share(kind: str) -> _ClosedShare:
     """The closed share `kind` names. `provider-and-basis`: US bilateral health aid
     over the US total, inclusive and in grant equivalents, both over the latest year
-    and read over 2024; alignment compiles the total gross and bilateral in one
-    resubmit. `basis`: US health aid counted gross over the total in grant
+    and read over 2024; alignment compiles the total gross, then bilateral, one route 5
+    edit each. `basis`: US health aid counted gross over the total in grant
     equivalents, compiled gross. `searched-total`: `basis` with the total pinned to
     nothing, which `propose_plan` searches for
     (`harness.agents.planner.reads.source_reads.pin_by_search`) and
@@ -813,7 +969,7 @@ def _closed_share(kind: str) -> _ClosedShare:
     ctx = _FakeToolContext()
     if kind == "whole":
         part = us_2023_block("health")
-        _show_blocks(ctx, part)
+        _show_parts(ctx, part)
         period = Period(start=2022, end=2022)
         health = DatasetRequirement(
             id="health",
@@ -835,7 +991,6 @@ def _closed_share(kind: str) -> _ClosedShare:
         return _ClosedShare(
             ctx=ctx,
             surface=WholeCompiles(),
-            recorded={part["spec_id"]: _Recorded(part["definition"]["identity"])},
             period=period,
             aligned="whole",
             requirements=(health, whole, _share_of("whole")),
@@ -851,9 +1006,9 @@ def _closed_share(kind: str) -> _ClosedShare:
         total = provider_block(
             TOTAL, narrow=False, active="provider:inclusive", basis="measure_basis:grant_equivalent"
         )
-    recorded = _over_latest(health, total)
+    _over_latest(health, total)
     searched = kind == "searched-total"
-    _show_blocks(ctx, *((health,) if searched else (health, total)))
+    _show_parts(ctx, *((health,) if searched else (health, total)))
     period = Period(start=2024, end=2024)
 
     def dataset(requirement_id: str, measure: str, pin: str | None) -> DatasetRequirement:
@@ -864,9 +1019,11 @@ def _closed_share(kind: str) -> _ClosedShare:
     return _ClosedShare(
         ctx=ctx,
         surface=_Resolves(
-            health, total, searched={"status": "definite", "spec": total} if searched else None
+            health,
+            total,
+            state=ctx.state,
+            searched={"status": "definite", "spec": total} if searched else None,
         ),
-        recorded=recorded,
         period=period,
         aligned="total",
         requirements=(
@@ -892,8 +1049,8 @@ def _share_of(denominator: str) -> ShareOfRequirement:
 async def _propose(
     share: _ClosedShare, decision: DecisionFactory, *, amends: Plan | None = None
 ) -> Plan:
-    """Propose `share`'s requirements, as an amendment of `amends` when given, with
-    its searches' definitions on record, and return the plan admission recorded."""
+    """Propose `share`'s requirements, as an amendment of `amends` when given, and
+    return the plan admission recorded."""
     share.ctx.state[ASKS_STATE_KEY] = [share.question]
     propose = functools.partial(
         call_planner_tool, planner_tools(surface=cast(ToolSurface, share.surface))[PROPOSE_PLAN]
@@ -907,13 +1064,12 @@ async def _propose(
             "decisions": drafts([decision()]),
         }
     )
-    with definitions_on_record(share.recorded):
-        result = await propose(
-            **stated,
-            answered=[AskAnswer(ask=0, outputs=("share",))],
-            evidence_requirements=list(share.requirements),
-            tool_context=share.ctx,
-        )
+    result = await propose(
+        **stated,
+        answered=[AskAnswer(ask=0, outputs=("share",))],
+        evidence_requirements=list(share.requirements),
+        tool_context=share.ctx,
+    )
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(share.ctx.state)
     assert plan is not None
@@ -934,44 +1090,54 @@ async def test_an_aligned_input_keeps_the_requirements_period_when_the_search_wa
     decision: DecisionFactory, kind: str
 ) -> None:
     """Search found both inputs of a share over another window than the one the
-    share reads. Alignment compiles one input from the base identity Search gave,
-    whose window is Search's; the compile is held in the session and in no
-    search record. Every dataset the admitted plan pins is moved to a copy
-    over the share's period (`harness.agents.planner.submit.chain._window_pins`), and the compiled
-    input's copy is the compile's identity, its bindings kept, over that period."""
+    share reads. Alignment compiles one input from the pin Search gave, with one route 5
+    edit per option it moves, each from the dataset the last stored, which keeps
+    Search's window; the compile is held in the session and in no search record. Every dataset the admitted plan pins is moved to the dataset
+    route 5 stores for the edit setting its window to the share's period
+    (`harness.agents.planner.submit.chain._window_pins`): the compiled input's copy
+    is the compile's stored definition, its bindings kept, over that period, and
+    holds the describe of the copy."""
     share = _closed_share(kind)
 
     plan = await _propose(share, decision)
 
     assert set(ALIGNMENTS_SLOT.read(share.ctx.state)) == {share.aligned}
-    (compiled,) = share.surface.calls
-    window = period_window(share.period)
-    assert compiled["identity"]["requested_window"] != window
+    if kind == "whole":
+        assert len(share.surface.calls) == 1
+    else:
+        gross = {"base": TOTAL, "options": ["measure_basis:gross"]}
+        surface = cast(_Resolves, share.surface)
+        compiled = _counted_block(surface.blocks[TOTAL], {"measure_basis": "measure_basis:gross"})
+        bilateral = {"base": compiled["spec_id"], "options": ["provider:bilateral"]}
+        assert share.surface.calls == (
+            [gross, bilateral] if kind == "provider-and-basis" else [gross]
+        )
+    window = dataset_window(period_window(share.period))
     copies = WINDOWED_PINS_SLOT.read(share.ctx.state)
     pins = _dataset_pins(plan)
-    windows = {
-        rid: copies[pin].identity["requested_window"] if pin in copies else None
-        for rid, pin in pins.items()
-    }
-    assert windows == dict.fromkeys(pins, window)
     (held,) = aligned_pins(share.ctx.state)
+    assert {
+        rid: copies[pin].identity.get("window") if pin in copies else None
+        for rid, pin in pins.items()
+    } == dict.fromkeys(pins, window)
     aligned_copy = copies[pins[share.aligned] or ""]
     assert aligned_copy.windowed_from == held.spec_id
-    assert aligned_copy.identity == {
-        **held.block["definition"]["identity"],
-        "requested_window": window,
-    }
+    assert held.definition is not None
+    assert held.definition.get("window") != window
+    assert aligned_copy.identity == {**held.definition, "window": window}
+    assert aligned_copy.block is not None
+    assert aligned_copy.block["spec_id"] == aligned_copy.spec_id
 
 
 class _ResolvesCopies:
-    """A tool surface answering `resolve_definition` of a windowed copy with its
-    origin's block under the copy's spec_id and identity, and of a dataset whose
-    block the session holds with that block, recording each tool it is asked in
-    `tools`. Every other call is refused."""
+    """data-mcp's `resolve_definition` describing a dataset `ctx` holds as it stands
+    (`_held_block`), recording each tool it is asked in `tools`. Every other call is
+    refused."""
 
     def __init__(self, ctx: _FakeToolContext) -> None:
         self._ctx = ctx
         self.tools: list[str] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -981,20 +1147,10 @@ class _ResolvesCopies:
     ) -> ToolCallResult:
         del on_progress
         self.tools.append(op)
-        spec_id = arguments.get("spec_id") or ""
-        copy = WINDOWED_PINS_SLOT.read(self._ctx.state).get(spec_id)
-        held = held_sources(self._ctx.state)
-        if op != "resolve_definition" or (copy is None and spec_id not in held):
+        block = _held_block(self._ctx.state, str(arguments.get("spec_id") or ""))
+        if op != "resolve_definition" or set(arguments) != {"spec_id"} or block is None:
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
-        if copy is None:
-            block = json.loads(json.dumps(held[spec_id].block))
-            block["definition"] = {**block["definition"], "identity": arguments["identity"]}
-        else:
-            block = json.loads(json.dumps(held[copy.windowed_from].block))
-            block["spec_id"] = copy.spec_id
-            block["definition"] = {**block["definition"], "identity": copy.identity}
-        part = {"status": "definite", "spec": block}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return compiled_answer(block, self.definitions)
 
 
 async def _pinning_the_basis_compile(
@@ -1002,8 +1158,8 @@ async def _pinning_the_basis_compile(
 ) -> Plan:
     """`share`, the `basis` share, proposed and amended with health's share of a
     requirement `direct` pinning the total's compile, which the planner was never
-    shown, or, with `shown`, was shown from a search of its own with no warning.
-    Returns the plan on record."""
+    shown, or, with `shown`, was shown from a search of its own with no warning, its
+    part and the definition route 6 stores for it. Returns the plan on record."""
     plan = await _propose(share, decision)
     (compiled,) = aligned_pins(share.ctx.state)
     if shown:
@@ -1012,7 +1168,9 @@ async def _pinning_the_basis_compile(
             share.ctx.state,
             {
                 **PIN_SOURCES_SLOT.read(share.ctx.state),
-                compiled.spec_id: PinSource(block=dict(compiled.block), settled=True),
+                compiled.spec_id: held_sources(share.ctx.state)[compiled.spec_id].model_copy(
+                    update={"settled": True, "warnings": ()}
+                ),
             },
         )
     direct = _us_dataset("direct", "US total ODA", compiled.spec_id).model_copy(
@@ -1021,22 +1179,21 @@ async def _pinning_the_basis_compile(
     propose = functools.partial(
         call_planner_tool, planner_tools(surface=cast(ToolSurface, share.surface))[PROPOSE_PLAN]
     )
-    with definitions_on_record(share.recorded):
-        result = await propose(
-            answered=[AskAnswer(ask=0, outputs=("share", "of_direct"))],
-            evidence_requirements=[
-                direct,
-                ShareOfRequirement(
-                    id="of_direct",
-                    decision_ids=["measure"],
-                    numerator=RequirementSide(input_id="health"),
-                    denominator=RequirementSide(input_id="direct"),
-                    over=(),
-                ),
-            ],
-            amends_version=plan.version,
-            tool_context=share.ctx,
-        )
+    result = await propose(
+        answered=[AskAnswer(ask=0, outputs=("share", "of_direct"))],
+        evidence_requirements=[
+            direct,
+            ShareOfRequirement(
+                id="of_direct",
+                decision_ids=["measure"],
+                numerator=RequirementSide(input_id="health"),
+                denominator=RequirementSide(input_id="direct"),
+                over=(),
+            ),
+        ],
+        amends_version=plan.version,
+        tool_context=share.ctx,
+    )
     assert result["outcome"] == Outcome.OK.value, result
     assert "direct" not in ALIGNMENTS_SLOT.read(share.ctx.state)
     amended = load_plan(share.ctx.state)
@@ -1104,11 +1261,13 @@ async def test_a_copy_of_a_pin_from_a_warned_search_part_is_not_honoured(
     (`shown-compile`)."""
     share = _closed_share("basis" if kind in {"covered", "shown-compile"} else kind)
     if kind == "covered":
-        identity = {
-            **share.recorded[HEALTH].identity,
-            "requested_window": period_window(share.period),
+        shown = PIN_SOURCES_SLOT.read(share.ctx.state)
+        definition = {
+            **(shown[HEALTH].definition or {}),
+            "window": dataset_window(period_window(share.period)),
         }
-        share = replace(share, recorded={**share.recorded, HEALTH: _Recorded(identity)})
+        shown[HEALTH] = shown[HEALTH].model_copy(update={"definition": definition})
+        PIN_SOURCES_SLOT.write(share.ctx.state, shown)
     stated = share.requirements[0].source_spec_id if kind == "whole" else TOTAL
     stated = HEALTH if requirement_id == "health" else stated
     assert stated is not None
@@ -1135,13 +1294,14 @@ async def test_a_copy_of_a_pin_from_a_warned_search_part_is_not_honoured(
     warn()
     surface = _ResolvesCopies(share.ctx)
 
-    with definitions_on_record(share.recorded):
-        found = await build_discover_source(surface=cast(ToolSurface, surface))(
-            requirement_id=requirement_id, state=share.ctx.state
-        )
+    found = await build_discover_source(surface=cast(ToolSurface, surface))(
+        requirement_id=requirement_id, state=share.ctx.state
+    )
 
     if not role or record == "clean" or admitted_clean:
-        assert surface.tools == ["resolve_definition"]
+        # A copy is the dataset route 5 stored over the period, read from its
+        # describe with no call; a pin already over it is described through Search.
+        assert surface.tools == ([] if copied else ["resolve_definition"])
         assert found["status"] == "definite", found
     elif kind == "whole":
         # A whole is never searched, since its compile is its only source.
@@ -1175,13 +1335,13 @@ async def test_a_compile_stored_before_its_warnings_were_recorded_is_judged_by_i
     PIN_SOURCES_SLOT.write(share.ctx.state, shown)
     surface = _ResolvesCopies(share.ctx)
 
-    with definitions_on_record(share.recorded):
-        found = await build_discover_source(surface=cast(ToolSurface, surface))(
-            requirement_id="total", state=share.ctx.state
-        )
+    found = await build_discover_source(surface=cast(ToolSurface, surface))(
+        requirement_id="total", state=share.ctx.state
+    )
 
     if honoured:
-        assert surface.tools == ["resolve_definition"]
+        # The copy is the dataset route 5 stored over 2024, read from its describe.
+        assert surface.tools == []
         assert found["status"] == "definite", found
     else:
         assert "search" in surface.tools
@@ -1223,22 +1383,25 @@ async def test_a_switch_of_a_pin_from_a_warned_search_part_is_honoured(
     ]
     planner = _RevisingPlanner(cast(ToolSurface, share.surface))
 
+    surface = cast(_Resolves, share.surface)
+
     # The revision's translation has no Search to discover through, so the
     # switch ends refused; what admission recorded is what this test reads.
-    with definitions_on_record(share.recorded), suppress(SwitchFailedError):
-        await switch_module._switched_plan(
-            node_ctx(state=share.ctx.state),
-            plan,
-            choice_id=choice_id(
+    async with _serving(surface.compile, surface, share.ctx.state):
+        with suppress(SwitchFailedError):
+            await switch_module._switched_plan(
+                node_ctx(state=share.ctx.state),
                 plan,
-                _provider_row(plan, requirement_id)
-                if row == "provider"
-                else _basis_row(plan, requirement_id),
-            ),
-            option_id=option_id,
-            planner=cast(Any, planner),
-            surface=cast(ToolSurface, share.surface),
-        )
+                choice_id=choice_id(
+                    plan,
+                    _provider_row(plan, requirement_id)
+                    if row == "provider"
+                    else _basis_row(plan, requirement_id),
+                ),
+                option_id=option_id,
+                planner=cast(Any, planner),
+                surface=cast(ToolSurface, share.surface),
+            )
 
     (admitted,) = planner.admitted
     switched = _dataset_pins(admitted)[requirement_id]
@@ -1246,37 +1409,18 @@ async def test_a_switch_of_a_pin_from_a_warned_search_part_is_honoured(
     assert switched in WINDOWED_PINS_SLOT.read(share.ctx.state)
 
 
-@pytest.mark.parametrize("identity", ["bad", ["bad"]], ids=["string", "list"])
-async def test_a_shown_block_with_a_malformed_identity_is_admitted_unwindowed(
-    decision: DecisionFactory, identity: Any
-) -> None:
-    """Health's shown block carries an identity that is no mapping, and no search
-    recorded one. Admission puts nothing on record for the pin and admits the plan
-    with health pinned as stated."""
-    share = _closed_share("basis")
-    shown = PIN_SOURCES_SLOT.read(share.ctx.state)
-    block = json.loads(json.dumps(shown[HEALTH].block))
-    block["definition"] = {"identity": identity}
-    shown[HEALTH] = shown[HEALTH].model_copy(update={"block": block})
-    PIN_SOURCES_SLOT.write(share.ctx.state, shown)
-    share = replace(share, recorded={TOTAL: share.recorded[TOTAL]})
-
-    plan = await _propose(share, decision)
-
-    assert _dataset_pins(plan)["health"] == HEALTH
-
-
 async def test_a_restated_closed_share_keeps_its_compile_and_its_copies(
     decision: DecisionFactory,
 ) -> None:
     """The planner restates the share the first proposal admitted, pinning the
     datasets it was shown. The plan as the planner states it reads those pins;
-    admission takes the same compile with no second resubmit, pins the same copies
-    over 2024, and records the same copies and alignment."""
+    admission takes the same compile with no edit beyond the first proposal's, pins the
+    same copies over 2024, and records the same copies and alignment."""
     share = _closed_share("provider-and-basis")
     first = await _propose(share, decision)
     copies = WINDOWED_PINS_SLOT.read(share.ctx.state)
     aligned = ALIGNMENTS_SLOT.read(share.ctx.state)
+    edits = list(share.surface.calls)
     assert _dataset_pins(first)["total"] in copies
 
     stated = statement(
@@ -1287,7 +1431,7 @@ async def test_a_restated_closed_share_keeps_its_compile_and_its_copies(
     again = await _propose(share, decision, amends=first)
 
     assert _dataset_pins(stated) == {"health": HEALTH, "total": TOTAL}
-    assert len(share.surface.calls) == 1
+    assert share.surface.calls == edits
     assert again.version > first.version
     assert _dataset_pins(again) == _dataset_pins(first)
     assert WINDOWED_PINS_SLOT.read(share.ctx.state) == copies
@@ -1298,10 +1442,11 @@ async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_p
     decision: DecisionFactory,
 ) -> None:
     """The user switches health's provider row of the 2024 share to imputed
-    multilateral flows. The switch resubmits health from the dataset Search found
-    over the latest year, and the revision compiles the total gross again from the
-    total Search found, so neither has a search record. Both requirements the
-    revision admits read copies over 2024."""
+    multilateral flows. The switch posts health's route 5 options edit from the dataset
+    Search found over the latest year, and the revision compiles the total gross again
+    from the total Search found, inclusive as health now is, with one edit, so neither
+    has a search record.
+    Both requirements the revision admits read route 5's copies over 2024."""
     share = _closed_share("provider-and-basis")
     plan = await _propose(share, decision)
     shown = PIN_SOURCES_SLOT.read(share.ctx.state)
@@ -1309,26 +1454,30 @@ async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_p
         _searched(shown[HEALTH].block),
         _searched(shown[TOTAL].block),
     ]
-    planner = _RevisingPlanner(cast(ToolSurface, share.surface))
+    surface = cast(_Resolves, share.surface)
+    planner = _RevisingPlanner(cast(ToolSurface, surface))
 
-    with definitions_on_record(share.recorded), suppress(SwitchFailedError):
-        await switch_module._switched_plan(
-            node_ctx(state=share.ctx.state),
-            plan,
-            choice_id=choice_id(plan, _provider_row(plan, "health")),
-            option_id="provider:inclusive",
-            planner=cast(Any, planner),
-            surface=cast(ToolSurface, share.surface),
-        )
+    async with _serving(surface.compile, surface, share.ctx.state):
+        with suppress(SwitchFailedError):
+            await switch_module._switched_plan(
+                node_ctx(state=share.ctx.state),
+                plan,
+                choice_id=choice_id(plan, _provider_row(plan, "health")),
+                option_id="provider:inclusive",
+                planner=cast(Any, planner),
+                surface=cast(ToolSurface, surface),
+            )
 
-    switched, recompiled = share.surface.calls[1:]
-    assert (switched["spec_id"], recompiled["spec_id"]) == (f"{HEALTH}_base", f"{TOTAL}_base")
+    assert surface.calls[2:] == [
+        {"base": HEALTH, "options": ["provider:inclusive"]},
+        {"base": TOTAL, "options": ["measure_basis:gross"]},
+    ]
     (admitted,) = planner.admitted
     copies = WINDOWED_PINS_SLOT.read(share.ctx.state)
     pins = _dataset_pins(admitted)
-    window = period_window(share.period)
+    window = dataset_window(period_window(share.period))
     assert {
-        rid: copies[pin].identity["requested_window"] if pin in copies else None
+        rid: copies[pin].identity.get("window") if pin in copies else None
         for rid, pin in pins.items()
     } == dict.fromkeys(pins, window)
 
@@ -1407,13 +1556,15 @@ _KENYA_PLAN: dict[str, Any] = {
 
 
 class _KenyaCompiles:
-    """A tool surface answering the resubmit of `_KENYA`'s total counted gross with
-    the compile dev Search gave, recording each call's arguments in `calls`. The
-    answer is looked up under the spec_id the posted identity hashes to; every
-    other call is refused."""
+    """data-mcp's `resolve_definition` answering the compile of `_KENYA`'s total
+    counted gross (route 5's `{base, options}`) with the route 4 part describing the
+    compile dev Search gave, its stored definition held in `definitions`
+    (`compiled_answer`), recording each call's arguments in `calls`. Every other call
+    is refused."""
 
     def __init__(self) -> None:
         self.calls: list[Mapping[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -1423,63 +1574,54 @@ class _KenyaCompiles:
     ) -> ToolCallResult:
         del on_progress
         self.calls.append(arguments)
-        posted = (
-            spec_id_for(canonicalize(arguments["identity"])),
-            tuple(e["option_id"] for e in arguments.get("scope_entries") or ()),
-        )
+        posted = (arguments.get("spec_id"), tuple(arguments.get("scope_options") or ()))
         compiled = {(_KENYA["total"]["spec"]["spec_id"], ("measure_basis:gross",)): "total_gross"}
         if op != "resolve_definition" or posted not in compiled:
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
-        part = json.loads(json.dumps(_KENYA[compiled[posted]]))
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        spec = json.loads(json.dumps(_KENYA[compiled[posted]]["spec"]))
+        return compiled_answer(spec, self.definitions, options=posted[1])
 
 
 async def test_the_kenya_share_reads_its_compiled_total_over_the_year_it_asks_for() -> None:
     """Dev Search found Kenya's health aid counted gross and its ODA total counted
     net, both over the latest year, and the planner proposed health's share of the
-    total over 2024. Admission compiles the total gross, and Search's compile keeps
-    the latest-year window. The admitted plan pins the compile's copy over 2024, and
-    no dataset it pins is refused by the compiler for a window short of the year."""
+    total over 2024. Admission compiles the total gross with one route 5 edit, and
+    Search's compile keeps the latest-year window. The admitted plan pins the dataset
+    route 5 stores for the edit setting the compile's window to 2024, and no dataset
+    it pins is refused by the compiler for a window short of the year."""
     blocks = {name: _KENYA[name]["spec"] for name in ("health", "total")}
     ctx = _FakeToolContext()
     ctx.state[ASKS_STATE_KEY] = ["Share of ODA received by Kenya that goes to health"]
     ctx.state[ASK_BREAKDOWNS_STATE_KEY] = [
         AskBreakdown(ask=0, over=("donor",)).model_dump(mode="json")
     ]
-    _show_blocks(ctx, *blocks.values())
-    recorded = {
-        block["spec_id"]: _Recorded(
-            block["definition"]["identity"], source_from_spec_block(block).groups
-        )
-        for block in blocks.values()
-    }
+    _show_parts(ctx, *blocks.values())
     surface = _KenyaCompiles()
     propose = functools.partial(
         call_planner_tool, planner_tools(surface=cast(ToolSurface, surface))[PROPOSE_PLAN]
     )
 
-    with definitions_on_record(recorded):
-        result = await propose(**_KENYA_PLAN, tool_context=ctx)
+    result = await propose(**_KENYA_PLAN, tool_context=ctx)
 
     assert result["outcome"] == Outcome.OK.value, result
     (compiled,) = surface.calls
-    assert compiled["spec_id"] == blocks["total"]["spec_id"]
+    assert compiled == {
+        "spec_id": blocks["total"]["spec_id"],
+        "scope_options": ["measure_basis:gross"],
+    }
     plan = load_plan(ctx.state)
     assert plan is not None
     gross = _KENYA["total_gross"]["spec"]
     assert gross["definition"]["identity"]["requested_window"] == {"kind": "latest"}
-    window = period_window(Period(start=2024, end=2024))
-    # The copy is spec_c42ddfe77c8918ecf475449ebac6d270, which dev Search answers
-    # `definite` when it is posted on its own.
-    copy, _ = windowed_identity(gross["definition"]["identity"], window)
+    window = dataset_window(period_window(Period(start=2024, end=2024)))
     pins = _dataset_pins(plan)
-    assert pins["total_oda"] == copy
     copies = WINDOWED_PINS_SLOT.read(ctx.state)
-    assert copies[copy].windowed_from == gross["spec_id"]
+    copy = copies[pins["total_oda"] or ""]
+    assert copy.windowed_from == gross["spec_id"]
+    assert copy.identity == {**surface.definitions[gross["spec_id"]], "window": window}
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
     identities = {
-        **{
-            block["spec_id"]: block["definition"]["identity"] for block in (*blocks.values(), gross)
-        },
+        **{spec_id: shown[spec_id].definition or {} for spec_id in shown},
         **{pin: held.identity for pin, held in copies.items()},
     }
     issues = [

@@ -93,7 +93,9 @@ async def _stop_under_lock(
             return Response(status_code=204)
     except TurnMoved as exc:
         return _cancel_skipped(exc.latest)
-    state = await studio.store.load(principal, conversation_id)
+    # Closing the turn touches no dataset, so a conversation stored before Studio read
+    # `/v2` datasets is stopped as stored and converted by its next load.
+    state = await studio.store.load(principal, conversation_id, convert=False)
     if state is None:
         return Response(status_code=204)
     if turn_index is not None and state.turn_index != turn_index:

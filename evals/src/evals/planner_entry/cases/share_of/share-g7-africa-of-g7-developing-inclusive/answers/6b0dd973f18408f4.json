@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Group of Seven's imputed multilateral ODA to developing countries (DAC), 1975 to 2024. Current US dollars \u00b7 OECD DAC2A. These values are modelled estimates.",
+      "spec_id": "spec_2df57bbe8913759b68f3dcc00ffc5d0c",
+      "status": "definite"
+    },
+    "text": "spec_2df57bbe8913759b68f3dcc00ffc5d0c: Group of Seven's imputed multilateral ODA to developing countries (DAC), 1975 to 2024. Current US dollars \u00b7 OECD DAC2A. These values are modelled estimates."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_89b414c54c542feda48369e22ad8e338\"}"
+}
