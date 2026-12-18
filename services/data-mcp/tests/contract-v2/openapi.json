@@ -85,6 +85,9 @@
    "component_writes": {
     "day": 500
    },
+   "cite": {
+    "day": 50
+   },
    "largest_build": "2,000,000 rows or 800 source requests",
    "spend_share": "the rest, with first-party"
   },
@@ -100,9 +103,6 @@
    },
    "read-heavy": {
     "minute": 1200
-   },
-   "component_writes": {
-    "day": 500
    },
    "largest_build": "2,000,000 rows or 800 source requests",
    "spend_share": "the rest, with signed-in"
@@ -1399,6 +1399,8 @@
     "x-caller": "any",
     "x-metered": "read-heavy, for reads that reach the origin",
     "x-reads-headers": [
+     "Authorization",
+     "X-API-Key",
      "If-None-Match"
     ],
     "parameters": [
@@ -1435,6 +1437,8 @@
     ],
     "x-problem-codes": [
      "request_invalid",
+     "unauthenticated",
+     "invalid_api_key",
      "not_found",
      "dataset_unknown",
      "dataset_not_carried_over",
@@ -1474,6 +1478,9 @@
       "$ref": "#/components/responses/NotModified"
      },
      "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
       "$ref": "#/components/responses/Problem"
      },
      "308": {
@@ -2301,6 +2308,7 @@
      "nodes"
     ],
     "summary": "Route 13. Batch get, name lookup, or list by kind",
+    "description": "Choose exactly one of id, name or kind. Pagination applies to JSON kind listings. Page tokens refer to the current release and listing.",
     "x-route": 13,
     "x-cache-class": "short",
     "x-cache-class-exception": "no-store when built from a cut read",
@@ -2316,9 +2324,10 @@
       "explode": true,
       "schema": {
        "type": "array",
+       "minItems": 1,
        "maxItems": 50,
        "items": {
-        "type": "string"
+        "$ref": "#/components/schemas/NodeId"
        }
       }
      },
@@ -2329,9 +2338,12 @@
       "explode": true,
       "schema": {
        "type": "array",
+       "minItems": 1,
        "maxItems": 25,
        "items": {
-        "type": "string"
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
        }
       }
      },
@@ -2339,7 +2351,7 @@
       "name": "kind",
       "in": "query",
       "schema": {
-       "$ref": "#/components/schemas/NodeKind"
+       "$ref": "#/components/schemas/NodeBrowseKind"
       }
      },
      {
@@ -2366,8 +2378,11 @@
     ],
     "x-problem-codes": [
      "request_invalid",
+     "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -2397,12 +2412,60 @@
            "$ref": "#/components/schemas/NodePage"
           }
          ]
+        },
+        "examples": {
+         "batch": {
+          "value": {
+           "items": [
+            {
+             "id": "country/KEN",
+             "kind": "place",
+             "label": "Kenya",
+             "origin": "base"
+            },
+            {
+             "id": "unknown",
+             "status": "not_held"
+            }
+           ]
+          }
+         },
+         "name": {
+          "value": {
+           "items": [
+            {
+             "name": "Kenya",
+             "status": "found",
+             "node": {
+              "id": "country/KEN",
+              "kind": "place",
+              "label": "Kenya",
+              "origin": "base"
+             }
+            }
+           ]
+          }
+         },
+         "browse": {
+          "value": {
+           "kind": "place",
+           "items": [
+            {
+             "id": "geoId/002",
+             "kind": "place",
+             "label": "Africa",
+             "origin": "base",
+             "count": 54
+            }
+           ]
+          }
+         }
         }
        }
       }
      },
      "302": {
-      "description": "kind=indicator&format=parquet, the indicator list as one file, by a 302 to a stored object.",
+      "description": "The complete indicator table as Parquet. The signed destination expires after five minutes.",
       "x-cache-class": "no-store",
       "x-ruling": "C1 ruling 10",
       "headers": {
@@ -2423,10 +2486,19 @@
      "400": {
       "$ref": "#/components/responses/Problem"
      },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
      "500": {
       "$ref": "#/components/responses/Problem"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -2444,6 +2516,7 @@
     "summary": "Route 14. One node with documentation and coverage",
     "x-route": 14,
     "x-cache-class": "short",
+    "x-cache-class-exception": "no-store when built from a cut read",
     "x-caller": "any",
     "x-reads-headers": [
      "If-None-Match"
@@ -2454,14 +2527,15 @@
       "in": "query",
       "required": true,
       "schema": {
-       "type": "string"
+       "$ref": "#/components/schemas/NodeId"
       }
      },
      {
       "name": "place",
       "in": "query",
+      "description": "For indicators. The place whose observed years the coverage read returns.",
       "schema": {
-       "type": "string"
+       "$ref": "#/components/schemas/NodeId"
       }
      },
      {
@@ -2472,7 +2546,9 @@
      "request_invalid",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -2492,6 +2568,12 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/NodeDetail"
+        },
+        "example": {
+         "id": "country/KEN",
+         "kind": "place",
+         "label": "Kenya",
+         "origin": "base"
         }
        }
       }
@@ -2508,7 +2590,13 @@
      "500": {
       "$ref": "#/components/responses/Problem"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -2526,6 +2614,7 @@
     "summary": "Route 15. A node's members by relation, paged",
     "x-route": 15,
     "x-cache-class": "short",
+    "x-cache-class-exception": "no-store when built from a cut read",
     "x-caller": "any",
     "x-reads-headers": [
      "If-None-Match"
@@ -2536,7 +2625,7 @@
       "in": "query",
       "required": true,
       "schema": {
-       "type": "string"
+       "$ref": "#/components/schemas/NodeId"
       }
      },
      {
@@ -2593,7 +2682,9 @@
      "request_invalid",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -2613,6 +2704,15 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/MemberPage"
+        },
+        "example": {
+         "items": [
+          {
+           "id": "country/KEN",
+           "label": "Kenya"
+          }
+         ],
+         "count": 54
         }
        }
       }
@@ -2629,7 +2729,13 @@
      "500": {
       "$ref": "#/components/responses/Problem"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -2645,10 +2751,11 @@
      "components"
     ],
     "summary": "Route 16. Create a component or page",
-    "description": "A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted. Publishing alone cites nothing.",
+    "description": "A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and a signed-in account's 51st citation in a UTC day answers 429 allowance_exhausted. A first-party visitor with components scope can cite without a daily citation count. Publishing alone cites nothing.",
     "x-route": 16,
     "x-cache-class": "no-store",
     "x-caller": "token with scope components, or MCP within its limit",
+    "x-metered": "write by minute, component by UTC day, and cite by UTC day for a citation",
     "x-component-rules": "listed is set only by a first-party token, and another token that sends it gets 403 forbidden. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.",
     "x-reads-headers": [
      "Authorization",
@@ -2680,6 +2787,7 @@
      "unauthenticated",
      "invalid_api_key",
      "forbidden",
+     "rate_limited",
      "allowance_exhausted",
      "select_limit_exceeded",
      "not_found",
@@ -3045,6 +3153,7 @@
     "x-route": 19,
     "x-cache-class": "no-store",
     "x-caller": "owner",
+    "x-metered": "write by minute, component by UTC day, and cite by UTC day for a citation",
     "x-component-rules": "listed is changed only by a first-party token, and another token that sends it gets 403 forbidden.",
     "x-reads-headers": [
      "Authorization",
@@ -3090,6 +3199,7 @@
      "edit_conflict",
      "precondition_required",
      "select_limit_exceeded",
+     "rate_limited",
      "allowance_exhausted",
      "version_expired",
      "version_replaced",
@@ -3444,13 +3554,13 @@
     "type": "http",
     "scheme": "bearer",
     "bearerFormat": "JWT",
-    "description": "Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. First-party callers prove their tier with a Google ID token checked in the application. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. An unknown, revoked or malformed key answers 401 invalid_api_key. Scope names in security requirements use OpenAPI 3.1 roles."
+    "description": "Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. Verification uses this environment's pinned public keys. A first-party visitor token can also grant listed. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. Before the public host opens, present API keys to the website gateway, which checks the key and forwards a user token for its account. A key sent directly to the API answers 401 invalid_api_key. Scope names in security requirements use OpenAPI 3.1 roles."
    },
    "apiKeyAuth": {
     "type": "apiKey",
     "in": "header",
     "name": "X-API-Key",
-    "description": "The same API key as a bearer token, sent in X-API-Key. Both headers with different keys answer 400 request_invalid. A call with a valid key is the key's account on the signed-in tier, with the scopes builds and components, and is never served as anonymous. An unknown, revoked or malformed key answers 401 invalid_api_key. /v2/mcp ignores an API key until MCP sign-in is decided. An edge hit is neither checked nor counted."
+    "description": "The same API key as a bearer token, sent in X-API-Key. Both headers with different keys answer 400 request_invalid. A call with a valid key is the key's account on the signed-in tier, with the scopes builds and components, and is never served as anonymous. Before the public host opens, present API keys to the website gateway, which checks the key and forwards a user token for its account. A key sent directly to the API answers 401 invalid_api_key. /v2/mcp ignores an API key until MCP sign-in is decided. An edge hit is neither checked nor counted."
    }
   },
   "parameters": {
@@ -3599,7 +3709,7 @@
     }
    },
    "RateLimitLimit": {
-    "description": "On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, or on a 429 allowance_exhausted the daily limit that refused it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.",
+    "description": "On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, or on a 429 allowance_exhausted the daily limit that refused it. An invalid credential reports the address bucket without charging it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.",
     "schema": {
      "type": "integer",
      "minimum": 0
@@ -9522,7 +9632,29 @@
      "source",
      "code",
      "class",
+     "property",
+     "other"
+    ]
+   },
+   "NodeBrowseKind": {
+    "type": "string",
+    "enum": [
+     "place",
+     "group",
+     "organisation",
+     "indicator",
+     "source",
+     "code",
+     "class",
      "property"
+    ]
+   },
+   "NodeOrigin": {
+    "type": "string",
+    "enum": [
+     "base",
+     "dfo",
+     "un_system"
     ]
    },
    "Node": {
@@ -9545,16 +9677,13 @@
       "type": "string"
      },
      "origin": {
-      "type": "string",
-      "x-note": "Enum not given. The example shows base."
+      "$ref": "#/components/schemas/NodeOrigin"
      }
     }
    },
    "NodeDetail": {
     "type": "object",
     "additionalProperties": false,
-    "x-provisional": true,
-    "x-note": "The contract design names what route 14 adds (source documentation, coverage by place and year, model neighbours) but not the members.",
     "required": [
      "id",
      "kind",
@@ -9572,63 +9701,235 @@
       "type": "string"
      },
      "origin": {
-      "type": "string"
+      "$ref": "#/components/schemas/NodeOrigin"
      },
      "documentation": {
-      "x-provisional": true
+      "description": "The catalogue entry for a publisher or the documentation for a Dataset or Provenance.",
+      "oneOf": [
+       {
+        "type": "object",
+        "required": [
+         "source",
+         "data_commons",
+         "datasets",
+         "exclusions"
+        ],
+        "properties": {
+         "source": {
+          "type": "object"
+         },
+         "data_commons": {
+          "type": "object"
+         },
+         "datasets": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         },
+         "exclusions": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         }
+        }
+       },
+       {
+        "type": "object",
+        "required": [
+         "details",
+         "license",
+         "scope_and_units",
+         "methodology",
+         "data_notes",
+         "usage",
+         "transformation_log",
+         "version_history",
+         "gaps",
+         "document_errors"
+        ],
+        "properties": {
+         "details": {
+          "type": "object"
+         },
+         "license": {
+          "type": "object"
+         },
+         "scope_and_units": {
+          "type": "object"
+         },
+         "methodology": {
+          "type": "object"
+         },
+         "data_notes": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "usage": {
+          "type": "object"
+         },
+         "transformation_log": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         },
+         "version_history": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         },
+         "gaps": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "document_errors": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      ]
      },
      "coverage": {
-      "x-provisional": true
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "object",
+        "required": [
+         "place",
+         "years",
+         "complete"
+        ],
+        "properties": {
+         "place": {
+          "$ref": "#/components/schemas/NodeId"
+         },
+         "years": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "complete": {
+          "type": "boolean"
+         }
+        }
+       },
+       {
+        "type": "object",
+        "required": [
+         "scope",
+         "summary",
+         "default",
+         "sources",
+         "more_sources"
+        ],
+        "properties": {
+         "scope": {
+          "const": "dfo"
+         },
+         "summary": {
+          "type": "object"
+         },
+         "default": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         },
+         "more_sources": {
+          "type": "integer",
+          "minimum": 0
+         }
+        }
+       }
+      ]
      },
      "neighbours": {
-      "x-provisional": true
-     },
-     "holds_multilaterals": {
-      "type": "boolean",
-      "description": "Of a group. The ai planner and the website read it there.",
-      "x-provisional": true,
-      "x-note": "The contract design names the member and gives no type. A flag is assumed from its name, and from \"Multilateral flag on entities and groups\" in section 10."
-     },
-     "whole_of": {
-      "$ref": "#/components/schemas/NodeId",
-      "description": "Of a group. The ai planner and the website read it there.",
-      "x-provisional": true,
-      "x-note": "The contract design names the member and gives no type. A node id is assumed."
-     },
-     "side_classes": {
-      "type": "array",
-      "description": "Of a group. The ai planner and the website read it there.",
-      "items": {
-       "$ref": "#/components/schemas/NodeId"
-      },
-      "x-provisional": true,
-      "x-note": "The contract design names the member and gives no type. A list of class node ids is assumed."
-     },
-     "party_kind": {
-      "type": "string",
-      "enum": [
-       "party",
-       "total",
-       "residual"
+      "type": "object",
+      "required": [
+       "generation",
+       "centre",
+       "nodes",
+       "capped"
       ],
-      "description": "Of a party."
+      "properties": {
+       "generation": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "centre": {
+        "type": "object"
+       },
+       "nodes": {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       },
+       "capped": {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       }
+      }
      }
     }
    },
    "NodeBatch": {
     "type": "object",
     "additionalProperties": false,
-    "x-provisional": true,
-    "x-note": "The contract design says every mode has a fixed item shape without giving the envelope. A page list with items is assumed.",
     "required": [
      "items"
     ],
     "properties": {
      "items": {
       "type": "array",
+      "description": "In request order, with an explicit result for every id.",
+      "minItems": 1,
       "maxItems": 50,
       "items": {
-       "$ref": "#/components/schemas/Node"
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/Node"
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "id",
+          "status"
+         ],
+         "properties": {
+          "id": {
+           "$ref": "#/components/schemas/NodeId"
+          },
+          "status": {
+           "const": "not_held"
+          }
+         }
+        }
+       ]
       }
      }
     }
@@ -9639,41 +9940,73 @@
     "required": [
      "items"
     ],
-    "x-provisional": true,
-    "x-note": "Statuses found, ambiguous and not_held are given. Member names are guessed.",
     "properties": {
      "items": {
       "type": "array",
+      "minItems": 1,
       "maxItems": 25,
       "items": {
-       "type": "object",
-       "additionalProperties": false,
-       "required": [
-        "name",
-        "status"
-       ],
-       "properties": {
-        "name": {
-         "type": "string"
+       "oneOf": [
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "name",
+          "status",
+          "node"
+         ],
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "status": {
+           "const": "found"
+          },
+          "node": {
+           "$ref": "#/components/schemas/Node"
+          }
+         }
         },
-        "status": {
-         "type": "string",
-         "enum": [
-          "found",
-          "ambiguous",
-          "not_held"
-         ]
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "name",
+          "status",
+          "choices"
+         ],
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "status": {
+           "const": "ambiguous"
+          },
+          "choices": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Node"
+           }
+          }
+         }
         },
-        "node": {
-         "$ref": "#/components/schemas/Node"
-        },
-        "choices": {
-         "type": "array",
-         "items": {
-          "$ref": "#/components/schemas/Node"
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "name",
+          "status"
+         ],
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "status": {
+           "const": "not_held"
+          }
          }
         }
-       }
+       ]
       }
      }
     }
@@ -9682,21 +10015,24 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
+     "kind",
      "items"
     ],
     "properties": {
+     "kind": {
+      "$ref": "#/components/schemas/NodeBrowseKind"
+     },
      "items": {
       "type": "array",
       "items": {
        "type": "object",
+       "additionalProperties": false,
        "required": [
         "id",
         "kind",
         "label",
         "origin"
        ],
-       "x-provisional": true,
-       "x-note": "A node, and for browse roots \"a count per root\". The count member name is not given.",
        "properties": {
         "id": {
          "$ref": "#/components/schemas/NodeId"
@@ -9708,11 +10044,12 @@
          "type": "string"
         },
         "origin": {
-         "type": "string"
+         "$ref": "#/components/schemas/NodeOrigin"
         },
         "count": {
          "type": "integer",
-         "x-provisional": true
+         "minimum": 0,
+         "description": "The number of entries under a browse root."
         }
        }
       }
@@ -10200,13 +10537,49 @@
     "required": [
      "items"
     ],
-    "x-provisional": true,
-    "x-note": "Item shape per relation not defined. relation=variable on a place also gives \"their count\", with no member named.",
     "properties": {
      "items": {
       "type": "array",
       "items": {
-       "type": "object"
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "id",
+        "label"
+       ],
+       "properties": {
+        "id": {
+         "$ref": "#/components/schemas/NodeId"
+        },
+        "label": {
+         "type": "string"
+        },
+        "code": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "Published code for code relations."
+        },
+        "parent": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "Parent node for code relations."
+        }
+       }
+      }
+     },
+     "count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Total entries when the listing is held in full."
+     },
+     "gaps": {
+      "type": "array",
+      "items": {
+       "type": "string"
       }
      },
      "next_page_token": {
