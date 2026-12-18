@@ -160,6 +160,10 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_6e6ba0c9bad1d1208a5eac5d8c6c9a1b",
+            "id": "spec_6e6ba0c9bad1d1208a5eac5d8c6c9a1b"
+          },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
           "relation": "scope"
@@ -169,6 +173,10 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_15f075d2a96731e950555baf5c734da8",
+            "id": "spec_15f075d2a96731e950555baf5c734da8"
+          },
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
           "relation": "scope"
@@ -190,6 +198,10 @@
           "caveats": [
             "overlapping_reporters"
           ],
+          "dataset": {
+            "href": "/v2/datasets/spec_c43368325ab9fb2a303db84cb6311390",
+            "id": "spec_c43368325ab9fb2a303db84cb6311390"
+          },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
           "relation": "scope"

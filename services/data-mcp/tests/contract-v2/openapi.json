@@ -2935,10 +2935,10 @@
     ],
     "responses": {
      "200": {
-      "description": "The same owner and canonical body made a component in the last 24 hours, or for a component without an owner the same address and body. That component.",
+      "description": "The same owner and canonical body made an active component in the last 24 hours, or for an ownerless component the same address and body. A withdrawn component does not prevent a new create.",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheNoStore"
+        "$ref": "#/components/headers/ComponentCacheNoStore"
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -2959,7 +2959,7 @@
       "description": "Created.",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheNoStore"
+        "$ref": "#/components/headers/ComponentCacheNoStore"
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -3147,11 +3147,11 @@
      },
      {
       "class": "stored",
-      "when": "published and revision= given and view omitted"
+      "when": "published and an older revision without expansion or a view"
      },
      {
       "class": "short",
-      "when": "published and no revision= and view omitted"
+      "when": "published and current or expanded without a view"
      }
     ],
     "x-caller": "any with the id; owner when unpublished, and 404 not_found to anyone else",
@@ -3245,10 +3245,7 @@
       "description": "The component, with format=png its image, with format=csv its shown rows. By default an older revision has its editing state and no payload. With view=presentation the saved revision includes its original drawing when available. The default component view includes an ETag, including on an owner's read of an unpublished component. The legacy view sends no-store and omits the editing validator.",
       "headers": {
        "Cache-Control": {
-        "description": "by x-cache-class. The stored class sends public, max-age=60, s-maxage=86400 for a component",
-        "schema": {
-         "type": "string"
-        }
+        "$ref": "#/components/headers/ComponentReadCache"
        },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
@@ -3274,7 +3271,7 @@
         }
        },
        "image/png": {
-        "x-ruling": "C1 ruling 10. The image bytes of a published component, stored class with revision=, short class without.",
+        "x-ruling": "C1 ruling 10. The image bytes of a published component, stored class for older revisions, short class for the current revision.",
         "schema": {
          "type": "string",
          "contentMediaType": "image/png"
@@ -3283,7 +3280,15 @@
       }
      },
      "304": {
-      "$ref": "#/components/responses/NotModified"
+      "description": "If-None-Match matched.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/ComponentReadCache"
+       },
+       "ETag": {
+        "$ref": "#/components/headers/ComponentETag"
+       }
+      }
      },
      "308": {
       "description": "A current old alias redirects to its canonical component and maps any requested legacy revision.",
@@ -3297,10 +3302,10 @@
       }
      },
      "404": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ComponentReadProblem"
      },
      "410": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ComponentReadProblem"
      },
      "400": {
       "$ref": "#/components/responses/Problem"
@@ -3312,7 +3317,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "422": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ComponentReadProblem"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3331,7 +3336,7 @@
      "components"
     ],
     "summary": "Route 19. Revise",
-    "description": "application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item would remain live. A retry of a strict fix after a later page revision answers 412 edit_conflict. A source component revised with cite true is a citation. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted.",
+    "description": "application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item, including one in a nested page, would remain live. A page fix that commits while an item is withdrawn still succeeds and leaves the item as an ID. A retry of a strict fix after a later page revision answers 412 edit_conflict. A source component revised with cite true is a citation. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted. An edit keeps cite unless it sends cite false. Changing a cited version counts as a new citation.",
     "x-route": 19,
     "x-cache-class": "no-store",
     "x-caller": "owner",
@@ -3400,7 +3405,7 @@
       "x-ruling": "C1 ruling 9",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheNoStore"
+        "$ref": "#/components/headers/ComponentCacheNoStore"
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -3433,7 +3438,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "412": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ComponentEditConflict"
      },
      "413": {
       "$ref": "#/components/responses/Problem"
@@ -3464,6 +3469,7 @@
      "components"
     ],
     "summary": "Route 20. Withdraw",
+    "description": "An owner can withdraw an unavailable drawing using the validator returned by its default GET problem.",
     "x-route": 20,
     "x-cache-class": "no-store",
     "x-caller": "owner",
@@ -3522,7 +3528,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "412": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ComponentEditConflict"
      },
      "428": {
       "$ref": "#/components/responses/Problem"
@@ -3801,7 +3807,7 @@
     "name": "If-Match",
     "in": "header",
     "required": false,
-    "description": "Required in effect. It takes the ETag of the component's plain JSON representation, read without expand. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).",
+    "description": "Required in effect. It takes the ETag of the component's plain JSON representation, read without expand. DELETE also accepts the owner's withdrawal validator from an unavailable drawing's default GET problem. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).",
     "schema": {
      "type": "string"
     }
@@ -3879,8 +3885,26 @@
      "pattern": "^(W/)?\""
     }
    },
+   "ComponentCacheNoStore": {
+    "schema": {
+     "type": "string",
+     "const": "no-store, no-transform"
+    }
+   },
+   "ComponentCacheStored": {
+    "schema": {
+     "type": "string",
+     "const": "public, max-age=60, s-maxage=86400, no-transform"
+    }
+   },
+   "ComponentReadCache": {
+    "description": "A stored response uses a 60-second browser TTL and a one-day shared-cache TTL. A response with a strong validator includes no-transform.",
+    "schema": {
+     "type": "string"
+    }
+   },
    "ComponentETag": {
-    "description": "A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand.",
+    "description": "A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand. When the owner's default GET cannot draw the component, its problem has an ETag for the current component state that DELETE accepts. Responses with this header use no-transform to keep the validator strong.",
     "schema": {
      "type": "string",
      "pattern": "^\"[0-9a-f]+\"$"
@@ -3938,6 +3962,72 @@
     "headers": {
      "Cache-Control": {
       "$ref": "#/components/headers/CacheNoStore"
+     },
+     "x-dfo-commit": {
+      "$ref": "#/components/headers/DfoCommit"
+     },
+     "X-RateLimit-Limit": {
+      "$ref": "#/components/headers/RateLimitLimit"
+     },
+     "X-RateLimit-Remaining": {
+      "$ref": "#/components/headers/RateLimitRemaining"
+     },
+     "X-RateLimit-Reset": {
+      "$ref": "#/components/headers/RateLimitReset"
+     }
+    },
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "$ref": "#/components/schemas/Problem"
+      }
+     }
+    }
+   },
+   "ComponentReadProblem": {
+    "description": "A component read problem. When an owner reads unavailable plain JSON, ETag and current carry the validator for withdrawing it.",
+    "headers": {
+     "Cache-Control": {
+      "schema": {
+       "type": "string",
+       "enum": [
+        "no-store",
+        "no-store, no-transform"
+       ]
+      }
+     },
+     "ETag": {
+      "$ref": "#/components/headers/ComponentETag"
+     },
+     "x-dfo-commit": {
+      "$ref": "#/components/headers/DfoCommit"
+     },
+     "X-RateLimit-Limit": {
+      "$ref": "#/components/headers/RateLimitLimit"
+     },
+     "X-RateLimit-Remaining": {
+      "$ref": "#/components/headers/RateLimitRemaining"
+     },
+     "X-RateLimit-Reset": {
+      "$ref": "#/components/headers/RateLimitReset"
+     }
+    },
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "$ref": "#/components/schemas/Problem"
+      }
+     }
+    }
+   },
+   "ComponentEditConflict": {
+    "description": "The component changed. The ETag names the current plain JSON representation.",
+    "headers": {
+     "Cache-Control": {
+      "$ref": "#/components/headers/ComponentCacheNoStore"
+     },
+     "ETag": {
+      "$ref": "#/components/headers/ComponentETag"
      },
      "x-dfo-commit": {
       "$ref": "#/components/headers/DfoCommit"
@@ -4626,7 +4716,7 @@
      },
      "current": {
       "type": "string",
-      "description": "The current ETag, on 412.",
+      "description": "The current ETag on 412, or the owner's withdrawal validator when a component drawing is unavailable.",
       "x-ruling": "C1 ruling 8"
      },
      "trace_id": {
@@ -11345,7 +11435,7 @@
      },
      "cite": {
       "type": "boolean",
-      "description": "true on a source component makes it a citation, and its version permanent."
+      "description": "true on a source component makes it a citation, and its version permanent. Send false to clear the citation from this component before unpublishing it. Versions already cited remain permanent."
      },
      "fix": {
       "const": true,
@@ -11353,7 +11443,7 @@
      },
      "require_snapshot": {
       "const": true,
-      "description": "Use with fix true on a page to require a fixed revision for every item. Unavailable items with saved revisions still count as fixed."
+      "description": "Use with fix true on a page to require a fixed revision for every item, including items in nested pages. Unavailable items with saved revisions still count as fixed."
      }
     }
    },

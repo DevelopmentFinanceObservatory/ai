@@ -105,6 +105,10 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_43d0ca6768fcad0ff465e6437e184ae6",
+            "id": "spec_43d0ca6768fcad0ff465e6437e184ae6"
+          },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
           "relation": "scope"
@@ -135,6 +139,10 @@
           "caveats": [
             "overlapping_reporters"
           ],
+          "dataset": {
+            "href": "/v2/datasets/spec_a8d8519b5a01a577f0a0e7bebc64aacb",
+            "id": "spec_a8d8519b5a01a577f0a0e7bebc64aacb"
+          },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
           "relation": "scope"
@@ -369,16 +377,25 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "source",
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
+          "reason": "placement_error",
           "relation": "scope"
         },
         {
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/OECDRegionalDemography_Population"
+              }
+            }
+          },
           "label": "OECD Regional Demography Statistics Population",
           "node": "dc/base/OECDRegionalDemography_Population",
           "relation": "scope"
@@ -387,6 +404,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/EurostatData_Demographic_Balance_Crude_Rates"
+              }
+            }
+          },
           "label": "Regional Statistics by NUTS Classification",
           "node": "dc/base/EurostatData_Demographic_Balance_Crude_Rates",
           "relation": "scope"
@@ -395,6 +420,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/Denmark_Demographics"
+              }
+            }
+          },
           "label": "Denmark Demographics",
           "node": "dc/base/Denmark_Demographics",
           "relation": "scope"
@@ -403,6 +436,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/Rwanda_Census"
+              }
+            }
+          },
           "label": "Rwanda Census",
           "node": "dc/base/Rwanda_Census",
           "relation": "scope"

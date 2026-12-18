@@ -1,7 +1,7 @@
 {
   "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
   "consumer": "ai",
-  "contract_sha256": "218af21027903ed58dd83ee41de7143944920334825983d51f5e2caaaf8eca48",
+  "contract_sha256": "bf84870707231ad023fb1d9d4f3ef005b928120256bbb546a2f00fa6299a353a",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {

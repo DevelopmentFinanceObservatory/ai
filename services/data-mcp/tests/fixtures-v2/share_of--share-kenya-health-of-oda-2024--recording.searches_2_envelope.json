@@ -187,6 +187,10 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_110378533a95044b49b9fb8c5623b99b",
+            "id": "spec_110378533a95044b49b9fb8c5623b99b"
+          },
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
           "relation": "scope"
@@ -207,6 +211,10 @@
           "caveats": [
             "overlapping_reporters"
           ],
+          "dataset": {
+            "href": "/v2/datasets/spec_01b527db4467a5511e196b3459c1bfbf",
+            "id": "spec_01b527db4467a5511e196b3459c1bfbf"
+          },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
           "relation": "scope"
