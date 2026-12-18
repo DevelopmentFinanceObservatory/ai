@@ -876,8 +876,10 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
         tools = await client.list_tools()
 
     # Every tool states readOnly, destructive and openWorld as booleans, as the
-    # directories require. Each is read-only, so idempotentHint, which means something
-    # only on a tool that writes, is left unset.
+    # directories require. `get_data`, `run_steps` and `chart` store copies of public
+    # data, keyed by the call, so each is a non-destructive, idempotent write. The rest
+    # are read-only, so idempotentHint, which means something only on a tool that
+    # writes, is left unset.
     hints = {}
     for tool in tools:
         assert tool.title, tool.name
@@ -889,7 +891,11 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
             tool.annotations.open_world_hint,
             tool.annotations.idempotent_hint,
         )
-    assert hints == dict.fromkeys(PUBLIC_TOOLS, (True, False, False, None))
+    stores = {"get_data", "run_steps", "chart"}
+    assert hints == {
+        name: (False, False, False, True) if name in stores else (True, False, False, None)
+        for name in PUBLIC_TOOLS
+    }
     # data-mcp's `get_skill` is listed under the name and title of what it reads here.
     assert {tool.name: tool.title for tool in tools}["get_methodology"] == (
         "Get a methodology guide"
@@ -2134,7 +2140,8 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
 @pytest.mark.parametrize(
     ("lost", "calls"),
     [
-        # The refused call, then the newest version's read or create.
+        # The refused call, then the newest version's read or create. A public create is
+        # content-keyed, so it reads the newest version's pair before it creates.
         pytest.param(_LOST_SPEC, 2, id="spec_"),
         # The refused call, the replay, then the replayed pair's read or create.
         pytest.param(_LOST_OPS, 3, id="ops_"),
@@ -2174,7 +2181,8 @@ async def test_a_public_presentation_call_builds_a_lost_frame_again(
     text = "\n".join(block.text for block in result.content if isinstance(block, mt.TextContent))
     assert lost["content_version"] in text
     assert _rebuilt_pair(lost)["content_version"] in text
-    assert len(requests) == calls
+    keyed_read = name == "write_component" and lost is _LOST_SPEC
+    assert len(requests) == calls + keyed_read
 
 
 @pytest.mark.parametrize("name", ["describe_frame", "write_component"])

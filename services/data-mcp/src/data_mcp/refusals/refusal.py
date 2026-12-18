@@ -773,6 +773,22 @@ class ToolRefusal:
         )
 
     @classmethod
+    def file_pending(cls, *, file_name: str, retry_after_s: float) -> Self:
+        # Raised by `data_mcp.export.version_file` when dfo-apis' rows route (route 11)
+        # answers `503 file_pending`: the version is built and the job writing this
+        # file is still running, so the same `download_data` call links it once the
+        # file is stored.
+        return cls(
+            code=ToolErrorCode.OPERATION_STILL_PROCESSING,
+            message=(
+                f"The file {file_name} is still being written. Call download_data again "
+                f"with the same frame_ref and format after {retry_after_s:.0f}s."
+            ),
+            fix={"file_name": file_name},
+            retry_after_s=retry_after_s,
+        )
+
+    @classmethod
     def row_budget_full(cls, *, requested: int, free: int, max_rows: int) -> Self:
         # Raised when `common.service.row_budget` has no room for the rows of a held pair's
         # read or of a fetched artifact.

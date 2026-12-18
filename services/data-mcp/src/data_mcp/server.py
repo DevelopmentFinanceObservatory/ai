@@ -21,12 +21,13 @@ from common.materialisation.stores.holder import aclose_store as aclose_frame_st
 from common.mcp.bootstrap import add_healthz, install_middleware, serve, start_process
 from common.mcp.declaration import declared_tool
 from common.mcp.public_shape import PublicShape
-from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
+from common.mcp.tool_annotations import READ_ONLY_CATALOGUE, STORES_PUBLIC_COPIES
 from common.moves.jev import aclose_jev_client
 from common.service.auth import BearerTokenVerifier
 from common.service.lifecycle import LIFECYCLE
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
+from mcp.types import ToolAnnotations
 
 from data_mcp.definitions.caching import CachingDefinitionStore
 from data_mcp.definitions.gcs import GCSDefinitionStore
@@ -136,11 +137,17 @@ mcp.add_middleware(ResultBoundMiddleware())
 healthz = add_healthz(mcp)
 
 
-def _add_declared(fn: Callable[..., object], *, title: str, description: str | None = None) -> None:
+def _add_declared(
+    fn: Callable[..., object],
+    *,
+    title: str,
+    description: str | None = None,
+    annotations: ToolAnnotations = READ_ONLY_CATALOGUE,
+) -> None:
     """Register `fn` as a tool whose listed schema is `declared_tool`'s, described by its
     docstring unless `description` is given."""
     tool = Tool.from_function(
-        fn, version="1", title=title, description=description, annotations=READ_ONLY_CATALOGUE
+        fn, version="1", title=title, description=description, annotations=annotations
     )
     mcp.add_tool(declared_tool(tool))
 
@@ -156,7 +163,7 @@ def _add_declared(fn: Callable[..., object], *, title: str, description: str | N
 _add_declared(
     search_tool.search, title="Search DFO data", description=search_tool.search_description()
 )
-_add_declared(get_data, title="Get data")
+_add_declared(get_data, title="Get data", annotations=STORES_PUBLIC_COPIES)
 _add_declared(describe, title="Explain a data identifier")
 _add_declared(get_skill, title="Get a DFO guide")
 _add_declared(sources, title="List data sources")

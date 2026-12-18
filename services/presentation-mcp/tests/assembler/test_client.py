@@ -2893,39 +2893,50 @@ async def test_an_unkeyed_create_sends_a_new_token_each_time() -> None:
     assert first != second
 
 
-async def test_a_content_keyed_rebuild_naming_a_bare_spec_id_sends_a_random_token(
+async def _keyed_rebuild_tokens(newest: FrameRef) -> list[str]:
+    """The write token of each create a content-keyed rebuild of the lost `_DERIVED_REF`
+    sends when apis reads its Spec's newest version as `newest`: the refused create's,
+    then the rebuilt one's, which names `newest` as its frame."""
+    requests, handler = _sequence_handler(
+        httpx2.Response(404, content=_VERSION_LOST),
+        httpx2.Response(200, json={**newest.model_dump(), "dimensions": {}}),
+        httpx2.Response(201, json=WRITE_BODY),
+    )
+    settings = _settings(dfo_caller_principal=_CHART_PRINCIPAL)
+    async with _assembler(handler, settings=settings) as assembler:
+        with _admitted(assembler):
+            reply = await assembler.create_component(
+                intent={**INTENT, "frame_ref": _DERIVED_REF.model_dump()},
+                caller=Caller.EXTERNAL,
+                rebuild_lost_frames=True,
+                content_keyed=True,
+            )
+    assert isinstance(reply, WriteReply)
+    assert reply.frame_note is not None
+    assert f"{newest.spec_id}, {newest.content_version}" in reply.frame_note
+    lost, view, rebuilt = requests
+    assert view.url.path == f"/api/presentation/frames/{_DERIVED_REF.spec_id}"
+    assert json.loads(rebuilt.content)["intent"] == {**INTENT, "frame_ref": newest.model_dump()}
+    return [json.loads(request.content)["write_token"] for request in (lost, rebuilt)]
+
+
+async def test_a_content_keyed_rebuild_is_keyed_on_the_newest_version_it_draws(
     materialisation_store: InMemoryMaterialisationStore,
 ) -> None:
-    """A lost frame sent again with the spec_id alone reads whichever version is
-    newest, so its create is keyed on nothing that names the version: each rebuild
-    sends a fresh token, and a later rebuild draws the newer version, not the first
-    rebuild's chart."""
+    """A lost frame a content-keyed create rebuilds at its Spec's newest version names
+    that version's pair, read before the create: identical rebuilds drawing the same
+    version send one token, and a newer version another."""
     await materialisation_store.put_mint_record(
         MintRecord(frame=_DERIVED_REF, dataset=_DERIVED_REF, options={})
     )
-    intent = {**INTENT, "frame_ref": _DERIVED_REF.model_dump()}
-    tokens: list[list[str]] = []
-    for _ in range(2):
-        requests, handler = _sequence_handler(
-            httpx2.Response(404, content=_VERSION_LOST), httpx2.Response(201, json=WRITE_BODY)
-        )
-        settings = _settings(dfo_caller_principal=_CHART_PRINCIPAL)
-        async with _assembler(handler, settings=settings) as assembler:
-            with _admitted(assembler):
-                reply = await assembler.create_component(
-                    intent=intent,
-                    caller=Caller.EXTERNAL,
-                    rebuild_lost_frames=True,
-                    content_keyed=True,
-                )
-        assert isinstance(reply, WriteReply)
-        first, second = (json.loads(request.content) for request in requests)
-        assert second["intent"] == {**INTENT, "frame_ref": {"spec_id": _DERIVED_REF.spec_id}}
-        tokens.append([first["write_token"], second["write_token"]])
+    newer = FrameRef(spec_id=_ROOT_REF.spec_id, content_version="cv_" + "8" * 32)
 
-    (lost, rebuilt), (lost_again, rebuilt_again) = tokens
-    assert lost == lost_again
-    assert len({lost, rebuilt, rebuilt_again}) == 3
+    lost, rebuilt = await _keyed_rebuild_tokens(_NEWEST_REF)
+    lost_again, rebuilt_again = await _keyed_rebuild_tokens(_NEWEST_REF)
+    _, rebuilt_newer = await _keyed_rebuild_tokens(newer)
+
+    assert (lost_again, rebuilt_again) == (lost, rebuilt)
+    assert len({lost, rebuilt, rebuilt_newer}) == 3
     assert _CREATE_TOKEN_PATTERN.fullmatch(rebuilt)
 
 

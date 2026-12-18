@@ -1,13 +1,18 @@
 """`download_data`: the link to a file a dfo-apis `/v2` dataset version already holds.
 
-A `/v2` version stores its files at build, and the rows route
-(`GET /v2/datasets/{id}/versions/{cv}/data?format=`, route 11) answers any caller with
-`302` to a storage URL signed for five minutes, so the route itself is the link a user
-keeps. The tool reads the version's facts, which name each file's link, and puts that
-link on the public site (`UpstreamClient.public_url`). It never calls the link, so no
-signed URL reaches its result, and it makes only reads: no file is pinned and no
-version is built. A version lives until its `expires_at` unless it is kept, and the
-result says which.
+The rows route (`GET /v2/datasets/{id}/versions/{cv}/data?format=`, route 11) answers
+any caller with `302` to a storage URL signed for five minutes once the file is stored,
+so the route itself is the link a user keeps. The tool reads the version's facts, which
+name each file's link, and puts that link on the public site
+(`UpstreamClient.public_url`). A version stores its CSV and Parquet at build, and its
+facts state each one's bytes and SHA-256. Its xlsx and bundle are written by file jobs
+after the build, and its facts list their links whatever those jobs' state, with no
+bytes or SHA-256. For a file whose facts state no bytes and SHA-256, the tool asks the
+rows route first without following its redirect (`_file_ready`): a `302` links the file,
+a `503 file_pending` refuses `operation_still_processing` with the route's wait, and any
+other refusal maps as `refusal_for_v2_error` maps it. No signed URL reaches its result,
+and it makes only reads: no file is pinned and no version is built. A version lives
+until its `expires_at` unless it is kept, and the result says which.
 
 The frame is a `spec_` pair. It is a `/v2` version's frame when `holder.version_of`
 names its version: the mark on the trace the store keeps with a frame `get_data` read
@@ -238,15 +243,58 @@ def _digest(
     return "\n".join(lines)
 
 
-def _result(
+async def _file_ready(
+    path: str, *, entry: Mapping[str, Any], file_name: str, deadline: CallDeadline
+) -> ToolRefusal | None:
+    """`None` when the file at the rows route `path` is stored, else the refusal of the
+    call. A file whose facts `entry` states its bytes and SHA-256 was stored at build.
+    Any other is asked of the rows route once, unretried, with its redirect returned
+    unfollowed, so no signed URL is read.
+
+    Raises:
+        version_path.Refused: The rows route answered outside the contract.
+    """
+    if _int(entry.get("bytes")) is not None and isinstance(entry.get("sha256"), str):
+        return None
+    try:
+        response = await get_client().request(
+            "GET",
+            path,
+            route=version_path.ROWS_ROUTE,
+            retry=False,
+            deadline=deadline,
+            redirects=True,
+        )
+    except UpstreamError as exc:
+        problem = problem_of(exc)
+        if problem is not None and problem.get("cause") == "file_pending":
+            wait = problem.get("retry_after")
+            if not isinstance(wait, int | float) or isinstance(wait, bool):
+                wait = (
+                    exc.retry_after_s if exc.retry_after_s is not None else DEADLINE_RETRY_AFTER_S
+                )
+            return ToolRefusal.file_pending(file_name=file_name, retry_after_s=float(wait))
+        return refusal_for_v2_error(exc, tool="download_data")
+    if response.status_code in (200, 302):
+        return None
+    raise version_path.Refused(
+        ToolRefusal.upstream_response_unusable(
+            detail=f"the rows route answered {response.status_code} for {file_name}"
+        )
+    )
+
+
+async def _result(
     facts: Mapping[str, Any],
     *,
     named: Mapping[str, str],
     export_format: str,
     bundle: bool,
+    deadline: CallDeadline,
 ) -> ToolResult:
     """The result for the version `facts` state, or a refusal for facts outside the
-    contract. `named` is the pair the caller passed."""
+    contract or for a file not yet stored (`_file_ready`). `named` is the pair the
+    caller passed."""
     try:
         version = FrameRef.model_validate(
             {"spec_id": facts.get("dataset"), "content_version": facts.get("id")}
@@ -265,12 +313,15 @@ def _result(
                 detail=f"the version facts link no {file_key} file"
             )
         )
-    client = get_client()
+    file_name = f"{version.content_version}.{_EXTENSIONS[file_key]}"
     try:
-        url = client.public_url(version_path.api_path(href, what=f"{file_key} link"))
+        path = version_path.api_path(href, what=f"{file_key} link")
+        pending = await _file_ready(path, entry=entry, file_name=file_name, deadline=deadline)
     except version_path.Refused as refused:
         return to_tool_result(refused.refusal)
-    file_name = f"{version.content_version}.{_EXTENSIONS[file_key]}"
+    if pending is not None:
+        return to_tool_result(pending)
+    url = get_client().public_url(path)
     media_type = _MEDIA_TYPES[file_key]
     exported = version.model_dump()
     frame_ref = dict(named)
@@ -376,4 +427,6 @@ async def version_export(
     if isinstance(facts, ToolRefusal):
         return to_tool_result(facts)
     named = {"spec_id": spec_id, "content_version": content_version}
-    return _result(facts, named=named, export_format=export_format, bundle=bundle)
+    return await _result(
+        facts, named=named, export_format=export_format, bundle=bundle, deadline=deadline
+    )

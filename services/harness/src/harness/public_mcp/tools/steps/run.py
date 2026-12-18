@@ -107,6 +107,7 @@ from common.mcp.refusal import (
     log_unexpected_error,
     refusal_meta,
 )
+from common.mcp.tool_annotations import STORES_PUBLIC_COPIES
 from common.reading.lists import joined
 from common.reading.waits import wait_words
 from common.service.call_limit import (
@@ -119,7 +120,7 @@ from common.service.call_limit import (
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool, ToolResult
 from mcp import types as mt
-from mcp.types import TextContent, ToolAnnotations
+from mcp.types import TextContent
 from presentation_mcp.tools import current_view_support
 from pydantic import PrivateAttr
 
@@ -993,12 +994,7 @@ class RunStepsTool(Tool):
             title="Run analysis steps",
             description="",
             parameters={"type": "object"},
-            annotations=ToolAnnotations(
-                title="Run analysis steps",
-                read_only_hint=True,
-                destructive_hint=False,
-                open_world_hint=False,
-            ),
+            annotations=STORES_PUBLIC_COPIES.model_copy(update={"title": "Run analysis steps"}),
         )
         tool._catalogue = catalogue
         tool._handlers = handlers

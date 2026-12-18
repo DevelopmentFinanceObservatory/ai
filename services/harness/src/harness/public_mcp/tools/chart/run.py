@@ -151,11 +151,12 @@ from common.materialisation.records.record_verdict import (
 from common.mcp.echoed_text import truncate_value
 from common.mcp.meta_keys import RESOLVED_PAYLOAD_META_KEY
 from common.mcp.refusal import RetryMode
+from common.mcp.tool_annotations import STORES_PUBLIC_COPIES
 from common.reading.lists import joined
 from common.reading.role_nouns import role_nouns
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from fastmcp.tools.base import Tool, ToolResult
-from mcp.types import ImageContent, TextContent, ToolAnnotations
+from mcp.types import ImageContent, TextContent
 from presentation_mcp.assembler.contract import FRAME_NOTE_KEY
 from presentation_mcp.projection.card_facts import card_facts, model_caveats
 from presentation_mcp.server import app_meta
@@ -1155,12 +1156,7 @@ class ChartTool(Tool):
             parameters=(
                 schema if schema is not None else chart_schema(model_facing_limits.limits())
             ),
-            annotations=ToolAnnotations(
-                title="Chart a frame",
-                read_only_hint=True,
-                destructive_hint=False,
-                open_world_hint=False,
-            ),
+            annotations=STORES_PUBLIC_COPIES.model_copy(update={"title": "Chart a frame"}),
             meta=app_meta(),
         )
         tool._executor = executor

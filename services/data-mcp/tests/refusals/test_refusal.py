@@ -1772,6 +1772,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
             "retry_after_s": 1.0,
         },
     ),
+    "file_pending": ("download_data", {"file_name": "cv_1.xlsx", "retry_after_s": 8.0}),
     "row_budget_full": ("get_data", {"requested": 10, "free": 1, "max_rows": 5}),
     "frame_ref_incomplete": ("download_data", {"argument": "frame_ref", "spec_id": "ops_1"}),
     "derived_dataset_unavailable": ("get_data", {"asks": ["scope", "stat_vars"]}),
