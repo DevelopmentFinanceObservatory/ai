@@ -2653,7 +2653,7 @@ async def test_a_whole_search_refuses_is_one_underivable_refusal_with_searchs_ca
 ) -> None:
     """A whole Search will not derive is refused under `SHARE_WHOLE_UNDERIVABLE`,
     carrying Search's cause, and the options it offers in place of the one refused,
-    each with the ready route 5 edit that asks for it, and nothing is held. A refusal stating no cause quotes Search's own words."""
+    each with the ready route 5 edit that asks for it, and nothing is held. A refusal stating no cause quotes Search's own words, and its words and labels are fenced."""
     ctx = _Context()
     recorded = _WHOLES[case]
     part = recorded["part"]
@@ -2688,7 +2688,7 @@ async def test_a_whole_search_refuses_is_one_underivable_refusal_with_searchs_ca
         "alternatives": [
             {
                 "ref": ref,
-                "label": label,
+                "label": f"«{label}»",
                 "edit": {"base": part["spec_id"], "whole": {"axis": axis, "option": ref}},
             }
             for ref, label in alternatives
@@ -2698,10 +2698,8 @@ async def test_a_whole_search_refuses_is_one_underivable_refusal_with_searchs_ca
     # alternative names, or a decline.
     counted = " counted that way" if alternatives else ""
     assert f"leave it unpinned so a search finds that total{counted};" in result["message"]
-    assert all(f"as {label} instead" in result["message"] for _, label in alternatives)
-    stated = (
-        f": {recorded['refused']['detail'].rstrip('.')}." if expected is None else f" ({expected})."
-    )
+    assert all(f"as «{label}» instead" in result["message"] for _, label in alternatives)
+    stated = f": «{recorded['refused']['detail']}»." if expected is None else f" ({expected})."
     assert f"over every {axis}{stated}" in result["message"]
     assert not [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == axis]
     assert load_plan(ctx.state) is None

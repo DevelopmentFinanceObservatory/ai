@@ -560,15 +560,6 @@ def test_a_public_refusal_with_a_zero_wait_states_no_wait(child_tool: str, code:
     assert re.search(r"\b\d+ seconds?\b", envelope["message"]) is None, envelope["message"]
 
 
-@pytest.mark.parametrize("code", ["unauthenticated", "invalid_api_key"])
-def test_a_credential_no_argument_mends_asks_for_no_corrected_call(code: str) -> None:
-    envelope = _envelope(
-        "write_component", code, name="chart", mode=RetryMode.CORRECT_AND_RETRY, retry_after_s=None
-    )
-
-    assert envelope["retry_mode"] == RetryMode.DO_NOT_RETRY
-
-
 @pytest.mark.parametrize(
     "child_tool", sorted(tool for tool, code in PUBLIC_REFUSALS if code == "allowance_exhausted")
 )

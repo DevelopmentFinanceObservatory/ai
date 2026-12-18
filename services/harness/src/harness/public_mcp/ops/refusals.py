@@ -144,12 +144,9 @@ _DEFINITION = (
 )
 _LOST = f"The data behind a frame passed to {{name}} is no longer held. {_FETCH_AGAIN}"
 _BUSY = "The service behind {name} is busy or out of reach. {retry}"
-_UNVOUCHED = Row(
-    template=(
-        "The chart service did not accept this server's credentials for {name}. The fault is "
-        "on DFO's side, not in the call's arguments."
-    ),
-    retry_mode=RetryMode.DO_NOT_RETRY,
+_UNVOUCHED = (
+    "The chart service did not accept this server's credentials for {name}. The fault is "
+    "on DFO's side, not in the call's arguments."
 )
 _NO_PAIRS = (
     "No member of one side pairs with a member of the other, so {name} has nothing to "
@@ -586,7 +583,8 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     "payload_too_large": (
         "The call to {name} is too large to store. Shorten the title or narrow what it draws."
     ),
-    # The contract's `fix`, but the credential is this server's and no argument mends it.
+    # The credential is this server's. presentation-mcp states these `do_not_retry`
+    # (`common.mcp.refusal.relayed_problem`), which the row keeps.
     "unauthenticated": _UNVOUCHED,
     "invalid_api_key": _UNVOUCHED,
     # A visitor's sign-in that moved to another account, which a public chart never sends.

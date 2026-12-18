@@ -81,7 +81,7 @@ from common.apis.recipe import recipe_migration
 from common.materialisation.frame_name import requests_kinds
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
 from common.materialisation.stores.holder import get_store
-from common.mcp.echoed_text import fenced_value
+from common.mcp.refusal import fenced_detail
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
 from common.service.flight import FlightClosedError, SingleFlight
@@ -335,7 +335,7 @@ def _apis_refusal(exc: LiveApisError) -> _Answer:
     """What a failed apis call makes of the refresh: `upstream_unavailable` for
     no answer, a 5xx, or a refusal apis marks retryable, else its own code, an answer
     that cannot be read (`LiveApisUnreadableAnswerError`) `response_invalid` among them.
-    A `/v2` problem's detail is capped and fenced (`common.mcp.echoed_text.fenced_value`)."""
+    A `/v2` problem's detail is capped and fenced (`common.mcp.refusal.fenced_detail`)."""
     if (
         isinstance(exc, LiveApisTransportError)
         or exc.retryable
@@ -344,7 +344,7 @@ def _apis_refusal(exc: LiveApisError) -> _Answer:
         return _refusal(UPSTREAM_UNAVAILABLE, f"dfo-apis did not serve the call: {exc}")
     detail = exc.detail or str(exc)
     if exc.action is not None and exc.detail:
-        detail = fenced_value(exc.detail)
+        detail = fenced_detail(exc.detail)
     return _refusal(exc.code or DFO_APIS_REFUSED, detail)
 
 

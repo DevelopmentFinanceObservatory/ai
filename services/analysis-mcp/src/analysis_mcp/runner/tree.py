@@ -108,7 +108,7 @@ from common.materialisation.records.mint_record import MintRecord, read_mint_rec
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.materialisation.rendering import root_rendering, write_mint_record
 from common.materialisation.stores.holder import get_store
-from common.mcp.refusal import fenced_problem
+from common.mcp.refusal import relayed_problem
 from dfo_analysis_engine.vocabulary.place_type import (
     PLACE_ROLE,
     TYPED_ROLES,
@@ -230,7 +230,7 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
     refused credential (401, 403) or a 404 with no problem code, which a dfo-apis that
     mounts no `/v2` dataset routes answers, as a fault of this deployment no retry
     mends, and any other problem under its own code with the `action` it states and its
-    detail fenced (`common.mcp.refusal.fenced_problem`)."""
+    detail fenced (`common.mcp.refusal.relayed_problem`)."""
     answer = await runner_holder.get().get(_V2_DATASET_PATH.format(spec_id=segment(spec_id)))
     if isinstance(answer, ToolRefusal):
         return answer
@@ -243,7 +243,8 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
         answer.content, status=status, retry_after=answer.headers.get("Retry-After")
     )
     if problem is not None:
-        code, detail = problem.code, fenced_problem(problem).detail
+        problem = relayed_problem(problem)
+        code, detail = problem.code, problem.detail
     else:
         # A dfo-apis that mounts no `/v2` route may answer an earlier apis problem.
         stated = problem_json(answer) or {}
@@ -272,8 +273,7 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
         detail=detail,
         retry_after_s=wait if transient else None,
         service_failure=transient or misconfigured,
-        # A refused credential is this deployment's fault, which no corrected call mends.
-        action=None if problem is None or misconfigured else problem.action,
+        action=None if problem is None else problem.action,
     )
 
 

@@ -26,6 +26,7 @@ from typing import Any, NamedTuple
 from common.apis.edit import DatasetEdit
 from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.materialisation.records.record_lookup import record_lookup_client
+from common.mcp.refusal import fenced_alternatives, fenced_detail
 from pydantic import ValidationError
 
 from harness.plan.search.alternatives import DatasetWhole
@@ -56,7 +57,8 @@ class EditNotAppliedError(Exception):
     `retryable` whether the same edit can succeed later. `cause` narrows a refusal's
     code (`part_is_whole`), `pointer` names the member of the edit it refuses, and
     `alternatives` are the alternatives a 422 refusal offers in its place, each with its
-    ready `edit`, as dfo-apis lists them."""
+    ready `edit`, as dfo-apis lists them. The planner reads its text and the alternatives'
+    labels, so a `/v2` problem's are fenced (`_not_applied`)."""
 
     def __init__(
         self,
@@ -231,15 +233,21 @@ async def whole_answer(base: str, whole: Mapping[str, Any]) -> WholeAnswer:
 
 
 def _not_applied(exc: LiveApisError) -> EditNotAppliedError:
-    """`exc`, dfo-apis refusing an edit or its describe, as `EditNotAppliedError`."""
+    """`exc`, dfo-apis refusing an edit or its describe, as `EditNotAppliedError`,
+    with the text of a `/v2` problem, the one that states an `action`, fenced
+    (`common.mcp.refusal.fenced_detail`, `fenced_alternatives`)."""
     logger.info("dfo-apis did not apply the edit: %r", exc)
+    detail, alternatives = exc.detail, exc.alternatives
+    if exc.action is not None:
+        detail = fenced_detail(detail) if detail else None
+        alternatives = fenced_alternatives(alternatives)
     return EditNotAppliedError(
-        exc.detail or "dfo-apis refused the edit",
+        detail or "dfo-apis refused the edit",
         code=exc.code or UPSTREAM_UNAVAILABLE,
         retryable=exc.retryable,
         cause=exc.cause,
         pointer=exc.pointer,
-        alternatives=exc.alternatives,
+        alternatives=alternatives,
     )
 
 

@@ -19,7 +19,7 @@ from common.apis.client import LiveApisClient
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
-from common.mcp.echoed_text import MAX_LABEL_CHARS
+from common.mcp.echoed_text import MAX_DETAIL_CHARS
 from common.service.call_limit import CallDeadline
 from common.service.caller import VISITOR_TOKEN_HEADER
 from common.service.lifecycle import LIFECYCLE
@@ -1579,7 +1579,7 @@ async def test_a_refused_native_refresh_fences_the_problems_text(apis: RecordedA
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         sent.append(request)
-        return problem_response("request_invalid", detail="No»\n<b>" + "x" * 500)
+        return problem_response("request_invalid", detail="No»\n<b>" + "x" * 5_000)
 
     settings = SETTINGS.model_copy(update={"v2_components_enabled": True})
     async with LiveApisClient(
@@ -1600,6 +1600,6 @@ async def test_a_refused_native_refresh_fences_the_problems_text(apis: RecordedA
     detail = response.json()["detail"]
     assert detail.startswith("«No<b>xxx")
     assert detail.endswith("»")
-    assert len(detail) < 2 * MAX_LABEL_CHARS
+    assert MAX_DETAIL_CHARS < len(detail) < MAX_DETAIL_CHARS + 50
     (request,) = sent
     assert "authorization" not in request.headers

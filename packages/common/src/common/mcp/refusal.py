@@ -26,7 +26,7 @@ a bucket path, a URL or a service account, so the reply carries none of it:
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, MutableMapping, Sequence
+from collections.abc import Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import lru_cache, reduce
@@ -39,7 +39,7 @@ from pydantic.errors import PydanticUserError
 from pydantic.fields import FieldInfo
 
 from common.apis.v2_problem import Action, V2Problem
-from common.mcp.echoed_text import fenced_value
+from common.mcp.echoed_text import MAX_DETAIL_CHARS, fenced_value
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.reading.lists import joined
 from common.telemetry.tracing import current_trace_id
@@ -56,7 +56,8 @@ class RetryMode(StrEnum):
     DO_NOT_RETRY = "do_not_retry"
 
 
-# How a caller reacts to a `/v2` problem, by the `action` it states.
+# How a caller reacts to a `/v2` problem, by the `action` it is relayed with
+# (`relayed_problem`).
 RETRY_MODE_BY_ACTION: Mapping[Action, RetryMode] = {
     "retry": RetryMode.RETRY_AFTER_DELAY,
     "fix": RetryMode.CORRECT_AND_RETRY,
@@ -64,19 +65,40 @@ RETRY_MODE_BY_ACTION: Mapping[Action, RetryMode] = {
 }
 
 
-def fenced_problem(problem: V2Problem) -> V2Problem:
-    """`problem` with its `detail` and its alternatives' labels capped and fenced
-    (`common.mcp.echoed_text.fenced_value`): a model reads both, and a publisher's catalogue
-    can word them. `document` stays as answered."""
+# The codes of a refused service credential. The contract's action for them is `fix`, but the
+# credential is the calling service's own, and no argument of a tool call mends it.
+_CREDENTIAL_CODES = frozenset({"unauthenticated", "invalid_api_key"})
+
+
+def fenced_detail(detail: str) -> str:
+    """A `/v2` problem's `detail`, fenced and capped to `MAX_DETAIL_CHARS`
+    (`common.mcp.echoed_text.fenced_value`): a model reads it, and a publisher's catalogue
+    can word it."""
+    return fenced_value(detail, limit=MAX_DETAIL_CHARS)
+
+
+def fenced_alternatives(
+    alternatives: Iterable[Mapping[str, Any]],
+) -> tuple[dict[str, Any], ...]:
+    """A `/v2` problem's `alternatives`, each with its `label` fenced and capped to
+    `MAX_LABEL_CHARS` (`common.mcp.echoed_text.fenced_value`) and the rest as answered."""
+    return tuple(
+        {**entry, "label": fenced_value(label)}
+        if isinstance(label := entry.get("label"), str)
+        else dict(entry)
+        for entry in alternatives
+    )
+
+
+def relayed_problem(problem: V2Problem) -> V2Problem:
+    """`problem` as a tool's refusal relays it: its text fenced (`fenced_detail`,
+    `fenced_alternatives`), and the action of a refused credential `stop`, which no
+    corrected call mends. `document` stays as answered."""
     return replace(
         problem,
-        detail=None if problem.detail is None else fenced_value(problem.detail),
-        alternatives=tuple(
-            {**entry, "label": fenced_value(label)}
-            if isinstance(label := entry.get("label"), str)
-            else entry
-            for entry in problem.alternatives
-        ),
+        action="stop" if problem.code in _CREDENTIAL_CODES else problem.action,
+        detail=None if problem.detail is None else fenced_detail(problem.detail),
+        alternatives=fenced_alternatives(problem.alternatives),
     )
 
 

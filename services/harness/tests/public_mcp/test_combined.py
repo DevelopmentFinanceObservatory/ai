@@ -1880,6 +1880,37 @@ async def test_two_identical_public_charts_are_one_native_component(
         assert key not in served
 
 
+class _RefusedCredential(_CardUnits):
+    """dfo-apis refusing this server's credential on `/v2/components` under `code`."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__()
+        self.code = code
+
+    @override
+    def answer(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path != "/v2/components":
+            return super().answer(request)
+        return problem_response(self.code, detail="No credential.")
+
+
+@pytest.mark.parametrize("code", ["unauthenticated", "invalid_api_key"])
+async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
+    code: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The contract's action is `fix`, and no argument of the call mends the credential."""
+    monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
+    monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(_RefusedCredential(code)))
+    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+        frame = FrameRef(**_DRAWN_FRAME)
+        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
+        result = await client.call_tool("chart", _DRAWN_CHART, raise_on_error=False)
+
+    assert result.is_error
+    refusal = result.meta[REFUSAL_META_KEY]
+    assert (refusal["code"], refusal["retry_mode"]) == (code, "do_not_retry")
+
+
 async def test_only_a_public_write_is_keyed_on_its_content(monkeypatch: pytest.MonkeyPatch) -> None:
     """The same create sent twice through the public path (`ChildExecutor`, which applies
     `PublicShape.forced`) spends one card unit; sent twice to presentation-mcp directly,
