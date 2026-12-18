@@ -21,10 +21,11 @@ from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable
-from data_mcp.definitions.writes import windowed_identity
+from data_mcp.definitions.writes import WindowEditNeedsServer, windowed_identity
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
+from harness.agents.planner.translate.core import build_translator_core
 from harness.cards.records.plan import RecordedIdentity
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import ProblemCode
@@ -77,6 +78,7 @@ from harness.pipeline.translation.discovery.resolution import (
     resolve_definition_at,
     resolving_once,
 )
+from harness.pipeline.translation.mechanical import run_translate
 from harness.pipeline.translation.referral import Referral, ReferralKind
 from harness.pipeline.translation.stated_drop import (
     ACCEPTED_DROPS_STATE_KEY,
@@ -142,6 +144,7 @@ from harness.plan.terms.workflow import (
     ResolvedEntity,
     SelectedSource,
 )
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
 
 from ...support.pipeline.unreachable_surface import unreachable_surface
@@ -1607,6 +1610,15 @@ def _over(window: dict[str, Any], *held_back: dict[str, Any]) -> dict[str, Any]:
     return block
 
 
+def _over_v2(window: dict[str, Any], *held_back: dict[str, Any]) -> dict[str, Any]:
+    """`_over` with a version 2 identity from the dfo-apis contract over `window`, in
+    the version 2 form, under a spec_id the test names, as only apis issues one."""
+    block = _over({"kind": "all"}, *held_back)
+    block["spec_id"] = block["definition"]["spec_id"] = "spec_" + "cd" * 16
+    block["definition"]["identity"] = identity_v2.edited("no-family", window=window)
+    return block
+
+
 async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cut(
     draft: DraftFactory,
     requirement: RequirementFactory,
@@ -1649,6 +1661,60 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
     assert result["status"] == "definite"
     assert [found["spec_id"] for found in result["sources"]] == [licensed["spec_id"]]
     assert set(load_log(context.state).sources["annual_debt_service"]) == {licensed["spec_id"]}
+
+
+async def test_a_version_2_search_opting_into_an_unnamed_year_refuses_window_edit_needs_server(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+) -> None:
+    """As above, with Search answering a version 2 identity, which has no local copy
+    over the licensed years: discovery refuses `window_edit_needs_server`, resolves
+    nothing again, and keeps no source over the window holding 2025."""
+    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
+    searched = _over_v2(
+        {"kind": "range", "from": 2015, "to": 2025, "include": ["partial"]},
+        {**crs, "served": True},
+    )
+    context = context_holding(
+        draft(
+            evidence_requirements=[
+                requirement(period=Period(start=2015, end=2025)),
+                derived_requirement(),
+            ],
+            named_years=(2015,),
+        )
+    )
+    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[])
+    surface = _SearchAnswering(
+        {
+            "schema_version": 1,
+            "status": "definite",
+            "parts": [{"status": "definite", "spec": searched}],
+        },
+        resolving,
+    )
+
+    result = await _discover(surface, context)
+
+    assert result["outcome"] == "refused", result
+    assert result["code"] == ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value
+    assert result["detail"]["requirement_id"] == "annual_debt_service"
+    assert resolving.calls == []
+    assert not load_log(context.state).sources.get("annual_debt_service")
+
+    # The translator refers the requirement back to the planner under the code.
+    referred = await run_translate(context.state, core=build_translator_core(surface=surface))
+
+    assert referred["outcome"] == "referred", referred
+    referral = referred["referral"]
+    assert (referral["kind"], referral["requirement_id"], referral["stop_code"]) == (
+        ReferralKind.REQUIREMENT_UNMEETABLE.value,
+        "annual_debt_service",
+        ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value,
+    )
+    assert resolving.calls == []
 
 
 async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_search_bound(
@@ -1698,6 +1764,78 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     assert source_from_spec_block(block).bound_refs == searched.sources[0].bound_refs
     assert source.resolved_sources == searched.sources[0].resolved_sources
     assert source_from_spec_block(block).resolved_sources == searched.sources[0].resolved_sources
+
+
+async def test_a_version_2_source_over_unlicensed_years_refuses_window_edit_needs_server(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+) -> None:
+    """Search windows a version 2 identity, so a source of one whose window opts into
+    a year the user's words do not license refuses, with no second resolve, rather
+    than keep the window Search answered."""
+    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
+    years = {"kind": "range", "start_year": 2015, "end_year": 2025}
+    part = {
+        "status": "definite",
+        "spec": _over_v2(
+            {"kind": "range", "from": 2015, "to": 2025, "include": ["partial"]},
+            {**crs, "served": True},
+        ),
+        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
+        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
+    }
+    searched = outcome_from_envelope({"parts": [part]})
+    plan = draft(
+        evidence_requirements=[
+            requirement(period=Period(start=2015, end=2025)),
+            derived_requirement(),
+        ],
+        named_years=(2015,),
+    )
+    pinless = plan.evidence_requirements[0]
+    assert isinstance(pinless, DatasetRequirement)
+    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[_over(years, crs)])
+
+    with pytest.raises(WindowEditNeedsServer) as refused:
+        await _licensed_outcome(resolving, searched, plan=plan, requirement=pinless, entities=())
+
+    assert refused.value.code == "window_edit_needs_server"
+    assert resolving.calls == []
+
+
+async def test_a_version_2_source_already_over_its_licensed_years_is_kept(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+) -> None:
+    """A version 2 source whose window is the licensed one needs no copy, so discovery
+    keeps it as Search answered and resolves nothing again."""
+    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
+    part = {
+        "status": "definite",
+        "spec": _over_v2({"kind": "range", "from": 2015, "to": 2025}, crs),
+        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
+        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
+    }
+    searched = outcome_from_envelope({"parts": [part]})
+    plan = draft(
+        evidence_requirements=[
+            requirement(period=Period(start=2015, end=2025)),
+            derived_requirement(),
+        ],
+        named_years=(2015,),
+    )
+    pinless = plan.evidence_requirements[0]
+    assert isinstance(pinless, DatasetRequirement)
+    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[])
+
+    outcome = await _licensed_outcome(
+        resolving, searched, plan=plan, requirement=pinless, entities=()
+    )
+
+    assert outcome == searched
+    assert resolving.calls == []
 
 
 def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so(

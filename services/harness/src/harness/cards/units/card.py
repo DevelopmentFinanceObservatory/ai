@@ -62,6 +62,7 @@ from typing import Any
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
+from common.apis.identity_view import engine_view, identity_window, is_version_2, with_window
 from common.materialisation.frame_ref import FrameRef
 from common.reading.periods import period_year
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -477,7 +478,7 @@ def bound_facets(card: UnitCard, block: Mapping[str, Any] | None) -> dict[str, A
     (`strayed_facets`). `None` when nothing is bound."""
     identity = ((block or {}).get("definition") or {}).get("identity") or {}
     own: dict[str, str] = {}
-    for axis, binding in (identity.get("facets") or {}).items():
+    for axis, binding in (engine_view(identity).get("facets") or {}).items():
         ref = binding.get("ref") if isinstance(binding, Mapping) else None
         if not isinstance(ref, str) or set(binding) - {"state", "ref"}:
             return None
@@ -1061,13 +1062,20 @@ def _scope_over(base: Any, served: Any, *, bound: Mapping[str, str]) -> dict[str
     drawn facets again, and a unit change binds a unit of its own. A facet
     the drawn facets leave out would go unbound on that fetch, and the data
     API could elect another source, so such a served identity matches no
-    block. Slots compare in any order."""
+    block. Slots compare in any order.
+
+    For a version 2 identity the window alone is read: its places and facets
+    over other ones are an edit only Search makes, so such a served identity
+    matches no block."""
     if not isinstance(base, Mapping) or not isinstance(served, Mapping):
         return None
+    version_2 = is_version_2(base) or is_version_2(served)
     scope: dict[str, Any] = {}
     expected = dict(base)
     entities = served.get("entities")
     if entities != base.get("entities") and isinstance(entities, Mapping):
+        if version_2:
+            return None
         scope["entities"] = {
             str(role): [f"dcid:{ref}" for ref in refs] for role, refs in entities.items()
         }
@@ -1075,12 +1083,14 @@ def _scope_over(base: Any, served: Any, *, bound: Mapping[str, str]) -> dict[str
         expected.pop("open_roles", None)
         if left := open_roles_left_open(base, entities):
             expected["open_roles"] = left
-    window = served.get("requested_window")
-    if window != base.get("requested_window") and isinstance(window, Mapping):
-        scope["window"] = dict(window)
-        expected["requested_window"] = window
+    window = identity_window(served)
+    if window is not None and window != identity_window(base):
+        scope["window"] = window
+        expected = with_window(expected, window)
     facets = served.get("facets")
     if facets != base.get("facets"):
+        if version_2:
+            return None
         refs, own = _ref_facets(facets), _ref_facets(base.get("facets"))
         if not refs or own is None or any(refs.get(axis) != ref for axis, ref in own.items()):
             return None
@@ -1172,7 +1182,7 @@ def chosen_places(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[st
             for role, names in scoped.items()
         }
     identity = (block.get("definition") or {}).get("identity") or {}
-    entities = identity.get("entities") or {}
+    entities = engine_view(identity).get("entities") or {}
     return {str(role): [str(ref) for ref in refs] for role, refs in entities.items()}
 
 

@@ -66,6 +66,7 @@ from common.apis.errors import (
     LiveApisTransportError,
     LiveApisUnreadableAnswerError,
 )
+from common.apis.identity_view import identity_window
 from common.apis.models import (
     ComponentRead,
     Current,
@@ -512,7 +513,7 @@ class LiveApisClient:
             LiveApisError: apis refused the call, or answered a body with no
                 `options.items` list (`response_invalid`).
         """
-        window = identity.get("requested_window")
+        window = identity_window(identity)
         ranged = isinstance(window, Mapping) and window.get("kind") == "range"
         response = await self._send(
             "POST",

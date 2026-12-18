@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, NamedTuple
 
+from common.apis.identity_view import engine_view
+
 from harness.cards.units.offer import constant_unit, served_unit
 from harness.pipeline.evidence.units import read_unit_dcid
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
@@ -78,7 +80,7 @@ def _prices_closed(
     if (unit.get("request_basis") or {}).get("prices") == "bound":
         return "prices_bound"
     identity = (block.get("definition") or {}).get("identity") or {}
-    request = ((identity.get("facets") or {}).get("unit") or {}).get("request")
+    request = ((engine_view(identity).get("facets") or {}).get("unit") or {}).get("request")
     if isinstance(request, Mapping) and request.get("prices") is not None:
         return None if request["prices"] == "current" else "not_current_money"
     ref = unit.get("ref")
@@ -217,7 +219,7 @@ def _sibling_default(
         if definition is None:
             continue
         identity = definition.get("identity") or {}
-        ref = ((identity.get("facets") or {}).get("unit") or {}).get("ref")
+        ref = ((engine_view(identity).get("facets") or {}).get("unit") or {}).get("ref")
         reading = read_unit_dcid(ref if isinstance(ref, str) else None)
         if reading.currency is None or reading.prices != "constant" or reading.base_year is None:
             continue

@@ -12,11 +12,13 @@ scope's entries, when the reading holds scope choices: a resubmit of the
 compiled identity alone would answer a part with no scope choices. Otherwise
 it is the identity of the block the part was read from.
 
-A Search refusal comes back as a `UnitRefused` value.
+A Search refusal comes back as a `UnitRefused` value, as does a version 2
+identity, whose edit only Search can make (`data_mcp.definitions.writes.EditNeedsServer`).
 
 `scope_years` reads, the same way, the years a spec holds over other places
 than its Search block names, with the facets and window the card reads,
-which a card whose places changed offers.
+which a card whose places changed offers. The window edit of a version 2 identity goes
+to its one handler, `data_mcp.definitions.writes.unapplied_window`.
 """
 
 from __future__ import annotations
@@ -26,8 +28,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.writes import unit_identity
+from common.apis.identity_view import engine_view, identity_window, with_window
+from data_mcp.definitions.writes import (
+    Copy,
+    EditNeedsServer,
+    Same,
+    edit_of,
+    unit_identity,
+    window_edit,
+)
 
 from harness.cards.records.text import SearchReading
 from harness.cards.units.changes import years_held
@@ -120,9 +129,12 @@ async def resubmit_unit(
     try:
         spec_id, identity = unit_identity(base, unit)
     except ValueError as exc:
-        return UnitRefused(
-            code=None, reason=f"That unit is not one Search states: {exc}.", retryable=False
+        reason = (
+            f"Search cannot restate {label} in another unit."
+            if isinstance(exc, EditNeedsServer)
+            else f"That unit is not one Search states: {exc}."
         )
+        return UnitRefused(code=None, reason=reason, retryable=False)
     try:
         if not block:
             logger.info("unit read has no origin block, so it carries no search rows: %s", label)
@@ -158,27 +170,48 @@ def _bound(identity: Mapping[str, Any], facets: Mapping[str, str]) -> dict[str, 
     return {
         **identity,
         "facets": {
-            **(identity.get("facets") or {}),
+            **(engine_view(identity).get("facets") or {}),
             **{axis: {"state": "value", "ref": ref} for axis, ref in facets.items()},
         },
     }
 
 
 async def scope_years(
-    surface: ToolSurface, *, identity: Mapping[str, Any]
+    surface: ToolSurface,
+    *,
+    spec_id: str,
+    base: Mapping[str, Any],
+    identity: Mapping[str, Any],
 ) -> tuple[int, int, tuple[int, ...]] | None:
-    """The first and last year Search holds data for `identity`, a card's
-    spec over the places, facets and window its scope reads
-    (`harness.cards.units.changes.years_identity`), and the years between with none,
+    """The first and last year Search holds data for `identity`, the card's spec
+    `spec_id` (whose identity is `base`) over the places, facets and window its scope
+    reads (`harness.cards.units.changes.years_identity`), and the years between with none,
     as Search states them (`resolve_definition`, read as
     `harness.cards.units.changes.years_held` reads a block): one Search read. `None`
-    when Search refuses, or states no years."""
-    scoped = dict(identity)
+    when Search refuses, or states no years. An `identity` that differs from `base` in
+    its window alone is the window edit `data_mcp.definitions.writes.window_edit`
+    gives, so one already over `base`'s years reads `spec_id` itself; any other is
+    the edit `edit_of` gives.
+
+    Raises:
+        WindowEditNeedsServer: If `identity` is a version 2 identity other than `base`,
+            whose edit only Search can make
+            (`data_mcp.definitions.writes.unapplied_window`).
+    """
+    own = identity_window(identity)
+    edit: Same | Copy
+    if own is None or with_window(identity, identity_window(base)) != dict(base):
+        edit = edit_of(identity)
+    else:
+        edit = window_edit(base, own)
+    match edit:
+        case Same():
+            scoped = dict(base)
+        case Copy():
+            spec_id, scoped = edit.spec_id, edit.identity
     try:
         # Read for its years alone; its block is never held.
-        part = await resolve_definition(
-            surface, spec_id=spec_id_for(canonicalize(scoped)), identity=scoped, named_by=None
-        )
+        part = await resolve_definition(surface, spec_id=spec_id, identity=scoped, named_by=None)
     except DefinitionNotResolvedError as exc:
         logger.info("years over the card's places not read: code=%s: %s", exc.code, exc)
         return None

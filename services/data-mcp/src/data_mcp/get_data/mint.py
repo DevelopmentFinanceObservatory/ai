@@ -17,6 +17,7 @@ from typing import Any, Literal
 import httpx2
 import pyarrow as pa
 from common.apis.dcid import ENTITY_DCID_MARKER
+from common.apis.identity_view import engine_view
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
@@ -450,7 +451,7 @@ def _label_refs(manifest: Manifest) -> list[str]:
         refs.extend(
             ref for entry in party_totals_left_out(manifest.trace) for ref in entry.entities
         )
-    entities = manifest.definition.identity.get("entities")
+    entities = engine_view(manifest.definition.identity).get("entities")
     if isinstance(entities, Mapping):
         refs.extend(
             ref
@@ -1430,7 +1431,7 @@ async def attempt_mint(
         refused = result.structured_content or {}
         if refused.get("code") != ToolErrorCode.DEFAULT_FACET_UNDEFINED.value:
             return result
-        entities = wire_scope.get("entities", (identity or {}).get("entities") or {})
+        entities = wire_scope.get("entities", engine_view(identity or {}).get("entities") or {})
         return to_tool_result(
             ToolRefusal.default_facet_undefined(
                 issues=facet_issues_from(refused["fix"]),

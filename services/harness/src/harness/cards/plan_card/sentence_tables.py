@@ -368,6 +368,10 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "The plan reads projected years the user did not ask about, so nothing was recorded. "
         "End its years at the newest actual year unless the user asks about projections."
     ),
+    ProblemCode.WINDOW_EDIT_NEEDS_SERVER: (
+        "The plan reads other years of a dataset than its search found, which Search must "
+        "issue, so nothing was recorded."
+    ),
     **dict.fromkeys(_NOT_DRAFTED_CODES, _NOT_DRAFTED),
 }
 
@@ -439,6 +443,9 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     ),
     ProblemCode.PERIOD_PROJECTED_UNASKED: (
         "the plan reads projected years the request does not ask about"
+    ),
+    ProblemCode.WINDOW_EDIT_NEEDS_SERVER: (
+        "the plan reads other years of a dataset than its search found, which Search must issue"
     ),
     **dict.fromkeys(
         _NOT_DRAFTED_CODES,
@@ -987,6 +994,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.UNAVAILABLE: frozenset(
         {
             "capability_unavailable",
+            ProblemCode.WINDOW_EDIT_NEEDS_SERVER,
             "skill_not_found",
             "skill_resource_not_found",
             "refresh_not_permitted",

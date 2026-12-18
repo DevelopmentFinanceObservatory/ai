@@ -23,15 +23,18 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any
 
+from common.apis.identity_view import engine_view
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.moves.rules import GOAL_DESCRIPTION
 from common.service.call_limit import CallDeadline, Clock
+from common.service.caller import current_writer
 from common.service.supplied_call import supplied_progress
 from fastmcp import Context
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
 from pydantic import Field
 
+from data_mcp.get_data import version_path
 from data_mcp.get_data.admission import BACKGROUND_MINT_SPAN_ATTRIBUTE, requested_admission
 from data_mcp.get_data.mint import (
     StatVarsReading,
@@ -43,7 +46,7 @@ from data_mcp.get_data.mint import (
 from data_mcp.get_data.models import Breakdown, GetDataScope, entity_dcid
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import EntityCandidate
-from data_mcp.settings import settings
+from data_mcp.settings import Settings, settings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import current_call_budget
 from data_mcp.upstream.errors import UpstreamError
@@ -314,6 +317,28 @@ def _report_progress(ctx: Context) -> OnPoll:
     return on_poll
 
 
+async def _version_read(
+    spec_id: str, *, config: Settings, deadline: CallDeadline
+) -> ToolResult | None:
+    """`get_data`'s result for `spec_id` through the `/v2` version routes, or `None` when
+    dfo-apis holds no dataset under it (`version_path.NotServed`), so the call goes on to
+    the v1 mint, which sends the identity the definition store holds. That mint needs
+    its pre-mint reserve (`CallBudget.pre_mint_reserve_s`) of `deadline` left, and the
+    call refuses retryably when the version read left less."""
+    read = await version_path.read_stored_version(
+        client=get_client(),
+        dataset_id=spec_id,
+        settings=config,
+        writer=current_writer(),
+        deadline=deadline,
+    )
+    if not isinstance(read, version_path.NotServed):
+        return read
+    if deadline.remaining() <= current_call_budget().pre_mint_reserve_s:
+        return pre_mint_deadline_refusal(service="dfo-apis", step="the version read")
+    return None
+
+
 async def get_data(
     spec_id: Annotated[
         str,
@@ -494,6 +519,17 @@ async def get_data(
     budget_deadline_s = current_call_budget().deadline_s
     deadline_s = config.get_data_deadline_s if budget_deadline_s is None else budget_deadline_s
     deadline = CallDeadline.after(deadline_s, clock=_deadline_clock)
+    if config.get_data_reads_v2_versions and version_path.serves(
+        scope=scope,
+        stat_vars=stat_vars,
+        breakdown=breakdown,
+        place_types=place_types,
+        without_party_totals=without_party_totals,
+        background=admission is not None,
+    ):
+        read = await _version_read(spec_id, config=config, deadline=deadline)
+        if read is not None:
+            return read
     if breakdown is not None and stat_vars == "sum":
         return to_tool_result(
             ToolRefusal.request_invalid(
@@ -531,7 +567,7 @@ async def get_data(
             # empty there rather than guessed at. An open role binds no
             # entity and is not reported dropped. apis closes one the scope
             # binds and keeps every other open.
-            base_roles = set((identity.get("entities") or {}).keys())
+            base_roles = set((engine_view(identity).get("entities") or {}).keys())
             dropped_roles = sorted(base_roles - set(scope.entities.keys()))
 
     if scope is not None and scope.window is not None:

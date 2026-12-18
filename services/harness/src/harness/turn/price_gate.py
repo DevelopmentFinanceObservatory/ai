@@ -21,8 +21,9 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast
 
+from common.apis.identity_view import engine_view, identity_window, with_window
 from common.mcp.refusal import RetryMode
-from data_mcp.definitions.writes import windowed_identity
+from data_mcp.definitions.writes import Copy, Same, WindowEditNeedsServer, window_edit
 from pydantic import ValidationError
 
 from harness.cards.units.offer import (
@@ -334,7 +335,7 @@ def price_wanted(
         return None
     definition = dict(block.get("definition") or {})
     if scope is not None and scope.get("window") is not None:
-        identity = {**(definition.get("identity") or {}), "requested_window": scope["window"]}
+        identity = with_window(definition.get("identity") or {}, scope["window"])
         definition["identity"] = identity
     return price_default(
         [block],
@@ -657,8 +658,8 @@ def _plan_read(
     stated unit enters the solve on its own."""
     pin = requirement.source_spec_id
     spec_id = _origin(state, origins.get(pin, pin) if pin is not None else source.spec_id)
-    window = (source.identity or {}).get("requested_window")
-    scope = {"window": window} if isinstance(window, Mapping) else None
+    window = identity_window(source.identity or {})
+    scope = {"window": window} if window is not None else None
     read = PartRead(spec_id, source=source, scope=scope)
     stated = (
         UnitChoice.model_validate(requirement.unit.model_dump(mode="json"))
@@ -998,6 +999,22 @@ def _not_served(
     )
 
 
+def _over_window(
+    spec_id: str, identity: Mapping[str, Any], window: Mapping[str, Any]
+) -> tuple[str, dict[str, Any]]:
+    """The dataset `spec_id`, whose identity is `identity`, over `window`: itself when
+    it already asks for `window`, else its copy (`data_mcp.definitions.writes.window_edit`).
+
+    Raises:
+        WindowEditNeedsServer: If `identity` is version 2 and not over `window`.
+    """
+    match window_edit(identity, window):
+        case Same():
+            return spec_id, dict(identity)
+        case Copy() as edit:
+            return edit.spec_id, edit.identity
+
+
 def _series_wanted(
     read: _PlanRead,
     unit: UnitChoice,
@@ -1017,15 +1034,18 @@ def _series_wanted(
     Raises:
         ValueError: If no reading is offered in `unit` and the source states
             no identity, or `unit` is not one Search states.
+        WindowEditNeedsServer: If the identity is version 2 and not over the read's
+            window, whose window only Search edits
+            (`data_mcp.definitions.writes.unapplied_window`).
     """
     identity = read.source.identity or {}
-    window: Any = identity.get("requested_window")
+    window: Any = identity_window(identity)
     if unit == searched and read.block:
         # Back to the part as searched, over the read's years: a read whose
         # source is a series in another unit, a pricing copy among them.
         origin = (read.block.get("definition") or {}).get("identity") or {}
         if isinstance(window, Mapping):
-            return (*windowed_identity(origin, window), None)
+            return (*_over_window(read.part.spec_id, origin, window), None)
         return read.part.spec_id, dict(origin), None
     sibling = (
         _sibling_for(read.block, decision or {}, unit) if read.block and not by_request else None
@@ -1033,7 +1053,7 @@ def _series_wanted(
     offered = sibling_identity(read.block, sibling) if read.block and sibling else None
     if offered is not None and sibling is not None:
         if isinstance(window, Mapping):
-            return (*windowed_identity(offered, window), sibling)
+            return (*_over_window(sibling, offered, window), sibling)
         return sibling, dict(offered), sibling
     if not identity:
         raise ValueError("the source states no identity")
@@ -1066,6 +1086,10 @@ async def _series_source(
         spec_id, identity, sibling = _series_wanted(
             read, unit, decision, searched, by_request=by_request
         )
+    except WindowEditNeedsServer as exc:
+        # A version 2 series over the read's window is not served here, and the
+        # requirement is refused, never read over its own window.
+        return _not_served(read, unit, because, str(exc), by_request=by_request)
     except ValueError as exc:
         return _not_served(read, unit, because, str(exc), by_request=by_request)
     held = own_block(state, spec_id)
@@ -1166,7 +1190,7 @@ def _repinned(plan: Plan, pins: Mapping[str, str]) -> Plan:
 def _by_request(source: SelectedSource) -> bool:
     """Whether `source` states its unit by request, the form its frame's
     `unit` cells take (`harness.pipeline.compilation.readings.frame_unit`), rather than by ref."""
-    facets = (source.identity or {}).get("facets")
+    facets = engine_view(source.identity or {}).get("facets")
     unit = facets.get("unit") if isinstance(facets, Mapping) else None
     return isinstance(unit, Mapping) and unit.get("request") is not None
 

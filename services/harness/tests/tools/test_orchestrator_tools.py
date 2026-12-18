@@ -166,6 +166,7 @@ from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import ChartLimits, Refusal
+from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.turn_driver import unconnected_store
 
@@ -1875,6 +1876,43 @@ async def test_fetch_keeps_an_include_the_users_words_license(
     assert sent_window == ({**expected, "include": kept} if kept else expected)
     # Only a class the words do not license is noted. One that cannot change the
     # read is dropped quietly.
+    assert ("window_note" in found) is noted
+
+
+@pytest.mark.parametrize(
+    ("named_years", "sent_window", "noted"),
+    [
+        pytest.param(
+            (2015,), {"kind": "range", "start_year": 2015, "end_year": 2025}, True, id="unnamed"
+        ),
+        pytest.param((2015, 2025), None, False, id="named"),
+    ],
+)
+async def test_fetch_licenses_the_window_of_a_version_2_block(
+    named_years: tuple[int, ...], sent_window: dict[str, Any] | None, noted: bool
+) -> None:
+    """A version 2 block states its years under `window`. Search's window opting into
+    the partly reported 2025 is read without it, and said so, when the words name no
+    2025, and is read as Search answered it when they do."""
+    executor = FakeExecutor()
+
+    async def reader(texts: Sequence[str]) -> list[TextReading]:
+        return [TextReading(named_years=named_years) for _ in texts]
+
+    tools, ctx = _tools(executor=executor, stated_scope=reader)
+    block = _held_block({**_CRS_2025, "served": True})
+    block["definition"]["identity"] = identity_v2.edited(
+        "no-family", window={"kind": "range", "from": 2015, "to": 2025, "include": ["partial"]}
+    )
+    ctx.state["orchestrator:specs"] = {SPEC_AID: block}
+    token = current_user_message.set("Kenya's health aid since 2015")
+    try:
+        found = await tools["fetch"](SPEC_AID, ctx)
+    finally:
+        current_user_message.reset(token)
+
+    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
+    assert (sent.get("scope") or {}).get("window") == sent_window
     assert ("window_note" in found) is noted
 
 

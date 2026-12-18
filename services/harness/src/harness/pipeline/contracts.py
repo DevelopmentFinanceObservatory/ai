@@ -17,6 +17,7 @@ from enum import StrEnum
 from typing import Any
 
 from common.apis.held_back import HeldBack
+from common.apis.identity_view import engine_view, identity_window
 from common.mcp.refusal import RetryMode
 from common.mcp.skills import ordered_skill_ids
 from common.reading.held_note import held_fact_line, pertinent, reached_runs
@@ -238,13 +239,13 @@ def _identity(spec: dict[str, Any]) -> Mapping[str, Any]:
 
 
 def _identity_shape_kind(spec: dict[str, Any]) -> str | None:
-    return (_identity(spec).get("shape") or {}).get("kind")
+    return (engine_view(_identity(spec)).get("shape") or {}).get("kind")
 
 
 def _entity_roles(spec: dict[str, Any]) -> list[str]:
     """The identity's own bound entity roles, sorted (`observationAbout`,
     or a role-bearing shape's `origin`/`destination`)."""
-    return sorted((_identity(spec).get("entities") or {}).keys())
+    return sorted((engine_view(_identity(spec)).get("entities") or {}).keys())
 
 
 def _year(value: Any) -> int | None:
@@ -302,7 +303,7 @@ def requested_range(identity: Mapping[str, Any]) -> tuple[int, int] | None:
     """The years an identity's `requested_window` names outright: both ends
     of a `range` kind, as whole years. `None` for any other kind, and for a
     range naming one end or neither."""
-    requested = identity.get("requested_window") or {}
+    requested = identity_window(identity) or {}
     if not isinstance(requested, Mapping) or requested.get("kind") != "range":
         return None
     start = _year(requested.get("start_year"))
@@ -332,7 +333,7 @@ def settled_window(spec: dict[str, Any]) -> dict[str, int | str] | None:
     identity = _identity(spec)
     if (asked := requested_range(identity)) is not None:
         return {"start": asked[0], "end": asked[1], "source": "requested"}
-    requested = identity.get("requested_window") or {}
+    requested = identity_window(identity) or {}
     kind = requested.get("kind") if isinstance(requested, Mapping) else None
     start = _year(requested.get("start_year")) if kind == "range" else None
     end = _year(requested.get("end_year")) if kind == "range" else None
@@ -594,7 +595,7 @@ def reading_facts(spec: Mapping[str, Any]) -> dict[str, Any]:
     """
     spec = dict(spec)
     resolved = spec.get("resolved") or {}
-    requested = _identity(spec).get("requested_window")
+    requested = identity_window(_identity(spec))
     facts = _wide_facts(spec)
     groups = readable_wire_groups(spec)
     coverage = resolved.get("coverage") or {}
@@ -718,7 +719,7 @@ def _held_runs(spec: Mapping[str, Any]) -> list[HeldBack]:
     the identity's `requested_window` asked (`common.reading.held_note.pertinent`):
     a run outside a closed range asked is left out."""
     coverage = (spec.get("resolved") or {}).get("coverage") or {}
-    requested = _identity(dict(spec)).get("requested_window")
+    requested = identity_window(_identity(dict(spec)))
     return [run for run in reached_runs(coverage) if pertinent(run, requested)]
 
 

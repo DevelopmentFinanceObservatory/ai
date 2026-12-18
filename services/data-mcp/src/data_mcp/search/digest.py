@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from common.apis.held_back import held_back_of, served_window
+from common.apis.identity_view import identity_window
 from common.mcp.echoed_text import quoted_value, truncate_value
 from common.mcp.refusal import detail_sentence
 from common.reading.figures import unit_reading
@@ -511,7 +512,7 @@ def _held_back_lines(spec: Mapping[str, Any]) -> list[str]:
 
 def _requested_window(spec: Mapping[str, Any]) -> object:
     """The identity's record of the years asked (`definition.identity.requested_window`)."""
-    return ((spec.get("definition") or {}).get("identity") or {}).get("requested_window")
+    return identity_window((spec.get("definition") or {}).get("identity") or {})
 
 
 def _spec_summary(number: int, spec: Mapping[str, Any]) -> str:

@@ -101,8 +101,14 @@ from functools import cached_property
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
+from common.apis.identity_view import identity_window
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import windowed_identity
+from data_mcp.definitions.writes import (
+    Copy,
+    Same,
+    WindowEditNeedsServer,
+    window_edit,
+)
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.check import sets_on_role
@@ -498,7 +504,7 @@ async def _recorded_source(
         recorded is None
         or identity is None
         or not retrieves_period(
-            identity.get("requested_window"),
+            identity_window(identity),
             requirement,
             first_year=first_year,
             include=licensed_include(requirement, plan, block),
@@ -644,9 +650,12 @@ async def _licensed_outcome(
     requirement's words in the first answer (`named_by_part`, `_bound_refs`),
     and the source mentions it confirmed (`resolved_sources`,
     `_resolved_sources`), since an identity has no words. Any other answer is
-    returned as it is.
+    returned as it is. The licensed window is the window edit
+    `data_mcp.definitions.writes.window_edit` gives.
 
     Raises:
+        WindowEditNeedsServer: If the source's identity is version 2 and not over
+            the licensed window.
         DefinitionNotResolvedError: If data-mcp's `resolve_definition` call did
             not complete.
         PartNotResolvedError: If Search did not answer the licensed window with
@@ -659,23 +668,24 @@ async def _licensed_outcome(
     blocks: list[dict[str, Any]] = []
     for source, block in zip(outcome.sources, outcome.blocks, strict=True):
         identity = source.identity
-        window = identity.get("requested_window") if identity is not None else None
-        if identity is None or not isinstance(window, Mapping):
+        window = identity_window(identity) if identity is not None else None
+        if identity is None or window is None:
             sources.append(source)
             blocks.append(block)
             continue
-        window = cast("Mapping[str, Any]", window)
         licensed = {key: value for key, value in window.items() if key != "include"}
         years = closed_range(window)
         if years is not None and (
             granted := include_for(*years, licence=licence, runs=pin_block_held_back(block))
         ):
             licensed["include"] = list(granted)
-        if licensed == window:
-            sources.append(source)
-            blocks.append(block)
-            continue
-        spec_id, windowed = windowed_identity(identity, licensed)
+        match window_edit(identity, licensed):
+            case Same():
+                sources.append(source)
+                blocks.append(block)
+                continue
+            case Copy() as edit:
+                spec_id, windowed = edit.spec_id, edit.identity
         # The source's rows and entity refs are carried after the resolve
         # (`named_by_part`), which `with_origin_showing_keys` does not carry.
         part = await resolve_definition(
@@ -1589,6 +1599,33 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
             )
             outcome = await _licensed_outcome(
                 surface, read, plan=plan, requirement=requirement, entities=entities
+            )
+        except WindowEditNeedsServer as exc:
+            # A version 2 source whose window opts into years the words do not license
+            # has no local copy over the licensed ones, so the answer is spent and never
+            # selected, and the requirement goes back to the planner under this code.
+            log = await _finish(record.model_copy(update={"detail": str(exc)}))
+            reason = (
+                f"Search answered {requirement.id!r} with a dataset whose years only Search "
+                f"can change to the ones the user's words license: {exc}"
+            )
+            return problem(
+                ProblemCode.WINDOW_EDIT_NEEDS_SERVER,
+                reason,
+                outcome=Outcome.REFUSED,
+                action=Action(
+                    call="return_to_planner",
+                    arguments={
+                        "kind": ReferralKind.REQUIREMENT_UNMEETABLE.value,
+                        "requirement_id": requirement.id,
+                        "reason": reason,
+                        "stop_code": ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value,
+                    },
+                ),
+                detail={
+                    "requirement_id": requirement.id,
+                    "budget_remaining": DISCOVERY_CALL_BUDGET - log.calls(revision),
+                },
             )
         except (DefinitionNotResolvedError, PartNotResolvedError, ValueError) as exc:
             # An answer read but not licensed may serve years the user's words do

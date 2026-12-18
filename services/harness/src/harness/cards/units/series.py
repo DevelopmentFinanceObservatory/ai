@@ -27,8 +27,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.writes import unit_identity
+from common.apis.identity_view import engine_view
+from data_mcp.definitions.writes import EditNeedsServer, edited_spec_id, unit_identity
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.cards.units.offer import served_unit, unit_offer, unit_phrase, unit_words
@@ -146,6 +146,7 @@ def series_identity(
 
     Raises:
         ValueError: If `unit` is not a unit Search states.
+        EditNeedsServer: If `identity` is a version 2 identity, a `ValueError`.
     """
     edited = dict(identity)
     if facets is not None:
@@ -155,7 +156,7 @@ def series_identity(
     if isinstance(unit, UnitChoice):
         return unit_identity(edited, unit.model_dump(mode="json", exclude_none=True))
     edited["facets"] = {**(edited.get("facets") or {}), "unit": dict(unit)}
-    return spec_id_for(canonicalize(edited)), edited
+    return edited_spec_id(edited), edited
 
 
 def sibling_identity(block: Mapping[str, Any], spec_id: str) -> Mapping[str, Any] | None:
@@ -203,7 +204,7 @@ async def resolve_series(
     stated: UnitChoice | Mapping[str, Any] = unit
     if sibling is not None:
         identity = sibling_identity(part_block, sibling)
-        stated = ((identity or {}).get("facets") or {}).get("unit") or {}
+        stated = (engine_view(identity or {}).get("facets") or {}).get("unit") or {}
     groups = readable_wire_groups(part_block)
     if not isinstance(identity, Mapping) or not stated or groups is None:
         return Refused("Search's record of the part could not be read.", retryable=False)
@@ -211,7 +212,12 @@ async def resolve_series(
     try:
         spec_id, posted = series_identity(identity, facets=facets, unit=stated)
     except ValueError as exc:
-        return Refused(f"That unit is not one Search states: {exc}.", retryable=False)
+        reason = (
+            "Search cannot restate the part in another unit."
+            if isinstance(exc, EditNeedsServer)
+            else f"That unit is not one Search states: {exc}."
+        )
+        return Refused(reason, retryable=False)
     try:
         resolved = await resolve_definition(
             surface, spec_id=spec_id, identity=posted, named_by=part_block, groups=groups

@@ -48,6 +48,7 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.transcript import Transcript
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub, SearchStub
 from testkit.harness.scripted import ScriptedSurface
 from testkit.harness.scripted_genai import ScriptedGenai, Step, reply, text_part
@@ -598,6 +599,14 @@ def _misnamed(block: Mapping[str, Any], spec_id: str) -> dict[str, Any]:
     return misnamed
 
 
+def _open_role_object(block: Mapping[str, Any]) -> dict[str, Any]:
+    """`block` whose identity is a version 2 one opening a role stated as an object,
+    which dfo-apis refuses."""
+    malformed = copy.deepcopy(dict(block))
+    malformed["definition"]["identity"] = {**identity_v2.vector("no-family"), "open_roles": [{}]}
+    return malformed
+
+
 def _undefined(block: Mapping[str, Any]) -> dict[str, Any]:
     """`block` with no definition."""
     return {key: value for key, value in block.items() if key != "definition"}
@@ -611,6 +620,7 @@ def _undefined(block: Mapping[str, Any]) -> dict[str, Any]:
             lambda good: _misnamed(_block("kenya"), good["spec_id"]), "seed_invalid", id="misnamed"
         ),
         pytest.param(lambda good: _undefined(_block("kenya")), "seed_invalid", id="undefined"),
+        pytest.param(lambda good: _open_role_object(_block("kenya")), "seed_dropped", id="role"),
     ],
 )
 async def test_a_seed_that_cannot_be_read_fails_its_own_step_and_the_other_reaches_the_agent(
@@ -618,7 +628,8 @@ async def test_a_seed_that_cannot_be_read_fails_its_own_step_and_the_other_reach
 ) -> None:
     """A seed whose identity does not hash to its spec_id, whose definition names
     another spec_id, or that carries no definition fails its own step before
-    anything is resolved; the seed beside it reaches the agent."""
+    anything is resolved, and one whose identity Search refuses (an open role
+    stated as an object) when Search answers; the seed beside it reaches the agent."""
     good = _block("education")
 
     turn = await _run(pg_engine, seeds([good, bad(good)]), DataMcpDefinitions(served=[good]))

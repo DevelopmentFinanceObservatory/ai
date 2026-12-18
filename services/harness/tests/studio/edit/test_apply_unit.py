@@ -87,6 +87,7 @@ from harness.wire.units import (
 )
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import DataMcpDefinitions, SearchStub
 from testkit.harness.scripted_genai import call_part, text_part
@@ -6246,3 +6247,51 @@ async def test_a_card_drawn_on_a_chips_or_seeds_dataset_offers_its_units(
     assert created["provenance"]["inputs"][0]["spec_id"] == spec_id
     assert created["unit_change"]["spec_id"] == spec_id
     assert created["unit_change"]["offer"]["start"] == _CURRENT
+
+
+def _version_2_app(pg_engine: AsyncEngine) -> Any:
+    """`_changes_app` whose Search states the France to Kenya part as a version 2
+    contract vector over those places."""
+    envelope = copy.deepcopy(ENVELOPE)
+    envelope["parts"][0]["spec"]["definition"]["identity"] = identity_v2.edited(
+        "no-family", roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]}
+    )
+    return build_app(
+        *first_turn(),
+        resolver=CannedSearch(envelope),
+        executor=ScriptedExecutor(first_turn_results()),
+        tool_surface=Search(),  # ty: ignore[invalid-argument-type] -- the one tool a unit change reads
+        engine=pg_engine,
+    )
+
+
+async def test_a_version_2_cards_places_refuse_before_any_search_read(
+    pg_engine: AsyncEngine,
+) -> None:
+    """A version 2 card's identity over other places is Search's to make
+    (`data_mcp.definitions.writes.EditNeedsServer`), so its places picker and a
+    change of places refuse `change_not_offered` and read nothing of Search. The
+    card offers no places picker."""
+    app = _version_2_app(pg_engine)
+    places = Places()
+    app.state.studio.place_options = places
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("France's aid to Kenya")
+        )
+        read = await client.get("/api/studio/places", params=_places_query(), headers=AUTH)
+        changed = await client.post(
+            "/api/studio/turn", json=change_body("cmp_01unit0001", SPEC, UGANDA), headers=AUTH
+        )
+
+    assert "places" not in (frame_of(first, "component.created")["card_changes"] or {})
+    answers = [
+        (r.status_code, r.json()["error"], r.json()["constraint_id"], r.json()["pointer"])
+        for r in (read, changed)
+    ]
+    assert answers == [
+        (422, "constraint_violation", "change_not_offered", "/role"),
+        (422, "constraint_violation", "change_not_offered", "/apply_change"),
+    ]
+    assert places.asked == []
+    assert len(app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns) == 1

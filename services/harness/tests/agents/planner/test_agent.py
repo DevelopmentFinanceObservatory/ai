@@ -34,7 +34,11 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, windowed_identity
+from data_mcp.definitions.writes import (
+    MAX_IDENTITY_BYTES,
+    WindowEditNeedsServer,
+    windowed_identity,
+)
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.answers import RevisionSession
@@ -291,6 +295,7 @@ from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import DataMcpDefinitions
 from testkit.harness.turn_driver import unconnected_store
 
@@ -3257,6 +3262,101 @@ def _propose_pinned(
         answer_mode=AnswerMode.SERIES,
         amends_version=amends_version,
     )
+
+
+_AID_V2_IDENTITY: dict[str, Any] = identity_v2.vector("no-family")
+_AID_V2_SPEC = "spec_" + "ab" * 16
+
+
+@pytest.fixture
+def aid_v2_on_record() -> Iterator[None]:
+    """A version 2 identity on record, which only Search can window."""
+    recorded = {_AID_V2_SPEC: RecordedIdentity(identity=_AID_V2_IDENTITY)}
+    token = current_recorded_identity.set(recorded.get)
+    yield
+    current_recorded_identity.reset(token)
+
+
+@pytest.mark.usefixtures("aid_v2_on_record")
+@pytest.mark.parametrize("open_end", [False, True], ids=["fixed-years", "no-end-year"])
+def test_a_version_2_pin_whose_period_asks_for_a_copy_refuses_window_edit_needs_server(
+    pinning_decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+    open_end: bool,
+) -> None:
+    """A version 2 pin has no local copy over the plan's period, and the proposal is
+    refused rather than taken with the pin's own window."""
+    tools = planner_tools()
+    ctx = _FakeToolContext()
+    if open_end:
+        dataset = requirement(source_spec_id=_AID_V2_SPEC, period_end_open=True)
+        steps = [
+            dataset.model_dump(mode="json"),
+            _growth_as_written(dataset, start=2015, rolling=_ROLLS_AT_ITS_END),
+        ]
+    else:
+        steps = [requirement(source_spec_id=_AID_V2_SPEC, period=Period(start=2024, end=2024))]
+
+    result = _propose_pinned(
+        tools,
+        ctx,
+        pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT),
+        steps,
+    )
+
+    assert result["outcome"] == Outcome.INVALID_INPUT.value, result
+    assert result["code"] == ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value
+    assert WINDOWED_PINS_SLOT.read(ctx.state) == {}
+
+
+async def test_a_first_year_read_of_a_version_2_identity_refuses_window_edit_needs_server() -> None:
+    """Search issues the unwindowed copy of a version 2 identity over fewer years, so
+    the read refuses and makes no call."""
+    windowed = identity_v2.edited("no-family", window={"kind": "range", "from": 2020, "to": 2024})
+
+    with pytest.raises(WindowEditNeedsServer) as refused:
+        async with asyncio.timeout(1.0):
+            await read_full_history(_SilentSurface(), _AID_V2_SPEC, windowed)
+
+    assert refused.value.code == "window_edit_needs_server"
+
+
+class _HistoryAnswering:
+    """A tool surface answering a definition resolve under the spec_id it was posted,
+    holding data from 1990."""
+
+    def __init__(self) -> None:
+        self.posted: list[dict[str, Any]] = []
+
+    async def list_tools(self) -> list[Any]:
+        return []
+
+    async def call_tool(self, *, op: str, arguments: Any, **kwargs: Any) -> ToolCallResult:
+        del op, kwargs
+        self.posted.append(dict(arguments))
+        block = {
+            "spec_id": arguments["spec_id"],
+            "definition": {"spec_id": arguments["spec_id"], "identity": arguments["identity"]},
+            "resolved": {"download": {"rows": 35, "window": {"start_year": 1990}}},
+        }
+        part = {"status": "definite", "spec": block}
+        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+
+
+async def test_a_first_year_read_of_a_version_2_identity_over_every_year_reads_it_as_it_stands() -> (
+    None
+):
+    """A version 2 identity already over every year needs no copy: the read posts the
+    pin and its identity as they stand."""
+    surface = _HistoryAnswering()
+
+    history = await read_full_history(surface, _AID_V2_SPEC, _AID_V2_IDENTITY)
+
+    assert history is not None
+    assert history.first_year == 1990
+    assert [(p["spec_id"], p["identity"]) for p in surface.posted] == [
+        (_AID_V2_SPEC, _AID_V2_IDENTITY)
+    ]
 
 
 @pytest.mark.usefixtures("aid_on_record")
@@ -18534,7 +18634,7 @@ async def test_first_year_reads_name_each_read_propose_plan_can_still_make(
     )
 
     assert proposed["outcome"] == Outcome.OK.value, proposed
-    assert before == [_AID_2020_2024]
+    assert before == [(_AID_2020_2024_SPEC, _AID_2020_2024)]
     assert reads.calls == [{"spec_id": _AID_EVERY_YEAR_ID, "identity": _AID_EVERY_YEAR}]
     assert first_year_reads(ctx.state) == []
 
@@ -18555,7 +18655,9 @@ async def test_a_first_year_read_gives_up_at_its_deadline() -> None:
     # Well inside `FIRST_YEAR_READ_DEADLINE_SECONDS`, so only `deadline_s` ends the read.
     async with asyncio.timeout(1.0):
         with pytest.raises(DefinitionNotResolvedError) as raised:
-            await read_full_history(_SilentSurface(), _AID_2020_2024, deadline_s=0.01)
+            await read_full_history(
+                _SilentSurface(), "spec_" + "ef" * 16, _AID_2020_2024, deadline_s=0.01
+            )
 
     assert raised.value.retryable
 

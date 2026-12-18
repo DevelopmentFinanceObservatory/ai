@@ -388,6 +388,7 @@ class UpstreamClient:
         headers: Mapping[str, str] | None = None,
         on_sent: Callable[[], None] | None = None,
         caller_required: bool = False,
+        redirects: bool = False,
     ) -> httpx2.Response:
         """Issue one apis call, retried within a wall-clock budget.
 
@@ -421,9 +422,12 @@ class UpstreamClient:
                 `upstream.body_unanswered`.
             caller_required: The door names the caller an allowance counts
                 against, as the exports prepare does (`caller_headers`).
+            redirects: Return a redirect (a 3xx with `Location`) as an answer,
+                unfollowed, for a caller that reads its target. Otherwise a
+                redirect raises `UpstreamError` as any other non-2xx does.
 
         Returns:
-            The 2xx `httpx2.Response`.
+            The 2xx `httpx2.Response`, or with `redirects` a 3xx one.
 
         Raises:
             UpstreamError: apis returned a non-2xx response.
@@ -477,6 +481,7 @@ class UpstreamClient:
                                 headers=sent_headers,
                                 timeout=min(attempt_timeout, remaining),
                                 on_sent=on_sent,
+                                redirects=redirects,
                             )
                     except TimeoutError:
                         # `asyncio.timeout` bounds connect, write and pool as
@@ -537,6 +542,7 @@ class UpstreamClient:
         headers: Mapping[str, str],
         timeout: float,
         on_sent: Callable[[], None] | None = None,
+        redirects: bool = False,
     ) -> httpx2.Response | UpstreamError:
         """Issue one HTTP attempt, returning the response or a classified error.
 
@@ -564,7 +570,7 @@ class UpstreamClient:
             ):
                 _log_body_unanswered(method=method, route=route, attempt=attempt_trace, error=exc)
             return UpstreamTransportError(detail=str(exc))
-        if response.is_success:
+        if response.is_success or (redirects and response.is_redirect):
             return response
         return self._to_upstream_error(response)
 

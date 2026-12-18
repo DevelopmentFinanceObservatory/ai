@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from common.reading.lists import joined
+from data_mcp.definitions.writes import EditNeedsServer
 
 from harness.cards.records.text import SearchReading
 from harness.cards.units.card import (
@@ -22,7 +23,7 @@ from harness.cards.units.changes import (
     card_changes,
     card_unit_change,
     drawn_window,
-    effective_identity,
+    places_identity,
     window_include,
 )
 from harness.cards.units.offer import offered_unit_refusal, unit_words
@@ -198,6 +199,12 @@ PLACES_UNOFFERED = ("scope_choice_stale", CHANGE_STALE_NOTE)
 PLACES_NOT_SERVED = "places_not_served"
 
 
+# The refusal of a change of places of a card whose spec is a version 2 identity:
+# its identity over other places is an edit only Search makes
+# (`data_mcp.definitions.writes.EditNeedsServer`).
+PLACES_NEED_SERVER = ("change_not_offered", "Search cannot restate this card over other places.")
+
+
 # The `detail` of a change refused because Search's places door could not be read.
 PLACES_UNREAD_NOTE = "The places this card can show cannot be read now."
 
@@ -298,11 +305,13 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
         try:
             listed = await read_role_places(
                 reader,
-                identity=effective_identity(card, block),
+                identity=places_identity(card, block),
                 role=change.role,
                 conversation_id=conversation_id,
                 component_id=pick.component_id,
             )
+        except EditNeedsServer:
+            return PLACES_NEED_SERVER
         except PlacesNotServedError:
             return PLACES_NOT_SERVED, PLACES_UNREAD_NOTE
         except PlacesRefusedError:

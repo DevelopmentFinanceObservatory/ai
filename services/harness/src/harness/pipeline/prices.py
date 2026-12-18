@@ -42,6 +42,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Final, Literal, NamedTuple
 
+from common.apis.identity_view import dataset_view, engine_view
 from pydantic import ValidationError
 
 from harness.pipeline.evidence.series import requested_unit as requested_unit_of
@@ -772,7 +773,9 @@ def identity_measure_key(identity: object, source: SelectedSource | None) -> str
 
 
 def _priceless(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """A block's identity less its window, its unit facet and its measurement
+    """A block's identity as a dataset (`common.apis.identity_view.dataset_view`: a
+    version 1 identity as stated, a version 2 one as its version 1 equivalent) less its
+    window, its unit facet and its measurement
     qualifier, which state its prices; `None` when it states none. No facets
     but the unit reads as no facets, since stating a unit by request gives an
     identity with no facets a `facets` holding the unit alone
@@ -780,7 +783,7 @@ def _priceless(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
     identity = ((block or {}).get("definition") or {}).get("identity")
     if not isinstance(identity, Mapping):
         return None
-    kept = {k: v for k, v in identity.items() if k != "requested_window"}
+    kept = dataset_view(identity)
     facets = kept.pop("facets", None)
     if isinstance(facets, Mapping) and (others := {k: v for k, v in facets.items() if k != "unit"}):
         kept["facets"] = others
@@ -799,7 +802,7 @@ def source_unit(source: SelectedSource) -> UnitReading:
         return UnitReading(requested.currency, requested.prices, requested.base_year)
     reading = read_unit_dcid(source.unit_ref)
     if reading.prices is None:
-        shape = (source.identity or {}).get("shape")
+        shape = engine_view(source.identity or {}).get("shape")
         qualifier = shape.get("measurement_qualifier") if isinstance(shape, dict) else None
         reading = reading._replace(
             prices=BASES.get(qualifier) if isinstance(qualifier, str) else None

@@ -3422,6 +3422,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "common" },
     { name = "dfo-spec-kit-frame-grammar" },
+    { name = "jsonschema" },
     { name = "pytest" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
@@ -3431,6 +3432,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "common", editable = "packages/common" },
     { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fframe-grammar&rev=d5e4678d695f47e3d59117e957c25ca27cabc1a3" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "pytest", specifier = ">=9.1.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2" },
 ]

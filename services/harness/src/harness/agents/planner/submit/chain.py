@@ -51,7 +51,14 @@ from enum import StrEnum
 from itertools import chain
 from typing import Annotated, Any, NamedTuple, cast
 
+from common.apis.identity_view import engine_view
 from common.reading.lists import joined
+from data_mcp.definitions.writes import (
+    Copy,
+    Same,
+    WindowEditNeedsServer,
+    window_edit,
+)
 from data_mcp.settings import settings as data_mcp_settings
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
@@ -241,7 +248,7 @@ from harness.plan.state.plan_slots import (
     identity_or_refusal,
     load_refused_specs,
     period_window,
-    windowed_pin,
+    pinned_copy,
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources, include_block
@@ -818,6 +825,9 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             narrowed={verdict.requirement_id for verdict in verdicts if verdict.narrowed},
         )
         verdicts = _verdicts_on_final_pins(verdicts, plan)
+    except WindowEditNeedsServer as exc:
+        # A version 2 pin over a window it does not already ask for (`_window_pins`).
+        return _invalid_data(exc, proposer)
     except (ValidationError, ValueError) as exc:
         # The plan-level rules: unique slots and ids, every citation naming
         # a decision, every decision cited, the length and count limits on
@@ -1100,6 +1110,13 @@ def _rule_refused(raised: object, proposer: Proposer) -> dict[str, object] | Non
             refused = _share_whole_unstated(raised)
         case RollingPlanError():
             refused = _rolling_refused(raised)
+        case WindowEditNeedsServer():
+            refused = problem(
+                ProblemCode.WINDOW_EDIT_NEEDS_SERVER,
+                f"Invalid plan data: {raised}. Search again for the years the requirement "
+                "reads, and pin that search's spec_id.",
+                outcome=Outcome.INVALID_INPUT,
+            )
         case _:
             refused = None
     return refused
@@ -1839,9 +1856,10 @@ def first_year_identity(pin: str, state: SessionState) -> Mapping[str, Any] | No
     return recorded.identity if recorded is not None else None
 
 
-def first_year_reads(state: SessionState) -> list[Mapping[str, Any]]:
-    """The identity of each dataset on record whose first year `propose_plan`
-    can still read in `state`, read through the lookups `first_year_identity` reads.
+def first_year_reads(state: SessionState) -> list[tuple[str, Mapping[str, Any]]]:
+    """The spec_id and identity of each dataset on record whose first year
+    `propose_plan` can still read in `state` (`read_full_history` takes both), read
+    through the lookups `first_year_identity` reads.
 
     `propose_plan` reads a pinned dataset's first year
     (`read_full_history`) when a requirement rolls from its start and
@@ -1859,7 +1877,7 @@ def first_year_reads(state: SessionState) -> list[Mapping[str, Any]]:
             continue
         recorded = identity_on_record(pin, shown=held, definition_lookup=definition_lookup)
         if recorded is not None:
-            reads.append(recorded.identity)
+            reads.append((pin, recorded.identity))
     return reads
 
 
@@ -1947,7 +1965,10 @@ def _window_pins(
     pin compiled in code is on record (`identity_on_record`).
     One of a `latest` window is copied like any other: the copy replaces the
     window whole, as `get_data`'s scope surgery does, and the translator
-    confirms the copy through Search before it is retrieved.
+    confirms the copy through Search before it is retrieved. The copy is the
+    window edit `data_mcp.definitions.writes.window_edit` gives, and the edit
+    of a version 2 identity goes to its one handler, `unapplied_window`,
+    which refuses the plan `window_edit_needs_server`.
 
     The pin of a requirement in `narrowed` answers a narrower question than
     the one asked (`_pin_verdicts`) and keeps its own window, since the
@@ -2019,7 +2040,6 @@ def _window_pins(
                 pin,
             )
             continue
-        pinning[requirement.id] = pin
         include = licensed_include(
             requirement, plan, include_block(pin, blocks=shown, copies=copies)
         )
@@ -2027,10 +2047,14 @@ def _window_pins(
             window = _open_window(requirement, whole_history=whole_history)
         else:
             window = period_window(requirement.period, include=include)
-        if recorded.identity.get("requested_window") == window:
-            retrieved[requirement.id] = pin
-            continue
-        copy = windowed_pin(pin, recorded, window)
+        match window_edit(recorded.identity, window):
+            case Same():
+                pinning[requirement.id] = pin
+                retrieved[requirement.id] = pin
+                continue
+            case Copy() as edit:
+                copy = pinned_copy(pin, recorded, edit)
+        pinning[requirement.id] = pin
         retrieved[requirement.id] = copy.spec_id
         # A copy that is a dataset on record is that dataset, not a copy.
         if copy.spec_id not in shown:
@@ -3575,7 +3599,7 @@ def block_parties(
     if scope is not None:
         return bound_parties(scope, column)
     identity = ((block or {}).get("definition") or {}).get("identity") or {}
-    return tuple((identity.get("entities") or {}).get(column) or ())
+    return tuple((engine_view(identity).get("entities") or {}).get(column) or ())
 
 
 def derived_whole(pin: AlignedPin) -> DerivedWhole | None:

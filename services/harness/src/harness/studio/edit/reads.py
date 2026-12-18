@@ -8,6 +8,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, get_args
 
+from data_mcp.definitions.writes import EditNeedsServer, WindowEditNeedsServer
+
 from harness.cards.charts.facts import ChartType
 from harness.cards.frames.provenance import CardLineage, ProvenanceStore
 from harness.cards.records.text import TURN_CARD_RUNS, SearchReading, held_back_line
@@ -292,7 +294,9 @@ async def with_years(
     `include` its fetch binds (`harness.cards.units.changes.years_identity`), made only
     after a change that leaves the card on other places than its block's. A
     read that fails leaves the card with no years, and it offers none
-    (`harness.cards.units.changes.card_changes`)."""
+    (`harness.cards.units.changes.card_changes`), as does a spec of a version 2
+    identity read over anything but its own identity, which only Search edits
+    (`WindowEditNeedsServer`, `EditNeedsServer`)."""
     block = read.specs.get(read.spec_id) or stored_block(
         conversation.turn.specs, conversation.turns, read.spec_id
     )
@@ -309,7 +313,19 @@ async def with_years(
         == {r: sorted(v) for r, v in entities.items()}
     ):
         return card
-    years = await scope_years(surface, identity=years_identity(card, block))
+    try:
+        definition = block.get("definition") or {}
+        years = await scope_years(
+            surface,
+            spec_id=str(block.get("spec_id") or read.spec_id),
+            base=definition.get("identity") or {},
+            identity=years_identity(card, block),
+        )
+    except (WindowEditNeedsServer, EditNeedsServer) as exc:
+        # A version 2 spec's years over other places are Search's to read, so the
+        # card offers none (`data_mcp.definitions.writes.unapplied_window`).
+        logger.info("years over the card's places not offered for %s: %s", card.spec_id, exc)
+        return replace(card, years=None)
     if years is None:
         return replace(card, years=None)
     first, last, gaps = years

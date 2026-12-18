@@ -1,0 +1,451 @@
+{
+  "pairs": [
+    {
+      "engine": {
+        "entities": {},
+        "facets": {},
+        "identity_version": 2,
+        "open_roles": [],
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "population_type": "FinancialFlow",
+          "stat_type": "measuredValue"
+        },
+        "slots": []
+      },
+      "name": "no-family"
+    },
+    {
+      "engine": {
+        "entities": {},
+        "facets": {},
+        "family": "test-flow",
+        "identity_version": 2,
+        "open_roles": [],
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "population_type": "FinancialFlow",
+          "stat_type": "measuredValue"
+        },
+        "slots": [
+          {
+            "binding": {
+              "state": "absent"
+            },
+            "property": "sector"
+          }
+        ]
+      },
+      "name": "absent"
+    },
+    {
+      "engine": {
+        "entities": {},
+        "facets": {},
+        "family": "test-flow",
+        "identity_version": 2,
+        "open_roles": [],
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "population_type": "FinancialFlow",
+          "stat_type": "measuredValue"
+        },
+        "slots": [
+          {
+            "binding": {
+              "state": "unbound"
+            },
+            "property": "sector"
+          }
+        ]
+      },
+      "name": "unbound"
+    },
+    {
+      "engine": {
+        "entities": {},
+        "facets": {},
+        "family": "test-flow",
+        "identity_version": 2,
+        "open_roles": [
+          "destination"
+        ],
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "population_type": "FinancialFlow",
+          "stat_type": "measuredValue"
+        },
+        "slots": []
+      },
+      "name": "open-party-default"
+    },
+    {
+      "engine": {
+        "entities": {},
+        "facets": {},
+        "family": "test-flow",
+        "identity_version": 2,
+        "open_roles": [
+          "destination"
+        ],
+        "party_totals": "kept",
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "population_type": "FinancialFlow",
+          "stat_type": "measuredValue"
+        },
+        "slots": []
+      },
+      "name": "open-party-kept"
+    },
+    {
+      "engine": {
+        "entities": {},
+        "facets": {
+          "unit": {
+            "request": {
+              "base_year": 2015,
+              "currency": {
+                "role": "destination"
+              },
+              "prices": "constant"
+            },
+            "state": "value"
+          }
+        },
+        "identity_version": 2,
+        "open_roles": [],
+        "requested_window": {
+          "include": [
+            "projected",
+            "partial"
+          ],
+          "kind": "range",
+          "start_year": 2020
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "population_type": "FinancialFlow",
+          "stat_type": "measuredValue"
+        },
+        "slots": []
+      },
+      "name": "conversion-and-window"
+    },
+    {
+      "engine": {
+        "entities": {
+          "destination": [
+            "country/SEN",
+            "country/BEN"
+          ]
+        },
+        "facets": {
+          "measurementMethod": {
+            "ref": null,
+            "state": "value"
+          }
+        },
+        "identity_version": 2,
+        "open_roles": [],
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "population_type": "FinancialFlow",
+          "stat_type": "measuredValue"
+        },
+        "slots": []
+      },
+      "name": "nullable-facet-and-entity-order"
+    },
+    {
+      "definition": {
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/FRA"
+          ]
+        },
+        "shape": {
+          "variable": "NetODA"
+        },
+        "window": {
+          "kind": "latest"
+        }
+      },
+      "engine": {
+        "entities": {
+          "origin": [
+            "country/FRA"
+          ]
+        },
+        "facets": {},
+        "identity_version": 2,
+        "open_roles": [],
+        "requested_window": {
+          "kind": "latest"
+        },
+        "shape": {
+          "id": "NetODA",
+          "kind": "stat_var"
+        },
+        "slots": []
+      },
+      "name": "stat-var"
+    },
+    {
+      "definition": {
+        "facets": {
+          "provenance": {
+            "set": [
+              "oecd",
+              "imf"
+            ]
+          }
+        },
+        "family": "test-flow",
+        "identity_version": 2,
+        "shape": {
+          "measure": "amount",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "channel": {
+              "exact": "C41000"
+            },
+            "sector": {
+              "set": [
+                "S110",
+                "S120"
+              ]
+            }
+          },
+          "stat_type": "measuredValue"
+        }
+      },
+      "engine": {
+        "entities": {},
+        "facets": {
+          "provenance": {
+            "refs": [
+              "oecd",
+              "imf"
+            ],
+            "state": "set"
+          }
+        },
+        "family": "test-flow",
+        "identity_version": 2,
+        "open_roles": [],
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "population_type": "FinancialFlow",
+          "stat_type": "measuredValue"
+        },
+        "slots": [
+          {
+            "binding": {
+              "ref": "C41000",
+              "state": "exact"
+            },
+            "property": "channel"
+          },
+          {
+            "binding": {
+              "refs": [
+                "S110",
+                "S120"
+              ],
+              "state": "set"
+            },
+            "property": "sector"
+          }
+        ]
+      },
+      "name": "set-and-exact"
+    },
+    {
+      "definition": {
+        "identity_version": 2,
+        "open_roles": [
+          "provider",
+          "place"
+        ],
+        "roles": {
+          "place": [
+            "country/KEN"
+          ],
+          "recipient": [
+            "country/UGA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_denominator": {
+            "ref": "GDP"
+          },
+          "measurement_qualifier": "Nominal",
+          "population_type": "Debt",
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "kind": "range",
+          "to": 2020
+        }
+      },
+      "engine": {
+        "entities": {
+          "destination": [
+            "country/UGA"
+          ],
+          "observationAbout": [
+            "country/KEN"
+          ]
+        },
+        "facets": {},
+        "identity_version": 2,
+        "open_roles": [
+          "origin"
+        ],
+        "requested_window": {
+          "end_year": 2020,
+          "kind": "range"
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "measurement_denominator": {
+            "ref": "GDP"
+          },
+          "measurement_qualifier": "Nominal",
+          "population_type": "Debt",
+          "stat_type": "measuredValue"
+        },
+        "slots": []
+      },
+      "name": "place-role-qualified"
+    },
+    {
+      "definition": {
+        "facets": {
+          "measurement_method": "OECD",
+          "unit": {
+            "national_currency": {
+              "role": "recipient"
+            }
+          }
+        },
+        "identity_version": 2,
+        "roles": {
+          "recipient": [
+            "country/KEN"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "population_type": "FinancialFlow"
+        }
+      },
+      "engine": {
+        "entities": {
+          "destination": [
+            "country/KEN"
+          ]
+        },
+        "facets": {
+          "measurementMethod": {
+            "ref": "OECD",
+            "state": "value"
+          },
+          "unit": {
+            "national_currency": {
+              "role": "destination"
+            },
+            "state": "value"
+          }
+        },
+        "identity_version": 2,
+        "open_roles": [],
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "population_type": "FinancialFlow"
+        },
+        "slots": []
+      },
+      "name": "national-currency"
+    },
+    {
+      "definition": {
+        "identity_version": 2,
+        "shape": {
+          "measure": "amount",
+          "measurement_denominator": {
+            "unresolved": true
+          }
+        },
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        }
+      },
+      "engine": {
+        "entities": {},
+        "facets": {
+          "unit": {
+            "request": {
+              "currency": "USD",
+              "prices": "current"
+            },
+            "state": "value"
+          }
+        },
+        "identity_version": 2,
+        "open_roles": [],
+        "requested_window": {
+          "kind": "all"
+        },
+        "shape": {
+          "kind": "statvar_schema",
+          "measured_property": "amount",
+          "measurement_denominator": {
+            "unresolved": true
+          }
+        },
+        "slots": []
+      },
+      "name": "unresolved-denominator"
+    }
+  ],
+  "source_rev": "ae45ed77fe4ef453d89836e45c35c0f4c1e0134b"
+}

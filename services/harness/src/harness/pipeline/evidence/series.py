@@ -11,6 +11,7 @@ from typing import NamedTuple, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 from common.apis.dcid import bare_dcid, is_dcid
+from common.apis.identity_view import engine_view
 from common.reading.breakdown_labels import Cell
 from data_mcp.frames.series_statistics import continuing_method, series_index
 from data_mcp.get_data.manifest import Manifest
@@ -93,7 +94,7 @@ def requested_unit(identity: Mapping[str, JsonValue] | None) -> Unit | None:
     single `Unit`, such as a currency named by entity role, which resolves per
     row.
     """
-    facets = (identity or {}).get("facets")
+    facets = engine_view(identity or {}).get("facets")
     unit = facets.get("unit") if isinstance(facets, dict) else None
     if not isinstance(unit, dict) or "request" not in unit:
         return None

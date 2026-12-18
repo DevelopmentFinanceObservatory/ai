@@ -24,6 +24,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from common.apis.identity_view import identity_window
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 from harness.pipeline.evidence.entities import (
@@ -330,7 +331,7 @@ def retrieved_with_a_fixed_end(
     its period has a fixed end, or its approved source's identity states an end year in
     its `requested_window`, as Search may answer "since 2015" with one. A rolling step over
     it is `harness.pipeline.compilation.compile`'s `ROLLING_NEEDS_OPEN_PERIOD`."""
-    window = ((source.identity if source is not None else None) or {}).get("requested_window")
+    window = identity_window((source.identity if source is not None else None) or {})
     closed = isinstance(window, dict) and window.get("end_year") is not None
     return closed or not requirement.period_end_open
 

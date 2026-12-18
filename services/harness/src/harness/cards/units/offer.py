@@ -15,6 +15,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
+from common.apis.identity_view import engine_view
 from pydantic import ValidationError
 
 from harness.pipeline.evidence.units import read_unit_dcid
@@ -180,7 +181,7 @@ def served_unit(block: Mapping[str, Any]) -> UnitChoice | None:
     request that does not make a `UnitChoice` reads as `None`.
     """
     identity = (block.get("definition") or {}).get("identity") or {}
-    request = ((identity.get("facets") or {}).get("unit") or {}).get("request")
+    request = ((engine_view(identity).get("facets") or {}).get("unit") or {}).get("request")
     if isinstance(request, Mapping) and request.get("currency") and request.get("prices"):
         try:
             return UnitChoice.model_validate(
@@ -230,7 +231,7 @@ def alternatives(block: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
 
 def definition_unit(definition: Mapping[str, Any]) -> UnitChoice | None:
     """The unit the unit facet of `definition`'s identity names (`ref_unit`)."""
-    facet = ((definition.get("identity") or {}).get("facets") or {}).get("unit")
+    facet = (engine_view(definition.get("identity") or {}).get("facets") or {}).get("unit")
     return ref_unit(facet.get("ref") if isinstance(facet, Mapping) else facet)
 
 

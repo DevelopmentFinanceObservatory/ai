@@ -31,6 +31,7 @@ import json
 import logging
 import ssl
 import time
+import types
 import typing
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
@@ -114,6 +115,7 @@ from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from testkit import identity_v2
 
 from ...support import drawn_cards
 from ...support.cards.turn_records import (
@@ -1611,6 +1613,21 @@ def test_a_closed_turn_keeps_the_block_of_the_source_a_windowed_copy_copies():
     assert set(record["specs"]) == {origin, copy_spec}
     assert origin in state.prior_ledger_state()["spec_ids"]
     assert state.earlier_block(origin) == origin_block
+
+
+def test_a_windowed_copy_is_matched_to_a_version_1_origin_and_skips_a_version_2_candidate():
+    """`copied_sources` finds the candidate a copy was windowed from. A version 2
+    candidate has no local copy, so it is skipped and never raises."""
+    origin, copy_ = _GDP_ALL_YEARS, _GDP_1960_2024
+    version_2 = identity_v2.vector("no-family")
+    source = types.SimpleNamespace(spec_id=copy_["spec_id"], identity=copy_["identity"])
+    candidates = {
+        "version-2": RecordedIdentity(identity=version_2),
+        origin["spec_id"]: RecordedIdentity(identity=origin["identity"]),
+    }
+
+    assert digest_.copied_sources([source], candidates) == {origin["spec_id"]}
+    assert digest_.copied_sources([source], {"version-2": candidates["version-2"]}) == set()
 
 
 @pytest.mark.parametrize(

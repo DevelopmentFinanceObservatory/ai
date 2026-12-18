@@ -42,6 +42,7 @@ from typing import Any, NamedTuple, cast
 from common.apis.composite import ManifestComponent, manifest_components, year_spans, years_of
 from common.apis.dcid import ENTITY_DCID_MARKER
 from common.apis.held_back import served_window
+from common.apis.identity_view import engine_view, identity_window
 from common.reading.breakdown_labels import BREAKDOWN_COLUMN_PREFIX
 from common.reading.figures import SERIES_LINE_CAP
 from common.reading.held_note import held_sentence, pertinent, reached_runs
@@ -279,7 +280,7 @@ def lead_line(
         flow = named.startswith(("from ", "to "))
         bare = (family is not None and not family_titled) or pieces[0] == _NO_SUBJECT
         pieces[0] += f" on flows {named}" if flow and bare else f" {named}"
-    span = _span_text(manifest.coverage, identity.get("requested_window"))
+    span = _span_text(manifest.coverage, identity_window(identity))
     if span and not states_span(pieces[0], span):
         pieces.append(span)
     if unit:
@@ -322,7 +323,7 @@ def _bound_entities(
     and any other role's after "for", in that order ("from France to Kenya"). Each role's
     members read by label when it binds at most `_NAMED_ENTITY_CAP`, else as their count
     and noun ("54 places"), so no role is named by a sample of its members."""
-    entities = manifest.definition.identity.get("entities")
+    entities = engine_view(manifest.definition.identity).get("entities")
     if not isinstance(entities, Mapping):
         return None
     by_preposition: dict[str, list[str]] = {preposition: [] for preposition in _PREPOSITIONS}
@@ -374,7 +375,7 @@ def member_nouns(coverage: CoverageModel, role: str) -> tuple[str, str]:
 
 def _bound_roles(identity: Mapping[str, Any]) -> set[str]:
     """The roles, by flow axis or column, the identity binds to entities."""
-    entities = identity.get("entities")
+    entities = engine_view(identity).get("entities")
     if not isinstance(entities, Mapping):
         return set()
     return {role for role, dcids in entities.items() if isinstance(dcids, list) and dcids}
@@ -613,7 +614,7 @@ def held_line(manifest: Manifest) -> str | None:
     """One sentence per partial or projected run worth stating (`held_note.held_sentence`):
     each run the read's window reaches that the request's own window overlaps
     (`held_note.pertinent`). A range ending before a left-out year says nothing of it."""
-    requested = manifest.definition.identity.get("requested_window")
+    requested = identity_window(manifest.definition.identity)
     runs = reached_runs(manifest.coverage.model_dump(mode="json"))
     sentences = [held_sentence(run) for run in runs if pertinent(run, requested)]
     return " ".join(dict.fromkeys(sentences)) or None

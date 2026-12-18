@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from common.apis.identity_view import engine_view, identity_window, is_version_2, with_window
+from data_mcp.definitions.writes import EditNeedsServer
+
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
     SummedFrame,
@@ -79,7 +82,9 @@ def card_changes(
     (`UnitCard.cut`) offers neither, since other years or places have other
     largest members, and nor does a card stored with no encoding
     (`UnitCard.roles` is `None`), since a change of its years or places
-    cannot be checked against what it draws."""
+    cannot be checked against what it draws. A card whose spec is a version 2
+    identity offers no places, since its identity over other places is an edit
+    only Search makes (`places_identity`)."""
     if block is None or card.roles is None or (card.facets_unread and card.total is None):
         return None
     held = _years_of(card, block)
@@ -88,7 +93,8 @@ def card_changes(
         if card.cut or held is None
         else _window_offer(held, fact_summary, single=card.single, drawn=card.drawn_year)
     )
-    roles = _places_offers(card, block) if places and not card.cut else []
+    over_places = places and not card.cut and not _version_2(block)
+    roles = _places_offers(card, block) if over_places else []
     if window is None and not roles:
         return None
     return CardChanges(spec_id=card.spec_id, window=window, places=roles or None)
@@ -154,7 +160,7 @@ def scope_needs_years(card: UnitCard, block: Mapping[str, Any]) -> dict[str, lis
     identity = (block.get("definition") or {}).get("identity") or {}
     own = {
         str(role): [str(ref) for ref in refs]
-        for role, refs in (identity.get("entities") or {}).items()
+        for role, refs in (engine_view(identity).get("entities") or {}).items()
         if isinstance(refs, list)
     }
     if scoped is None or {r: sorted(v) for r, v in scoped.items()} == {
@@ -188,7 +194,7 @@ def window_include(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
     whole, else the one its block's identity requests."""
     window = (card.scope or {}).get("window")
     if not isinstance(window, Mapping):
-        window = ((block.get("definition") or {}).get("identity") or {}).get("requested_window")
+        window = identity_window((block.get("definition") or {}).get("identity") or {})
     include = window.get("include") if isinstance(window, Mapping) else None
     return {"include": list(include)} if isinstance(include, list) and include else {}
 
@@ -325,10 +331,18 @@ def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, An
     `open_roles` on an axis they bind closed, as the data API closes it),
     the window it draws (`drawn_window`), and the facets a change's fetch
     binds (`bound_facets`), each bound by value, in place of the block's
-    own, as the data API reads `get_data`'s scope over it."""
+    own, as the data API reads `get_data`'s scope over it.
+
+    Raises:
+        EditNeedsServer: If the block's identity is a version 2 one and the card
+            scopes other places or binds facets, an edit only Search makes.
+    """
     own = (block.get("definition") or {}).get("identity") or {}
     identity = dict(own)
     scoped = _scoped_entities(card)
+    facets = bound_facets(card, block)
+    if is_version_2(own) and (scoped is not None or facets is not None):
+        raise EditNeedsServer
     if scoped is not None:
         identity["entities"] = scoped
         identity.pop("open_roles", None)
@@ -336,8 +350,7 @@ def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, An
             identity["open_roles"] = left
     window = drawn_window(card, block)
     if window is not None:
-        identity["requested_window"] = window
-    facets = bound_facets(card, block)
+        identity = with_window(identity, window)
     if facets is not None:
         identity["facets"] = {
             axis: {"state": "value", "ref": binding["ref"]} for axis, binding in facets.items()
@@ -345,20 +358,39 @@ def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, An
     return identity
 
 
+def _version_2(block: Mapping[str, Any]) -> bool:
+    return is_version_2((block.get("definition") or {}).get("identity") or {})
+
+
+def places_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
+    """The identity a read of the places `card` can change to states
+    (`effective_identity`), for a card whose places can change.
+
+    Raises:
+        EditNeedsServer: If the block's identity is a version 2 one, whose
+            identity over other places only Search makes.
+    """
+    if _version_2(block):
+        raise EditNeedsServer
+    return effective_identity(card, block)
+
+
 def years_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
     """The identity whose years Search states for the places `card`'s scope
     names (`harness.cards.units.switch.scope_years`): `effective_identity`, over the
     years its block requests with the `include` the card reads, since the
     card offers every year its spec holds over those places, and not only
-    the ones it draws."""
+    the ones it draws.
+
+    Raises:
+        EditNeedsServer: As `effective_identity` does.
+    """
     identity = effective_identity(card, block)
-    own = ((block.get("definition") or {}).get("identity") or {}).get("requested_window")
-    if isinstance(own, Mapping):
-        window = {k: v for k, v in own.items() if k != "include"}
-        identity["requested_window"] = {**window, **window_include(card, block)}
-    else:
-        identity.pop("requested_window", None)
-    return identity
+    own = identity_window((block.get("definition") or {}).get("identity") or {})
+    if own is None:
+        return with_window(identity, None)
+    window = {k: v for k, v in own.items() if k != "include"}
+    return with_window(identity, {**window, **window_include(card, block)})
 
 
 def _window_offer(
