@@ -134,7 +134,8 @@ _WRITE_ANNOTATIONS = ToolAnnotations(
 # server's own (`common.mcp.public_shape`). A public describe_frame or create builds a frame
 # the platform does not hold again. The harness keeps `frame_unavailable` and
 # replays the frame itself. A public create keys its write token on the body it posts
-# (`content_keyed`), so the same chart call returns the same component at revision 1.
+# (`content_keyed`), so the same chart call returns the same component at revision 1. A
+# native create sends an `Idempotency-Key` in its place (`PlatformAssembler.create_component`).
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "write_component": PublicShape(
         hidden=frozenset({REBUILD_LOST_FRAMES, CONTENT_KEYED}),
@@ -278,9 +279,11 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
         raise _ReleaseNotAdmittedError(msg)
     admitted = _admitted_release(release)
     try:
-        write_schema = write_component_schema(release=release)
+        write_schema = write_component_schema(
+            release=release, native=settings().v2_components_enabled
+        )
         frame_schema = describe_frame_schema(release=release)
-        describe_schema = describe_component_schema()
+        describe_schema = describe_component_schema(native=settings().v2_components_enabled)
         tool_names = _register_tools(
             write_schema=write_schema, frame_schema=frame_schema, describe_schema=describe_schema
         )

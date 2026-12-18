@@ -14,6 +14,7 @@ from common.apis.models import (
     StatedScopeEntry,
     StatedScopeReading,
 )
+from common.apis.v2_problem import read_v2_problem
 from common.http import parse_problem_json
 
 
@@ -55,35 +56,25 @@ def error_from(response: httpx2.Response) -> LiveApisError:
 
 
 def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
-    """The error a `/v2` problem document `response` carries; `None` for any other body.
-
-    A `/v2` problem states its `action` (`retry`, `fix` or `stop`) where an earlier
-    apis problem states `retryable`, which `parse_problem_json` requires. It is
-    retryable when its action is `retry`, and keeps its `cause`, its `pointer` and, on a
-    422, its `alternatives`.
-    """
-    try:
-        problem = response.json()
-    except ValueError:
+    """The error a `/v2` problem document `response` carries (`read_v2_problem`); `None` for
+    any other body. It is retryable when the problem's action is `retry`."""
+    problem = read_v2_problem(
+        response.content,
+        status=response.status_code,
+        retry_after=response.headers.get("Retry-After"),
+    )
+    if problem is None:
         return None
-    if not isinstance(problem, dict) or "retryable" in problem:
-        return None
-    action, code = problem.get("action"), text(problem.get("code"))
-    if action not in ("retry", "fix", "stop") or code is None:
-        return None
-    alternatives = problem.get("alternatives")
     return LiveApisError(
         status=response.status_code,
-        code=code,
-        retryable=action == "retry",
-        detail=text(problem.get("detail")),
-        cause=text(problem.get("cause")),
-        pointer=text(problem.get("pointer")),
-        alternatives=tuple(
-            dict(alternative)
-            for alternative in (alternatives if isinstance(alternatives, list) else ())
-            if isinstance(alternative, Mapping)
-        ),
+        code=problem.code,
+        retryable=problem.retryable,
+        detail=problem.detail,
+        cause=problem.cause,
+        pointer=problem.pointer,
+        alternatives=problem.alternatives,
+        action=problem.action,
+        retry_after_s=problem.retry_after_s,
     )
 
 

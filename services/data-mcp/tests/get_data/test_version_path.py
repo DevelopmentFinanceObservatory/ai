@@ -30,6 +30,7 @@ from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import row_budget
 from data_mcp.definitions.holder import set_store
+from data_mcp.export.tool import download_data
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY, background_outcome
@@ -37,8 +38,10 @@ from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from dfo_frame_grammar import Frame, frame_sha256
 from fastmcp import Client
+from testkit import identity_v2
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.v2_contract import problem_response
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
 from ..support.upstream_client import _client, _settings, text_of
@@ -94,12 +97,8 @@ def _facts(**overrides: Any) -> dict[str, Any]:
     }
 
 
-def _problem(status: int, code: str, action: str, **extra: Any) -> httpx2.Response:
-    return httpx2.Response(
-        status,
-        json={"code": code, "action": action, "status": status, "detail": "because", **extra},
-        headers={"Content-Type": "application/problem+json"},
-    )
+def _problem(code: str, **extra: Any) -> httpx2.Response:
+    return problem_response(code, detail="because", **extra)
 
 
 @pytest.fixture(autouse=True)
@@ -464,6 +463,22 @@ async def test_a_job_outlasting_the_deadline_refuses_still_processing(
     assert apis.routes() == [f"POST {_VERSIONS}"]
 
 
+async def test_a_job_read_that_asks_for_a_long_wait_is_not_read_again() -> None:
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "running"})],
+            ("GET", f"/v2/jobs/{_JOB}"): [_problem("rate_limited", retry_after=600)],
+        }
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "operation_still_processing"
+    assert result.structured_content["retry_after_s"] == 600
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET /v2/jobs/{_JOB}"]
+
+
 _FAILED_JOB = {
     ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
     ("GET", f"/v2/jobs/{_JOB}"): [
@@ -484,55 +499,51 @@ _FAILED_JOB = {
     ("answers", "code", "retry_mode", "fix"),
     [
         pytest.param(
-            {("POST", _VERSIONS): [_problem(503, "capacity_exhausted", "retry", retry_after=7)]},
+            {("POST", _VERSIONS): [_problem("capacity_exhausted", retry_after=7)]},
             "upstream_error",
             "retry_after_delay",
             {"kind": "service_failure"},
             id="retry",
         ),
         pytest.param(
-            {("POST", _VERSIONS): [_problem(503, "service_unavailable", "retry", retry_after=7)]},
+            {("POST", _VERSIONS): [_problem("service_unavailable", retry_after=7)]},
             "service_unavailable",
             "retry_after_delay",
             {},
             id="service_unavailable",
         ),
         pytest.param(
-            {("POST", _VERSIONS): [_problem(404, "dataset_unknown", "fix")]},
+            {("POST", _VERSIONS): [_problem("dataset_unknown")]},
             "definition_not_held",
             "correct_and_retry",
             {"definition_id": _DATASET},
             id="dataset_unknown",
         ),
         pytest.param(
-            {("POST", _VERSIONS): [_problem(422, "too_many_rows", "fix")]},
+            {("POST", _VERSIONS): [_problem("too_many_rows")]},
             "over_ceiling",
             "correct_and_retry",
             {},
             id="too_many_rows",
         ),
         pytest.param(
-            {
-                ("POST", _VERSIONS): [
-                    _problem(422, "facet_not_available", "fix", pointer="/scope/unit")
-                ]
-            },
+            {("POST", _VERSIONS): [_problem("facet_not_available", pointer="/scope/unit")]},
             "facet_not_available",
             "correct_and_retry",
             {},
             id="facet_not_available",
         ),
         pytest.param(
-            {("POST", _VERSIONS): [_problem(422, "unit_request_unsupported", "fix")]},
+            {("POST", _VERSIONS): [_problem("unit_request_unsupported")]},
             "upstream_error",
-            "do_not_retry",
-            {"detail": "because"},
+            "correct_and_retry",
+            {"detail": "«because»"},
             id="fix",
         ),
         pytest.param(
             {
                 ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
-                ("GET", f"/v2/jobs/{_JOB}"): [_problem(404, "not_found", "stop")],
+                ("GET", f"/v2/jobs/{_JOB}"): [_problem("not_found")],
             },
             "service_unavailable",
             "retry_after_delay",
@@ -554,7 +565,7 @@ _FAILED_JOB = {
                         headers={"Preference-Applied": "wait=1"},
                     )
                 ],
-                ("GET", f"{_VERSIONS}/{_CV}"): [_problem(404, "not_found", "stop")],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("not_found")],
             },
             "upstream_error",
             "do_not_retry",
@@ -564,12 +575,12 @@ _FAILED_JOB = {
         pytest.param(
             {
                 ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
-                ("GET", _ROWS): [_problem(410, "version_expired", "stop")],
+                ("GET", _ROWS): [_problem("version_expired")],
             },
             "upstream_error",
-            "do_not_retry",
-            {"detail": "because"},
-            id="stop_on_the_rows_route",
+            "correct_and_retry",
+            {"detail": "«because»"},
+            id="fix_on_the_rows_route",
         ),
         pytest.param(
             _FAILED_JOB,
@@ -598,7 +609,7 @@ _FAILED_JOB = {
                 ],
             },
             "member_not_resolvable",
-            "do_not_retry",
+            "correct_and_retry",
             {},
             id="failed_job_with_a_mapped_code",
         ),
@@ -656,14 +667,14 @@ _SUCCEEDED = httpx2.Response(
             {
                 ("POST", _VERSIONS): [_QUEUED],
                 ("GET", f"/v2/jobs/{_JOB}"): [_SUCCEEDED],
-                ("GET", f"{_VERSIONS}/{_CV}"): [_problem(404, "dataset_unknown", "fix")],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("dataset_unknown")],
             },
             id="version_route",
         ),
         pytest.param(
             {
                 ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
-                ("GET", _ROWS): [_problem(404, "dataset_unknown", "fix")],
+                ("GET", _ROWS): [_problem("dataset_unknown")],
             },
             id="rows_route",
         ),
@@ -686,7 +697,7 @@ async def test_a_not_held_code_after_the_version_request_refuses_with_its_own_co
 
 @pytest.mark.parametrize("code", ["capacity_exhausted", "service_unavailable"])
 async def test_a_retry_problem_refuses_with_the_wait_it_names(code: str) -> None:
-    answers = {("POST", _VERSIONS): [_problem(503, code, "retry", retry_after=7)]}
+    answers = {("POST", _VERSIONS): [_problem(code, retry_after=7)]}
 
     result = await _call_get_data(_apis(answers), _StubStore(None), {"spec_id": _DATASET})
 
@@ -748,14 +759,15 @@ _FLOW_ROWS = [
 _CSV_URL = "https://storage.test/working/data.csv?ttl=300"
 
 
-def _flow_csv(rows: list[list[str]] = _FLOW_ROWS) -> bytes:
+def _flow_csv(rows: list[list[str]] = _FLOW_ROWS, *, omit: tuple[str, ...] = ()) -> bytes:
     """The CSV apis writes: Python's default dialect, minimal quoting, CRLF line ends."""
+    kept = [index for index, name in enumerate(_FLOW_HEADER) if name not in omit]
     text = io.StringIO()
-    csv.writer(text).writerows([_FLOW_HEADER, *rows])
+    csv.writer(text).writerows([[row[index] for index in kept] for row in [_FLOW_HEADER, *rows]])
     return text.getvalue().encode()
 
 
-def _flow_apis(csv_bytes: bytes) -> _Apis:
+def _flow_apis(csv_bytes: bytes, *, pinned: bool = False) -> _Apis:
     facts = _facts(
         rows_sha256=frame_sha256(frame_from_verified_parquet_bytes(_FLOW_PARQUET)),
         files={
@@ -781,7 +793,8 @@ def _flow_apis(csv_bytes: bytes) -> _Apis:
                 return httpx2.Response(302, headers={"Location": location})
             return super().__call__(request)
 
-    return _ByFormat({("POST", _VERSIONS): [httpx2.Response(200, json=facts)]}, lambda: None)
+    route = ("GET", f"{_VERSIONS}/{_CV}") if pinned else ("POST", _VERSIONS)
+    return _ByFormat({route: [httpx2.Response(200, json=facts)]}, lambda: None)
 
 
 def _serve_files(monkeypatch: pytest.MonkeyPatch, csv_bytes: bytes) -> None:
@@ -846,6 +859,51 @@ async def test_place_types_are_read_from_the_version_csv(
     canonical = await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV))
     assert canonical is not None
     assert not set(columns) & set(canonical[0].columns)
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        pytest.param((), id="typed"),
+        pytest.param(tuple(_FLOW_HEADER[len(_FLOW.columns) :]), id="no-enrichment"),
+        pytest.param(
+            ("financingRecipient_type", "financingProvider_type"),
+            id="no-place-types",
+        ),
+        pytest.param(("financingRecipient_type",), id="missing-one-type"),
+        pytest.param(("financingProvider_party_kind",), id="missing-party-kind"),
+    ],
+)
+async def test_read_version_types_checks_the_pinned_versions_type_columns(
+    frame_store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: tuple[str, ...],
+) -> None:
+    csv_bytes = _flow_csv(omit=missing)
+    _serve_files(monkeypatch, csv_bytes)
+    apis = _flow_apis(csv_bytes, pinned=True)
+    client_holder.set_client(_client(apis))
+
+    result = await version_path.read_typed_version(
+        dataset_id=_DATASET, content_version=_CV, deadline=CallDeadline.after(60.0)
+    )
+
+    assert result.structured_content is not None
+    assert apis.routes()[0] == f"GET {_VERSIONS}/{_CV}"
+    if missing:
+        assert result.is_error is True
+        assert result.structured_content["code"] == "upstream_error"
+        assert result.structured_content["retry_mode"] == "do_not_retry"
+        assert "lacks" in result.structured_content["message"]
+        assert "frame_ref" not in result.structured_content
+    else:
+        assert result.is_error is False
+        held = await frame_store.get(
+            FrameRef.model_validate(result.structured_content["frame_ref"])
+        )
+        assert held is not None
+        assert held[0].table["financingRecipient_type"].to_pylist() == ["Country", "Country"]
+        assert held[0].table["financingProvider_type"].to_pylist() == ["Country", "untyped"]
 
 
 async def test_the_csv_and_parquet_files_are_fetched_at_once(
@@ -1134,7 +1192,7 @@ async def test_a_background_call_sends_the_version_request_alone_and_answers_at_
 
 
 async def test_a_background_call_refused_by_dfo_apis_answers_the_refusal() -> None:
-    apis = _apis({("POST", _VERSIONS): [_problem(404, "dataset_unknown", "stop")]})
+    apis = _apis({("POST", _VERSIONS): [_problem("dataset_unknown")]})
 
     with _as_the_harness():
         result = await _call_get_data(
@@ -1350,3 +1408,133 @@ async def test_a_version_read_writes_no_mint_record_and_reads_back_as_the_versio
         read_pair.spec_id, read_pair.content_version, logger=logging.getLogger(__name__)
     )
     assert read == FrameNotNamed(version=FrameRef(spec_id=_DATASET, content_version=_CV))
+
+
+def _rank() -> dict[str, Any]:
+    return {
+        "inputs": {"data": {"dataset": _OLD_ID, "version": "cv_" + "1" * 32}},
+        "steps": [
+            {
+                "as": "top",
+                "op": "rank",
+                "input": "data",
+                "by": "value",
+                "limit": 2,
+                "order": "desc",
+                "period": 2023,
+            }
+        ],
+    }
+
+
+def _created() -> dict[str, Any]:
+    definition = identity_v2.edited("groupby-level", **_rank())
+    return {"id": _DATASET, "kind": "derived", "definition": definition}
+
+
+@pytest.mark.parametrize("queued", [False, True])
+async def test_derived_dataset_builds_from_the_fetched_version(
+    frame_store: InMemoryMaterialisationStore, queued: bool
+) -> None:
+    facts = _facts(inputs={"data": _rank()["inputs"]["data"]["version"]})
+    job = {"id": _JOB, "status": "queued"}
+    done = {
+        "id": _JOB,
+        "status": "succeeded",
+        "dataset": _DATASET,
+        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
+    }
+    apis = _apis(
+        {
+            ("POST", "/v2/datasets"): [httpx2.Response(200 if queued else 201, json=_created())],
+            ("POST", _VERSIONS): [
+                httpx2.Response(202, json=job) if queued else httpx2.Response(201, json=facts)
+            ],
+            ("GET", f"/v2/jobs/{_JOB}"): [httpx2.Response(200, json=done)],
+            ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=facts)],
+            ("GET", _VERSIONS): [httpx2.Response(200, json={"items": [{"version": _CV}]})],
+            **_STORED_FILE,
+        }
+    )
+    client_holder.set_client(_client(apis))
+    result = await version_path.read_derived_dataset(
+        derive=_rank(), deadline=CallDeadline.after(60.0)
+    )
+
+    assert isinstance(result, version_path.DerivedDatasetRead)
+    assert result.ref == FrameRef(spec_id=_DATASET, content_version=_CV)
+    assert await frame_store.get(result.ref) is not None
+    assert result.facts == facts
+    assert result.role_keys == ("observationAbout",)
+    assert result.stat_var_count == 1
+    assert json.loads(apis.calls[0].content) == {"derive": _rank()}
+    assert apis.routes() == [
+        "POST /v2/datasets",
+        f"POST {_VERSIONS}",
+        *([f"GET /v2/jobs/{_JOB}", f"GET {_VERSIONS}/{_CV}"] if queued else []),
+        f"GET {_ROWS}",
+    ]
+
+    # `download_data` links the file of the ranked version, like any fetched frame's.
+    linked = await download_data(frame_ref={**result.ref.model_dump()}, format="parquet")
+    assert linked.structured_content is not None, text_of(linked)
+    assert linked.structured_content["exported_frame_ref"] == result.ref.model_dump()
+    assert linked.structured_content["url"].endswith(f"{_ROWS}?format=parquet")
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "floating",
+        "withdrawn",
+        "definition",
+        "changed_step",
+        "inputs",
+        "wrong_version",
+        "wrong_dataset",
+    ],
+)
+async def test_derived_dataset_refuses_before_reading_or_saving_the_wrong_file(
+    frame_store: InMemoryMaterialisationStore, failure: str
+) -> None:
+    derive = _rank()
+    created = _created()
+    facts = _facts(inputs={"data": derive["inputs"]["data"]["version"]})
+    if failure == "floating":
+        derive["inputs"]["data"] = _OLD_ID
+    elif failure == "definition":
+        created["definition"]["inputs"]["data"]["dataset"] = _DATASET
+    elif failure == "changed_step":
+        created["definition"]["steps"][0]["period"] = 2022
+    elif failure == "inputs":
+        del facts["inputs"]
+    elif failure == "wrong_version":
+        facts["inputs"]["data"] = _CV
+    elif failure == "wrong_dataset":
+        facts["dataset"] = _OLD_ID
+    apis = _apis(
+        {
+            ("POST", "/v2/datasets"): [
+                _problem("version_withdrawn")
+                if failure == "withdrawn"
+                else httpx2.Response(201, json=created)
+            ],
+            ("POST", _VERSIONS): [httpx2.Response(200, json=facts)],
+        }
+    )
+    client_holder.set_client(_client(apis))
+    result = await version_path.read_derived_dataset(
+        derive=derive, deadline=CallDeadline.after(60.0)
+    )
+
+    assert not isinstance(result, version_path.DerivedDatasetRead)
+    assert result.is_error and result.structured_content is not None
+    assert result.structured_content["code"] == "upstream_error"
+    assert result.structured_content["retry_mode"] == "do_not_retry"
+    if failure == "withdrawn":
+        assert result.structured_content["upstream_code"] == "version_withdrawn"
+    assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
+    if failure == "floating":
+        assert not apis.calls
+    elif failure in {"withdrawn", "definition", "changed_step"}:
+        assert apis.routes() == ["POST /v2/datasets"]

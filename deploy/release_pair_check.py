@@ -118,6 +118,7 @@ PG_URL = "postgresql+asyncpg://postgres:postgres@127.0.0.1:{port}/{database}"
 CLIENT_NAME = "dfo-release-pair-check"
 # A GET every harness makes at startup; a 200 through the proxy proves its IAM.
 APIS_PROBE_PATH = "/api/presentation/release"
+V2_APIS_PROBE_PATH = "/v2?view=presentation"
 APIS_HEALTH_PATH = "/api/search/healthz"
 PROXY_READY_S = 60.0
 HARNESS_READY_S = 240.0
@@ -464,7 +465,9 @@ def wait_ready(server: Server, url: str, *, timeout_s: float, ready: set[int]) -
     )
 
 
-def start_apis_proxy(stack: contextlib.ExitStack, log_dir: Path) -> tuple[Server, str]:
+def start_apis_proxy(
+    stack: contextlib.ExitStack, log_dir: Path, *, probe_path: str = APIS_PROBE_PATH
+) -> tuple[Server, str]:
     port = free_port()
     gcloud = shutil.which("gcloud")
     if gcloud is None:
@@ -486,7 +489,7 @@ def start_apis_proxy(stack: contextlib.ExitStack, log_dir: Path) -> tuple[Server
         env=dict(os.environ),
     )
     url = f"http://127.0.0.1:{port}"
-    wait_ready(server, f"{url}{APIS_PROBE_PATH}", timeout_s=PROXY_READY_S, ready={200})
+    wait_ready(server, f"{url}{probe_path}", timeout_s=PROXY_READY_S, ready={200})
     return server, url
 
 
@@ -679,6 +682,7 @@ def start_harness(
     database_url: str,
     token: str,
     log_dir: Path,
+    v2_presentation: bool = False,
 ) -> tuple[Server, str]:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
@@ -698,6 +702,7 @@ def start_harness(
         "DATABASE_URL": database_url,
         "PRESENTATION_PUBLIC_URL": f"{base}/mcp/presentation",
         "MCP_API_TOKEN": token,
+        "V2_PRESENTATION_ENABLED": "true" if v2_presentation else "false",
     }
     # The harness refuses to start on a model it has no surface for, and the
     # .env names today's models. Public /mcp calls no model, so the commit's own
@@ -1092,6 +1097,11 @@ def _arguments() -> argparse.Namespace:
         metavar="SHA",
         help="the apis release commit; exit 2 unless dev apis reports a build starting with it",
     )
+    parser.add_argument(
+        "--v2-presentation",
+        action="store_true",
+        help="admit the Presentation contract through the apis v2 service document",
+    )
     return parser.parse_args()
 
 
@@ -1121,7 +1131,12 @@ def _check_apis_build(build: str | None, expected: str | None) -> None:
 
 
 def _pair_fault(
-    message: str, *, proxy: Server, apis_url: str, forwarder: ApisForwarder
+    message: str,
+    *,
+    proxy: Server,
+    apis_url: str,
+    forwarder: ApisForwarder,
+    probe_path: str = APIS_PROBE_PATH,
 ) -> Exception:
     """A pair-phase failure: exit 1, unless apis answered from another build or the
     proxy stopped answering."""
@@ -1129,7 +1144,7 @@ def _pair_fault(
         forwarder.check_faults()
     except SetupError as exc:
         return exc
-    if not _answers(f"{apis_url}{APIS_PROBE_PATH}"):
+    if not _answers(f"{apis_url}{probe_path}"):
         return SetupError(f"the dev apis proxy stopped answering; log tail:\n{proxy.tail()}")
     return PairBrokenError(message)
 
@@ -1168,8 +1183,9 @@ def check(arguments: argparse.Namespace) -> int:
     run_dir = Path(tempfile.mkdtemp(prefix="release-pair-check-"))
     _say(f"transcripts and logs: {run_dir}")
 
+    probe_path = V2_APIS_PROBE_PATH if arguments.v2_presentation else APIS_PROBE_PATH
     with contextlib.ExitStack() as stack:
-        proxy, apis_url = start_apis_proxy(stack, run_dir)
+        proxy, apis_url = start_apis_proxy(stack, run_dir, probe_path=probe_path)
         build = apis_build(apis_url)
         _say(f"dev apis build reached: {build or 'unknown'}")
         _check_apis_build(build, arguments.expect_apis)
@@ -1211,6 +1227,7 @@ def check(arguments: argparse.Namespace) -> int:
                 database_url=database,
                 token=token,
                 log_dir=run_dir,
+                v2_presentation=arguments.v2_presentation,
             )
         except SetupError as exc:
             if "bucket" in str(exc).lower():
@@ -1222,6 +1239,7 @@ def check(arguments: argparse.Namespace) -> int:
                 proxy=proxy,
                 apis_url=apis_url,
                 forwarder=forwarder,
+                probe_path=probe_path,
             ) from exc
         try:
             pair = asyncio.run(
@@ -1241,6 +1259,7 @@ def check(arguments: argparse.Namespace) -> int:
                 proxy=proxy,
                 apis_url=apis_url,
                 forwarder=forwarder,
+                probe_path=probe_path,
             ) from exc
         if not pair.ok:
             print_table(pair)
@@ -1252,6 +1271,7 @@ def check(arguments: argparse.Namespace) -> int:
                 proxy=proxy,
                 apis_url=apis_url,
                 forwarder=forwarder,
+                probe_path=probe_path,
             )
         forwarder.verdict()
         routes = ", ".join(f"{route} x{n}" for route, n in sorted(forwarder.routes.items()))

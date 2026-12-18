@@ -7,7 +7,9 @@ from enum import Enum
 from typing import Annotated, Any, Literal, Union
 
 import pytest
+from common.apis.v2_problem import v2_problem
 from common.mcp import refusal as refusal_module
+from common.mcp.echoed_text import MAX_DETAIL_CHARS, MAX_LABEL_CHARS
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import (
     RefusalEnvelope,
@@ -16,6 +18,7 @@ from common.mcp.refusal import (
     internal_error_message,
     log_unexpected_error,
     refusal_code,
+    relayed_problem,
     render_validation_errors_without_input,
     shape_mismatch_detail,
 )
@@ -527,3 +530,89 @@ def test_a_shape_mismatch_states_a_count_and_logs_the_field_paths(
 
     assert detail == said
     assert "entries.0.nested: missing" in caplog.text
+
+
+_CUT = "...(truncated)"
+
+
+@pytest.mark.parametrize(
+    ("code", "action", "relayed"),
+    [
+        ("unauthenticated", "fix", "stop"),
+        ("invalid_api_key", "fix", "stop"),
+        ("scope_too_broad", "fix", "fix"),
+        ("rate_limited", "retry", "retry"),
+        ("forbidden", "stop", "stop"),
+    ],
+)
+def test_a_relayed_problem_asks_for_no_correction_of_a_refused_credential(
+    code: str, action: str, relayed: str
+) -> None:
+    problem = v2_problem({"code": code, "action": action})
+
+    assert problem is not None
+    assert relayed_problem(problem).action == relayed
+
+
+def test_a_build_too_large_for_an_anonymous_caller_still_asks_for_a_narrower_one() -> None:
+    """The body `dfo_apis.datasets.doors.worker.v2_jobs.limit_problem` answers."""
+    problem = v2_problem(
+        {
+            "status": 401,
+            "code": "unauthenticated",
+            "action": "fix",
+            "detail": "A build over 100,000 rows or 40 source requests needs a signed-in "
+            "caller. Sign in, or post a narrower definition.",
+            "next": [{"method": "POST", "href": "/v2/datasets"}],
+        }
+    )
+
+    assert problem is not None
+    assert relayed_problem(problem).action == "fix"
+
+
+# dfo-apis' own words for two refusals a corrected call gets past, each ending in what to
+# change: `dfo_data_tools.materialise.facets.facets` and `dfo_apis.v2.derive`.
+_SCOPE_TOO_BROAD = (
+    "the request's entity-scope groups would probe 48000 stat_var/entity pairs, over the cap "
+    "of 20000; a member that binds no place counts every place where it holds data, so name "
+    "the places to cover or request fewer members"
+)
+_KEYS = "provider, recipient, sector, flow_type, finance_type, aid_type, channel, modality, unit"
+_ROLE_AMBIGUOUS = (
+    f"health has the key columns {_KEYS} and education has {_KEYS}, variable. A compare "
+    "matches sides with the same key columns."
+)
+
+
+@pytest.mark.parametrize(
+    ("code", "detail"),
+    [("scope_too_broad", _SCOPE_TOO_BROAD), ("role_ambiguous", _ROLE_AMBIGUOUS)],
+)
+def test_a_relayed_detail_keeps_the_instruction_it_ends_in(code: str, detail: str) -> None:
+    problem = v2_problem({"code": code, "action": "fix", "detail": detail})
+
+    assert len(detail) > MAX_LABEL_CHARS
+    assert problem is not None
+    assert relayed_problem(problem).detail == f"«{detail}»"
+
+
+def test_a_relayed_problem_caps_its_detail_and_its_labels_apart() -> None:
+    offered = {"relation": "edit", "label": "x" * 5_000, "ask": {"question": "y" * 5_000}}
+    problem = v2_problem(
+        {
+            "code": "binding_invalid",
+            "action": "fix",
+            "detail": "z»\n" * 5_000,
+            "alternatives": [offered, {"relation": "ask"}],
+        }
+    )
+
+    assert problem is not None
+    relayed = relayed_problem(problem)
+
+    assert relayed.detail == f"«{'z' * MAX_DETAIL_CHARS}{_CUT}»"
+    assert relayed.alternatives == (
+        {**offered, "label": f"«{'x' * MAX_LABEL_CHARS}{_CUT}»"},
+        {"relation": "ask"},
+    )

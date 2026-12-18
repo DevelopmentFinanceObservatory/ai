@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import json
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -15,11 +18,14 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import LEGACY_TRACE_FORMAT, MaterialisationTrace
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import EXPORT_META_KEY
+from common.service.caller import current_visitor_token, set_supplied_caller
+from data_mcp.export.tool import download_data
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.v2_contract import problem_response
 
 from ..support.upstream_client import SyncHandler, _client, _settings, text_of
 
@@ -300,8 +306,7 @@ async def test_a_frame_whose_version_dfo_apis_no_longer_serves_refuses_frame_una
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        status = 410 if code == "version_expired" else 404
-        return httpx2.Response(status, json={"code": code, "action": "fix", "status": status})
+        return problem_response(code)
 
     result = await _call(handler, {"frame_ref": {"spec_id": DATASET, "content_version": RENDERING}})
 
@@ -371,16 +376,8 @@ async def test_a_file_still_being_written_refuses_with_route_11s_wait_and_no_lin
     11 answering `503 file_pending` refuses `operation_still_processing` with its wait,
     and the result links nothing."""
     requests: list[httpx2.Request] = []
-    pending = httpx2.Response(
-        503,
-        headers={"Retry-After": "8"},
-        json={
-            "code": "service_unavailable",
-            "cause": "file_pending",
-            "action": "retry",
-            "retry_after": 8,
-            "status": 503,
-        },
+    pending = problem_response(
+        "service_unavailable", cause="file_pending", retry_after=8, headers={"Retry-After": "8"}
     )
     frame = {"spec_id": DATASET, "content_version": VERSION}
 
@@ -409,9 +406,7 @@ async def test_a_file_route_11_refuses_maps_its_problem() -> None:
     """A route 11 refusal other than `file_pending` refuses as its problem maps, with no
     link."""
     requests: list[httpx2.Request] = []
-    refused = httpx2.Response(
-        404, json={"code": "not_found", "action": "stop", "status": 404, "title": "Not found"}
-    )
+    refused = problem_response("not_found")
     frame = {"spec_id": DATASET, "content_version": VERSION}
 
     result = await _call(_v2_door(requests, file=refused), {"frame_ref": frame, "format": "xlsx"})
@@ -422,3 +417,33 @@ async def test_a_file_route_11_refuses_maps_its_problem() -> None:
     assert structured["upstream_code"] == "not_found"
     assert structured["code"] != "operation_still_processing"
     assert "Link:" not in text_of(result)
+
+
+async def test_every_read_of_a_studio_visitors_download_carries_the_visitors_token(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """The version's facts, its retention and the check of a file written after the build
+    are `/v2` reads, so each carries the token; storage, whose redirect is unfollowed,
+    gets none."""
+    claims = base64.urlsafe_b64encode(
+        json.dumps({"tier": "user", "exp": int(time.time()) + 120}).encode()
+    )
+    token = f"header.{claims.decode().rstrip('=')}.signature"
+    requests: list[httpx2.Request] = []
+    settings = _settings(dfo_site_origin=SITE, dfo_caller_principal="relay")
+    marker = current_visitor_token.set(token)
+    set_supplied_caller("conversation:" + "4" * 32)
+    try:
+        async with _client(_v2_door(requests), settings=settings) as upstream:
+            client_holder.set_client(upstream)
+            result = await download_data(
+                frame_ref={"spec_id": DATASET, "content_version": VERSION}, format="xlsx"
+            )
+    finally:
+        set_supplied_caller(None)
+        current_visitor_token.reset(marker)
+
+    assert result.structured_content is not None
+    assert result.structured_content["url"] == f"{SITE}{VERSION_PATH}/data?format=xlsx"
+    assert [request.url.path for request in requests][-1] == DATA_PATH
+    assert {request.headers.get("authorization") for request in requests} == {f"Bearer {token}"}

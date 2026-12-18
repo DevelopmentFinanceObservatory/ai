@@ -14,6 +14,7 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.v2_contract import problem_response
 
 from ..support.upstream_client import _client, _settings, text_of
 
@@ -37,7 +38,7 @@ async def _call(arguments: dict[str, Any]) -> tuple[CallToolResult, list[httpx2.
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx2.Response(404, json={"code": "not_found", "action": "fix", "status": 404})
+        return problem_response("not_found")
 
     async with _client(handler, settings=_settings(dfo_site_origin=SITE)) as upstream:
         client_holder.set_client(upstream)

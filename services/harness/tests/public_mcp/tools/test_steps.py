@@ -12,13 +12,21 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+import pyarrow as pa
 import pytest
 from analysis_mcp.digest.shared import LEAD_CHARS
 from analysis_mcp.frames.seed import seed_fixture_store
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.materialisation.stores.holder import get_store as get_frame_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import REFUSAL_META_KEY, RESULT_CAVEATS_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, use_call_deadline
+from data_mcp.get_data import version_path
+from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
@@ -29,6 +37,7 @@ from harness.public_mcp.ops.executor import OpExecutor, OpHandler, OpResult, not
 from harness.public_mcp.server.admission import AdmissionCost, PublicLimits
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.chart import reply as chart_reply
+from harness.public_mcp.tools.steps import native_rank
 from harness.public_mcp.tools.steps import run as run_module
 from harness.public_mcp.tools.steps.run import StepResult, plan_cost, render_plan, run_steps
 from harness.public_mcp.tools.steps.validate import Plan, validate_plan
@@ -37,6 +46,7 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp.tools import ViewSupport
 from testkit.clock import until
+from testkit.v2_contract import problem_codes, route_codes
 
 from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autouse fixture
     COMBINED,
@@ -762,6 +772,14 @@ async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_c
     assert "fewer" not in envelope["message"]
 
 
+# `not_found` is a read's: a create answers `dataset_unknown` for a source it lacks.
+_REFUSED_FOR_GOOD = sorted(
+    code
+    for code in route_codes("POST", "/v2/components") - {"not_found"}
+    if problem_codes()[code][1] != "retry"
+)
+
+
 @pytest.mark.parametrize(
     ("code", "beside", "may_have_written"),
     [
@@ -769,6 +787,8 @@ async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_c
         ("transient_unavailable", False, True),
         ("service_unavailable", False, True),
         ("allowance_exhausted", False, None),
+        # What the native components route refuses for good, each before its write.
+        *((code, False, None) for code in _REFUSED_FOR_GOOD),
     ],
 )
 async def test_a_refused_create_may_have_written_unless_refused_before_its_write(
@@ -1355,6 +1375,192 @@ async def test_a_plan_whose_tokens_do_not_fit_is_refused_whole_and_draws_none() 
     codes = [(a.meta or {})[REFUSAL_META_KEY]["code"] for a in answers]
     assert codes == ["rate_limited", "steps_invalid", "rate_limited"]
     assert all(answer.is_error for answer in answers)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "rank",
+        "top_n_tie",
+        "ascending",
+        "partition",
+        "window",
+        "lineage",
+        "duplicate",
+        "limit",
+        "nonfinite",
+    ],
+)
+async def test_public_steps_rank_the_version_the_caller_fetched(
+    case: str,
+    records: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = FrameRef(spec_id=SPEC, content_version="cv_" + "3" * 32)
+    rendered = FrameRef(spec_id=SPEC, content_version="cv_" + "4" * 32)
+    derived = FrameRef(spec_id="spec_" + "5" * 32, content_version="cv_" + "6" * 32)
+    kenya, ghana, nigeria = "country/KEN", "country/GHA", "country/NGA"
+
+    def places(values: Sequence[tuple[str, float]], *, duplicate: bool = False) -> Frame:
+        return Frame.build(
+            role_keys=["observationAbout"],
+            rows=[
+                {
+                    "stat_var": f"dcid:Test{index if duplicate else ''}",
+                    "observationAbout": member,
+                    "time_period": "2023",
+                    "value": value,
+                    "unit": {"currency": "USD", "prices": "current"},
+                }
+                for index, (member, value) in enumerate(values)
+            ],
+        )
+
+    async def hold(ref: FrameRef, frame: Frame, version: str) -> None:
+        await records.put(
+            ref,
+            frame=frame,
+            trace=MaterialisationTrace(
+                upstream_trace={},
+                spec_id=ref.spec_id,
+                content_version=ref.content_version,
+                dataset_content_version=version,
+                v2_version=True,
+            ),
+            writer="test",
+        )
+
+    middle = 7 if case == "top_n_tie" else 3
+    source_rows = [(kenya, 9.0), (ghana, float(middle)), (nigeria, 7.0)]
+    await hold(rendered, places(source_rows), source.content_version)
+    kept = [(kenya, 9.0), (nigeria, 7.0)]
+    if case in {"top_n_tie", "limit", "ascending"}:
+        kept = source_rows
+    if case == "duplicate":
+        kept = [(kenya, 9.0), (kenya, 8.0)]
+    out = places(kept, duplicate=case == "duplicate")
+    if case == "nonfinite":
+        value = out.columns.index("value")
+        out = Frame(
+            columns=out.columns,
+            table=out.table.set_column(value, "value", pa.array([float("inf"), 7.0])),
+        )
+    derive_calls: list[Mapping[str, Any]] = []
+
+    async def read_derived_dataset(
+        *, derive: Mapping[str, Any], deadline: CallDeadline
+    ) -> version_path.DerivedDatasetRead:
+        assert deadline.remaining() > 0
+        derive_calls.append(derive)
+        await hold(derived, out, derived.content_version)
+        facts = {
+            "id": derived.content_version,
+            "dataset": derived.spec_id,
+            "inputs": {
+                "data": rendered.content_version if case == "lineage" else source.content_version
+            },
+            "warnings": [{"code": "not_kept", "detail": "This version is not kept."}],
+        }
+        return version_path.DerivedDatasetRead(
+            ref=derived, facts=facts, role_keys=("observationAbout",), stat_var_count=1
+        )
+
+    monkeypatch.setattr(version_path, "read_derived_dataset", read_derived_dataset)
+    parent = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
+    op = "top_n" if case == "top_n_tie" else "rank"
+    arguments: dict[str, Any] = (
+        {"by": "place", "n": 2} if op == "top_n" else {"rank_by": ["observationAbout"], "limit": 2}
+    )
+    if case == "ascending":
+        arguments = {"rank_by": ["observationAbout"], "ascending": True}
+    else:
+        arguments.update(window_start="2022" if case == "window" else "2023", window_end="2023")
+    if case == "partition":
+        arguments["partition_by"] = ["financingProvider"]
+    async with Client(parent) as client:
+        result = await client.call_tool(
+            "run_steps",
+            {
+                "steps": [
+                    {
+                        "id": "top",
+                        "op": op,
+                        "args": {"frame_ref": rendered.model_dump(), **arguments},
+                    }
+                ]
+            },
+            raise_on_error=False,
+        )
+
+    assert result.meta is not None
+    [step] = result.meta[STEPS_META_KEY]
+    if case in {"partition", "window"}:
+        assert derive_calls == []
+        assert result.is_error is True
+        assert step["code"] == "derived_input_unusable"
+        return
+    assert derive_calls == [
+        {
+            "inputs": {"data": {"dataset": source.spec_id, "version": source.content_version}},
+            "steps": [
+                {
+                    "as": "ranked",
+                    "op": "rank",
+                    "input": "data",
+                    "by": "value",
+                    "order": "asc" if case == "ascending" else "desc",
+                    "period": 2023,
+                    "limit": 3 if case == "ascending" else 2,
+                }
+            ],
+        }
+    ]
+    if case in {"lineage", "duplicate", "limit", "nonfinite"}:
+        assert result.is_error is True
+        assert step["code"] == "upstream_error"
+        assert step["handle"] is None
+        return
+
+    assert result.is_error is False
+    assert step["handle"] == derived.model_dump()
+    text = "\n".join(block.text for block in result.content if isinstance(block, TextContent))
+    if case == "top_n_tie":
+        assert f"1. {kenya} · 9.0\n2. {ghana} · 7.0\n2. {nigeria} · 7.0" in text
+    elif case == "ascending":
+        assert f"1. {ghana} · 3.0\n2. {nigeria} · 7.0\n3. {kenya} · 9.0" in text
+    else:
+        assert f"1. {kenya} · 9.0\n2. {nigeria} · 7.0" in text
+        assert ghana not in text
+    assert "current prices, US dollars" in text
+    assert "This version is not kept." in text
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["unconfirmed", "recorded-v1"])
+async def test_rank_forwards_only_a_confirmed_legacy_spec_frame(
+    legacy: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = FrameRef.model_validate(PAIR)
+    record = (
+        MintRecord(frame=ref, dataset=ref, options=dict(DEFAULT_MINT_OPTIONS)) if legacy else None
+    )
+
+    async def lookup(spec_id: str, content_version: str, **_kwargs: Any) -> RecordVerdict:
+        assert (spec_id, content_version) == (ref.spec_id, ref.content_version)
+        return RecordVerdict(
+            verdict=Verdict.READ if legacy else Verdict.SEND_AS_GIVEN, record=record
+        )
+
+    monkeypatch.setattr(native_rank, "frame_verdict", lookup)
+    forwarded: list[Mapping[str, Any]] = []
+
+    async def old_handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        forwarded.append(arguments)
+        return OpResult(op="rank", content=[])
+
+    arguments = {"frame_ref": PAIR, "rank_by": ["observationAbout"], "limit": 1}
+    result = await native_rank.rank_handler("rank", old_handler)(arguments, _NoExecutor())
+    assert forwarded == ([arguments] if legacy else [])
+    assert result.code == (None if legacy else "frame_not_held")
 
 
 async def test_a_plan_runs_through_mcp_on_the_recorded_runner(

@@ -12,15 +12,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import random
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
+from dataclasses import replace
 from typing import Any, Self
 
 import httpx2
 from common.apis.auth import ApisAuthError, AuthProvider
-from common.http import default_sleep, parse_problem_json
+from common.apis.v2_problem import read_v2_problem
+from common.http import default_sleep, parse_problem_json, retry_pause_s
 from common.service.call_limit import CallDeadline
 from common.service.caller import vouched_caller_headers
 from common.service.logging import JSON_FIELDS
@@ -32,6 +33,7 @@ from data_mcp.upstream.errors import (
     UpstreamError,
     UpstreamSurfaceUnavailable,
     UpstreamTransportError,
+    v2_upstream_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -111,6 +113,7 @@ def _log_body_unanswered(
 DATASETS_PREFIX = "/api/datasets"
 # apis mounts Graph once that surface lands.
 GRAPH_PREFIX = "/api/graph"
+GRAPH_V2_PREFIX = "/v2/graph"
 SKILLS_PREFIX = "/api/skills"
 
 # apis mounts these behind env flags, so an unmounted one answers
@@ -121,8 +124,12 @@ SKILLS_PREFIX = "/api/skills"
 GATED_PREFIXES: Mapping[str, str] = {
     DATASETS_PREFIX: f"{DATASETS_PREFIX}/capabilities",
     GRAPH_PREFIX: f"{GRAPH_PREFIX}/capabilities",
-    SKILLS_PREFIX: f"{SKILLS_PREFIX}/healthz",
+    GRAPH_V2_PREFIX: "/v2",
 }
+
+# Only the fallback HTTP client needs this probe while bundled guides are off.
+_LEGACY_SKILLS_PROBE = f"{SKILLS_PREFIX}/healthz"
+
 
 # Codes that reproduce identically on retry, whatever `retryable` the body
 # carries. `upstream_version_changed` is a 503 with `retryable: true`
@@ -139,6 +146,10 @@ NON_RETRYABLE_CODES = frozenset({"upstream_version_changed", "operation_failed"}
 # the statuses a proxy or load balancer answers, with no problem document, for a call
 # that can pass later (`common.apis.parsers.TRANSIENT_STATUSES`).
 _RETRYABLE_STATUS_FALLBACK = frozenset({408, 425, 429, 502, 503, 504})
+
+# The statuses of a `/v2` problem the client repeats itself. A 500 and a 429 also state
+# `retry`, and are left to the caller with the wait they name.
+_V2_RETRIED_STATUSES = frozenset({502, 503, 504})
 
 # Bounds what is kept on the error, not what is parsed.
 _ERROR_BODY_CAP_BYTES = 64 * 1024
@@ -201,11 +212,15 @@ def is_retryable(error: UpstreamError) -> bool:
     """Whether repeating the request that failed with `error` could succeed.
 
     A transport error, or a 5xx reporting `retryable: true` with a `code`
-    outside `NON_RETRYABLE_CODES`. The client's own retry loop and any caller
-    that repeats a request itself use this one test.
+    outside `NON_RETRYABLE_CODES`. A `/v2` problem is repeated when its action is `retry`
+    and its status is in `_V2_RETRIED_STATUSES`, once the wait it names has passed
+    (`common.http.retry_pause_s`). The client's own retry loop and any caller that repeats a
+    request itself use this one test.
     """
     if isinstance(error, UpstreamTransportError):
         return True
+    if error.action is not None:
+        return error.retryable and error.status in _V2_RETRIED_STATUSES
     if error.code in NON_RETRYABLE_CODES:
         return False
     # A 4xx describes the request, so repeating it reproduces it. 501
@@ -257,6 +272,11 @@ class UpstreamClient:
             if settings.dfo_caller_principal is None
             else settings.dfo_caller_principal.get_secret_value()
         )
+        self.v2_graph_enabled = settings.v2_graph_enabled
+        self._surface_probes = {
+            **GATED_PREFIXES,
+            **({} if settings.local_skills_enabled else {SKILLS_PREFIX: _LEGACY_SKILLS_PROBE}),
+        }
         self._client = httpx2.AsyncClient(
             base_url=settings.dfo_apis_url,
             timeout=httpx2.Timeout(
@@ -295,7 +315,9 @@ class UpstreamClient:
         base = self._client.base_url if self._public_origin is None else self._public_origin
         return str(httpx2.URL(base).join(link))
 
-    def caller_headers(self, *, caller_required: bool = False) -> dict[str, str]:
+    def caller_headers(
+        self, *, caller_required: bool = False, path: str | None = None
+    ) -> dict[str, str]:
         """The headers that name the current request's caller to dfo-apis, sent on
         every `request`.
 
@@ -313,7 +335,9 @@ class UpstreamClient:
         door that names the caller an allowance counts against, which gets
         none. Empty otherwise, and dfo-apis counts the call against this service.
         """
-        return vouched_caller_headers(self._caller_principal, caller_required=caller_required)
+        return vouched_caller_headers(
+            self._caller_principal, caller_required=caller_required, path=path
+        )
 
     async def request(
         self,
@@ -386,7 +410,7 @@ class UpstreamClient:
             raise UpstreamAuthUnavailable(detail=f"no dfo-apis ID token: {exc}") from exc
         sent_headers = {
             **(headers or {}),
-            **self.caller_headers(caller_required=caller_required),
+            **self.caller_headers(caller_required=caller_required, path=path),
             **auth,
         }
         # The budget bounds retrying, not one attempt a caller asked for.
@@ -448,9 +472,16 @@ class UpstreamClient:
                 )
                 backoff = 0.0
                 if should_retry:
-                    backoff = random.uniform(0, self._backoff_base_s * (2 ** (attempt - 1)))
-                    if backoff >= _time_left(budget, deadline):
+                    # A `/v2` problem names the wait its repeat needs.
+                    pause = retry_pause_s(
+                        attempt=attempt,
+                        base_s=self._backoff_base_s,
+                        stated_s=None if result.action is None else result.retry_after_s,
+                    )
+                    if pause is None or pause >= _time_left(budget, deadline):
                         should_retry = False
+                    else:
+                        backoff = pause
 
                 if not should_retry:
                     break
@@ -527,6 +558,7 @@ class UpstreamClient:
     def _to_upstream_error(self, response: httpx2.Response) -> UpstreamError:
         """Classify a non-2xx response into an `UpstreamError`.
 
+        A `/v2` problem is read by its `action` (`v2_upstream_error`).
         Falls back to `_RETRYABLE_STATUS_FALLBACK` when the body is not a
         problem document, leaving `code` as `None`. `code` is only ever the
         problem's own `code`, read off the wire. A `cause` member (a failed
@@ -535,8 +567,17 @@ class UpstreamClient:
         """
         # Parse in full, cap only what is kept. Capping first truncates an
         # oversized problem mid-JSON and loses the `code` #26 reads.
-        problem = parse_problem_json(response.content)
         body = response.content[:_ERROR_BODY_CAP_BYTES]
+        v2 = read_v2_problem(
+            response.content,
+            status=response.status_code,
+            retry_after=response.headers.get("Retry-After"),
+        )
+        if v2 is not None:
+            if len(response.content) > _ERROR_BODY_CAP_BYTES:
+                v2 = replace(v2, document={})
+            return v2_upstream_error(v2, body=body)
+        problem = parse_problem_json(response.content)
         if problem is None:
             return UpstreamError(
                 status=response.status_code,
@@ -595,7 +636,7 @@ class UpstreamClient:
         """
         if error.code != "not_found":
             return error
-        prefix = next((p for p in GATED_PREFIXES if path.startswith(p)), None)
+        prefix = next((p for p in self._surface_probes if path.startswith(p)), None)
         if prefix is None:
             return error
         if prefix not in self._surface_missing:
@@ -611,7 +652,7 @@ class UpstreamClient:
             return error
         return UpstreamSurfaceUnavailable(
             prefix=prefix,
-            probe_path=GATED_PREFIXES[prefix],
+            probe_path=self._surface_probes[prefix],
             trace_id=error.trace_id,
             capability_version=error.capability_version,
             attempts=error.attempts,
@@ -641,7 +682,7 @@ class UpstreamClient:
                 return
             try:
                 probe = await self._client.get(
-                    GATED_PREFIXES[prefix],
+                    self._surface_probes[prefix],
                     headers=headers,
                     timeout=self._attempt_timeout(timeout_s),
                 )

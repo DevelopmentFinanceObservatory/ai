@@ -153,6 +153,7 @@ from testkit.harness.data_mcp_definitions import (
     problem,
     recorded_import,
 )
+from testkit.v2_contract import check_body, check_header, problem_response
 
 from ..support.public_mcp.public_mcp_server import (
     COMBINED,
@@ -1818,6 +1819,98 @@ async def test_two_identical_public_charts_are_one_component_and_one_card_unit(
         assert "cmw_" not in json.dumps([result.meta, result.structured_content])
 
 
+class _NativeComponents(_CardUnits):
+    """dfo-apis's `/v2/components` door: a create whose caller, `Idempotency-Key` and body
+    it holds replays the component it stored for them."""
+
+    @override
+    def answer(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path != "/v2/components":
+            return super().answer(request)
+        check_body("ComponentCreateRequest", json.loads(request.content))
+        token = check_header("IdempotencyKey", request)
+        self.tokens.append(token)
+        key = "\n".join((request.headers.get("x-dfo-caller", ""), token, request.content.decode()))
+        replayed = key in self.minted
+        if not replayed:
+            component_id = f"comp_{len(self.minted) + 1:026d}"
+            chart = {
+                "stored_intent": {"title": _DRAWN_CHART["title"]},
+                "fact_summary": {},
+                "resolved_payload": resolved_revision(
+                    "line_chart", component_id=component_id, revision=1
+                ),
+            }
+            body = {"id": component_id, "revision": 1, "payload": {"chart": chart}}
+            self.minted[key] = (None, body)
+        return httpx2.Response(200 if replayed else 201, json=self.minted[key][1])
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("chart", _DRAWN_CHART), ("run_steps", _one_step("chart", _DRAWN_CHART))],
+    ids=["chart", "run_steps chart step"],
+)
+async def test_two_identical_public_charts_are_one_native_component(
+    tool: str, arguments: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With `V2_COMPONENTS_ENABLED` the public chart is a native component: the same call
+    names one `comp_` id, and the public schema and answer carry no write token."""
+    units = _NativeComponents()
+    monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
+    monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
+    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+        listed = {t.name: t for t in await client.list_tools()}
+        frame = FrameRef(**_DRAWN_FRAME)
+        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
+        results = [await client.call_tool(tool, arguments, raise_on_error=False) for _ in range(2)]
+
+    schema = listed["chart"].input_schema["properties"]
+    assert not {"component_id", "write_token"} & set(schema)
+    component_id = f"comp_{1:026d}"
+    key, repeated = units.tokens
+    assert key == repeated
+    assert units.spent == 1
+    for result in results:
+        text = "\n".join(b.text for b in result.content if isinstance(b, mt.TextContent))
+        assert not result.is_error, text
+        assert f"`{component_id}`" in text
+        served = json.dumps([text, result.meta, result.structured_content])
+        assert "write_token" not in served
+        assert key not in served
+
+
+class _RefusedCredential(_CardUnits):
+    """dfo-apis refusing this server's credential on `/v2/components` under `code`."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__()
+        self.code = code
+
+    @override
+    def answer(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path != "/v2/components":
+            return super().answer(request)
+        return problem_response(self.code, detail="No credential.")
+
+
+@pytest.mark.parametrize("code", ["unauthenticated", "invalid_api_key"])
+async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
+    code: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The contract's action is `fix`, and no argument of the call mends the credential."""
+    monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
+    monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(_RefusedCredential(code)))
+    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+        frame = FrameRef(**_DRAWN_FRAME)
+        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
+        result = await client.call_tool("chart", _DRAWN_CHART, raise_on_error=False)
+
+    assert result.is_error
+    refusal = result.meta[REFUSAL_META_KEY]
+    assert (refusal["code"], refusal["retry_mode"]) == (code, "do_not_retry")
+
+
 async def test_only_a_public_write_is_keyed_on_its_content(monkeypatch: pytest.MonkeyPatch) -> None:
     """The same create sent twice through the public path (`ChildExecutor`, which applies
     `PublicShape.forced`) spends one card unit; sent twice to presentation-mcp directly,
@@ -2108,9 +2201,7 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         if request.url.path.startswith("/v2/datasets/"):
-            return httpx2.Response(
-                404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
-            )
+            return problem_response("dataset_unknown")
         return httpx2.Response(
             404, json={"code": "spec_not_found", "detail": "unknown", "retryable": False}
         )

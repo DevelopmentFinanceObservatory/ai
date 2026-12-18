@@ -167,6 +167,8 @@ class Settings(BaseServiceSettings):
     """
 
     dfo_apis_url: str = "http://localhost:8083"
+    v2_presentation_enabled: bool = False
+    v2_components_enabled: bool = False
     upstream_connect_timeout_s: float = 5.0
     upstream_read_timeout_s: float = 50.0
     upstream_retry_budget_s: float = 120.0

@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from importlib.resources import files
+
+import pytest
+from data_mcp.settings import Settings, settings
+from data_mcp.skills import client
+
+
+def test_bundle_matches_public_provenance() -> None:
+    bundle = files("data_mcp.skills").joinpath("guides")
+    provenance = json.loads(bundle.joinpath("UPSTREAM.json").read_text(encoding="utf-8"))
+    assert provenance["source"] == "https://github.com/DevelopmentFinanceObservatory/skills.git"
+    assert provenance["revision"] == "93d116d571fc3ba18eebf3ebfdbd79a5a9be1a42"
+    assert "oda-concepts/SKILL.md" in provenance["files"]
+    assert "LICENSE" in provenance["files"]
+    for path, digest in provenance["files"].items():
+        assert path.endswith(".md") or path == "LICENSE"
+        assert hashlib.sha256(bundle.joinpath(path).read_bytes()).hexdigest() == digest
+
+
+async def test_local_guides_list_and_read_without_a_skills_upstream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings.set(Settings(local_skills_enabled=True))
+
+    def no_upstream() -> None:
+        pytest.fail("bundled guides must not call apis")
+
+    monkeypatch.setattr(client, "get_client", no_upstream)
+    catalogue = await client.fetch_skill_list()
+    skill = await client.fetch_skill("oda-concepts")
+    file = await client.fetch_skill_file("oda-concepts", "references/core-oda.md")
+
+    assert "oda-concepts" in {entry.id for entry in catalogue.value.skills}
+    assert skill.value.resources[0].path == "SKILL.md"
+    assert file.digest == next(
+        resource.digest for resource in skill.value.resources if resource.path == file.path
+    )
+    assert file.size == len(file.content_text.encode())
+    assert file.digest == "sha256:" + hashlib.sha256(file.content_text.encode()).hexdigest()
+
+    with pytest.raises(client.SkillReadRefused) as missing:
+        await client.fetch_skill_file("oda-concepts", "references/missing.md")
+    assert missing.value.upstream_code == "skill_resource_not_found"
+
+    with pytest.raises(client.SkillReadRefused) as private:
+        await client.fetch_skill("dfo-faq")
+    assert private.value.upstream_code == "skill_not_found"
+
+    with pytest.raises(client.SkillReadRefused):
+        await client.fetch_skill_file("oda-concepts", "../LICENSE")

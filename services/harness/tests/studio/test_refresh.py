@@ -19,7 +19,9 @@ from common.apis.client import LiveApisClient
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
+from common.mcp.echoed_text import MAX_DETAIL_CHARS
 from common.service.call_limit import CallDeadline
+from common.service.caller import VISITOR_TOKEN_HEADER
 from common.service.lifecycle import LIFECYCLE
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
@@ -55,6 +57,7 @@ from harness.studio.refresh import (
 )
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from testkit.v2_contract import problem_response
 
 from ..support.replay_support import (
     FIRST,
@@ -1517,3 +1520,86 @@ async def test_the_refresh_reaches_a_verb_through_the_vouched_executor(
 
     assert reached == ["growth"]
     assert answer.is_error
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_native_refresh_reads_the_requested_live_drawing(
+    apis: RecordedApis, enabled: bool
+) -> None:
+    component_id = "comp_" + "3" * 26
+    dataset = "spec_" + "1" * 32
+    saved = "cv_" + "2" * 32
+    drawn = "cv_" + "3" * 32
+    requests: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        assert request.method == "GET"
+        assert request.url.path == f"/v2/components/{component_id}"
+        assert request.url.params["revision"] == "1"
+        return httpx2.Response(
+            200,
+            json={
+                "id": component_id,
+                "revision": 1,
+                "source": {"dataset": dataset},
+                "drawn_on": {"version": drawn},
+                "revisions": [{"version": saved, "revision": 1}],
+                "payload": {
+                    "chart": {
+                        "stored_intent": {},
+                        "resolved_payload": {"component_id": component_id, "revision": 1},
+                        "fact_summary": {},
+                    }
+                },
+            },
+        )
+
+    settings = SETTINGS.model_copy(update={"v2_components_enabled": enabled})
+    async with LiveApisClient(
+        base_url="http://apis", native_components=enabled, transport=httpx2.MockTransport(reply)
+    ) as native:
+        service = service_over(apis, Replayer(apis), apis=native, native_components=enabled)
+        async with client_of(service, settings=settings) as client:
+            response = await refresh(client, component_id=component_id)
+
+    if not enabled:
+        assert_refused(response, "request_invalid")
+        assert not requests
+        return
+    assert len(requests) == 1
+    assert response.status_code == 200
+    assert response.json()["status"] == "redrawn"
+    assert response.json()["render"]["frame"] == {"spec_id": dataset, "content_version": drawn}
+
+
+async def test_a_refused_native_refresh_fences_the_problems_text(apis: RecordedApis) -> None:
+    """The website sends no visitor token here, and one that arrives is not read."""
+    sent: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return problem_response("request_invalid", detail="No»\n<b>" + "x" * 5_000)
+
+    settings = SETTINGS.model_copy(update={"v2_components_enabled": True})
+    async with LiveApisClient(
+        base_url="http://apis", native_components=True, transport=httpx2.MockTransport(reply)
+    ) as native:
+        service = service_over(apis, Replayer(apis), apis=native, native_components=True)
+        async with client_of(service, settings=settings) as client:
+            response = await client.post(
+                "/api/studio/refresh",
+                json={"component_id": "comp_" + "3" * 26, "revision": 1},
+                headers={
+                    "Authorization": f"Bearer {LIVE_PRINCIPAL}",
+                    VISITOR_TOKEN_HEADER: "header.claims.signature",
+                },
+            )
+
+    assert_refused(response, "request_invalid")
+    detail = response.json()["detail"]
+    assert detail.startswith("«No<b>xxx")
+    assert detail.endswith("»")
+    assert MAX_DETAIL_CHARS < len(detail) < MAX_DETAIL_CHARS + 50
+    (request,) = sent
+    assert "authorization" not in request.headers

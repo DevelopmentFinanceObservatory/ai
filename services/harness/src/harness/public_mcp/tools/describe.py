@@ -45,11 +45,13 @@ import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, override
 
+from common.apis.components import COMPONENT_ID
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN
+from presentation_mcp.settings import settings as presentation_settings
 from pydantic import PrivateAttr
 
 from harness.public_mcp.catalogue import (
@@ -146,6 +148,10 @@ async def _documentation_or(
     return answer
 
 
+def _native_component(ref: str) -> bool:
+    return bool(presentation_settings().v2_components_enabled and COMPONENT_ID.fullmatch(ref))
+
+
 def _refused_form(ref: str | list[str] | Mapping[str, Any]) -> OpResult | None:
     """The refusal of a reference no child tool can explain as written, `None` for one
     `_route` sends."""
@@ -187,7 +193,7 @@ def _stray_argument(ref: object, arguments: Mapping[str, Any]) -> str | None:
     """The first argument beside `ref` that `ref`'s form does not take, if any."""
     if isinstance(ref, Mapping) or (isinstance(ref, str) and ref.startswith(FRAME_PREFIXES)):
         takes = _FRAME_ARGUMENTS
-    elif isinstance(ref, str) and ref.startswith(COMPONENT_PREFIX):
+    elif isinstance(ref, str) and (ref.startswith(COMPONENT_PREFIX) or _native_component(ref)):
         takes = _COMPONENT_ARGUMENTS
     else:
         takes = ()
@@ -258,7 +264,7 @@ def _route(
         return "get_skill", {"skill_id": skill_id} | _given(path=path or None)
     if ref == SOURCES or ref.startswith(PROVENANCE_PREFIX):
         return "sources", _given(ref=None if ref == SOURCES else ref)
-    if ref.startswith(COMPONENT_PREFIX):
+    if ref.startswith(COMPONENT_PREFIX) or _native_component(ref):
         return "describe_component", {"component_id": ref} | _given(
             revision=arguments.get("revision")
         )

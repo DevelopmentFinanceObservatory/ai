@@ -10,6 +10,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from common.apis.v2_problem import Action, V2Problem
+from common.mcp.refusal import relayed_problem
+
 
 class UpstreamError(Exception):
     """An apis service call failed with a parsed or classified RFC 9457 problem.
@@ -37,6 +40,7 @@ class UpstreamError(Exception):
         body: bytes = b"",
         extensions: Mapping[str, Any] | None = None,
         retry_after_s: float | None = None,
+        action: Action | None = None,
     ) -> None:
         self.status = status
         self.code = code
@@ -51,11 +55,49 @@ class UpstreamError(Exception):
         # refusal reads it (`v2_problem`). Every other refusal derives its wait from
         # the two fields below.
         self.retry_after_s = retry_after_s
+        # What a `/v2` problem says to do next, `None` for any other failure.
+        self.action = action
         # Filled in by the retry loop. #26's `retry_after_delay` derives its
         # interval from them.
         self.attempts = 1
         self.elapsed_s = 0.0
         super().__init__(f"upstream call failed: status={status} code={code} title={title}")
+
+
+# The members of a `/v2` problem `UpstreamError` names itself; the rest are extensions.
+_NAMED_V2_MEMBERS = frozenset(
+    {"type", "status", "code", "title", "detail", "action", "retry_after", "trace_id"}
+)
+
+
+def v2_upstream_error(
+    problem: V2Problem, *, body: bytes, pointer: str | None = None
+) -> UpstreamError:
+    """`problem` as the `UpstreamError` an earlier apis problem of the same code gives, so
+    one refusal mapping reads both. `retryable` is the problem's `action`, `cause`, a
+    sub-code, becomes `{"code": cause}`, and `pointer` stands in for the problem's own
+    when given. Its text is fenced, and a refused credential's action is `stop`
+    (`common.mcp.refusal.relayed_problem`)."""
+    problem = relayed_problem(problem)
+    extensions = {k: v for k, v in problem.document.items() if k not in _NAMED_V2_MEMBERS}
+    if "alternatives" in extensions:
+        extensions["alternatives"] = list(problem.alternatives)
+    if pointer is not None:
+        extensions["pointer"] = pointer
+    if problem.cause is not None:
+        extensions["cause"] = {"code": problem.cause}
+    return UpstreamError(
+        status=problem.status,
+        code=problem.code,
+        title=problem.title,
+        detail=problem.detail,
+        retryable=problem.retryable,
+        trace_id=problem.trace_id,
+        body=body,
+        extensions=extensions,
+        retry_after_s=problem.retry_after_s,
+        action=problem.action,
+    )
 
 
 class UpstreamTransportError(UpstreamError):

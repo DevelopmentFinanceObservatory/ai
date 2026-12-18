@@ -36,6 +36,9 @@ from common.apis.models import (
     StatedScopeEntry,
     StatedScopeReading,
 )
+from common.service.call_limit import CallDeadline, use_call_deadline
+from testkit import v2_contract
+from testkit.v2_contract import problem_response
 
 DATASETS_PRINCIPAL = "datasets-principal-7f3a"
 LIVE_PRINCIPAL = "live-principal-91bc"
@@ -275,7 +278,7 @@ async def test_post_dataset_edit_answer_outside_the_contract_is_invalid(answer: 
 
 
 async def test_post_dataset_edit_raises_an_option_apis_cannot_apply() -> None:
-    async with make_client(Calls(problem(422, "requested_option_unavailable"))) as client:
+    async with make_client(Calls(problem_response("requested_option_unavailable"))) as client:
         with pytest.raises(LiveApisError) as raised:
             await client.post_dataset_edit(edit=V2_DATASET_EDIT)
 
@@ -325,17 +328,18 @@ async def test_a_v2_problem_states_its_code_action_cause_pointer_and_alternative
     alternative = {
         "relation": "edit",
         "label": "official donors' total",
-        "edit": {"base": SPEC, "whole": {"axis": "donor", "option": "donor:official"}},
+        "edit": {
+            "base": "spec_" + "c" * 32,
+            "whole": {"axis": "donor", "option": "donor:official"},
+        },
     }
-    body = {
-        "code": "whole_unavailable",
-        "action": action,
-        "status": 422,
-        "detail": "no whole",
-        "cause": "part_is_whole",
-        "pointer": "/whole",
-        "alternatives": [alternative],
-    }
+    stated = v2_contract.problem(
+        "requested_option_unavailable",
+        cause="part_is_whole",
+        pointer="/whole",
+        alternatives=[alternative],
+    )
+    body = {**stated, "action": action}
     answer = httpx2.Response(422, json=body, headers={"content-type": "application/problem+json"})
 
     async with make_client(Calls(answer)) as client:
@@ -343,16 +347,16 @@ async def test_a_v2_problem_states_its_code_action_cause_pointer_and_alternative
             await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
 
     error = raised.value
-    assert (error.status, error.code, error.retryable) == (422, "whole_unavailable", retryable)
+    assert (error.status, error.code, error.retryable) == (
+        422,
+        "requested_option_unavailable",
+        retryable,
+    )
     assert (error.cause, error.pointer, error.alternatives) == (
         "part_is_whole",
         "/whole",
         (alternative,),
     )
-
-
-_ROUTING_404 = {"code": "not_found", "action": "stop", "status": 404, "detail": "Not Found"}
-_PROBLEM_JSON = {"content-type": "application/problem+json"}
 
 
 @pytest.mark.parametrize(
@@ -366,7 +370,7 @@ _PROBLEM_JSON = {"content-type": "application/problem+json"}
 @pytest.mark.parametrize(
     "answer",
     [
-        httpx2.Response(404, json=_ROUTING_404, headers=_PROBLEM_JSON),
+        problem_response("not_found"),
         httpx2.Response(404, json={"detail": "Not Found"}),
     ],
     ids=["v2-not-found", "bare-404"],
@@ -387,8 +391,7 @@ async def test_a_404_from_an_unmounted_v2_route_raises_its_route_group_absent(
 
 
 async def test_an_unknown_base_dataset_is_no_absent_route_group() -> None:
-    body = {"code": "dataset_unknown", "action": "fix", "status": 404, "detail": "no dataset"}
-    answer = httpx2.Response(404, json=body, headers=_PROBLEM_JSON)
+    answer = problem_response("dataset_unknown")
 
     async with make_client(Calls(answer)) as client:
         with pytest.raises(LiveApisError) as raised:
@@ -1549,6 +1552,47 @@ async def test_a_refusal_that_repeats_is_not_retried(answer: httpx2.Response) ->
     assert len(calls.requests) == 1
 
 
+@pytest.mark.parametrize(
+    ("headers", "members", "left_s", "waited"),
+    [
+        pytest.param({}, {"retry_after": 1}, None, [1.0, 1.0], id="within-the-backoff"),
+        pytest.param({}, {"retry_after": 3600}, None, [], id="past-the-backoff"),
+        pytest.param({"Retry-After": "3600"}, {}, None, [], id="header"),
+        pytest.param({}, {"retry_after": 1}, 0.5, [], id="past-the-deadline"),
+    ],
+)
+async def test_a_v2_problem_is_repeated_no_sooner_than_the_wait_it_states(
+    monkeypatch: pytest.MonkeyPatch,
+    headers: dict[str, str],
+    members: dict[str, int],
+    left_s: float | None,
+    waited: list[float],
+) -> None:
+    monkeypatch.setattr("common.http.random.uniform", lambda low, _high: low)
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    calls = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        return problem_response("allowance_exhausted", headers=headers, **members)
+
+    deadline = None if left_s is None else CallDeadline.after(left_s)
+    async with LiveApisClient(
+        base_url="http://apis", transport=httpx2.MockTransport(reply), sleep=sleep
+    ) as client:
+        with use_call_deadline(deadline), pytest.raises(LiveApisError) as raised:
+            await client.read_dataset_definition(dataset_id=SPEC)
+
+    stated = members.get("retry_after", 3600)
+    assert (raised.value.action, raised.value.retry_after_s) == ("retry", stated)
+    assert slept == waited
+    assert len(calls) == len(waited) + 1
+
+
 async def test_an_id_cannot_alter_the_route() -> None:
     calls = Calls(versions_page([]))
 
@@ -1556,3 +1600,38 @@ async def test_an_id_cannot_alter_the_route() -> None:
         await client.list_versions(spec_id="spec_x/../ops_y")
 
     assert calls.requests[0].url.raw_path == b"/api/datasets/spec_x%2F..%2Fops_y/versions"
+
+
+async def test_native_render_refuses_a_version_the_selected_revision_does_not_draw() -> None:
+    component_id = "comp_" + "3" * 26
+    dataset = "spec_" + "1" * 32
+    held = "cv_" + "2" * 32
+    current = "cv_" + "3" * 32
+    calls = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        assert request.method == "GET"
+        assert request.url.path == f"/v2/components/{component_id}"
+        assert dict(request.url.params) == {"revision": "1"}
+        return httpx2.Response(
+            200,
+            json={
+                "id": component_id,
+                "revision": 1,
+                "source": {"dataset": dataset},
+                "revisions": [{"version": held, "revision": 1}],
+            },
+        )
+
+    async with LiveApisClient(
+        base_url="http://apis", native_components=True, transport=httpx2.MockTransport(reply)
+    ) as client:
+        ref = await client.read_component(component_id=component_id, revision=1)
+        with pytest.raises(LiveApisError) as raised:
+            await client.render(
+                component_id=component_id, revision=1, frame=FramePair(dataset, current)
+            )
+    assert ref.frame_ref == FramePair(dataset, held)
+    assert raised.value.code == "render_target_mismatch"
+    assert len(calls) == 2

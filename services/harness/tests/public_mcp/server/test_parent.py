@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import csv
 import dataclasses
 import hashlib
+import io
 import json
 import re
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
@@ -284,12 +286,15 @@ async def _stored_app(
     a running lifespan."""
     manifest, kinds_frame = minted_with_a_scalar_rank_by()
     frame = _canonical(kinds_frame)
-    # The CSV apis writes beside the Parquet file. Its header names no place or party
-    # column, so the frame is read as the Parquet file holds it.
-    files = {
-        "parquet": frame,
-        "csv": ",".join(frame_from_verified_parquet_bytes(frame).columns).encode(),
-    }
+    # Keep the canonical row order and the recorded party classifications. The
+    # fixture has no place types, so both type columns contain empty cells.
+    parsed = frame_from_parquet_bytes(kinds_frame)
+    text = io.StringIO()
+    writer = csv.writer(text)
+    writer.writerow([*parsed.columns, "financingProvider_type", "financingRecipient_type"])
+    for row in parsed.rows:
+        writer.writerow([*row, "", ""])
+    files = {"parquet": frame, "csv": text.getvalue().encode()}
     spec_id = manifest["definition"]["spec_id"]
     cv = manifest["content_version"]
     stored = _Stored(spec_id=spec_id, versions=f"/v2/datasets/{spec_id}/versions", requested=[])

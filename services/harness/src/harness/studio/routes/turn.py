@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 from datetime import UTC, datetime
 from types import FunctionType
-from typing import Any
+from typing import Annotated, Any
 
 from common.mcp.refusal import RetryMode
 from common.service.caller import (
@@ -37,6 +37,7 @@ from harness.studio.routes.claim import (
     answer_after_stop,
     close_stopped_turn,
     name_callers,
+    name_visitor,
     release_claim,
     streaming_conflict_response,
     studio_caller,
@@ -113,8 +114,11 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         authorization: str | None = Header(default=None),
         x_dfo_account: str | None = Header(default=None),
         x_dfo_caller: str | None = Header(default=None),
+        x_dfo_visitor_token: Annotated[list[str] | None, Header()] = None,
+        x_dfo_studio_address: Annotated[list[str] | None, Header()] = None,
     ) -> Response:
         principal = principal_for(authorization, settings=settings)
+        name_visitor(x_dfo_visitor_token, x_dfo_studio_address, settings=settings)
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )

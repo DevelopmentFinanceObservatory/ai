@@ -147,6 +147,10 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_a68298476e131bdfc266c889d2bf9596",
+            "id": "spec_a68298476e131bdfc266c889d2bf9596"
+          },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
           "relation": "scope"

@@ -10,6 +10,7 @@ import httpx2
 from common.apis.auth import ApisAuthError, AuthProvider, apis_auth_provider
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.derived_replay import problem_json as _json
+from common.apis.v2_problem import read_v2_problem
 from common.materialisation.frame_ref import FrameRef
 from common.reading.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
 from common.service.caller import vouched_caller_headers
@@ -37,12 +38,14 @@ class RunnerClient:
         read_timeout_s: float,
         caller_principal: str | None,
         auth: AuthProvider,
+        v2_graph_enabled: bool = False,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self._client = httpx2.AsyncClient(base_url=base_url, timeout=timeout_s, transport=transport)
         self._read_timeout_s = read_timeout_s
         self._caller_principal = caller_principal
         self._auth = auth
+        self.v2_graph_enabled = v2_graph_enabled
 
     async def post(
         self, path: str, body: Mapping[str, Any], *, timeout_s: float | None = None
@@ -54,15 +57,20 @@ class RunnerClient:
         return await self._send("POST", path, json=body)
 
     async def get(
-        self, path: str, *, params: Mapping[str, str] | None = None
+        self, path: str, *, params: Mapping[str, Any] | None = None, timeout_s: float | None = None
     ) -> httpx2.Response | ToolRefusal:
         """GET `path` within the read timeout, or the retryable refusal for a call
         that got no answer."""
-        return await self._send("GET", path, params=params, timeout=self._read_timeout_s)
+        return await self._send(
+            "GET", path, params=params, timeout=timeout_s or self._read_timeout_s
+        )
 
     async def _send(self, method: str, path: str, **request: Any) -> httpx2.Response | ToolRefusal:
         try:
-            headers = {**vouched_caller_headers(self._caller_principal), **(await self._auth())}
+            headers = {
+                **vouched_caller_headers(self._caller_principal, path=path),
+                **(await self._auth()),
+            }
             return await self._client.request(method, path, headers=headers, **request)
         except ApisAuthError as exc:
             detail = f"no dfo-apis credential: {exc}"
@@ -94,6 +102,7 @@ def _default_client() -> RunnerClient:
         read_timeout_s=settings.derived_read_timeout_s,
         caller_principal=None if principal is None else principal.get_secret_value(),
         auth=apis_auth_provider(base_url=settings.dfo_apis_url),
+        v2_graph_enabled=settings.v2_graph_enabled,
     )
 
 
@@ -122,6 +131,12 @@ def _derived_unread(answer: httpx2.Response | ToolRefusal) -> DerivedUnread:
         return DerivedUnread(
             code=ToolErrorCode.UPSTREAM_ERROR.value, retryable=True, detail=answer.message
         )
+    if (v2 := read_v2_problem(answer.content, status=answer.status_code)) is not None:
+        return DerivedUnread(
+            code=v2.code,
+            retryable=v2.retryable,
+            detail=v2.detail or f"dfo-apis answered {answer.status_code}",
+        )
     problem = _json(answer) or {}
     code = problem.get("code")
     return DerivedUnread(
@@ -144,20 +159,31 @@ async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
             `expected=(DerivedUnread,)`), so a caller can tell a failed read from an
             empty one.
     """
-    answer = await runner_holder.get().post(
-        NODES_PATH, {"dcids": dcids}, timeout_s=NODES_READ_TIMEOUT_S
-    )
+    runner = runner_holder.get()
+    if runner.v2_graph_enabled:
+        answer = await runner.get(
+            "/v2/graph/node", params={"id": dcids, "view": "typed"}, timeout_s=NODES_READ_TIMEOUT_S
+        )
+    else:
+        answer = await runner.post(NODES_PATH, {"dcids": dcids}, timeout_s=NODES_READ_TIMEOUT_S)
     if isinstance(answer, ToolRefusal) or not answer.is_success:
         raise _derived_unread(answer)
     body = _json(answer)
-    nodes = None if body is None else body.get("nodes")
+    nodes = None if body is None else body.get("items" if runner.v2_graph_enabled else "nodes")
     if not isinstance(nodes, list):
         raise DerivedUnread(
             code=ToolErrorCode.UPSTREAM_ERROR.value,
             retryable=True,
             detail="dfo-apis graph nodes answer holds no nodes list",
         )
-    return [node for node in nodes if isinstance(node, Mapping)]
+    entries = [node for node in nodes if isinstance(node, Mapping)]
+    if not runner.v2_graph_enabled:
+        return entries
+    return [
+        detail
+        for item in entries
+        if isinstance(detail := item.get("detail"), Mapping) and detail.get("ref") == item.get("id")
+    ]
 
 
 def _derived_path(path: str, ref: FrameRef) -> str:

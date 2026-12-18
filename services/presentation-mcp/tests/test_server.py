@@ -44,7 +44,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_lookup
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
-from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.holder import get_store, set_store, store_is_set
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp import refusal as refusal_module
 from common.mcp.declaration import declared_schema
@@ -555,9 +555,25 @@ async def test_a_failed_record_lookup_install_degrades_healthz_with_its_own_reas
 # --- frame store install failure -----------------------------------------------
 
 
-async def test_frame_store_install_failure_mounts_nothing_and_degrades_healthz(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.fixture
+def standalone_frame_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Start with no frame store or deriver, as this service would on its own."""
+    previous = get_store() if store_is_set() else None
+    set_store(None)
+
+    def unexpected_platform(**_kwargs: object) -> None:
+        pytest.fail("the platform started before frame store admission failed")
+
+    monkeypatch.setattr(server, "PlatformAssembler", unexpected_platform)
+    monkeypatch.setattr(content_version_module, "_deriver", None)
+    try:
+        yield
+    finally:
+        set_store(previous)
+
+
+@pytest.mark.usefixtures("standalone_frame_store")
+async def test_frame_store_install_failure_mounts_nothing_and_degrades_healthz() -> None:
     """`frame_store_verify_content_version` with no `analysis_mcp` in this
     process to register a deriver raises `ContentVersionDeriverUnregistered`
     from `install_store_if_unset` -- this runs ahead of the platform release
@@ -565,8 +581,6 @@ async def test_frame_store_install_failure_mounts_nothing_and_degrades_healthz(
     factory here, and the failure still degrades exactly like every later
     admission check.
     """
-    # Importing `analysis_mcp` registers a deriver for the whole process.
-    monkeypatch.setattr(content_version_module, "_deriver", None)
     server.settings.set(
         Settings(frame_store_bucket="test-bucket", frame_store_verify_content_version=True),
     )
@@ -578,11 +592,8 @@ async def test_frame_store_install_failure_mounts_nothing_and_degrades_healthz(
         assert "frame store" in server._health["reason"]
 
 
-async def test_frame_store_install_failure_fails_startup_when_release_is_required(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Importing `analysis_mcp` registers a deriver for the whole process.
-    monkeypatch.setattr(content_version_module, "_deriver", None)
+@pytest.mark.usefixtures("standalone_frame_store")
+async def test_frame_store_install_failure_fails_startup_when_release_is_required() -> None:
     server.settings.set(
         Settings(
             frame_store_bucket="test-bucket",
@@ -979,6 +990,59 @@ async def test_describe_component_carries_the_requested_revisions_envelope_in_me
     assert _envelope(current)["component"]["title"]["text"] == "New"
     assert _envelope(first)["revision"] == 1
     assert _envelope(first)["component"]["title"]["text"] != "New"
+
+
+async def test_describe_native_component_draws_its_saved_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    component_id = "comp_" + "7" * 26
+    seen = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/presentation/release":
+            return httpx2.Response(200, json=RELEASE)
+        assert request.url.path == f"/v2/components/{component_id}"
+        query = dict(request.url.params)
+        seen.append(query)
+        revision = 1 if query == {"view": "presentation", "revision": "1"} else 2
+        payload = {
+            "catalog_version": RELEASE["catalog_version"],
+            "component_id": component_id,
+            "revision": revision,
+            "component": {"type": "line_chart"},
+        }
+        return httpx2.Response(
+            200,
+            json={
+                "id": component_id,
+                "revision": revision,
+                "payload": {
+                    "chart": {
+                        "resolved_payload": payload,
+                        "stored_intent": {"type": "line_chart"},
+                        "fact_summary": {},
+                    }
+                },
+            },
+        )
+
+    def wire(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
+        return PlatformAssembler(
+            settings=settings, auth=auth, transport=httpx2.MockTransport(reply)
+        )
+
+    monkeypatch.setattr(server, "PlatformAssembler", wire)
+    server.settings.set(_required().model_copy(update={"v2_components_enabled": True}))
+
+    async with _client() as client:
+        head = await _call_result(client, "describe_component", {"component_id": component_id})
+        first = await _call_result(
+            client, "describe_component", {"component_id": component_id, "revision": 1}
+        )
+
+    assert seen == [{}, {"view": "presentation", "revision": "1"}]
+    assert _envelope(head)["revision"] == 2
+    assert _envelope(first)["revision"] == 1
 
 
 _PERIOD = {

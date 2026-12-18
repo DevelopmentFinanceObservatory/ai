@@ -105,7 +105,7 @@ On a frame with no place named, add `"place_level": "Country"` to `total_by`.
 
 `chart` draws a frame from a recipe. {{recipes}} The server binds every dimension except `compare`. With no `show` it draws every value of `compare`, or, past the recipe's cap, the largest at the comparison period: the window's end, else the last complete period the data states, else the latest. The reply says how many of how many only when the cap cut the list. A ranked bar over several periods is drawn at that one period. `window` takes `{start, end}`.
 
-The same call returns the same chart: the same `component_id` at revision 1. To change a chart, call `chart` again with the changed arguments; that draws a new chart under a new `component_id`.
+{{chart_repeat}} To change a chart, call `chart` again with the changed arguments; that draws a new chart under a new `component_id`.
 
 ## describe
 

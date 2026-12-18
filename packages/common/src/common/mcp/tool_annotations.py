@@ -24,6 +24,11 @@ Each store is keyed by the content of the call, so the same call returns the sam
 id and adds nothing new: the tool is idempotent. None changes or removes anything a
 caller already holds, so none is destructive.
 
+`STORES_NEW_PUBLIC_COPIES` labels `chart` and `run_steps` where dfo-apis stores their
+components through `/v2/components` (`V2_COMPONENTS_ENABLED`). It answers the same create
+with the component it stored for 24 hours, and stores another after that, so the tool is
+not idempotent.
+
 `destructive_hint` is stated as false on every tool so a directory that requires
 all three hints finds each as an explicit boolean. On a read-only tool
 `idempotent_hint` is left unset, because it means something only on a tool that
@@ -46,3 +51,5 @@ STORES_PUBLIC_COPIES = ToolAnnotations(
     idempotent_hint=True,
     open_world_hint=False,
 )
+
+STORES_NEW_PUBLIC_COPIES = STORES_PUBLIC_COPIES.model_copy(update={"idempotent_hint": False})

@@ -20,9 +20,17 @@ import itertools
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-import httpx2
-
-from data_mcp.upstream.client import GRAPH_PREFIX
+from data_mcp.upstream.client import GRAPH_PREFIX, UpstreamClient
+from data_mcp.upstream.graph_v2 import (
+    MEMBERS,
+    NODE,
+    AmbiguousName,
+    FoundName,
+    LabelledNode,
+    NameLookup,
+    UnheldName,
+    pages,
+)
 from data_mcp.upstream.graph_wire import EntityRef, ResolveResponse, ResolveResult
 from data_mcp.upstream.holder import get_client
 
@@ -185,6 +193,90 @@ def _invalid_reason(stripped: str) -> str | None:
     return None
 
 
+async def _v2_outcome(
+    client: UpstreamClient, result: FoundName | AmbiguousName | UnheldName
+) -> ResolutionOutcome:
+    resolution = result.resolution
+    if resolution is not None and not isinstance(resolution.members, str):
+        return _outcome_from_result(resolution)
+    match result:
+        case AmbiguousName(choices=choices):
+            return Ambiguous(
+                candidates=[
+                    AmbiguousCandidate(
+                        dcid=node.id, name=node.label, entity_type=node.entity_kind or node.kind
+                    )
+                    for node in choices
+                ]
+            )
+        case UnheldName(node=node, near_matches=nearby):
+            if node is not None:
+                return NotHeld(name=node.label)
+            return NotFound(near_matches=[NearMatch(name=node.label) for node in nearby or []])
+        case FoundName(node=node):
+            kind = node.entity_kind or node.kind
+            if kind not in {"group", "continent", "subregion", "continental_union"}:
+                if resolution is not None:
+                    raise ValueError(f"{node.id!r} has unexpected linked members")
+                return ResolvedEntity(dcid=node.id, name=node.label, entity_type=kind)
+            members: list[RegionMember] = []
+            async for page in pages(
+                client,
+                MEMBERS,
+                params={
+                    "id": node.id,
+                    "relation": "includes",
+                    "projection": "countries",
+                    "page_size": 500,
+                },
+            ):
+                members.extend(
+                    RegionMember(dcid=member.id, name=member.label)
+                    for member in map(LabelledNode.model_validate, page)
+                )
+            if resolution is not None and len(members) != resolution.member_count:
+                raise ValueError(f"{node.id!r} did not carry all its members")
+            return ResolvedRegion(name=node.label, entity_type=kind, members=members)
+
+
+async def _resolve_v2(
+    client: UpstreamClient, chunk: tuple[str, ...]
+) -> dict[str, ResolutionOutcome]:
+    response = await client.request(
+        "GET",
+        NODE,
+        route=NODE,
+        params={"name": list(chunk), "view": "typed", "expand_members": True},
+    )
+    results = NameLookup.model_validate(response.json()).items
+    if tuple(result.name for result in results) != chunk:
+        raise ValueError("the Graph lookup answered different inputs")
+    outcomes = await asyncio.gather(
+        *(_v2_outcome(client, result) for result in results), return_exceptions=True
+    )
+    pairs: dict[str, ResolutionOutcome] = {}
+    for name, outcome in zip(chunk, outcomes, strict=True):
+        if isinstance(outcome, BaseException):
+            raise outcome
+        pairs[name] = outcome
+    return pairs
+
+
+async def _resolve_batch(
+    client: UpstreamClient, chunk: tuple[str, ...]
+) -> dict[str, ResolutionOutcome]:
+    if client.v2_graph_enabled:
+        return await _resolve_v2(client, chunk)
+    response = await client.request(
+        "POST",
+        _RESOLVE_ROUTE,
+        route=_RESOLVE_ROUTE,
+        json={"texts": list(chunk), "expand": ["members"]},
+    )
+    results = ResolveResponse.model_validate(response.json()).results
+    return {name: _outcome_from_result(result) for name, result in zip(chunk, results, strict=True)}
+
+
 async def resolve_entities(
     scope: Mapping[str, Sequence[str]],
 ) -> dict[str, dict[str, ResolutionOutcome]]:
@@ -229,33 +321,12 @@ async def resolve_entities(
         # here, so a failure in one chunk can't orphan a task or produce a "never
         # retrieved" warning while its siblings finish.
         responses = await asyncio.gather(
-            *(
-                client.request(
-                    "POST",
-                    _RESOLVE_ROUTE,
-                    route=_RESOLVE_ROUTE,
-                    json={"texts": list(chunk), "expand": ["members"]},
-                )
-                for chunk in chunks
-            ),
-            return_exceptions=True,
+            *(_resolve_batch(client, chunk) for chunk in chunks), return_exceptions=True
         )
-        # Raise the first chunk's failure, in chunk order, so a caller sees exactly one
-        # exception no matter how many chunks failed. Rebuilding the list here (rather
-        # than checking and re-iterating `responses`) is also what narrows each entry
-        # from `Response | BaseException` down to `Response` for the zip below.
-        successful_responses: list[httpx2.Response] = []
         for response in responses:
             if isinstance(response, BaseException):
                 raise response
-            successful_responses.append(response)
-        for chunk, response in zip(chunks, successful_responses, strict=True):
-            results = ResolveResponse.model_validate(response.json()).results
-            # `strict=True` turns a length mismatch into an immediate `ValueError` rather
-            # than a silently truncated or misaligned zip -- the one failure mode that
-            # would attribute one name's result to another.
-            for stripped, result in zip(chunk, results, strict=True):
-                outcomes_by_stripped[stripped] = _outcome_from_result(result)
+            outcomes_by_stripped.update(response)
 
     resolved: dict[str, dict[str, ResolutionOutcome]] = {}
     for role, names in scope.items():

@@ -97,6 +97,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import TypeAdapter
 from testkit.clock import FakeClock
+from testkit.v2_contract import problem_response
 
 from ...support.cards.recipe_replay import (
     BESIDE,
@@ -965,6 +966,26 @@ async def test_a_root_whose_dataset_moved_during_its_mint_is_minted_once_more(
     assert len(scene.dataset.minted) == 2
     # Nothing is held: the next card on the frame is written too.
     assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
+
+
+async def test_a_moved_dataset_that_names_a_wait_is_not_minted_again_at_once(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    waits = {
+        "code": "upstream_version_changed",
+        "retry_mode": "retry_after_delay",
+        "retry_after_s": 30.0,
+        "message": "the dataset moved between the mint and its read",
+    }
+    scene.dataset.answers = [ToolResult(content="moved", structured_content=waits)]
+    cards = RollingCards(replay=_ReplayedOnce(), mint_root=scene.dataset, clock=FakeClock())
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    assert len(scene.dataset.minted) == 1
 
 
 async def test_a_root_whose_dataset_moves_on_every_mint_holds_its_frame_for_a_short_wait(
@@ -2531,7 +2552,7 @@ def _names_no_frame(asked: list[str]) -> LiveApisClient:
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.startswith("/v2/datasets/"):
-            return httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404})
+            return problem_response("not_found")
         asked.append(request.url.path)
         problem = {"code": "snapshot_not_found", "retryable": False, "detail": "none"}
         return httpx2.Response(404, json=problem)

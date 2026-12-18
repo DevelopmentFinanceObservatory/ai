@@ -46,6 +46,7 @@ from common.materialisation.stores.holder import RecordUndecodable, frame_mint_r
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.lifecycle import LIFECYCLE
+from testkit.v2_contract import problem_response
 
 _SPEC = "spec_" + "a" * 32
 _DATASET = FrameRef(spec_id=_SPEC, content_version="cv_" + "d" * 32)
@@ -131,7 +132,7 @@ class _Apis:
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         if request.url.path.startswith("/v2/datasets/"):
             self.version_paths.append(request.url.path)
-            return httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404})
+            return problem_response("not_found")
         self.paths.append(request.url.path)
         if isinstance(self.name, Exception):
             raise self.name

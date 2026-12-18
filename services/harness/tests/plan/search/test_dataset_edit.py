@@ -21,6 +21,7 @@ from harness.plan.search.dataset_edit import (
     EditNotAppliedError,
     edited_answer,
 )
+from testkit.v2_contract import problem_response
 
 _ANSWERS = Path(__file__).parents[2] / "fixtures" / "answers_v2"
 
@@ -92,13 +93,7 @@ async def test_the_edit_is_posted_as_the_answer_sends_it_then_described(served: 
 async def test_a_refused_edit_fails_under_its_code(served: Serve) -> None:
     before = answer_of("answer-definite-fetch.exchanges_0")
     edit, _ = edit_and_describe(before, before, "provider:inclusive")
-    served(
-        lambda _: httpx2.Response(
-            422,
-            json={"code": "requested_option_unavailable", "retryable": False},
-            headers={"content-type": "application/problem+json"},
-        )
-    )
+    served(lambda _: problem_response("requested_option_unavailable"))
 
     with pytest.raises(EditNotAppliedError) as raised:
         await edited_answer(DatasetEdit.model_validate(edit))

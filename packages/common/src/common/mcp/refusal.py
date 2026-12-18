@@ -26,8 +26,8 @@ a bucket path, a URL or a service account, so the reply carries none of it:
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, MutableMapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, MutableMapping, Sequence
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import lru_cache, reduce
 from operator import or_
@@ -38,6 +38,8 @@ from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, TypeAdapter,
 from pydantic.errors import PydanticUserError
 from pydantic.fields import FieldInfo
 
+from common.apis.v2_problem import Action, V2Problem
+from common.mcp.echoed_text import MAX_DETAIL_CHARS, fenced_value
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.reading.lists import joined
 from common.telemetry.tracing import current_trace_id
@@ -52,6 +54,55 @@ class RetryMode(StrEnum):
     REFRESH_THEN_RETRY = "refresh_then_retry"
     RETRY_AFTER_DELAY = "retry_after_delay"
     DO_NOT_RETRY = "do_not_retry"
+
+
+# How a caller reacts to a `/v2` problem, by the `action` it is relayed with
+# (`relayed_problem`).
+RETRY_MODE_BY_ACTION: Mapping[Action, RetryMode] = {
+    "retry": RetryMode.RETRY_AFTER_DELAY,
+    "fix": RetryMode.CORRECT_AND_RETRY,
+    "stop": RetryMode.DO_NOT_RETRY,
+}
+
+
+# The codes of a refused service credential. The contract's action for them is `fix`, but the
+# credential is the calling service's own, and no argument of a tool call mends it. dfo-apis
+# also answers `unauthenticated` to a build too large for an anonymous caller, which a narrower
+# definition mends, and names that request in the problem's `next`.
+_CREDENTIAL_CODES = frozenset({"unauthenticated", "invalid_api_key"})
+
+
+def fenced_detail(detail: str) -> str:
+    """A `/v2` problem's `detail`, fenced and capped to `MAX_DETAIL_CHARS`
+    (`common.mcp.echoed_text.fenced_value`): a model reads it, and a publisher's catalogue
+    can word it."""
+    return fenced_value(detail, limit=MAX_DETAIL_CHARS)
+
+
+def fenced_alternatives(
+    alternatives: Iterable[Mapping[str, Any]],
+) -> tuple[dict[str, Any], ...]:
+    """A `/v2` problem's `alternatives`, each with its `label` fenced and capped to
+    `MAX_LABEL_CHARS` (`common.mcp.echoed_text.fenced_value`) and the rest as answered."""
+    return tuple(
+        {**entry, "label": fenced_value(label)}
+        if isinstance(label := entry.get("label"), str)
+        else dict(entry)
+        for entry in alternatives
+    )
+
+
+def relayed_problem(problem: V2Problem) -> V2Problem:
+    """`problem` as a tool's refusal relays it: its text fenced (`fenced_detail`,
+    `fenced_alternatives`), and the action of a refused credential `stop`, which no
+    corrected call mends. One whose `next` names a request keeps its action. `document`
+    stays as answered."""
+    return replace(
+        problem,
+        action="stop" if problem.code in _CREDENTIAL_CODES and not problem.next else problem.action,
+        detail=None if problem.detail is None else fenced_detail(problem.detail),
+        alternatives=fenced_alternatives(problem.alternatives),
+    )
 
 
 _RETRY_MODE_BY_VALUE: Mapping[str, RetryMode] = {mode.value: mode for mode in RetryMode}

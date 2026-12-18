@@ -100,13 +100,15 @@ from http import HTTPStatus
 from typing import Any
 
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S, problem_json, retry_after_s
-from common.apis.parsers import segment
+from common.apis.parsers import segment, text
+from common.apis.v2_problem import read_v2_problem
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.anchor_record import AnchorRecordIntegrityError
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.materialisation.rendering import root_rendering, write_mint_record
 from common.materialisation.stores.holder import get_store
+from common.mcp.refusal import relayed_problem
 from dfo_analysis_engine.vocabulary.place_type import (
     PLACE_ROLE,
     TYPED_ROLES,
@@ -227,7 +229,8 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
     Any other answer refuses: a read that got no answer, a 429 or 5xx retryably, a
     refused credential (401, 403) or a 404 with no problem code, which a dfo-apis that
     mounts no `/v2` dataset routes answers, as a fault of this deployment no retry
-    mends, and any other problem under its own code."""
+    mends, and any other problem under its own code with the `action` it states and its
+    detail fenced (`common.mcp.refusal.relayed_problem`)."""
     answer = await runner_holder.get().get(_V2_DATASET_PATH.format(spec_id=segment(spec_id)))
     if isinstance(answer, ToolRefusal):
         return answer
@@ -236,14 +239,26 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
         return ToolRefusal.derived_dataset_unavailable(spec_id=spec_id)
     if status == HTTPStatus.PERMANENT_REDIRECT:
         return None
-    problem = problem_json(answer) or {}
-    code = problem.get("code")
-    code = code if isinstance(code, str) else None
+    problem = read_v2_problem(
+        answer.content, status=status, retry_after=answer.headers.get("Retry-After")
+    )
+    if problem is not None:
+        problem = relayed_problem(problem)
+        code, detail = problem.code, problem.detail
+    else:
+        # A dfo-apis that mounts no `/v2` route may answer an earlier apis problem.
+        stated = problem_json(answer) or {}
+        code, detail = text(stated.get("code")), text(stated.get("detail"))
     if (status, code) in _NOT_A_V2_DATASET:
         return None
-    transient = status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR
+    transient = (
+        problem.retryable
+        if problem is not None
+        else status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR
+    )
     misconfigured = code is None or status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
-    detail = problem.get("detail")
+    stated_wait = None if problem is None else problem.retry_after_s
+    wait = retry_after_s(answer) if stated_wait is None else stated_wait
     if misconfigured and not transient:
         detail = (
             f"dfo-apis answered {status} to GET {_V2_DATASET_PATH}, so this deployment "
@@ -251,13 +266,14 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
             "/v2 dataset routes and this service's credential"
         )
         logger.error("%s", detail)
-    elif not isinstance(detail, str):
+    elif detail is None:
         detail = code or f"dfo-apis answered {status}"
     return ToolRefusal.upstream_error(
         upstream_code=code,
         detail=detail,
-        retry_after_s=retry_after_s(answer) if transient else None,
+        retry_after_s=wait if transient else None,
         service_failure=transient or misconfigured,
+        action=None if problem is None else problem.action,
     )
 
 

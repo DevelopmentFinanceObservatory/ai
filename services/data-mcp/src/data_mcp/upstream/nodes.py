@@ -22,10 +22,10 @@ import asyncio
 import itertools
 from collections.abc import Sequence
 
-import httpx2
 from common.apis.dcid import bare_dcid, is_dcid
 
-from data_mcp.upstream.client import GRAPH_PREFIX
+from data_mcp.upstream.client import GRAPH_PREFIX, UpstreamClient
+from data_mcp.upstream.graph_v2 import NODE, NodeBatch, NotHeldNode
 from data_mcp.upstream.graph_wire import (
     AggregateNode,
     CodeNode,
@@ -36,6 +36,7 @@ from data_mcp.upstream.graph_wire import (
     DatasetNode,
     GroupNode,
     NodeRef,
+    NodeResponse,
     NodesResponse,
     NotHeldEntry,
     OrganisationNode,
@@ -78,13 +79,33 @@ HeldNode = (
 NodeOutcome = HeldNode | NotHeldEntry
 
 
-async def describe_nodes(dcids: Sequence[str]) -> dict[str, NodeOutcome]:
+async def _batch(client: UpstreamClient, dcids: list[str]) -> list[NodeOutcome]:
+    if not client.v2_graph_enabled:
+        response = await client.request(
+            "POST", _NODES_ROUTE, route=_NODES_ROUTE, json={"dcids": dcids}
+        )
+        return NodesResponse.model_validate(response.json()).nodes
+
+    response = await client.request("GET", NODE, route=NODE, params={"id": dcids, "view": "typed"})
+    items = NodeBatch.model_validate(response.json()).items
+    return [
+        NotHeldEntry(ref=item.id, status="not_held")
+        if isinstance(item, NotHeldNode)
+        else NodeResponse.model_validate(item.detail).root
+        for item in items
+    ]
+
+
+async def describe_nodes(
+    dcids: Sequence[str], *, client: UpstreamClient | None = None
+) -> dict[str, NodeOutcome]:
     """Read every dcid in `dcids` through the node batch route, keyed by dcid.
 
     Args:
         dcids: The refs to look up. Deduplicated order-preservingly before dispatch, so
             the returned mapping carries one entry per unique ref, in that order. Only
             refs that are dcids are sent, each without its `dcid:` marker.
+        client: An explicit upstream client for an offline replay.
 
     Returns:
         ref, as given -> the node's envelope, or a `NotHeldEntry` for a dcid the graph does
@@ -101,24 +122,16 @@ async def describe_nodes(dcids: Sequence[str]) -> dict[str, NodeOutcome]:
     bare = {ref: bare_dcid(ref) for ref in unique_refs}
     unique_dcids = list(dict.fromkeys(dcid for dcid in bare.values() if is_dcid(dcid)))
     chunks = list(itertools.batched(unique_dcids, _MAX_DCIDS_PER_REQUEST, strict=False))
+    if not chunks:
+        return {ref: NotHeldEntry(ref=ref, status="not_held") for ref in unique_refs}
+    client = client or get_client()
     responses = await asyncio.gather(
-        *(
-            get_client().request(
-                "POST", _NODES_ROUTE, route=_NODES_ROUTE, json={"dcids": list(chunk)}
-            )
-            for chunk in chunks
-        ),
-        return_exceptions=True,
+        *(_batch(client, list(chunk)) for chunk in chunks), return_exceptions=True
     )
-    successful_responses: list[httpx2.Response] = []
-    for response in responses:
-        if isinstance(response, BaseException):
-            raise response
-        successful_responses.append(response)
-
     outcomes: dict[str, NodeOutcome] = {}
-    for chunk, response in zip(chunks, successful_responses, strict=True):
-        entries = NodesResponse.model_validate(response.json()).nodes
+    for chunk, entries in zip(chunks, responses, strict=True):
+        if isinstance(entries, BaseException):
+            raise entries
         # `strict=True` turns a length mismatch into a `ValueError` instead of attributing
         # one dcid's entry to another.
         for dcid, entry in zip(chunk, entries, strict=True):

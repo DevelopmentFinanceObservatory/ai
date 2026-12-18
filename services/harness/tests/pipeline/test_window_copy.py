@@ -14,6 +14,7 @@ from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from harness.pipeline.window_copy import read_as_stored
 from testkit import identity_v2
+from testkit.v2_contract import problem
 
 _SPEC = f"spec_{'a' * 32}"
 _COPY = f"spec_{'c' * 32}"
@@ -24,16 +25,10 @@ _KENYA_DEFINITION = identity_v2.made(
 )
 _WINDOW_EDIT = {"set": {"window": {"kind": "range", "from": 2015, "to": 2020}}}
 _PLACES_EDIT = {"set": {"roles": {"recipient": ["country/UGA"]}}}
-_UNAVAILABLE = {"status": 503, "code": "upstream_unavailable", "action": "retry"}
+_UNAVAILABLE = problem("upstream_unavailable")
 # An edit naming a place by its spoken name, and route 5's refusal of the node.
 _TOGO_EDIT = {"set": {"roles": {"recipient": ["Togo"]}}}
-_NO_NODE = {
-    "status": 422,
-    "code": "invalid_role_ref",
-    "action": "fix",
-    "detail": "No node Togo.",
-    "pointer": "/set/roles/recipient/0",
-}
+_NO_NODE = problem("invalid_role_ref", detail="No node Togo.", pointer="/set/roles/recipient/0")
 
 
 def _copy_part() -> dict[str, Any]:
@@ -117,7 +112,7 @@ async def _read(
             _WINDOW_EDIT,
         ),
         (
-            _Apis(edit_refused={"status": 404, "code": "not_found", "action": "stop"}),
+            _Apis(edit_refused=problem("not_found")),
             "tool_not_configured",
             "do_not_retry",
             True,
@@ -125,21 +120,14 @@ async def _read(
         ),
         (None, "tool_not_configured", "do_not_retry", True, _WINDOW_EDIT),
         (
-            _Apis(
-                edit_refused={
-                    "status": 400,
-                    "code": "request_invalid",
-                    "action": "fix",
-                    "pointer": "/set/window",
-                }
-            ),
+            _Apis(edit_refused=problem("request_invalid", pointer="/set/window")),
             "request_invalid",
             "correct_and_retry",
             False,
             _WINDOW_EDIT,
         ),
         (
-            _Apis(edit_refused={"status": 404, "code": "dataset_unknown", "action": "stop"}),
+            _Apis(edit_refused=problem("dataset_unknown")),
             "dataset_unknown",
             "do_not_retry",
             False,
@@ -147,12 +135,7 @@ async def _read(
         ),
         (
             _Apis(
-                edit_refused={
-                    "status": 400,
-                    "code": "requested_option_unavailable",
-                    "action": "fix",
-                    "pointer": "/set/roles/recipient",
-                }
+                edit_refused=problem("requested_option_unavailable", pointer="/set/roles/recipient")
             ),
             "requested_option_unavailable",
             "correct_and_retry",

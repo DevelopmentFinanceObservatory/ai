@@ -229,9 +229,11 @@ from dataclasses import dataclass, replace
 from typing import Any, Self
 
 from common.apis.client import SNAPSHOT_REVOKED
+from common.apis.v2_problem import Action
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
+    RETRY_MODE_BY_ACTION,
     SERVICE_FAILURE,
     RefusalEnvelope,
     RetryMode,
@@ -906,16 +908,20 @@ class ToolRefusal:
         retry_after_s: float | None,
         service_failure: bool,
         fix: Mapping[str, Any] | None = None,
+        action: Action | None = None,
     ) -> Self:
         """A runner refusal under a code this module does not define, or a call the
         runner could not answer. `retry_after_s` is `None` when a retry is not
         expected to succeed. `service_failure` is true when the runner itself failed,
-        and `fix.kind` then says so (`common.mcp.refusal.SERVICE_FAILURE`)."""
-        retry = (
-            f"Retry after {retry_after_s:.1f}s."
-            if retry_after_s is not None
-            else "A repeated call is unlikely to succeed unmodified."
-        )
+        and `fix.kind` then says so (`common.mcp.refusal.SERVICE_FAILURE`). `action` is
+        what a `/v2` problem says to do next, which the retry mode and the message's last
+        sentence follow."""
+        if retry_after_s is not None:
+            retry = f"Retry after {retry_after_s:.1f}s."
+        elif action == "fix":
+            retry = "Correct the request, then call again."
+        else:
+            retry = "A repeated call is unlikely to succeed unmodified."
         return cls(
             code=ToolErrorCode.UPSTREAM_ERROR,
             message=(
@@ -929,6 +935,7 @@ class ToolRefusal:
             },
             retry_after_s=retry_after_s,
             upstream_code=upstream_code,
+            runner_retry_mode=None if action is None else RETRY_MODE_BY_ACTION[action],
         )
 
     @classmethod

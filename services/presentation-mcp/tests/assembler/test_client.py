@@ -59,6 +59,7 @@ from presentation_mcp.assembler.refusals import PRINCIPAL_HEADER, WRITE_TOKEN_HE
 from presentation_mcp.settings import Settings
 from starlette.requests import Request
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.v2_contract import problem_response
 
 
 @pytest.fixture
@@ -746,6 +747,31 @@ async def test_release_returns_the_whole_document() -> None:
     assert document == WRITE_BODY
     assert requests[0].method == "GET"
     assert requests[0].url.path == "/api/presentation/release"
+
+
+async def test_v2_release_reads_only_the_presentation_view() -> None:
+    requests, handler = _counting_handler(
+        httpx2.Response(200, json={"release": "graph-digest", "presentation": WRITE_BODY})
+    )
+
+    async with _assembler(handler, settings=Settings(v2_presentation_enabled=True)) as assembler:
+        document = await assembler.release()
+
+    assert document == WRITE_BODY
+    (request,) = requests
+    assert request.method == "GET"
+    assert request.url.path == "/v2"
+    assert dict(request.url.params) == {"view": "presentation"}
+
+
+async def test_v2_release_fails_closed_when_the_projection_is_missing() -> None:
+    requests, handler = _counting_handler(httpx2.Response(200, json={"release": "graph-digest"}))
+
+    async with _assembler(handler, settings=Settings(v2_presentation_enabled=True)) as assembler:
+        with pytest.raises(PlatformError, match="code=response_invalid"):
+            await assembler.release()
+
+    assert [request.url.path for request in requests] == ["/v2"]
 
 
 _CHANGED = [{"field": "title", "prior": "Aid", "new": "Health aid", "disclosed": True}]
@@ -1889,8 +1915,16 @@ def _lookup_answering(answer: Callable[[httpx2.Request], httpx2.Response]) -> li
 
 
 def _lookup_problem(status: int, code: str) -> Callable[[httpx2.Request], httpx2.Response]:
+    """A lookup whose version 1 renderings route answers `code`, over a pair that is no
+    `/v2` version."""
     body = {"code": code, "retryable": False, "detail": code}
-    return lambda _: httpx2.Response(status, json=body)
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/v2/"):
+            return problem_response("not_found")
+        return httpx2.Response(status, json=body)
+
+    return answer
 
 
 def _lookup_unreachable(request: httpx2.Request) -> httpx2.Response:
@@ -1976,7 +2010,7 @@ _RENDERINGS_PATH = f"/api/datasets/{_DERIVED_REF.spec_id}/renderings/{_DERIVED_R
             id="v2 version goes as itself",
         ),
         pytest.param(
-            httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404}),
+            problem_response("not_found"),
             _DERIVED_REF,
             [_V2_VERSION_PATH, _RENDERINGS_PATH],
             id="no v2 version asks the version 1 name",
@@ -2498,7 +2532,7 @@ async def test_4xx_is_never_retried() -> None:
 async def test_backoff_delays_use_full_jitter_up_to_the_exponential_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("presentation_mcp.assembler.client.random.uniform", lambda _low, high: high)
+    monkeypatch.setattr("common.http.random.uniform", lambda _low, high: high)
     calls, handler = _counting_handler(
         httpx2.Response(503, content=_problem_body(code="service_unavailable", retryable=True))
     )
@@ -2715,7 +2749,7 @@ def _serving_as_v2(ref: FrameRef) -> Callable[[httpx2.Request], httpx2.Response]
         if request.url.path == path:
             return httpx2.Response(200, json={"id": ref.content_version, "dataset": ref.spec_id})
         if request.url.path.startswith("/v2/"):
-            return httpx2.Response(404, json={"code": "not_found", "action": "stop"})
+            return problem_response("not_found")
         return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
 
     return answer

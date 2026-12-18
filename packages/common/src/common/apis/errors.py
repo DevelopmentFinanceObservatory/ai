@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from common.apis.v2_problem import Action
+
 # The one code this module mints itself, for a 2xx answer outside the contract.
 RESPONSE_INVALID = "response_invalid"
 
@@ -63,7 +65,8 @@ class LiveApisError(Exception):
     cause of a 409. `detail` is apis' own text. A `/v2` problem's `cause` narrows its
     code, its `pointer` names the request member it refuses, and a 422 `/v2` problem's
     `alternatives` are the ready requests it offers in place of the one refused, as it
-    lists them.
+    lists them. `action` is what a `/v2` problem says to do next and `retry_after_s` the
+    wait it names; both are `None` for any other failure.
     """
 
     def __init__(
@@ -77,6 +80,8 @@ class LiveApisError(Exception):
         cause: str | None = None,
         pointer: str | None = None,
         alternatives: tuple[dict[str, Any], ...] = (),
+        action: Action | None = None,
+        retry_after_s: float | None = None,
     ) -> None:
         self.status = status
         self.code = code
@@ -86,6 +91,8 @@ class LiveApisError(Exception):
         self.cause = cause
         self.pointer = pointer
         self.alternatives = alternatives
+        self.action = action
+        self.retry_after_s = retry_after_s
         super().__init__(f"dfo-apis call failed: status={status} code={code}")
 
 

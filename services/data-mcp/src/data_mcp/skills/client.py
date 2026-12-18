@@ -16,11 +16,14 @@ callers.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import lru_cache
+from importlib.resources import files
+from importlib.resources.abc import Traversable
 from typing import Any, Self
 
 import httpx2
@@ -30,6 +33,7 @@ from fastmcp.skills.models import MCPSkill
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error
+from data_mcp.settings import settings
 from data_mcp.upstream.errors import UpstreamError, UpstreamSurfaceUnavailable
 from data_mcp.upstream.holder import get_client
 
@@ -450,6 +454,86 @@ def check_digest(digest: str) -> ToolRefusal | None:
     )
 
 
+_BUNDLE_MAX_AGE_S = 86_400
+
+
+def _bundle_texts(directory: Traversable, *, prefix: str = "") -> dict[str, bytes]:
+    content = {}
+    for entry in directory.iterdir():
+        name = f"{prefix}{entry.name}"
+        if entry.is_dir():
+            content.update(_bundle_texts(entry, prefix=f"{name}/"))
+        elif entry.name.endswith(".md") and check_path(name) is None:
+            content[name] = entry.read_bytes()
+    return content
+
+
+def _bundle_file(skill_id: str, path: str, blob: bytes) -> SkillFileContent:
+    return SkillFileContent(
+        skill_id=skill_id,
+        path=path,
+        size=len(blob),
+        digest=f"sha256:{hashlib.sha256(blob).hexdigest()}",
+        media_type="text/markdown",
+        content_text=blob.decode("utf-8"),
+    )
+
+
+@dataclass(frozen=True)
+class _LocalGuide:
+    entry: Skill
+    files: dict[str, SkillFileContent]
+
+
+def _bundle_guide(directory: Traversable) -> _LocalGuide:
+    skill_id = directory.name
+    resources = {
+        path: _bundle_file(skill_id, path, body)
+        for path, body in sorted(_bundle_texts(directory).items())
+    }
+    main = resources[SKILL_MAIN_FILE]
+    frontmatter_text = frontmatter_block(main.content_text)
+    frontmatter, issue = _parse_skill_md(frontmatter_text or "")
+    if frontmatter is None or frontmatter.get("name") != skill_id:
+        raise ValueError(f"unreadable guide front matter for {skill_id}: {issue}")
+    entry = Skill(
+        id=skill_id,
+        frontmatter=frontmatter,
+        frontmatter_text=frontmatter_text,
+        attached=False,
+        excluded=False,
+        content_text=main.content_text,
+        resources=[
+            SkillFile(
+                path=resource.path,
+                size=resource.size,
+                digest=resource.digest,
+                media_type=resource.media_type,
+            )
+            for resource in resources.values()
+        ],
+    )
+    return _LocalGuide(entry=entry, files=resources)
+
+
+@lru_cache(maxsize=1)
+def _guide_bundle() -> dict[str, _LocalGuide]:
+    root = files("data_mcp.skills").joinpath("guides")
+    return {
+        entry.name: _bundle_guide(entry)
+        for entry in sorted(root.iterdir(), key=lambda entry: entry.name)
+        if entry.is_dir() and entry.joinpath(SKILL_MAIN_FILE).is_file()
+    }
+
+
+def _guide(skill_id: str) -> _LocalGuide:
+    if (guide := _guide_bundle().get(skill_id)) is None:
+        raise SkillReadRefused(
+            ToolRefusal.skill_not_found(skill_id=skill_id), upstream_code="skill_not_found"
+        )
+    return guide
+
+
 async def fetch_skill_list() -> Cacheable[SkillList]:
     """Read the catalogue from `GET /api/skills`, with its `max-age`.
 
@@ -457,6 +541,11 @@ async def fetch_skill_list() -> Cacheable[SkillList]:
         SkillReadRefused: the Skills API refused, or its answer is not a list
             of skills whose manifests open with `SKILL.md`.
     """
+    if settings().local_skills_enabled:
+        return Cacheable(
+            value=SkillList(skills=[guide.entry for guide in _guide_bundle().values()]),
+            max_age_s=_BUNDLE_MAX_AGE_S,
+        )
     response = await _get("/api/skills", route=_LIST_ROUTE)
     return Cacheable(
         value=_parse(SkillList, _json(response), what="skill list"),
@@ -472,6 +561,8 @@ async def fetch_skill(skill_id: str) -> Cacheable[Skill]:
             answer is not a skill whose manifest opens with `SKILL.md`.
     """
     _raise_if_refused(check_skill_id(skill_id))
+    if settings().local_skills_enabled:
+        return Cacheable(value=_guide(skill_id).entry, max_age_s=_BUNDLE_MAX_AGE_S)
     response = await _get(f"/api/skills/{skill_id}", route=_SKILL_ROUTE, skill_id=skill_id)
     return Cacheable(
         value=_parse(Skill, _json(response), what="skill"), max_age_s=_max_age_s(response)
@@ -486,6 +577,13 @@ async def fetch_skill_file(skill_id: str, path: str) -> SkillFileContent:
             or its answer is not a skill file.
     """
     _raise_if_refused(check_skill_id(skill_id) or check_path(path))
+    if settings().local_skills_enabled:
+        if (file := _guide(skill_id).files.get(path)) is None:
+            raise SkillReadRefused(
+                ToolRefusal.skill_resource_not_found(skill_id=skill_id, path=path),
+                upstream_code="skill_resource_not_found",
+            )
+        return file
     response = await _get(
         f"/api/skills/{skill_id}/resources/{path}", route=_FILE_ROUTE, skill_id=skill_id, path=path
     )

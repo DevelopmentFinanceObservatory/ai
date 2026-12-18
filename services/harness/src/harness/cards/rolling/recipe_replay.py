@@ -968,12 +968,15 @@ async def replay_recipe(
 
 def _upstream_changed(answer: object) -> bool:
     """Whether `answer`, a replay's outcome or a mint's, refuses
-    `upstream_version_changed`."""
+    `upstream_version_changed` and names no wait, so the call can be sent again at once."""
     if isinstance(answer, Refused):
         return answer.code == ToolErrorCode.UPSTREAM_VERSION_CHANGED
     if isinstance(answer, ToolResult):
         body = answer.structured_content or {}
-        return body.get("code") == ToolErrorCode.UPSTREAM_VERSION_CHANGED
+        return (
+            body.get("code") == ToolErrorCode.UPSTREAM_VERSION_CHANGED
+            and body.get("retry_after_s") is None
+        )
     return False
 
 

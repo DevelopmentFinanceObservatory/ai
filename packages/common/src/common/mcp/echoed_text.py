@@ -9,6 +9,8 @@ from __future__ import annotations
 import unicodedata
 
 MAX_LABEL_CHARS = 200
+# The cap of a problem's `detail`, whole sentences whose last often says what to change.
+MAX_DETAIL_CHARS = 1_000
 
 
 def escape_control_chars(value: str) -> str:
@@ -27,18 +29,18 @@ def escape_control_chars(value: str) -> str:
     )
 
 
-def truncate_value(value: str) -> str:
-    """`value`, escaped (`escape_control_chars`) and then capped to
-    `MAX_LABEL_CHARS`. A role, unit, facet, or entity-label value read
+def truncate_value(value: str, *, limit: int = MAX_LABEL_CHARS) -> str:
+    """`value`, escaped (`escape_control_chars`) and then capped to `limit`
+    characters. A role, unit, facet, or entity-label value read
     straight off an input row, or an id a caller typed, carries no length
     ceiling before it reaches here. Escaping runs first, since an escaped control
     character is six characters, so capping first and escaping the kept slice
     would let a value crafted to exploit that ordering render far past
-    `MAX_LABEL_CHARS` once escaped."""
+    `limit` once escaped."""
     value = escape_control_chars(value)
-    if len(value) <= MAX_LABEL_CHARS:
+    if len(value) <= limit:
         return value
-    return value[:MAX_LABEL_CHARS] + "...(truncated)"
+    return value[:limit] + "...(truncated)"
 
 
 def quoted_value(value: str, *, cap: bool = True) -> str:
@@ -50,3 +52,20 @@ def quoted_value(value: str, *, cap: bool = True) -> str:
     inner = value.replace("\\", "\\\\").replace('"', '\\"')
     shown = truncate_value(inner) if cap else escape_control_chars(inner)
     return f'"{shown}"'
+
+
+_FENCE_CHARS = frozenset("«»\u2039\u203a《》≪≫⟪⟫〈〉⟨⟩\u276e\u276f❰❱\uff1c\uff1e")
+_LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
+
+
+def fenced_value(value: str, *, limit: int = MAX_LABEL_CHARS) -> str:
+    """Quote an untrusted label or caller-authored value on a single line, capped to
+    `limit` characters (`truncate_value`)."""
+    content = "".join(
+        char
+        for char in value
+        if char not in _FENCE_CHARS
+        and char not in _LINE_BREAKS
+        and not any(part in _FENCE_CHARS for part in unicodedata.normalize("NFKC", char))
+    )
+    return f"«{truncate_value(content, limit=limit)}»"

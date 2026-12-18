@@ -54,6 +54,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
     type_column,
 )
 from dfo_frame_grammar import Frame, canonical_frame_bytes
+from testkit.v2_contract import problem_response
 
 REPLIES_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "runner_replies.json"
 # The path of a `/v2` dataset read (route 6).
@@ -228,9 +229,7 @@ class ReplayedRunner:
             held = [{"ref": dcid, "status": "not_held"} for dcid in dcids]
             return httpx2.Response(200, json={"nodes": held})
         if request.method == "GET" and _V2_DATASET.fullmatch(path):
-            return httpx2.Response(
-                404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
-            )
+            return problem_response("dataset_unknown")
         if request.method == "GET":
             query = request.url.query.decode()
             key = read_key(path, query)

@@ -17,9 +17,13 @@ with no `component_id`, which presentation-mcp creates under a write token deriv
 the posted body (`content_keyed`, forced on every public write by
 `presentation_mcp.server.PUBLIC_SHAPES`). dfo-apis replays a create whose token and body
 it already holds, so the same call returns the same component at revision 1 and spends
-no second card unit. No answer carries the token, in its text, `_meta` or
-`structuredContent` (`without_write_token`), and the chart's schema takes no
-`component_id` or `write_token`: a chart is changed by drawing another.
+no second card unit. With `V2_COMPONENTS_ENABLED` a frame the native route can hold is
+created there under no token, with an `Idempotency-Key` derived from the body: dfo-apis
+replays it to the same caller for 24 hours, and stores another component after that or for
+another caller, so the tool then lists `idempotentHint` false. No answer carries the token
+or the key, in its text, `_meta` or `structuredContent` (`without_write_token`), and the
+chart's schema takes no `component_id` or `write_token`: a chart is changed by drawing
+another.
 
 Each recipe draws at most the series or bars the admitted release's limits allow it
 (`harness.public_mcp.catalogue.recipe_caps` over `harness.cards.charts.limits.limits`),
@@ -142,6 +146,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
+from common.apis.components import COMPONENT_ID, VERSION_ID
 from common.materialisation.records.record_verdict import (
     RecordVerdict,
     Verdict,
@@ -151,7 +156,7 @@ from common.materialisation.records.record_verdict import (
 from common.mcp.echoed_text import truncate_value
 from common.mcp.meta_keys import RESOLVED_PAYLOAD_META_KEY
 from common.mcp.refusal import RetryMode
-from common.mcp.tool_annotations import STORES_PUBLIC_COPIES
+from common.mcp.tool_annotations import STORES_NEW_PUBLIC_COPIES, STORES_PUBLIC_COPIES
 from common.reading.lists import joined
 from common.reading.role_nouns import role_nouns
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
@@ -160,6 +165,7 @@ from mcp.types import ImageContent, TextContent
 from presentation_mcp.assembler.contract import FRAME_NOTE_KEY
 from presentation_mcp.projection.card_facts import card_facts, model_caveats
 from presentation_mcp.server import app_meta
+from presentation_mcp.settings import settings as presentation_settings
 from presentation_mcp.tools import ViewSupport, current_view_support
 from pydantic import PrivateAttr
 
@@ -206,6 +212,7 @@ from harness.cards.rolling.cards import (
 from harness.public_mcp.catalogue import (
     CHART,
     CHART_DESCRIPTION,
+    NATIVE_CHART_DESCRIPTION,
     Catalogue,
     chart_schema,
     frame_pair,
@@ -334,6 +341,8 @@ def answer_text(
         revision = envelope.get("revision")
     component_id = body.get("component_id") or (component or {}).get("component_id")
     frame_note = body.get(FRAME_NOTE_KEY)
+    if isinstance(component_id, str) and COMPONENT_ID.fullmatch(component_id):
+        notes = (*notes, *_native_notes(body))
     return reply_text(
         envelope=envelope,
         views=views,
@@ -344,6 +353,24 @@ def answer_text(
         step=step,
         frame_note=frame_note if isinstance(frame_note, str) else None,
     )
+
+
+def _native_notes(body: Mapping[str, Any]) -> tuple[str, ...]:
+    notes = []
+    if body.get("tokenless") is True:
+        notes.append("To change this chart, call chart again: it draws a new one.")
+    warnings = body.get("warnings")
+    if not isinstance(warnings, list):
+        return tuple(notes)
+    for warning in warnings:
+        if not isinstance(warning, Mapping) or warning.get("code") != "not_kept":
+            continue
+        params = warning.get("params")
+        expires = params.get("expires_at") if isinstance(params, Mapping) else None
+        version = params.get("version") if isinstance(params, Mapping) else None
+        if isinstance(version, str) and VERSION_ID.fullmatch(version) and isinstance(expires, str):
+            notes.append(f"Version {version} expires at {truncate_value(expires)}.")
+    return tuple(notes)
 
 
 @dataclass
@@ -1149,14 +1176,16 @@ class ChartTool(Tool):
         """The tool listing `schema`, or without one `chart_schema` over the admitted
         release's limits (`harness.cards.charts.limits.limits`), which raises
         `RuntimeError` when no release is admitted."""
+        native = presentation_settings().v2_components_enabled
+        annotations = STORES_NEW_PUBLIC_COPIES if native else STORES_PUBLIC_COPIES
         tool = cls(
             name=CHART,
             title="Chart a frame",
-            description=CHART_DESCRIPTION,
+            description=NATIVE_CHART_DESCRIPTION if native else CHART_DESCRIPTION,
             parameters=(
                 schema if schema is not None else chart_schema(model_facing_limits.limits())
             ),
-            annotations=STORES_PUBLIC_COPIES.model_copy(update={"title": "Chart a frame"}),
+            annotations=annotations.model_copy(update={"title": "Chart a frame"}),
             meta=app_meta(),
         )
         tool._executor = executor

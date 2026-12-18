@@ -45,7 +45,7 @@ Returns a `ToolResult` with the following items.
 - An envelope whose `kind` is not `resolution` refuses `upstream_error` with `do_not_retry`, since Search answers other kinds only on its raw-text door, which `search` does not call. An envelope with no `kind`, or a null one, is a resolution, and a resolution with no parts is refused the same way.
 - `_meta["org.one.dfo/search_envelope"]` holding the full JSON response envelope from the upstream resolution door, after its definitions were stored. Calling code reads the envelope there. The combined server at `/mcp/` drops the envelope and the structured content, renders the digest again from the envelope, and answers an outside client with text and host `_meta` only.
 
-A refusal keeps its own structured content, the teaching payload `code`, `retry_mode`, `message` and `fix`, and carries no envelope. `upstream_code`, `retry_after_s` and `capability_version` appear in it only when set. A `default_facet_undefined` or `facet_not_available` refusal carries apis' `detail` and its `issues` in `fix`, each with its axis, alternatives, and own `code` and `detail`; `default_facet_undefined` adds `retryable` and, from `get_data`, the `spec_id` and `entities` it was minting. Its `retry_mode` is `retry_after_delay` when apis marks it retryable, `correct_and_retry` when an issue lists alternatives, and `do_not_retry` otherwise, and its message says which in words.
+A refusal keeps its own structured content, the teaching payload `code`, `retry_mode`, `message` and `fix`, and carries no envelope. `upstream_code`, `retry_after_s` and `capability_version` appear in it only when set. A `default_facet_undefined` or `facet_not_available` refusal carries apis' `detail` and its `issues` in `fix`, each with its axis, alternatives, and own `code` and `detail`; `default_facet_undefined` adds `retryable` and, from `get_data`, the `spec_id` and `entities` it was minting. Its `retry_mode` is `retry_after_delay` when apis marks it retryable, `correct_and_retry` when an issue lists alternatives, and `do_not_retry` otherwise, and its message says which in words. A refusal that relays a `/v2` problem takes its `retry_mode` from the problem's `action`, whatever its code: `retry_after_delay` for `retry`, with the wait dfo-apis states, `correct_and_retry` for `fix`, and `do_not_retry` for `stop`.
 
 ### get_data
 
@@ -274,3 +274,16 @@ Run the test suite with pytest from the workspace root or the service directory.
 ```bash
 pytest services/data-mcp/tests
 ```
+
+## Bundled guides
+
+`LOCAL_SKILLS_ENABLED=true` serves the public Markdown guides bundled in the
+image without calling the Skills API. The files are sourced from
+[DevelopmentFinanceObservatory/skills](https://github.com/DevelopmentFinanceObservatory/skills)
+and carry its CC BY 4.0 license. `skills/guides/UPSTREAM.json` in the package
+records the exact source revision and file digests.
+
+Update them offline from an official local checkout with
+`python3 services/data-mcp/scripts/sync_guides.py /path/to/skills <commit>`.
+Pass `--check` to verify the committed copy against that revision. Only
+public guide Markdown and the license are packaged.

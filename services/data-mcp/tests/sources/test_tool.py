@@ -9,16 +9,19 @@ import httpx2
 import pytest
 from common.service.call_limit import CallDeadline, use_call_deadline
 from data_mcp.server import mcp
+from data_mcp.settings import Settings
 from data_mcp.sources import catalogue as sources_catalogue
 from data_mcp.sources import named
 from data_mcp.sources import tool as sources_tool
 from data_mcp.sources.named import RESULT_CAP_CHARS
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
+from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.v2_contract import problem_response
 
 from ..support.sources_tool import CRS, _catalogue, _documentation
 from ..support.upstream_client import SyncHandler, _client, _problem_body, text_of
@@ -335,6 +338,37 @@ async def test_a_ref_the_deployment_does_not_hold_refuses_node_not_held() -> Non
     assert result.structured_content is not None
     assert result.structured_content["code"] == "node_not_held"
     assert "provenance/Nope" in result.structured_content["message"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        (problem_response("not_found"), "node_not_held"),
+        # The routing 404 of a dfo-apis that mounts no `/v2/graph` route.
+        (httpx2.Response(404, json={"detail": "Not Found"}), "upstream_error"),
+        (problem_response("rate_limited", retry_after=7), "upstream_error"),
+    ],
+    ids=["unknown-node", "route-absent", "rate-limited"],
+)
+async def test_only_a_v2_not_found_says_the_deployment_holds_no_such_source(
+    answer: httpx2.Response, code: str
+) -> None:
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        # `/v2` is what tells a mounted group's `not_found` from an absent one's.
+        return httpx2.Response(200, json={}) if request.url.path == "/v2" else answer
+
+    transport = httpx2.MockTransport(reply)
+    async with UpstreamClient(
+        settings=Settings(v2_graph_enabled=True, upstream_max_attempts=1), transport=transport
+    ) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(mcp) as client:
+            result = await client.call_tool(
+                "sources", {"ref": "provenance/Nope"}, raise_on_error=False
+            )
+
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == code
 
 
 async def test_a_ref_that_is_not_a_source_node_refuses_request_invalid_with_the_doors_detail() -> (

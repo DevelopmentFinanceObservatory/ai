@@ -56,6 +56,7 @@ from harness.studio.clients.executor import McpExecutor
 from presentation_mcp import server
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
+from testkit.v2_contract import problem_response
 
 from .support.pipeline.version_results import version_facts, version_result
 from .support.resolved_revision import resolved_revision
@@ -282,7 +283,7 @@ class _Apis:
             if path.startswith("/v2/datasets/") and upstream == "analysis":
                 # No `/v2` dataset under the bare id, so the verb sends it as a Spec
                 # (`analysis_mcp.runner.tree.bare_spec_refusal`).
-                return httpx2.Response(404, json={"code": "not_found", "action": "stop"})
+                return problem_response("not_found")
             return httpx2.Response(200, json={})
 
         return httpx2.MockTransport(handle)

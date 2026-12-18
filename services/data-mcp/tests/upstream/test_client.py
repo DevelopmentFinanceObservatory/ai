@@ -35,6 +35,7 @@ from fastmcp.server.http import set_http_request
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from starlette.requests import Request
 from testkit.clock import FakeClock
+from testkit.v2_contract import problem_response
 
 from ..support.upstream_client import (
     _client,
@@ -353,7 +354,7 @@ async def test_backoff_delays_use_full_jitter_up_to_the_exponential_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Pin jitter to its upper bound so the recorded delays are deterministic.
-    monkeypatch.setattr("data_mcp.upstream.client.random.uniform", lambda _low, high: high)
+    monkeypatch.setattr("common.http.random.uniform", lambda _low, high: high)
     calls, handler = _counting_handler(
         httpx2.Response(503, content=_problem_body(code="temporarily_unavailable", retryable=True))
     )
@@ -368,6 +369,34 @@ async def test_backoff_delays_use_full_jitter_up_to_the_exponential_cap(
 
     assert len(calls) == 3
     assert delays == [1.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    ("stated", "left_s", "sleeps"),
+    [
+        pytest.param(1, None, [1.0, 1.0], id="within-the-backoff"),
+        pytest.param(2, None, [], id="past-the-backoff"),
+        pytest.param(1, 0.5, [], id="past-the-deadline"),
+    ],
+)
+async def test_a_v2_problem_is_repeated_no_sooner_than_the_wait_it_states(
+    monkeypatch: pytest.MonkeyPatch, stated: int, left_s: float | None, sleeps: list[float]
+) -> None:
+    monkeypatch.setattr("common.http.random.uniform", lambda low, _high: low)
+    calls, handler = _counting_handler(problem_response("service_unavailable", retry_after=stated))
+    delays, sleep = _recording_sleep()
+    settings = _settings(upstream_max_attempts=3, upstream_backoff_base_s=1.0)
+    deadline = None if left_s is None else CallDeadline.after(left_s)
+
+    async with _client(handler, settings=settings, sleep=sleep) as client:
+        with pytest.raises(UpstreamError) as raised:
+            await client.request(
+                "GET", "/v2/datasets/a", route="/v2/datasets/{id}", deadline=deadline
+            )
+
+    assert raised.value.retry_after_s == stated
+    assert delays == sleeps
+    assert len(calls) == len(sleeps) + 1
 
 
 async def test_auth_callable_adds_header_default_adds_none() -> None:

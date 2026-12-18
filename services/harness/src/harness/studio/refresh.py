@@ -73,13 +73,15 @@ from typing import Any, Final
 
 from common.apis import models
 from common.apis.auth import apis_auth_provider
-from common.apis.client import LiveApisClient
+from common.apis.client import LiveApisClient, component_render
+from common.apis.components import COMPONENT_ID, COMPONENT_ID_RE
 from common.apis.errors import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
 from common.apis.models import DatasetVersion, FramePair, RefreshResult
 from common.apis.recipe import recipe_migration
 from common.materialisation.frame_name import requests_kinds
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
 from common.materialisation.stores.holder import get_store
+from common.mcp.refusal import fenced_detail
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
 from common.service.flight import FlightClosedError, SingleFlight
@@ -283,7 +285,7 @@ _PASSED_THROUGH_STATUS: Final = 422
 class _RefreshRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    component_id: str = Field(pattern=r"^cmp_[A-Za-z0-9_-]{1,64}$")
+    component_id: str = Field(pattern=rf"^(?:cmp_[A-Za-z0-9_-]{{1,64}}|{COMPONENT_ID_RE})$")
     revision: int = Field(ge=1)
 
 
@@ -332,14 +334,18 @@ _CURRENT: Final = _Answer(status=200, body={"status": "current"}, outcome="curre
 def _apis_refusal(exc: LiveApisError) -> _Answer:
     """What a failed apis call makes of the refresh: `upstream_unavailable` for
     no answer, a 5xx, or a refusal apis marks retryable, else its own code, an answer
-    that cannot be read (`LiveApisUnreadableAnswerError`) `response_invalid` among them."""
+    that cannot be read (`LiveApisUnreadableAnswerError`) `response_invalid` among them.
+    A `/v2` problem's detail is capped and fenced (`common.mcp.refusal.fenced_detail`)."""
     if (
         isinstance(exc, LiveApisTransportError)
         or exc.retryable
         or (exc.status is not None and exc.status >= 500)
     ):
         return _refusal(UPSTREAM_UNAVAILABLE, f"dfo-apis did not serve the call: {exc}")
-    return _refusal(exc.code or DFO_APIS_REFUSED, exc.detail or str(exc))
+    detail = exc.detail or str(exc)
+    if exc.action is not None and exc.detail:
+        detail = fenced_detail(exc.detail)
+    return _refusal(exc.code or DFO_APIS_REFUSED, detail)
 
 
 def _level(answer: _Answer) -> EventLevel:
@@ -532,6 +538,7 @@ class LiveRefresh:
         requests_per_s: float,
         burst: int,
         max_in_flight: int,
+        native_components: bool = False,
         grace_s: float = HARD_STOP_GRACE_S,
         replay: Callable[..., Awaitable[Replayed | Pending | Refused]] = replay_recipe,
         closers: Sequence[Callable[[], Awaitable[None]]] = (),
@@ -555,6 +562,7 @@ class LiveRefresh:
         self._grace_s = grace_s
         self._bucket = TokenBucketRateLimiter(capacity=burst, refill_rate=requests_per_s)
         self._max_in_flight = max_in_flight
+        self._native_components = native_components
         self._replay_recipe = replay
         self._closers = closers
         # The run of each card being refreshed now, so concurrent requests for one
@@ -663,6 +671,8 @@ class LiveRefresh:
     async def _refresh(
         self, *, component_id: str, revision: int, deadline: CallDeadline
     ) -> _Answer:
+        if self._native_components and COMPONENT_ID.fullmatch(component_id):
+            return await self._native_refresh(component_id=component_id, revision=revision)
         frame = await self._derived_frame(component_id=component_id, revision=revision)
         recipe = await self._apis.read_recipe(
             spec_id=frame.spec_id, content_version=frame.content_version
@@ -728,6 +738,40 @@ class LiveRefresh:
 
         render = await self._apis.render(component_id=component_id, revision=revision, frame=target)
         return _Answer(status=200, body={"status": "redrawn", "render": render}, outcome="redrawn")
+
+    async def _native_refresh(self, *, component_id: str, revision: int) -> _Answer:
+        """The API pass draws native components, so refresh only reads its result."""
+        try:
+            component = await self._apis.read_component(
+                component_id=component_id, revision=revision
+            )
+        except LiveApisError as exc:
+            if exc.status == 404:
+                return _refusal(
+                    COMPONENT_NOT_FOUND, f"No readable revision {revision} of {component_id}."
+                )
+            raise
+        if component.frame_ref is None or "drawn_on" not in component.body:
+            return _CURRENT
+        known = component.body.get("revisions")
+        original = (
+            next(
+                (
+                    item.get("version")
+                    for item in known
+                    if isinstance(item, Mapping) and item.get("revision") == revision
+                ),
+                None,
+            )
+            if isinstance(known, list)
+            else None
+        )
+        if original is None or original == component.frame_ref.content_version:
+            return _CURRENT
+        rendered = component_render(component)
+        return _Answer(
+            status=200, body={"status": "redrawn", "render": rendered}, outcome="redrawn"
+        )
 
     async def _derived_frame(self, *, component_id: str, revision: int) -> FramePair:
         """The derived frame the stored revision is drawn on.
@@ -859,6 +903,7 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
         base_url=settings.dfo_apis_url,
         datasets_principal=presentation_settings().datasets_first_party_principal,
         live_refresh_principal=settings.live_refresh_principal,
+        native_components=settings.v2_components_enabled,
         auth=auth,
     )
     surface = build_studio_surface(settings=settings)
@@ -869,6 +914,7 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
         requests_per_s=settings.live_refresh_requests_per_s,
         burst=settings.live_refresh_burst,
         max_in_flight=settings.live_refresh_max_in_flight,
+        native_components=settings.v2_components_enabled,
         closers=(apis.aclose, surface.aclose),
     )
 
@@ -908,6 +954,10 @@ def create_live_refresh_router(*, settings: Settings) -> APIRouter:
         service: LiveRefresh = request.app.state.live_refresh
         started = time.monotonic()
         with use_request_span("studio.refresh") as span:
+            if COMPONENT_ID.fullmatch(body.component_id) and not settings.v2_components_enabled:
+                return _refusal(
+                    REQUEST_INVALID, "This refresh requests a disabled component kind."
+                ).response()
             answer = await service.answer(component_id=body.component_id, revision=body.revision)
             span.record_outcome(level=_level(answer), status_message=answer.outcome)
         logger.info(

@@ -1,0 +1,3032 @@
+{
+  "components": {
+    "headers": {
+      "CacheNoStore": {
+        "schema": {
+          "const": "no-store",
+          "type": "string"
+        }
+      },
+      "CacheShort": {
+        "schema": {
+          "const": "public, max-age=0, must-revalidate, s-maxage=60",
+          "type": "string"
+        }
+      },
+      "DfoCommit": {
+        "description": "The commit of the build that answered. Every origin response has it.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ETag": {
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Location": {
+        "schema": {
+          "type": "string"
+        }
+      },
+      "RateLimitLimit": {
+        "description": "On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, or on a 429 allowance_exhausted the daily limit that refused it. An invalid credential reports the address bucket without charging it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.",
+        "schema": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "RateLimitRemaining": {
+        "description": "What remains of the count that X-RateLimit-Limit names, on the same responses.",
+        "schema": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "RateLimitReset": {
+        "description": "Whole seconds to the end of the window of the count that X-RateLimit-Limit names, on the same responses.",
+        "schema": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "RetryAfter": {
+        "schema": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      }
+    },
+    "parameters": {
+      "IfNoneMatch": {
+        "in": "header",
+        "name": "If-None-Match",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "PageSize": {
+        "in": "query",
+        "name": "page_size",
+        "schema": {
+          "default": 50,
+          "maximum": 500,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "PageToken": {
+        "in": "query",
+        "name": "page_token",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "NotModified": {
+        "description": "If-None-Match matched."
+      },
+      "Problem": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "RFC 9457 problem. Always no-store.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheNoStore"
+          },
+          "X-RateLimit-Limit": {
+            "$ref": "#/components/headers/RateLimitLimit"
+          },
+          "X-RateLimit-Remaining": {
+            "$ref": "#/components/headers/RateLimitRemaining"
+          },
+          "X-RateLimit-Reset": {
+            "$ref": "#/components/headers/RateLimitReset"
+          },
+          "x-dfo-commit": {
+            "$ref": "#/components/headers/DfoCommit"
+          }
+        }
+      },
+      "ProblemRetry": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "RFC 9457 problem with Retry-After. Every 429 and 503.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheNoStore"
+          },
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          },
+          "X-RateLimit-Limit": {
+            "$ref": "#/components/headers/RateLimitLimit"
+          },
+          "X-RateLimit-Remaining": {
+            "$ref": "#/components/headers/RateLimitRemaining"
+          },
+          "X-RateLimit-Reset": {
+            "$ref": "#/components/headers/RateLimitReset"
+          },
+          "x-dfo-commit": {
+            "$ref": "#/components/headers/DfoCommit"
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Action": {
+        "enum": [
+          "retry",
+          "fix",
+          "stop"
+        ],
+        "type": "string"
+      },
+      "Alternative": {
+        "description": "One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members (the table of the contract design section 5, Answer). Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AlternativeMeasure"
+          },
+          {
+            "$ref": "#/components/schemas/AlternativeRelated"
+          },
+          {
+            "$ref": "#/components/schemas/AlternativeNearest"
+          },
+          {
+            "$ref": "#/components/schemas/AlternativeAlternate"
+          },
+          {
+            "$ref": "#/components/schemas/AlternativeScope"
+          },
+          {
+            "$ref": "#/components/schemas/AlternativeEdit"
+          }
+        ]
+      },
+      "AlternativeAlternate": {
+        "additionalProperties": false,
+        "description": "On a no_data part, the one other reading that has data. At most 1.",
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "relation": {
+            "const": "alternate"
+          },
+          "sentence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "relation",
+          "label",
+          "dataset"
+        ],
+        "type": "object"
+      },
+      "AlternativeEdit": {
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "edit"
+            ]
+          },
+          {
+            "required": [
+              "ask"
+            ]
+          }
+        ],
+        "description": "A ready edit or a new question, in a refusal or a 422 problem. No separate cap. A unit choice that names a role's currency is an ask, because a definition's unit states a fixed currency.",
+        "properties": {
+          "ask": {
+            "$ref": "#/components/schemas/AnswerRequest",
+            "description": "A new question, the body of POST /v2/search/resolve."
+          },
+          "edit": {
+            "$ref": "#/components/schemas/Edit"
+          },
+          "label": {
+            "type": "string"
+          },
+          "node": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "relation": {
+            "const": "edit"
+          }
+        },
+        "required": [
+          "relation",
+          "label"
+        ],
+        "type": "object"
+      },
+      "AlternativeList": {
+        "allOf": [
+          {
+            "contains": {
+              "properties": {
+                "relation": {
+                  "const": "measure"
+                }
+              },
+              "required": [
+                "relation"
+              ]
+            },
+            "maxContains": 3,
+            "minContains": 0
+          },
+          {
+            "contains": {
+              "properties": {
+                "relation": {
+                  "const": "related"
+                }
+              },
+              "required": [
+                "relation"
+              ]
+            },
+            "maxContains": 5,
+            "minContains": 0
+          },
+          {
+            "contains": {
+              "properties": {
+                "relation": {
+                  "const": "nearest"
+                }
+              },
+              "required": [
+                "relation"
+              ]
+            },
+            "maxContains": 3,
+            "minContains": 0
+          },
+          {
+            "contains": {
+              "properties": {
+                "relation": {
+                  "const": "alternate"
+                }
+              },
+              "required": [
+                "relation"
+              ]
+            },
+            "maxContains": 1,
+            "minContains": 0
+          }
+        ],
+        "description": "The other things DFO could serve. Candidates mean DFO did not choose. Alternatives mean DFO chose, or found nothing. The caps per relation are measure 3 [A], related 5, nearest 3 [A], alternate 1 and scope 6 an axis [A] on the unit and source axes. A rule axis is not capped. alternatives_truncated is true where a cap cut the list.",
+        "items": {
+          "$ref": "#/components/schemas/Alternative"
+        },
+        "type": "array"
+      },
+      "AlternativeMeasure": {
+        "additionalProperties": false,
+        "description": "Another measure of the same subject. At most 3 [A].",
+        "properties": {
+          "about": {
+            "description": "The measure's definition text.",
+            "type": "string"
+          },
+          "axis": {
+            "description": "The axis it differs on.",
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "label": {
+            "type": "string"
+          },
+          "relation": {
+            "const": "measure"
+          },
+          "rows": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_exact": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "relation",
+          "label",
+          "dataset"
+        ],
+        "type": "object"
+      },
+      "AlternativeNearest": {
+        "additionalProperties": false,
+        "description": "On a no_data part, a nearest reading that has data. At most 3 [A].",
+        "properties": {
+          "axis": {
+            "description": "The axis relaxed.",
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "label": {
+            "type": "string"
+          },
+          "relation": {
+            "const": "nearest"
+          },
+          "sentence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "relation",
+          "label",
+          "dataset"
+        ],
+        "type": "object"
+      },
+      "AlternativeRelated": {
+        "additionalProperties": false,
+        "description": "Another member of the same group of measures that has data at every place. At most 5.",
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "The group's name.",
+            "type": "string"
+          },
+          "relation": {
+            "const": "related"
+          }
+        },
+        "required": [
+          "relation",
+          "label",
+          "dataset"
+        ],
+        "type": "object"
+      },
+      "AlternativeScope": {
+        "additionalProperties": false,
+        "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The unit axis lists the unit the part serves, active, then each other unit its binding can serve, in this order. They are the other price basis in the served currency where a conversion reaches it, each definition of the measure counted in another unit, and the national currency of each entity the part binds at each price basis that currency converts. A price or currency option's edit sets unit (currency, prices, and at constant prices the conversion's default base year inside the currency's base years), and its years are the years the conversion serves where they are fewer than the part's. A part with no other unit lists no unit option. The sources of a part are scope alternatives on the source axis. An available source that is not active has its edit, or its dataset where reading from it changes the family, measure or shape. The way back to the default source is the edit of the part's source departure (I-25).",
+        "properties": {
+          "about": {
+            "description": "The measure the option would serve when it differs from the part's.",
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "axis": {
+            "type": "string"
+          },
+          "caveats": {
+            "description": "Codes for how its numbers differ beyond the measure, such as overlapping_reporters or concept_narrower. For the source the part serves these codes are also its warnings.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "concept": {
+            "description": "On the active option of a rule axis settled by an entry made for a concept, such as health, that concept.",
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef",
+            "description": "On an available source that is not active, where reading from it changes the family, measure or shape, the dataset that reads from it. A source alternative carries one of edit and dataset."
+          },
+          "edit": {
+            "$ref": "#/components/schemas/Edit"
+          },
+          "id": {
+            "description": "The option's id on a rule axis, the same on every part. A carried entry's option_id and an edit's options name it.",
+            "maxLength": 128,
+            "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "node": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The reason's parameters. On a rule axis: why for provider_not_offered (such as constant_prices), with slot where why is slot_not_served and pointer where why is composite_not_servable; source for source_excluded; dataset for basis_not_published and contributions_counted; destination for multilateral_destination; total, the group total, for option_not_covered and coverage_unknown on a donor or recipient option, with outside, the members it leaves out, for part_outside_whole; and entry and cause for conflicts_with. On a unit or source switch route 5 refuses, cause, which only route 4 sends: shape or family for edit_changes_shape, the identity rules' category for placement_error, and no_change, unit_not_clearable or party_totals_not_clearable for request_invalid. On the unit axis, unit states the option's unit.",
+            "properties": {
+              "unit": {
+                "additionalProperties": false,
+                "description": "The unit a unit-axis option serves, the active one included: the definition's unit member (currency, prices and, at constant prices, base_year) and the noun its label is built from, such as US dollars. The label is \"Current {noun}\" at current prices and \"Constant {base_year} {noun}\" at constant prices. Absent where the label is not built from them: a definition of the measure counted in another unit, labelled by that definition, and a served unit whose currency or price basis the part does not state, labelled by its own name.",
+                "else": {
+                  "not": {
+                    "required": [
+                      "base_year"
+                    ]
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "prices": {
+                      "const": "constant"
+                    }
+                  }
+                },
+                "properties": {
+                  "base_year": {
+                    "type": "integer"
+                  },
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "noun": {
+                    "type": "string"
+                  },
+                  "prices": {
+                    "enum": [
+                      "current",
+                      "constant"
+                    ]
+                  }
+                },
+                "required": [
+                  "currency",
+                  "prices",
+                  "noun"
+                ],
+                "then": {
+                  "required": [
+                    "base_year"
+                  ]
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "reason": {
+            "description": "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family, pinned_variable, requested_option_unavailable, invalid_role_ref or service_unavailable. There, requested_option_unavailable is a slot code or facet value the release does not hold, invalid_role_ref a role member the graph has no node for or whose kind the role does not take, and service_unavailable a check the graph did not answer, so asking again can offer the switch. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse.",
+            "type": "string"
+          },
+          "relation": {
+            "const": "scope"
+          },
+          "settled_by": {
+            "description": "On the active option of a rule axis or of the unit axis, what settled it. asked is the question's words or a switch, carried an entry carried from an earlier turn, assumed the axis's default rule, and held the option a described dataset has. On the unit axis, asked means the question's words fixed the price basis, as \"in current dollars\" or \"in constant 2015 dollars\" do; a currency alone, as in \"in euros\", leaves the price basis open, so the unit is assumed, or held on a described dataset.",
+            "enum": [
+              "asked",
+              "carried",
+              "assumed",
+              "held"
+            ],
+            "type": "string"
+          },
+          "years": {
+            "description": "The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none.",
+            "items": {
+              "items": false,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "relation",
+          "axis",
+          "label"
+        ],
+        "type": "object"
+      },
+      "AnswerContext": {
+        "additionalProperties": false,
+        "description": "The conversation the parts are asked in. The engine reads it as the parsed door of /v1/search/resolve reads the same members.",
+        "properties": {
+          "carried_entries": {
+            "description": "The scope entries the conversation settled earlier, oldest first. Each attaches to the parts that settle its axis, and an entry made for a concept only to a part asking for that concept. An entry the message states on the same axis wins, and a part leaves out an entry it cannot take.",
+            "items": {
+              "$ref": "#/components/schemas/CarriedEntry"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "user_message": {
+            "description": "The user's own message for the turn, as written. On a body of one part, the scope words it states, such as bilateral, excluding multilateral, net, gross, grant equivalent or commitments, become explicit scope entries and total a total intent, read in place of the part's text. A body of several parts reads each part's own text. Absent reads the part's text.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AnswerPartRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "A publisher series code. The part then reads that code's series.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "entities": {
+            "description": "The places and parties the part names, in the order the words name them.",
+            "items": {
+              "additionalProperties": false,
+              "not": {
+                "required": [
+                  "node",
+                  "name"
+                ]
+              },
+              "properties": {
+                "members": {
+                  "description": "true asks for the members of the set the words name, one series each.",
+                  "type": "boolean"
+                },
+                "name": {
+                  "description": "The entity's name where the words could name more than one and no node pins it. Not allowed beside node.",
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "node": {
+                  "$ref": "#/components/schemas/NodeId",
+                  "description": "Pins the entity. Name resolution is skipped.",
+                  "minLength": 1
+                },
+                "role": {
+                  "description": "creditor and debtor are the debt-flow words for the provider and recipient sides. The engine reads them as those axes, skips the direction check, and echoes the word in the sentence. They are request words only, and answers and definitions keep provider, recipient and place.",
+                  "enum": [
+                    "provider",
+                    "recipient",
+                    "place",
+                    "creditor",
+                    "debtor"
+                  ],
+                  "type": "string"
+                },
+                "text": {
+                  "description": "The entity as written. A sentence quotes it.",
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "open_roles": {
+            "description": "The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.",
+            "items": {
+              "enum": [
+                "provider",
+                "recipient"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "separate": {
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "additionalProperties": false,
+              "anyOf": [
+                {
+                  "required": [
+                    "text"
+                  ]
+                },
+                {
+                  "required": [
+                    "node"
+                  ]
+                }
+              ],
+              "properties": {
+                "exclude": {
+                  "description": "true leaves the source out.",
+                  "type": "boolean"
+                },
+                "node": {
+                  "$ref": "#/components/schemas/NodeId",
+                  "maxLength": 200,
+                  "minLength": 1
+                },
+                "text": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "steps": {
+            "description": "The computations the question asks for over the part's data, as a part's steps return them.",
+            "items": {
+              "$ref": "#/components/schemas/AnswerStep"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "text": {
+            "description": "The measure in words. Places, years, units and sources go in their own members.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "time": {
+            "description": "The years in words, such as 2022, 2015 to 2020, since 2010, latest or last 5 years.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "unit": {
+            "description": "The unit in words, such as constant 2022 US dollars.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "AnswerRequest": {
+        "description": "A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base returns a one-part answer that describes that dataset, with no model call and no spend reservation, metered as read-heavy. A base with text answers 400 request_invalid at /text.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "question": {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              "route": {
+                "$ref": "#/components/schemas/RouteRequest"
+              },
+              "skip_cache": {
+                "$ref": "#/components/schemas/SkipCacheRequest"
+              }
+            },
+            "required": [
+              "question"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "context": {
+                "$ref": "#/components/schemas/AnswerContext"
+              },
+              "parts": {
+                "items": {
+                  "$ref": "#/components/schemas/AnswerPartRequest"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array"
+              },
+              "skip_cache": {
+                "$ref": "#/components/schemas/SkipCacheRequest"
+              }
+            },
+            "required": [
+              "parts"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "base": {
+                "$ref": "#/components/schemas/DatasetOrOldId"
+              },
+              "skip_cache": {
+                "$ref": "#/components/schemas/SkipCacheRequest"
+              }
+            },
+            "required": [
+              "base"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "AnswerStep": {
+        "additionalProperties": false,
+        "description": "One computation the question asks for over the part's data. Search does not perform it. The part answers with the data it needs.",
+        "if": {
+          "required": [
+            "period"
+          ]
+        },
+        "properties": {
+          "over": {
+            "description": "The axis the computation runs across. Absent when the verb names none, as explain does.",
+            "enum": [
+              "place",
+              "origin",
+              "destination",
+              "category",
+              "year"
+            ],
+            "type": "string"
+          },
+          "period": {
+            "description": "The year a forecast projects to, such as 2050. Only a forecast has it.",
+            "maximum": 2200,
+            "minimum": 1000,
+            "type": "integer"
+          },
+          "phrase": {
+            "description": "The words that ask for the computation, such as top 5 donors. One line, with no control characters or line separators, and not blank.",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$",
+            "type": "string"
+          },
+          "verb": {
+            "enum": [
+              "rank",
+              "aggregate",
+              "growth",
+              "share_of",
+              "explain",
+              "forecast",
+              "report"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "verb",
+          "phrase"
+        ],
+        "then": {
+          "properties": {
+            "verb": {
+              "const": "forecast"
+            }
+          }
+        },
+        "type": "object"
+      },
+      "CarriedEntry": {
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "axis": {
+                "const": "sector"
+              },
+              "option_id": {
+                "pattern": "^sector:"
+              }
+            }
+          },
+          {
+            "properties": {
+              "axis": {
+                "const": "region"
+              },
+              "option_id": {
+                "pattern": "^region:"
+              }
+            }
+          },
+          {
+            "properties": {
+              "axis": {
+                "const": "measure_basis"
+              },
+              "option_id": {
+                "pattern": "^measure_basis:"
+              }
+            }
+          },
+          {
+            "properties": {
+              "axis": {
+                "const": "provider"
+              },
+              "option_id": {
+                "pattern": "^provider:"
+              }
+            }
+          },
+          {
+            "properties": {
+              "axis": {
+                "const": "donor"
+              },
+              "option_id": {
+                "pattern": "^donor:"
+              }
+            }
+          },
+          {
+            "properties": {
+              "axis": {
+                "const": "recipient"
+              },
+              "option_id": {
+                "pattern": "^recipient:"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "axis": {
+            "description": "The axis the entry settles.",
+            "enum": [
+              "sector",
+              "region",
+              "measure_basis",
+              "provider",
+              "donor",
+              "recipient"
+            ],
+            "type": "string"
+          },
+          "concept": {
+            "description": "The concept the entry was made for, such as health, so it attaches only to a part asking for that concept. Absent when the axis has no concept.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "option_id": {
+            "description": "The option asked for. Its prefix is the axis.",
+            "maxLength": 128,
+            "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$",
+            "type": "string"
+          },
+          "origin": {
+            "description": "Where the entry was read or switched. Optional, since a carried entry is weighed by axis, option and concept alone.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "end": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "text",
+                    "type": "string"
+                  },
+                  "start": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "text": {
+                    "description": "The words, as written.",
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text",
+                  "start",
+                  "end"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "choice_id": {
+                    "description": "The scope choice the switch was made on.",
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "choice",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "choice_id"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "provenance": {
+            "enum": [
+              "carried"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "axis",
+          "option_id",
+          "provenance"
+        ],
+        "type": "object"
+      },
+      "DatasetOrOldId": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SpecId"
+          },
+          {
+            "pattern": "^ops_[0-9a-f]{32}$",
+            "type": "string",
+            "x-note": "The contract design says old ids have the same grammars but gives no ops_ grammar. A prefix and 32 hex are assumed.",
+            "x-provisional": true
+          }
+        ],
+        "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over."
+      },
+      "DatasetRef": {
+        "additionalProperties": false,
+        "properties": {
+          "href": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/SpecId"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "DefinitionBase": {
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "shape": {
+              "required": [
+                "variable"
+              ]
+            }
+          }
+        },
+        "not": {
+          "properties": {
+            "facets": {
+              "required": [
+                "unit"
+              ]
+            }
+          },
+          "required": [
+            "unit",
+            "facets"
+          ]
+        },
+        "properties": {
+          "facets": {
+            "additionalProperties": false,
+            "properties": {
+              "measurement_method": {
+                "$ref": "#/components/schemas/DefinitionBase_binding"
+              },
+              "provenance": {
+                "$ref": "#/components/schemas/DefinitionBase_binding"
+              },
+              "unit": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DefinitionBase_binding"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "national_currency": {
+                        "$ref": "#/components/schemas/DefinitionBase_role"
+                      }
+                    },
+                    "required": [
+                      "national_currency"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "family": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "identity_version": {
+            "const": 2
+          },
+          "open_roles": {
+            "items": {
+              "$ref": "#/components/schemas/DefinitionBase_roleName"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "party_totals": {
+            "enum": [
+              "left_out",
+              "kept"
+            ]
+          },
+          "roles": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DefinitionBase_nodes"
+            },
+            "maxProperties": 16,
+            "propertyNames": {
+              "$ref": "#/components/schemas/DefinitionBase_roleName"
+            },
+            "type": "object"
+          },
+          "shape": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "variable": {
+                    "$ref": "#/components/schemas/DefinitionBase_node"
+                  }
+                },
+                "required": [
+                  "variable"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "measure"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "population_type"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "stat_type"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "measurement_qualifier"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "measurement_denominator"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "measure": {
+                    "$ref": "#/components/schemas/DefinitionBase_node"
+                  },
+                  "measurement_denominator": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "ref": {
+                            "$ref": "#/components/schemas/DefinitionBase_node"
+                          }
+                        },
+                        "required": [
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "const": {
+                          "unresolved": true
+                        }
+                      }
+                    ]
+                  },
+                  "measurement_qualifier": {
+                    "$ref": "#/components/schemas/DefinitionBase_node"
+                  },
+                  "population_type": {
+                    "$ref": "#/components/schemas/DefinitionBase_node"
+                  },
+                  "slots": {
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/DefinitionBase_binding"
+                        },
+                        {
+                          "const": {
+                            "absent": true
+                          }
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "exact": {
+                              "$ref": "#/components/schemas/DefinitionBase_node"
+                            }
+                          },
+                          "required": [
+                            "exact"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "maxProperties": 64,
+                    "type": "object"
+                  },
+                  "stat_type": {
+                    "$ref": "#/components/schemas/DefinitionBase_node"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "unit": {
+            "additionalProperties": false,
+            "else": {
+              "not": {
+                "required": [
+                  "base_year"
+                ]
+              }
+            },
+            "if": {
+              "properties": {
+                "prices": {
+                  "const": "constant"
+                }
+              }
+            },
+            "properties": {
+              "base_year": {
+                "type": "integer"
+              },
+              "currency": {
+                "oneOf": [
+                  {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DefinitionBase_role"
+                  }
+                ]
+              },
+              "prices": {
+                "enum": [
+                  "current",
+                  "constant"
+                ]
+              }
+            },
+            "required": [
+              "currency",
+              "prices"
+            ],
+            "then": {
+              "required": [
+                "base_year"
+              ]
+            },
+            "type": "object"
+          },
+          "window": {
+            "additionalProperties": false,
+            "else": {
+              "properties": {
+                "from": {
+                  "type": "null"
+                },
+                "to": {
+                  "type": "null"
+                }
+              }
+            },
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "range"
+                }
+              }
+            },
+            "properties": {
+              "from": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "include": {
+                "items": {
+                  "enum": [
+                    "partial",
+                    "projected"
+                  ]
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "all",
+                  "latest",
+                  "range"
+                ]
+              },
+              "to": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "then": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "from": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "from"
+                  ]
+                },
+                {
+                  "properties": {
+                    "to": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "to"
+                  ]
+                }
+              ]
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "identity_version",
+          "shape"
+        ],
+        "then": {
+          "properties": {
+            "family": false,
+            "open_roles": {
+              "maxItems": 0
+            }
+          }
+        },
+        "type": "object"
+      },
+      "DefinitionBase_binding": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "$ref": "#/components/schemas/DefinitionBase_node"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "set": {
+                "$ref": "#/components/schemas/DefinitionBase_nodes"
+              }
+            },
+            "required": [
+              "set"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "DefinitionBase_node": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "DefinitionBase_nodes": {
+        "items": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+        },
+        "maxItems": 1024,
+        "minItems": 1,
+        "type": "array"
+      },
+      "DefinitionBase_role": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "provider",
+              "recipient",
+              "place"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "DefinitionBase_roleName": {
+        "maxLength": 1024,
+        "minLength": 1,
+        "not": {
+          "enum": [
+            "origin",
+            "destination",
+            "observationAbout"
+          ]
+        },
+        "pattern": "^[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\udfff\\ufeff\\ufff9-\\ufffb\ud804\udcbd\ud804\udccd\ud80d\udc30-\ud80d\udc3f\ud82f\udca0-\ud82f\udca3\ud834\udd73-\ud834\udd7a\udb40\udc01\udb40\udc20-\udb40\udc7f]+(?![\\s\\S])",
+        "type": "string"
+      },
+      "DefinitionSet": {
+        "additionalProperties": false,
+        "description": "The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A set shape whose measure differs from the base's refuses 422 edit_changes_shape; its slots may change. slots merges into the base shape's slots by property and keeps the measure, and goes without shape.",
+        "properties": {
+          "facets": {
+            "$ref": "#/components/schemas/DefinitionBase/properties/facets"
+          },
+          "open_roles": {
+            "$ref": "#/components/schemas/DefinitionBase/properties/open_roles"
+          },
+          "party_totals": {
+            "$ref": "#/components/schemas/DefinitionBase/properties/party_totals"
+          },
+          "roles": {
+            "$ref": "#/components/schemas/DefinitionBase/properties/roles"
+          },
+          "shape": {
+            "$ref": "#/components/schemas/DefinitionBase/properties/shape"
+          },
+          "slots": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DefinitionBase_node"
+            },
+            "description": "Constraint slots to bind, by property id, each to one code, which takes in its descendants. A named slot is replaced whole and every other slot stays. A slot bound to anything but one code answers 400 request_invalid at /set/slots, and so do a base whose shape names a variable and an edit that also sets shape. A code that is no code of the slot's code system answers 422 requested_option_unavailable at /set/slots/<property>. Each constraint-slot item of GET /v2/datasets/{id}/options carries the edit that sets its code here.",
+            "maxProperties": 64,
+            "minProperties": 1,
+            "type": "object"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/DefinitionBase/properties/unit"
+          },
+          "window": {
+            "$ref": "#/components/schemas/DefinitionBase/properties/window"
+          }
+        },
+        "type": "object"
+      },
+      "Edit": {
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "options"
+            ]
+          },
+          {
+            "required": [
+              "set"
+            ]
+          },
+          {
+            "required": [
+              "clear"
+            ]
+          },
+          {
+            "required": [
+              "whole"
+            ]
+          }
+        ],
+        "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on with no model call. Every axis the options do not name keeps the option the base has, and is re-elected as a default is when that option conflicts with a switched one. set and clear then apply to the result. set merges roles and facets by key and replaces shape, window, unit, open_roles and party_totals whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An edit whose result is the base itself answers the base with 200. A set shape of another measure, and a changed edit of a base stored without a family that the taxonomy has families for, answer 422 edit_changes_shape. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, with the cause option_not_applicable for options the base's definition cannot take together, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid. An unknown base, an unmapped ops_ id among them, answers 404 dataset_unknown. A derived base, or one whose definition the service does not read, answers 400 request_invalid at /base in every edit form, whole included.",
+        "if": {
+          "required": [
+            "whole"
+          ]
+        },
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/DatasetOrOldId"
+          },
+          "clear": {
+            "$ref": "#/components/schemas/EditClear"
+          },
+          "options": {
+            "description": "Scope option ids to switch on, at most one an axis, such as provider:inclusive or measure_basis:gross. A scope alternative's id names one.",
+            "items": {
+              "maxLength": 128,
+              "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": "array"
+          },
+          "set": {
+            "$ref": "#/components/schemas/DefinitionSet"
+          },
+          "whole": {
+            "$ref": "#/components/schemas/EditWhole"
+          }
+        },
+        "required": [
+          "base"
+        ],
+        "then": {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "options"
+                ]
+              },
+              {
+                "required": [
+                  "set"
+                ]
+              },
+              {
+                "required": [
+                  "clear"
+                ]
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "EditClear": {
+        "description": "Paths to return to unstated. A path is roles.<role>, open_roles.<role> or facets.<axis>, such as roles.recipient or facets.provenance. A role is named in the grammar of a definition's role names (DefinitionBase_roleName), so it may hold a slash, a hyphen, a dot or any letter, and is matched in its NFC form. A facet axis is ASCII letters, digits and underscores.",
+        "items": {
+          "anyOf": [
+            {
+              "pattern": "^facets\\.[A-Za-z0-9_]+$"
+            },
+            {
+              "pattern": "^(roles|open_roles)\\.[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\udfff\\ufeff\\ufff9-\\ufffb\ud804\udcbd\ud804\udccd\ud80d\udc30-\ud80d\udc3f\ud82f\udca0-\ud82f\udca3\ud834\udd73-\ud834\udd7a\udb40\udc01\udb40\udc20-\udb40\udc7f]{1,1024}(?![\\s\\S])"
+            }
+          ],
+          "type": "string"
+        },
+        "minItems": 1,
+        "type": "array"
+      },
+      "EditWhole": {
+        "additionalProperties": false,
+        "description": "The base's whole on one axis, the same figure with every other choice of the base kept. The provider axis widens to the option that counts every stream the base counts, and a flow side (donor, recipient) to its published total or its members summed. option names an option the axis offers as its whole or in its place, and its absence the whole the axis declares. A whole the base does not have answers 422 requested_option_unavailable or conflicting_requested_options with a cause, such as part_is_whole, whole_ambiguous, not_a_whole, part_outside_whole, option_not_covered, option_not_applicable, coverage_unknown, axis_absent or whole_moves_<axis>, and as alternatives an edit for each whole the base has in its place.",
+        "properties": {
+          "axis": {
+            "enum": [
+              "provider",
+              "donor",
+              "recipient"
+            ],
+            "type": "string"
+          },
+          "option": {
+            "description": "An option on axis, such as provider:inclusive or donor:members.",
+            "maxLength": 128,
+            "pattern": "^(provider|donor|recipient):[A-Za-z0-9_+]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "axis"
+        ],
+        "type": "object"
+      },
+      "MemberPage": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "Total entries when the listing is held in full.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "description": "Published code for code relations.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "$ref": "#/components/schemas/NodeId"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "parent": {
+                  "description": "Parent node for code relations.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_page_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "NameLookup": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "node": {
+                      "$ref": "#/components/schemas/Node"
+                    },
+                    "resolution": {
+                      "$ref": "#/components/schemas/NameResolution"
+                    },
+                    "status": {
+                      "const": "found"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "status",
+                    "node"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "choices": {
+                      "items": {
+                        "$ref": "#/components/schemas/Node"
+                      },
+                      "type": "array"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "resolution": {
+                      "$ref": "#/components/schemas/NameResolution"
+                    },
+                    "status": {
+                      "const": "ambiguous"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "status",
+                    "choices"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "near_matches": {
+                      "description": "Suggestions for a typed name lookup with no match. A known but unheld id has node instead.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "node": {
+                      "$ref": "#/components/schemas/Node"
+                    },
+                    "resolution": {
+                      "$ref": "#/components/schemas/NameResolution"
+                    },
+                    "status": {
+                      "const": "not_held"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 25,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "NameResolution": {
+        "description": "Full typed name match with explicit nulls for unavailable fields. Members are a v2 path or inline references.",
+        "properties": {
+          "candidates": {
+            "items": {
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "entity": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "input": {
+            "type": "string"
+          },
+          "matched": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "member_count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "members": {
+            "items": {
+              "type": "object"
+            },
+            "type": [
+              "string",
+              "array",
+              "null"
+            ]
+          },
+          "near_matches": {
+            "items": {
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "projection": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reading": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "resolved",
+              "ambiguous",
+              "not_found",
+              "not_held"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "input",
+          "status",
+          "entity",
+          "matched",
+          "reading",
+          "projection",
+          "member_count",
+          "members",
+          "candidates",
+          "near_matches"
+        ],
+        "type": "object"
+      },
+      "NextRequest": {
+        "additionalProperties": false,
+        "description": "A ready request. `next` is a list of these everywhere (answer, refusal, problem, version facts).",
+        "properties": {
+          "body": {
+            "description": "The body of the request, such as an edit for refine. A POST without it is the request whose body the caller writes, as run_steps after requires_analysis takes the caller's steps.",
+            "type": "object"
+          },
+          "href": {
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "GET",
+              "POST",
+              "PATCH",
+              "DELETE"
+            ],
+            "type": "string"
+          },
+          "tool": {
+            "enum": [
+              "search",
+              "refine",
+              "get_data",
+              "run_steps",
+              "chart",
+              "describe",
+              "get_skill"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "href"
+        ],
+        "type": "object",
+        "x-ruling": "C1 ruling 1. The member that names the MCP tool making the same request is `tool`, optional. It is not `action`, which means retry, fix or stop."
+      },
+      "Node": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "The prose held on the node. Omitted when absent.",
+            "type": "string"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/TypedNode"
+          },
+          "entity_kind": {
+            "description": "Exact entity kind for typed name lookups. Null when the resolved id has no held node.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NodeKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/NodeOrigin"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "origin"
+        ],
+        "type": "object"
+      },
+      "NodeBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "In request order, with an explicit result for every id.",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Node"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/NodeId"
+                    },
+                    "status": {
+                      "const": "not_held"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "NodeBrowseKind": {
+        "enum": [
+          "place",
+          "group",
+          "organisation",
+          "indicator",
+          "source",
+          "code",
+          "class",
+          "property"
+        ],
+        "type": "string"
+      },
+      "NodeDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "properties": {
+                  "complete": {
+                    "type": "boolean"
+                  },
+                  "place": {
+                    "$ref": "#/components/schemas/NodeId"
+                  },
+                  "years": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "place",
+                  "years",
+                  "complete"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "default": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "more_sources": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "scope": {
+                    "const": "dfo"
+                  },
+                  "sources": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "summary": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "summary",
+                  "default",
+                  "sources",
+                  "more_sources"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "description": {
+            "description": "The prose held on the node. Omitted when absent.",
+            "type": "string"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/TypedNode"
+          },
+          "documentation": {
+            "description": "The catalogue entry for a publisher or the documentation for a Dataset or Provenance.",
+            "oneOf": [
+              {
+                "properties": {
+                  "data_commons": {
+                    "type": "object"
+                  },
+                  "datasets": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "exclusions": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "source": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "source",
+                  "data_commons",
+                  "datasets",
+                  "exclusions"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "data_notes": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "document_errors": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "gaps": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "license": {
+                    "type": "object"
+                  },
+                  "methodology": {
+                    "type": "object"
+                  },
+                  "scope_and_units": {
+                    "type": "object"
+                  },
+                  "transformation_log": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "usage": {
+                    "type": "object"
+                  },
+                  "version_history": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "details",
+                  "license",
+                  "scope_and_units",
+                  "methodology",
+                  "data_notes",
+                  "usage",
+                  "transformation_log",
+                  "version_history",
+                  "gaps",
+                  "document_errors"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NodeKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "neighbours": {
+            "properties": {
+              "capped": {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "centre": {
+                "type": "object"
+              },
+              "generation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "nodes": {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "generation",
+              "centre",
+              "nodes",
+              "capped"
+            ],
+            "type": "object"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/NodeOrigin"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "origin"
+        ],
+        "type": "object"
+      },
+      "NodeId": {
+        "description": "A Data Commons id. Contains slashes.",
+        "type": "string"
+      },
+      "NodeKind": {
+        "enum": [
+          "place",
+          "group",
+          "organisation",
+          "indicator",
+          "source",
+          "code",
+          "class",
+          "property",
+          "other"
+        ],
+        "type": "string"
+      },
+      "NodeOrigin": {
+        "enum": [
+          "base",
+          "dfo",
+          "un_system"
+        ],
+        "type": "string"
+      },
+      "NodePage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "catalogue": {
+                  "description": "The source catalogue entry for a source root, including its dataset cards.",
+                  "properties": {
+                    "data_commons": {
+                      "type": "object"
+                    },
+                    "datasets": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "exclusions": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "source": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "data_commons",
+                    "datasets",
+                    "exclusions"
+                  ],
+                  "type": "object"
+                },
+                "count": {
+                  "description": "The number of entries under a browse root.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "id": {
+                  "$ref": "#/components/schemas/NodeId"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/NodeKind"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "origin": {
+                  "$ref": "#/components/schemas/NodeOrigin"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "label",
+                "origin"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NodeBrowseKind"
+          },
+          "next_page_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "items"
+        ],
+        "type": "object"
+      },
+      "Problem": {
+        "additionalProperties": false,
+        "if": {
+          "required": [
+            "alternatives"
+          ]
+        },
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "alternatives": {
+            "$ref": "#/components/schemas/AlternativeList",
+            "description": "On a 422 problem only, as in a refusal."
+          },
+          "cause": {
+            "description": "A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable.",
+            "type": "string"
+          },
+          "code": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          "current": {
+            "description": "The current ETag on 412, or the owner's withdrawal validator when a component drawing is unavailable.",
+            "type": "string",
+            "x-ruling": "C1 ruling 8"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "next": {
+            "items": {
+              "$ref": "#/components/schemas/NextRequest"
+            },
+            "type": "array",
+            "x-ruling": "C1 ruling 1"
+          },
+          "params": {
+            "description": "The values the problem names, read by the same parser as a refusal's params. No problem code carries it.",
+            "type": "object"
+          },
+          "pointer": {
+            "type": "string"
+          },
+          "retry_after": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "type": {
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "action"
+        ],
+        "then": {
+          "properties": {
+            "status": {
+              "const": 422
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        "type": "object"
+      },
+      "RouteRequest": {
+        "description": "true asks for the Studio offer. The answer then has route, and so has the interpretation event. A router that calls a model reserves its spend as every model call does.",
+        "type": "boolean"
+      },
+      "SkipCacheRequest": {
+        "description": "true asks for an answer computed afresh, without the memo or any cache of model calls, as the nightly eval needs. Only a first-party caller may send it. Any other caller that sends it answers 403 forbidden.",
+        "type": "boolean",
+        "x-caller": "first-party"
+      },
+      "SpecId": {
+        "pattern": "^spec_[0-9a-f]{32}$",
+        "type": "string"
+      },
+      "TypedNode": {
+        "additionalProperties": false,
+        "description": "Public graph node returned for an id with view=typed. The block named by kind carries the node's facts, except for other.",
+        "properties": {
+          "aggregate": {
+            "type": "object"
+          },
+          "built_from": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "code": {
+            "type": "object"
+          },
+          "code_system": {
+            "type": "object"
+          },
+          "continent": {
+            "type": "object"
+          },
+          "continental_union": {
+            "type": "object"
+          },
+          "country": {
+            "type": "object"
+          },
+          "dataset": {
+            "type": "object"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "group": {
+            "type": "object"
+          },
+          "kind": {
+            "enum": [
+              "stat_var",
+              "code_system",
+              "code",
+              "group",
+              "country",
+              "continent",
+              "subregion",
+              "continental_union",
+              "place_other",
+              "organisation",
+              "aggregate",
+              "unit",
+              "source",
+              "dataset",
+              "provenance",
+              "other"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "organisation": {
+            "type": "object"
+          },
+          "place_other": {
+            "type": "object"
+          },
+          "provenance": {
+            "type": "object"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "source": {
+            "type": "object"
+          },
+          "stat_var": {
+            "type": "object"
+          },
+          "subregion": {
+            "type": "object"
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unit": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "ref",
+          "label",
+          "kind",
+          "types",
+          "description",
+          "links",
+          "gaps",
+          "built_from"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "The preview HTTP API for answers, datasets, versions, jobs, nodes, and components.",
+    "title": "DFO API v2",
+    "version": "2.0.0-preview"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v2/graph/node": {
+      "get": {
+        "description": "Choose exactly one of id, name or kind. Pagination applies to JSON kind listings. Page tokens refer to the current release and listing.",
+        "operationId": "getNodes",
+        "parameters": [
+          {
+            "explode": true,
+            "in": "query",
+            "name": "id",
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/NodeId"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "explode": true,
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 25,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "For id, include typed public detail. For name, include exact entity kinds and hints for unresolved names.",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "enum": [
+                "typed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "For typed names only. Defaults to places, organisations and groups. Repeat once per kind.",
+            "explode": true,
+            "in": "query",
+            "name": "kinds",
+            "schema": {
+              "items": {
+                "enum": [
+                  "country",
+                  "continent",
+                  "subregion",
+                  "continental_union",
+                  "organisation",
+                  "aggregate",
+                  "place_other",
+                  "group",
+                  "code",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Restrict typed code matches to this graph id. Requires kinds=code.",
+            "in": "query",
+            "name": "code_system",
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inline the members of groups and regions in typed name resolutions.",
+            "in": "query",
+            "name": "expand_members",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "$ref": "#/components/schemas/NodeBrowseKind"
+            }
+          },
+          {
+            "description": "Only with kind=indicator.",
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "enum": [
+                "json",
+                "parquet"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/PageToken"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "batch": {
+                    "value": {
+                      "items": [
+                        {
+                          "id": "country/KEN",
+                          "kind": "place",
+                          "label": "Kenya",
+                          "origin": "base"
+                        },
+                        {
+                          "id": "unknown",
+                          "status": "not_held"
+                        }
+                      ]
+                    }
+                  },
+                  "browse": {
+                    "value": {
+                      "items": [
+                        {
+                          "count": 54,
+                          "id": "geoId/002",
+                          "kind": "place",
+                          "label": "Africa",
+                          "origin": "base"
+                        }
+                      ],
+                      "kind": "place"
+                    }
+                  },
+                  "name": {
+                    "value": {
+                      "items": [
+                        {
+                          "name": "Kenya",
+                          "node": {
+                            "id": "country/KEN",
+                            "kind": "place",
+                            "label": "Kenya",
+                            "origin": "base"
+                          },
+                          "status": "found"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NodeBatch"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NameLookup"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NodePage"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "One of three fixed shapes, by mode.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheShort"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "x-dfo-commit": {
+                "$ref": "#/components/headers/DfoCommit"
+              }
+            }
+          },
+          "302": {
+            "description": "The complete indicator table as Parquet. The signed destination expires after five minutes.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheNoStore"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              },
+              "x-dfo-commit": {
+                "$ref": "#/components/headers/DfoCommit"
+              }
+            },
+            "x-cache-class": "no-store",
+            "x-ruling": "C1 ruling 10"
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "504": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Route 13. Batch get, name lookup, or list by kind",
+        "tags": [
+          "nodes"
+        ],
+        "x-cache-class": "short",
+        "x-cache-class-exception": "no-store when built from a cut read",
+        "x-caller": "any",
+        "x-problem-codes": [
+          "request_invalid",
+          "not_found",
+          "internal_error",
+          "upstream_error",
+          "service_unavailable",
+          "deadline_exceeded"
+        ],
+        "x-reads-headers": [
+          "If-None-Match"
+        ],
+        "x-route": 13
+      }
+    },
+    "/v2/graph/node/detail": {
+      "get": {
+        "operationId": "getNodeDetail",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NodeId"
+            }
+          },
+          {
+            "description": "For indicators. The place whose observed years the coverage read returns.",
+            "in": "query",
+            "name": "place",
+            "schema": {
+              "$ref": "#/components/schemas/NodeId"
+            }
+          },
+          {
+            "description": "The model view includes neighbours. The typed view returns the public node facts in detail. Use either without place.",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "enum": [
+                "model",
+                "typed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Membership date for view=typed.",
+            "in": "query",
+            "name": "as_of",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "country/KEN",
+                  "kind": "place",
+                  "label": "Kenya",
+                  "origin": "base"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/NodeDetail"
+                }
+              }
+            },
+            "description": "The node.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheShort"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "x-dfo-commit": {
+                "$ref": "#/components/headers/DfoCommit"
+              }
+            }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "504": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Route 14. One node with documentation and coverage",
+        "tags": [
+          "nodes"
+        ],
+        "x-cache-class": "short",
+        "x-cache-class-exception": "no-store when built from a cut read",
+        "x-caller": "any",
+        "x-problem-codes": [
+          "request_invalid",
+          "not_found",
+          "internal_error",
+          "upstream_error",
+          "service_unavailable",
+          "deadline_exceeded"
+        ],
+        "x-reads-headers": [
+          "If-None-Match"
+        ],
+        "x-route": 14
+      }
+    },
+    "/v2/graph/node/members": {
+      "get": {
+        "operationId": "getNodeMembers",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NodeId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "relation",
+            "required": true,
+            "schema": {
+              "enum": [
+                "includes",
+                "child",
+                "code",
+                "variable",
+                "dataset"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "With relation=includes only. Membership on this date. A node whose authority records no membership dates refuses it with 400 request_invalid, pointer /as_of. It is in the URL, so the edge cache keys on it.",
+            "in": "query",
+            "name": "as_of",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "With relation=includes only. Another relation refuses it with 400 request_invalid, pointer /projection.",
+            "in": "query",
+            "name": "projection",
+            "schema": {
+              "default": "countries",
+              "enum": [
+                "countries",
+                "other_states",
+                "territories",
+                "former_states",
+                "institutions"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/PageToken"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "count": 54,
+                  "items": [
+                    {
+                      "id": "country/KEN",
+                      "label": "Kenya"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/MemberPage"
+                }
+              }
+            },
+            "description": "A page of members.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheShort"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "x-dfo-commit": {
+                "$ref": "#/components/headers/DfoCommit"
+              }
+            }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "504": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Route 15. A node's members by relation, paged",
+        "tags": [
+          "nodes"
+        ],
+        "x-cache-class": "short",
+        "x-cache-class-exception": "no-store when built from a cut read",
+        "x-caller": "any",
+        "x-problem-codes": [
+          "request_invalid",
+          "not_found",
+          "internal_error",
+          "upstream_error",
+          "service_unavailable",
+          "deadline_exceeded"
+        ],
+        "x-reads-headers": [
+          "If-None-Match"
+        ],
+        "x-route": 15
+      }
+    }
+  }
+}

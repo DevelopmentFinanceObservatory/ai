@@ -15,7 +15,6 @@
   ],
   "next": [
     {
-      "tool": "run_steps",
       "method": "POST",
       "href": "/v2/datasets"
     }

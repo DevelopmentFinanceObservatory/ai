@@ -45,6 +45,7 @@ from data_mcp.upstream.errors import UpstreamError
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from jsonschema import Draft202012Validator
+from testkit.v2_contract import problem, problem_response
 
 from ..support.skills_fixtures import list_entry
 from ..support.upstream_client import Handler, _client, _problem_body, text_of
@@ -101,7 +102,7 @@ def _answering(answer: dict[str, Any]) -> tuple[list[httpx2.Request], Handler]:
     return seen, handler
 
 
-def test_the_contract_copy_is_the_one_the_fixtures_were_generated_from() -> None:
+def test_the_current_contract_and_fixture_validation_register_have_the_same_digest() -> None:
     packaged = (_TESTS / "contract-v2" / "openapi.json").read_bytes()
     register = json.loads((_FIXTURES / "equality.json").read_text())
     assert hashlib.sha256(packaged).hexdigest() == _MANIFEST["contract_sha256"]
@@ -421,7 +422,8 @@ async def test_a_problem_refuses_as_the_v1_path_refuses_the_same_code(
 ) -> None:
     """The v1 side is the refusal `from_upstream_error` gives the v1 problem of the same
     code, status and `retryable`, as the v1 door's client read it."""
-    v2_problem = {"code": code, "action": action, "status": status, "detail": "because", **extra}
+    v2_problem = problem(code, detail="because", **extra)
+    assert (v2_problem["status"], v2_problem["action"]) == (status, action)
     retry_after = extra.get("retry_after")
     v1_problem = UpstreamError(
         status=status,
@@ -487,7 +489,7 @@ def test_a_refused_part_structures_no_departures_and_only_its_refusal_warnings()
 @pytest.mark.parametrize(
     ("status", "body"),
     [
-        (404, {"code": "not_found", "action": "stop", "status": 404}),
+        (404, problem("not_found")),
         (404, {"detail": "Not Found"}),
     ],
     ids=["v2_not_found", "bare_404"],
@@ -509,9 +511,7 @@ async def test_an_unmounted_answer_route_refuses_naming_the_setting_and_no_retry
 
 async def test_an_unknown_base_dataset_is_not_read_as_an_unmounted_route() -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
-        )
+        return problem_response("dataset_unknown")
 
     result = await _call(handler, [{"variable": "aid"}])
 

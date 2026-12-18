@@ -147,6 +147,14 @@ just eval-planner-entry-record
 
 records every task with no recording or a stale one, running data-mcp in process against `DFO_APIS_URL`; adds any first-year read, proposal call or translation call a recording lacks without repeating its orchestrator searches, and drops translation calls no payload makes any more; and removes any recording or answer no task uses any more. A first-year read may take up to 180 s while recording, against production's 10 s, since a replay answers at once. Each live translation may take a served request's wall-clock bound (`turn_wall_s`). Each live proposal may take the same bound. A task is not saved, and its call is printed, when a proposal or translation runs past that bound or errors, when a live call raises or is refused for now (`retry_mode: retry_after_delay`), including one the translator itself would carry on past, or when a replay of what it kept would still miss a call. Record a task again only to take in a change to search or the skills, and run the baseline again after, since its readings change.
 
+The two sector-planning cases can replay the archived Graph reads without a model or network call. `graph_v2_fixture.json` holds the typed nodes and advertised children pages obtained through the local API TestClient on the recorded code index. It keeps those responses separate from the archived planner recordings.
+
+```bash
+just eval-planner-entry-validate --offline-v2-graph-fixture --only aggregate-health-population-oda-germany-by-sector,aggregate-health-population-oda-kenya-by-sector
+```
+
+Run `just eval-planner-entry-validate --require-v2-graph-links` before retiring the legacy Graph routes. It checks the stored recordings and referenced answers for v1 Graph `links.documentation` and `links.children`. Run the recording workflow against the paired v2 API with `V2_GRAPH_ENABLED=true` to refresh old responses. Keep the capture source and the captured response bytes together so an old recording remains reproducible.
+
 ## Live runs on a fresh set
 
 Dev's search answers move with apis releases, and a spec id moves whenever a definition's identity does, a netting basis or a provenance facet included. A live run that replayed a weeks-old recording would pin definitions dev no longer offers, and its correct plans would be refused (`stat_var_family_moved`, `choice_required`). So a live run reads a set made on dev on the day it runs:

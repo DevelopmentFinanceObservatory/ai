@@ -50,6 +50,7 @@ import hashlib
 import io
 import logging
 import math
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -60,6 +61,7 @@ import pyarrow as pa
 import pyarrow.csv as pa_csv
 from common.apis.move_facts import MoveFacts
 from common.apis.parsers import segment
+from common.apis.v2_problem import v2_problem
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
@@ -73,7 +75,12 @@ from common.reading.lists import joined
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
 from common.service.logging import JSON_FIELDS
-from dfo_analysis_engine.vocabulary.place_type import UNTYPED, enrichment_role
+from dfo_analysis_engine.vocabulary.place_type import (
+    TYPED_ROLES,
+    UNTYPED,
+    enrichment_role,
+    type_column,
+)
 from dfo_frame_grammar import (
     STATUS_COLUMN,
     Frame,
@@ -87,6 +94,8 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
 
+from data_mcp.definitions.writes import SPEC_ID_PATTERN
+from data_mcp.frames.fetch import FLOW_PARTY_ROLE_COLUMNS, kind_columns_refusal
 from data_mcp.frames.parse import observed_shape
 from data_mcp.frames.register import (
     DegradedReason,
@@ -193,13 +202,10 @@ def _refuse_not_held(exc: UpstreamError, *, dataset_id: str) -> None:
         Refused: The version request answered a code in `_NOT_HELD_CODES`.
     """
     problem = problem_of(exc)
-    if problem is None or problem["code"] not in _NOT_HELD_CODES:
+    if problem is None or problem.code not in _NOT_HELD_CODES:
         return
-    trace_id = problem.get("trace_id")
     raise Refused(
-        ToolRefusal.definition_not_held(
-            definition_id=dataset_id, trace_id=trace_id if isinstance(trace_id, str) else None
-        )
+        ToolRefusal.definition_not_held(definition_id=dataset_id, trace_id=problem.trace_id)
     ) from exc
 
 
@@ -356,11 +362,24 @@ async def _follow_job(
     """The version route of the version `job` built (`_built_version_link`), read
     through the job route until it ends or `deadline` passes, when the call refuses
     `operation_still_processing` naming the job. A job read that fails is read again
-    while time is left, and names its failure in that refusal. A job dfo-apis no
-    longer holds (`not_found`) refuses `service_unavailable`, since the same call asks
-    for the version again."""
+    while time is left, and names its failure in that refusal. One whose problem asks for a
+    wait longer than `_pause_s` is not read again: the call refuses at once with that wait.
+    A job dfo-apis no longer holds (`not_found`) refuses `service_unavailable`, since the
+    same call asks for the version again."""
     started = deadline.clock()
     last_error: str | None = None
+
+    def still_processing(job_id: str, status: object, *, retry_after_s: float) -> Refused:
+        return Refused(
+            ToolRefusal.operation_still_processing(
+                operation_id=job_id,
+                last_status=str(status),
+                last_poll_error=last_error,
+                elapsed_s=deadline.clock() - started,
+                retry_after_s=retry_after_s,
+            )
+        )
+
     while True:
         job_id, status = job.get("id"), job.get("status")
         if not isinstance(job_id, str):
@@ -368,30 +387,15 @@ async def _follow_job(
         if status == "succeeded":
             return _built_version_link(job, job_id=job_id)
         if status == "failed":
-            problem = job.get("problem")
-            if not isinstance(problem, Mapping) or not isinstance(problem.get("code"), str):
+            problem = v2_problem(job.get("problem"))
+            if problem is None:
                 raise _unusable(f"the failed job {job_id} names no problem")
-            status_code = problem.get("status")
-            raise Refused(
-                refusal_for_v2_problem(
-                    problem,
-                    status=status_code if type(status_code) is int else None,
-                    tool="get_data",
-                )
-            )
+            raise Refused(refusal_for_v2_problem(problem, tool="get_data"))
         if status not in ("queued", "running"):
             raise _unusable(f"the job {job_id} reports status {status!r}")
         wait = _wait_s(deadline)
         if wait < 1:
-            raise Refused(
-                ToolRefusal.operation_still_processing(
-                    operation_id=job_id,
-                    last_status=str(status),
-                    last_poll_error=last_error,
-                    elapsed_s=deadline.clock() - started,
-                    retry_after_s=DEADLINE_RETRY_AFTER_S,
-                )
-            )
+            raise still_processing(job_id, status, retry_after_s=DEADLINE_RETRY_AFTER_S)
         try:
             response = await client.request(
                 "GET",
@@ -404,7 +408,7 @@ async def _follow_job(
             )
         except UpstreamError as exc:
             problem = problem_of(exc)
-            if problem is not None and problem["code"] == "not_found":
+            if problem is not None and problem.code == "not_found":
                 raise Refused(
                     ToolRefusal.service_unavailable(
                         service="dfo-apis",
@@ -413,9 +417,12 @@ async def _follow_job(
                         retry_after_s=DEADLINE_RETRY_AFTER_S,
                     )
                 ) from exc
-            if problem is not None and problem["action"] != "retry":
+            if problem is not None and not problem.retryable:
                 raise Refused(refusal_for_v2_error(exc, tool="get_data")) from exc
-            last_error = problem["code"] if problem is not None else "a transport error"
+            last_error = problem.code if problem is not None else "a transport error"
+            stated_s = None if problem is None else exc.retry_after_s
+            if stated_s is not None and stated_s > _pause_s(deadline):
+                raise still_processing(job_id, status, retry_after_s=stated_s) from exc
             await _pause(deadline)
             continue
         last_error = None
@@ -425,10 +432,14 @@ async def _follow_job(
         job = {**json_object(response, what="job"), "id": job_id}
 
 
-async def _pause(deadline: CallDeadline) -> None:
-    """Wait between two job reads dfo-apis did not hold, at most `DEADLINE_RETRY_AFTER_S`
+def _pause_s(deadline: CallDeadline) -> float:
+    """The wait between two job reads dfo-apis did not hold, at most `DEADLINE_RETRY_AFTER_S`
     and never past the last second of `deadline`."""
-    await sleep(min(DEADLINE_RETRY_AFTER_S, max(deadline.remaining() - 1.0, 0.0)))
+    return min(DEADLINE_RETRY_AFTER_S, max(deadline.remaining() - 1.0, 0.0))
+
+
+async def _pause(deadline: CallDeadline) -> None:
+    await sleep(_pause_s(deadline))
 
 
 async def read_version(
@@ -589,8 +600,9 @@ def with_place_types(frame: Frame, data: bytes) -> tuple[Frame, tuple[str, ...]]
     `UNTYPED`, as `data_mcp.frames.parse` reads a v1 artifact's.
 
     Raises:
-        Refused: `upstream_response_unusable` when the CSV does not parse, or its rows
-            do not line up with the frame's.
+        Refused: `upstream_response_unusable` when the CSV does not parse, lacks
+            required type or kind columns for populated roles, or its rows do not line up
+            with the frame's.
     """
     roles = list(observed_shape(frame)[0])
     try:
@@ -598,6 +610,19 @@ def with_place_types(frame: Frame, data: bytes) -> tuple[Frame, tuple[str, ...]]
     except (StopIteration, UnicodeDecodeError, csv.Error) as exc:
         raise _unusable(f"the CSV file's header did not parse: {exc}") from exc
     columns = tuple(name for name in header if enrichment_role(name, roles=roles) is not None)
+    if frame.num_rows:
+        required_types = {
+            type_column(role)
+            for role in roles
+            if role in TYPED_ROLES or role in FLOW_PARTY_ROLE_COLUMNS
+        }
+        missing_types = sorted(required_types.difference(columns))
+        if missing_types:
+            raise _unusable(
+                f"the version's CSV lacks place type columns: {', '.join(missing_types)}"
+            )
+        if refusal := kind_columns_refusal((*roles, *columns), frame="the version's CSV"):
+            raise Refused(refusal)
     if not columns:
         return frame, ()
     read = [*roles, *columns]
@@ -985,6 +1010,7 @@ async def _read_frame(
     place_types: bool,
     follow_job: bool = True,
     content_version: str | None = None,
+    fixed_inputs: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, Any], FrameRef, tuple[str, ...], int]:
     """The facts of the latest version of `dataset_id`, or of its stored version
     `content_version` (route 10, `read_version`) where given, and the pair, role keys
@@ -1019,6 +1045,12 @@ async def _read_frame(
         )
     except ValidationError as exc:
         raise _unusable(shape_mismatch_detail("version facts", exc)) from exc
+    if fixed_inputs is not None and (
+        ref.spec_id != dataset_id
+        or not ref.content_version.startswith("cv_")
+        or facts.get("inputs") != fixed_inputs
+    ):
+        raise _unusable("the built version does not match the derived dataset and fixed inputs")
     coverage = facts.get("coverage")
     rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
     if type(rows) is int:
@@ -1053,6 +1085,82 @@ async def _fetch_csv(
     data = await _fetch_file(client, link, deadline=deadline, what="CSV file")
     _checked_against_facts(data, facts, file_format="csv")
     return data
+
+
+@dataclass(frozen=True, kw_only=True)
+class DerivedDatasetRead:
+    """The registered version of a derived dataset and its upstream facts."""
+
+    ref: FrameRef
+    facts: Mapping[str, Any]
+    role_keys: tuple[str, ...]
+    stat_var_count: int
+
+
+def _fixed_versions(derive: Mapping[str, Any]) -> dict[str, str]:
+    """Reject floating inputs before they can select a newer source version."""
+    inputs = derive.get("inputs")
+    if not isinstance(inputs, Mapping) or not inputs:
+        raise _unusable("analysis requires fixed inputs")
+    versions: dict[str, str] = {}
+    for name, binding in inputs.items():
+        if not isinstance(binding, Mapping):
+            raise _unusable("analysis requires a dataset and a version for each input")
+        try:
+            ref = FrameRef(spec_id=binding.get("dataset"), content_version=binding.get("version"))
+        except ValidationError as exc:
+            raise _unusable(shape_mismatch_detail("analysis input", exc)) from exc
+        if not ref.spec_id.startswith("spec_") or not ref.content_version.startswith("cv_"):
+            raise _unusable("analysis requires v2 dataset versions")
+        versions[name] = ref.content_version
+    return versions
+
+
+async def read_derived_dataset(
+    *, derive: Mapping[str, Any], deadline: CallDeadline
+) -> DerivedDatasetRead | ToolResult:
+    """Store a fixed derivation with explicit step defaults and register its verified output."""
+    try:
+        versions = _fixed_versions(derive)
+        client = get_client()
+        response = await client.request(
+            "POST",
+            "/v2/datasets",
+            route="/v2/datasets",
+            json={"derive": derive},
+            retry=False,
+            deadline=deadline.reserving(current_call_budget().post_mint_reserve_s),
+        )
+        dataset = json_object(response, what="derived dataset")
+        dataset_id = dataset.get("id")
+        definition = dataset.get("definition")
+        if (
+            response.status_code not in (200, 201)
+            or not isinstance(dataset_id, str)
+            or not re.fullmatch(SPEC_ID_PATTERN, dataset_id)
+            or dataset.get("kind") != "derived"
+            or not isinstance(definition, Mapping)
+            or definition.get("identity_version") != 2
+            or definition.get("inputs") != derive["inputs"]
+            or definition.get("steps") != derive.get("steps")
+        ):
+            raise _unusable("the stored derivation differs from the requested inputs or steps")
+        facts, ref, role_keys, stat_var_count = await _read_frame(
+            client,
+            dataset_id,
+            settings=current_settings(),
+            writer=current_writer(),
+            deadline=deadline,
+            place_types=False,
+            fixed_inputs=versions,
+        )
+    except Refused as refused:
+        return to_tool_result(refused.refusal)
+    except UpstreamError as exc:
+        return to_tool_result(refusal_for_v2_error(exc, tool="run_steps"))
+    return DerivedDatasetRead(
+        ref=ref, facts=facts, role_keys=role_keys, stat_var_count=stat_var_count
+    )
 
 
 async def read_stored_version(
