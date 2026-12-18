@@ -3142,7 +3142,7 @@
     "x-cache-class": [
      {
       "class": "no-store",
-      "when": "unpublished or view=legacy or an old alias"
+      "when": "unpublished or view given or an old alias"
      },
      {
       "class": "stored",
@@ -3209,11 +3209,12 @@
      {
       "name": "view",
       "in": "query",
-      "description": "legacy reads a public mapped card's exact saved drawing and public facts in the original card format. Requires unexpanded JSON. Returns 404 if the mapping is stale, the frame has advanced, or the selected revision has no exact public legacy drawing.",
+      "description": "presentation draws the requested revision on its recorded version for Studio. Both views require unexpanded JSON and return no editing validator. legacy reads a public mapped card's exact saved drawing and public facts in the original card format. Requires unexpanded JSON. Returns 404 if the mapping is stale, the frame has advanced, or the selected revision has no exact public legacy drawing.",
       "schema": {
        "type": "string",
        "enum": [
-        "legacy"
+        "legacy",
+        "presentation"
        ]
       }
      },
@@ -3240,7 +3241,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. The default component view includes an ETag, including on an owner's read of an unpublished component. The legacy view sends no-store and omits the editing validator.",
+      "description": "The component, with format=png its image, with format=csv its shown rows. By default an older revision has its editing state and no payload. With view=presentation the saved revision includes its original drawing when available. The default component view includes an ETag, including on an owner's read of an unpublished component. The legacy view sends no-store and omits the editing validator.",
       "headers": {
        "Cache-Control": {
         "description": "by x-cache-class. The stored class sends public, max-age=60, s-maxage=86400 for a component",
