@@ -50,6 +50,7 @@ import hashlib
 import io
 import logging
 import math
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -73,7 +74,12 @@ from common.reading.lists import joined
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
 from common.service.logging import JSON_FIELDS
-from dfo_analysis_engine.vocabulary.place_type import UNTYPED, enrichment_role
+from dfo_analysis_engine.vocabulary.place_type import (
+    TYPED_ROLES,
+    UNTYPED,
+    enrichment_role,
+    type_column,
+)
 from dfo_frame_grammar import (
     STATUS_COLUMN,
     Frame,
@@ -87,6 +93,8 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
 
+from data_mcp.definitions.writes import SPEC_ID_PATTERN
+from data_mcp.frames.fetch import FLOW_PARTY_ROLE_COLUMNS, kind_columns_refusal
 from data_mcp.frames.parse import observed_shape
 from data_mcp.frames.register import (
     DegradedReason,
@@ -589,8 +597,9 @@ def with_place_types(frame: Frame, data: bytes) -> tuple[Frame, tuple[str, ...]]
     `UNTYPED`, as `data_mcp.frames.parse` reads a v1 artifact's.
 
     Raises:
-        Refused: `upstream_response_unusable` when the CSV does not parse, or its rows
-            do not line up with the frame's.
+        Refused: `upstream_response_unusable` when the CSV does not parse, lacks
+            required type or kind columns for populated roles, or its rows do not line up
+            with the frame's.
     """
     roles = list(observed_shape(frame)[0])
     try:
@@ -598,6 +607,19 @@ def with_place_types(frame: Frame, data: bytes) -> tuple[Frame, tuple[str, ...]]
     except (StopIteration, UnicodeDecodeError, csv.Error) as exc:
         raise _unusable(f"the CSV file's header did not parse: {exc}") from exc
     columns = tuple(name for name in header if enrichment_role(name, roles=roles) is not None)
+    if frame.num_rows:
+        required_types = {
+            type_column(role)
+            for role in roles
+            if role in TYPED_ROLES or role in FLOW_PARTY_ROLE_COLUMNS
+        }
+        missing_types = sorted(required_types.difference(columns))
+        if missing_types:
+            raise _unusable(
+                f"the version's CSV lacks place type columns: {', '.join(missing_types)}"
+            )
+        if refusal := kind_columns_refusal((*roles, *columns), frame="the version's CSV"):
+            raise Refused(refusal)
     if not columns:
         return frame, ()
     read = [*roles, *columns]
@@ -985,6 +1007,7 @@ async def _read_frame(
     place_types: bool,
     follow_job: bool = True,
     content_version: str | None = None,
+    fixed_inputs: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, Any], FrameRef, tuple[str, ...], int]:
     """The facts of the latest version of `dataset_id`, or of its stored version
     `content_version` (route 10, `read_version`) where given, and the pair, role keys
@@ -1019,6 +1042,12 @@ async def _read_frame(
         )
     except ValidationError as exc:
         raise _unusable(shape_mismatch_detail("version facts", exc)) from exc
+    if fixed_inputs is not None and (
+        ref.spec_id != dataset_id
+        or not ref.content_version.startswith("cv_")
+        or facts.get("inputs") != fixed_inputs
+    ):
+        raise _unusable("the built version does not match the derived dataset and fixed inputs")
     coverage = facts.get("coverage")
     rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
     if type(rows) is int:
@@ -1053,6 +1082,82 @@ async def _fetch_csv(
     data = await _fetch_file(client, link, deadline=deadline, what="CSV file")
     _checked_against_facts(data, facts, file_format="csv")
     return data
+
+
+@dataclass(frozen=True, kw_only=True)
+class DerivedDatasetRead:
+    """The registered version of a derived dataset and its upstream facts."""
+
+    ref: FrameRef
+    facts: Mapping[str, Any]
+    role_keys: tuple[str, ...]
+    stat_var_count: int
+
+
+def _fixed_versions(derive: Mapping[str, Any]) -> dict[str, str]:
+    """Reject floating inputs before they can select a newer source version."""
+    inputs = derive.get("inputs")
+    if not isinstance(inputs, Mapping) or not inputs:
+        raise _unusable("analysis requires fixed inputs")
+    versions: dict[str, str] = {}
+    for name, binding in inputs.items():
+        if not isinstance(binding, Mapping):
+            raise _unusable("analysis requires a dataset and a version for each input")
+        try:
+            ref = FrameRef(spec_id=binding.get("dataset"), content_version=binding.get("version"))
+        except ValidationError as exc:
+            raise _unusable(shape_mismatch_detail("analysis input", exc)) from exc
+        if not ref.spec_id.startswith("spec_") or not ref.content_version.startswith("cv_"):
+            raise _unusable("analysis requires v2 dataset versions")
+        versions[name] = ref.content_version
+    return versions
+
+
+async def read_derived_dataset(
+    *, derive: Mapping[str, Any], deadline: CallDeadline
+) -> DerivedDatasetRead | ToolResult:
+    """Store a fixed derivation with explicit step defaults and register its verified output."""
+    try:
+        versions = _fixed_versions(derive)
+        client = get_client()
+        response = await client.request(
+            "POST",
+            "/v2/datasets",
+            route="/v2/datasets",
+            json={"derive": derive},
+            retry=False,
+            deadline=deadline.reserving(current_call_budget().post_mint_reserve_s),
+        )
+        dataset = json_object(response, what="derived dataset")
+        dataset_id = dataset.get("id")
+        definition = dataset.get("definition")
+        if (
+            response.status_code not in (200, 201)
+            or not isinstance(dataset_id, str)
+            or not re.fullmatch(SPEC_ID_PATTERN, dataset_id)
+            or dataset.get("kind") != "derived"
+            or not isinstance(definition, Mapping)
+            or definition.get("identity_version") != 2
+            or definition.get("inputs") != derive["inputs"]
+            or definition.get("steps") != derive.get("steps")
+        ):
+            raise _unusable("the stored derivation differs from the requested inputs or steps")
+        facts, ref, role_keys, stat_var_count = await _read_frame(
+            client,
+            dataset_id,
+            settings=current_settings(),
+            writer=current_writer(),
+            deadline=deadline,
+            place_types=False,
+            fixed_inputs=versions,
+        )
+    except Refused as refused:
+        return to_tool_result(refused.refusal)
+    except UpstreamError as exc:
+        return to_tool_result(refusal_for_v2_error(exc, tool="run_steps"))
+    return DerivedDatasetRead(
+        ref=ref, facts=facts, role_keys=role_keys, stat_var_count=stat_var_count
+    )
 
 
 async def read_stored_version(

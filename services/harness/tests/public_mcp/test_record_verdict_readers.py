@@ -1,7 +1,8 @@
 """Every reader of a `spec_` frame's mint record answers each outcome of reading it
 (`common.materialisation.records.record_verdict`) as this table says: analysis-mcp's root and its
-rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros, `chart`, and the
-window both surfaces judge a card's relative period by (`RollingCards.window`).
+rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros and native rank,
+`chart`, and the window both surfaces judge a card's relative period by
+(`RollingCards.window`).
 A new outcome fails `test_the_table_covers_every_outcome`, and a new reader fails
 `test_every_reader_of_a_verdict_is_in_the_table`."""
 
@@ -39,10 +40,11 @@ from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from harness.cards.rolling.cards import RollingCards, WindowUnread
-from harness.public_mcp.ops.executor import OpResult
+from harness.public_mcp.ops.executor import OpResult, verb_handler
 from harness.public_mcp.tools.chart.run import run_chart
 from harness.public_mcp.tools.steps import run as steps
 from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
+from harness.public_mcp.tools.steps.native_rank import rank_handler
 from mcp.types import TextContent
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import Refusal
@@ -70,6 +72,7 @@ _READERS = (
     "export",
     "presentation_send",
     "macros",
+    "native_rank",
     "chart",
     "chart_revise",
     "chart_held",
@@ -92,6 +95,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": None,
             # dfo-apis states no facts for the file here.
             "macros": ("facts_unavailable", _CAR),
+            "native_rank": None,
             "chart": None,
             "card_window": None,
         },
@@ -109,6 +113,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "export": ("rendering_not_recorded", _CAR),
             "presentation_send": ("rendering_not_recorded", _CAR),
             "macros": ("rendering_not_recorded", _CAR),
+            "native_rank": ("rendering_not_recorded", _CAR),
             "chart": ("rendering_not_recorded", _CAR),
             # The window is the definition's, whatever the rendering; the write refuses it.
             "card_window": None,
@@ -130,6 +135,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "presentation_send": None,
             # The facts read: they state no sum, which only facts read can say.
             "macros": ("sum_unstated", _CAR),
+            "native_rank": None,
             "chart": None,
             "card_window": None,
         },
@@ -147,6 +153,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "export": ("rendering_not_recorded", _CAR),
             "presentation_send": ("rendering_not_recorded", _CAR),
             "macros": ("rendering_not_recorded", _CAR),
+            "native_rank": ("rendering_not_recorded", _CAR),
             "chart": ("rendering_not_recorded", _CAR),
             "card_window": None,
         },
@@ -161,6 +168,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             # A pair nothing names goes to dfo-apis as given, as a verb sends it, and
             # dfo-apis here holds no frame under it.
             "macros": ("frame_not_held", _CAR),
+            "native_rank": ("frame_not_held", _CAR),
             "chart": None,
             "card_window": None,
         },
@@ -175,6 +183,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             # A pair nothing names goes to dfo-apis as given, as a verb sends it, and
             # dfo-apis here holds no frame under it.
             "macros": ("frame_not_held", _CAR),
+            "native_rank": ("frame_not_held", _CAR),
             "chart": None,
             "card_window": None,
         },
@@ -187,6 +196,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "export": ("frame_integrity_failed", _DNR),
             "presentation_send": None,
             "macros": ("facts_unavailable", _CAR),
+            "native_rank": ("frame_integrity_failed", _DNR),
             "chart": None,
             # With no record to read, the frame's own stored definition states the window.
             "card_window": None,
@@ -200,6 +210,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "export": ("service_unavailable", _RAD),
             "presentation_send": ("transient_unavailable", _RAD),
             "macros": ("service_unavailable", _RAD),
+            "native_rank": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
             "card_window": ("service_unavailable", _RAD),
         },
@@ -212,6 +223,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "export": ("service_unavailable", _RAD),
             "presentation_send": ("transient_unavailable", _RAD),
             "macros": ("service_unavailable", _RAD),
+            "native_rank": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
             "card_window": ("service_unavailable", _RAD),
         },
@@ -224,6 +236,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "export": ("frame_unavailable", _RTR),
             "presentation_send": ("frame_unavailable", _CAR),
             "macros": ("frame_expired", _CAR),
+            "native_rank": ("frame_expired", _CAR),
             "chart": ("frame_expired", _CAR),
             "card_window": ("frame_expired", _CAR),
         },
@@ -236,6 +249,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "export": ("frame_unavailable", _RTR),
             "presentation_send": ("frame_unavailable", _CAR),
             "macros": ("snapshot_revoked", _CAR),
+            "native_rank": ("snapshot_revoked", _CAR),
             "chart": ("snapshot_revoked", _CAR),
             "card_window": ("snapshot_revoked", _CAR),
         },
@@ -285,7 +299,7 @@ async def _presentation_send() -> Answer:
 
 
 class _ProceededError(Exception):
-    """The macro or `chart` went on to its first child call."""
+    """A reader went on to its first child call."""
 
 
 class _NoCalls:
@@ -303,6 +317,19 @@ async def _macros() -> Answer:
     if refusal is None:
         return None
     return refusal["code"], refusal["retry_mode"]
+
+
+async def _native_rank() -> Answer:
+    handler = rank_handler("rank", verb_handler("rank"))
+    try:
+        result = await handler(
+            {"frame_ref": _REF.model_dump(), "rank_by": ["observationAbout"], "limit": 1},
+            _NoCalls(),
+        )
+    except _ProceededError:
+        return None
+    assert result.refusal is not None
+    return result.refusal["code"], result.refusal["retry_mode"]
 
 
 class _FirstCallStops:
@@ -385,6 +412,7 @@ _READ_BY: dict[str, Callable[[], Awaitable[Answer]]] = {
     "export": _export,
     "presentation_send": _presentation_send,
     "macros": _macros,
+    "native_rank": _native_rank,
     "chart": _chart,
     "chart_revise": _chart_revise,
     "chart_held": _chart_held,
@@ -461,6 +489,7 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
         "services/analysis-mcp/src/analysis_mcp/runner/tree.py",
         "services/data-mcp/src/data_mcp/export/tool.py",
         "services/harness/src/harness/public_mcp/tools/steps/macros.py",
+        "services/harness/src/harness/public_mcp/tools/steps/native_rank.py",
         "services/harness/src/harness/public_mcp/tools/chart/run.py",
         "services/harness/src/harness/cards/rolling/cards.py",
         "services/presentation-mcp/src/presentation_mcp/assembler/client.py",

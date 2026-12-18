@@ -245,6 +245,10 @@
           "caveats": [
             "overlapping_reporters"
           ],
+          "dataset": {
+            "href": "/v2/datasets/spec_a4802b9dcabf269bf2a59d34d66472ea",
+            "id": "spec_a4802b9dcabf269bf2a59d34d66472ea"
+          },
           "label": "IATI",
           "node": "dataset/InternationalAidTransparencyInitiative",
           "relation": "scope"

@@ -13,16 +13,25 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "source",
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
+          "reason": "placement_error",
           "relation": "scope"
         },
         {
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/OECDRegionalDemography_Population"
+              }
+            }
+          },
           "label": "OECD Regional Demography Statistics Population",
           "node": "dc/base/OECDRegionalDemography_Population",
           "relation": "scope"
@@ -31,6 +40,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/EurostatData_Demographic_Balance_Crude_Rates"
+              }
+            }
+          },
           "label": "Regional Statistics by NUTS Classification",
           "node": "dc/base/EurostatData_Demographic_Balance_Crude_Rates",
           "relation": "scope"
@@ -39,6 +56,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/Denmark_Demographics"
+              }
+            }
+          },
           "label": "Denmark Demographics",
           "node": "dc/base/Denmark_Demographics",
           "relation": "scope"
@@ -47,6 +72,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/Rwanda_Census"
+              }
+            }
+          },
           "label": "Rwanda Census",
           "node": "dc/base/Rwanda_Census",
           "relation": "scope"

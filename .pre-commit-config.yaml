@@ -45,6 +45,7 @@ repos:
 
       # Config/data formats
       - id: check-json
+      # Keep the byte representation checked by the API fixture generator.
       - id: pretty-format-json
         args: [--autofix, --indent=2, --no-sort-keys]
         exclude: |
@@ -52,6 +53,7 @@ repos:
             \.idea/.*|
             \.vscode/.*|
             services/data-mcp/tests/contract-v2/openapi\.json|
+            services/data-mcp/tests/fixtures-v2/[^/]+\.json|
             services/harness/tests/fixtures/cards/chart_parity/bodies/.*
           )$
       - id: check-yaml

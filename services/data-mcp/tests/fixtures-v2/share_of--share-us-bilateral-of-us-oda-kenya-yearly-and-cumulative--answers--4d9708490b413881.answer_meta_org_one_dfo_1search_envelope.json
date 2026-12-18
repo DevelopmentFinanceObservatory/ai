@@ -169,6 +169,10 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_6898ef53554522955eed10b7d5779d6d",
+            "id": "spec_6898ef53554522955eed10b7d5779d6d"
+          },
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
           "relation": "scope"
@@ -177,6 +181,10 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "dataset": {
+            "href": "/v2/datasets/spec_d0efd98ed8f7a20f188feec8892a1099",
+            "id": "spec_d0efd98ed8f7a20f188feec8892a1099"
+          },
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
           "relation": "scope"

@@ -2309,7 +2309,7 @@
             "type": "string"
           },
           "current": {
-            "description": "The current ETag, on 412.",
+            "description": "The current ETag on 412, or the owner's withdrawal validator when a component drawing is unavailable.",
             "type": "string",
             "x-ruling": "C1 ruling 8"
           },
