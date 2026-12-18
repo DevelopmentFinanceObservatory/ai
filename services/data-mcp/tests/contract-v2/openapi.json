@@ -2917,6 +2917,7 @@
      "unauthenticated",
      "invalid_api_key",
      "forbidden",
+     "forbidden",
      "rate_limited",
      "allowance_exhausted",
      "select_limit_exceeded",
@@ -11181,6 +11182,29 @@
       "maxItems": 24,
       "items": {
        "$ref": "#/components/schemas/ComponentId"
+      }
+     },
+     "snapshot": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "description": "For a page only. One entry per item, in order. Save the caller's own drawings at the specified current revisions and versions without changing the original cards. A mismatch refuses the create. Retries use these exact references.",
+      "items": {
+       "type": "object",
+       "required": [
+        "revision",
+        "version"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "revision": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "version": {
+         "$ref": "#/components/schemas/VersionId"
+        }
+       }
       }
      },
      "published": {
