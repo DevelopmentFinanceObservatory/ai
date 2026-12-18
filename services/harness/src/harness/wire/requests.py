@@ -18,7 +18,11 @@ from pydantic_core import PydanticCustomError
 
 from harness.wire.base import SpecRef, WireModel
 from harness.wire.cards import CardMeta, ComponentRef, ComponentRefIntent, LayoutHint
-from harness.wire.seed import MAX_OPERATION_PHRASE_CHARS, MAX_SEED_OPERATIONS
+from harness.wire.seed import (
+    MAX_OPERATION_PHRASE_CHARS,
+    MAX_SEED_OPERATIONS,
+    MAX_SEED_SPEC_BYTES,
+)
 from harness.wire.units import (
     ApplyChange,
     ApplyChoice,
@@ -61,10 +65,20 @@ def _known_prompt_source(value: object) -> PromptSource | None:
 MAX_SEEDS = 6
 
 # The largest `/api/studio/turn` body the route reads (`harness.studio.routes.router`'s
-# `_BoundedTurnRoute`): room for six seeds, each an id and its operations with every
-# phrase character escaped as a JSON surrogate pair at worst (12 bytes), and for the
-# rest of the request.
-MAX_TURN_REQUEST_BYTES = MAX_SEEDS * MAX_SEED_OPERATIONS * MAX_OPERATION_PHRASE_CHARS * 12 + 65_536
+# `_BoundedTurnRoute`). Two seed forms ride `seed_spec`, and the bound admits the larger
+# worst case. A version one seed needs `MAX_SEED_SPEC_BYTES` of spec block, six times
+# over; a `harness.wire.seed.Seed` needs only an id and its steps, at most
+# `MAX_SEED_OPERATIONS` phrases of `MAX_OPERATION_PHRASE_CHARS` characters each, every
+# character escaped as a JSON surrogate pair (12 bytes) at worst, which is far less.
+# Both forms add room for the rest of the request. The bound can shrink to the `Seed`
+# figure when `VersionOneSeed` is removed.
+MAX_TURN_REQUEST_BYTES = (
+    max(
+        MAX_SEEDS * MAX_SEED_SPEC_BYTES,
+        MAX_SEEDS * MAX_SEED_OPERATIONS * MAX_OPERATION_PHRASE_CHARS * 12,
+    )
+    + 65_536
+)
 
 # The most characters of the user's own words an interrupt carries: an amendment
 # (`InterruptResponse.payload`) or a free-text answer (`TextAnswer.text`). The planner's

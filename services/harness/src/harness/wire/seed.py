@@ -8,6 +8,7 @@ operations. `read_seed` reads either as a `HeldSeed`, the form the seeds slot ke
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from enum import StrEnum
@@ -24,6 +25,12 @@ from harness.wire.base import WireModel
 # each with a phrase of at most 200 characters, and echoes no more.
 MAX_SEED_OPERATIONS = 8
 MAX_OPERATION_PHRASE_CHARS = 200
+
+# The largest Spec block a version one seed (`harness.wire.seed.VersionOneSeed`) may
+# carry, in bytes of compact JSON. The dev Search API's blocks for CRS flows measure
+# 300 to 420 KB, most of it the 200 stat_var items the block lists and its trace; a
+# population block, 42 KB.
+MAX_SEED_SPEC_BYTES = 1_048_576
 
 
 class OperationVerb(StrEnum):
@@ -130,6 +137,18 @@ class VersionOneSeed(WireModel):
 
     spec: dict[str, Any]
     operations: list[SeedOperation] = Field(default_factory=list, max_length=MAX_SEED_OPERATIONS)
+
+    @field_validator("spec")
+    @classmethod
+    def _within_the_size_cap(cls, spec: dict[str, Any]) -> dict[str, Any]:
+        """The block measures at most `MAX_SEED_SPEC_BYTES` of compact JSON."""
+        size = len(json.dumps(spec, separators=(",", ":"), default=str).encode())
+        if size > MAX_SEED_SPEC_BYTES:
+            raise ValueError(
+                f"the seed's spec block is {size:,} bytes, past the "
+                f"{MAX_SEED_SPEC_BYTES:,}-byte cap on one seed"
+            )
+        return spec
 
     @field_validator("spec")
     @classmethod

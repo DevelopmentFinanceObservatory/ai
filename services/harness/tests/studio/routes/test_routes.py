@@ -169,6 +169,7 @@ from harness.wire.requests import (
     MAX_INTERRUPT_REQUEST_BYTES,
     MAX_INTERRUPT_TEXT_CHARS,
     MAX_RESUME_REQUEST_BYTES,
+    MAX_SEED_SPEC_BYTES,
     MAX_TURN_REQUEST_BYTES,
     InterruptResponse,
     TurnRequest,
@@ -13950,9 +13951,55 @@ async def test_a_request_past_the_body_cap_is_refused_before_it_is_parsed() -> N
 
     assert response.status_code == 413
     assert response.json()["error"] == "resource_exhausted"
-    assert "180,736-byte cap" in response.json()["detail"]
     assert executor.calls == []
     assert search.calls == []
+
+
+def _padded_v1_seed(size: int) -> dict[str, Any]:
+    """A version 1 seed whose spec block measures about `size` bytes of compact JSON,
+    padded through the block's trace, which the model leaves free."""
+    block = {**_V1_IMPORTED, "trace": {"padding": ""}}
+    base = len(json.dumps(block, separators=(",", ":")).encode())
+    block["trace"] = {"padding": "x" * (size - base)}
+    return _v1_block_seed(block)
+
+
+async def test_a_version_1_seed_of_a_real_block_s_size_is_not_refused_for_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 420 KB block, the size the dev Search API gives a CRS flow, passes the body
+    bound and the per-seed cap: the turn opens with the seed read, not refused."""
+    body = {**studio_turn_body("top 5 donors"), "seed_spec": [_padded_v1_seed(420_000)]}
+    assert len(json.dumps(body).encode()) > 400_000
+    opened = _OpenedTurns(monkeypatch)
+    async with app_client(build_app()) as client:
+        response = await client.post("/api/studio/turn", json=body, headers=AUTH)
+
+    assert response.status_code != 413
+    ((inputs, _),) = opened.turns
+    (seed,) = inputs["seeds"]
+    assert "refused" not in seed
+    assert seed["spec"]["spec_id"] == _V1_IMPORTED["spec_id"]
+
+
+async def test_a_version_1_seed_past_the_per_seed_cap_is_refused_on_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The body is inside the request bound, so the route reads it; the seed is
+    refused as `seed_invalid` and the turn stands."""
+    body = {
+        **studio_turn_body("top 5 donors"),
+        "seed_spec": [_padded_v1_seed(MAX_SEED_SPEC_BYTES + 1_000)],
+    }
+    assert len(json.dumps(body).encode()) < MAX_TURN_REQUEST_BYTES
+    opened = _OpenedTurns(monkeypatch)
+    async with app_client(build_app()) as client:
+        response = await client.post("/api/studio/turn", json=body, headers=AUTH)
+
+    assert response.status_code != 413
+    ((inputs, _),) = opened.turns
+    (seed,) = inputs["seeds"]
+    assert seed["refused"]["code"] == "seed_invalid"
 
 
 # Each bounded route's cap, a request to it, valid in shape, and the status the route
