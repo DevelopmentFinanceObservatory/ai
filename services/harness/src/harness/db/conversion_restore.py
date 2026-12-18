@@ -6,7 +6,8 @@ version 1 datasets.
 
 A conversion (`harness.db.price_key_rewrite`, run by the sweep or by a load) records
 the conversation in `plan_rewrite_conversations` under targets `v2_conversion`
-(`price_key_rewrite.CONVERSION_TARGETS`) with the id of its transaction (`written_xid`),
+(`plan_rewrite.CONVERSION_TARGETS`), or `v2_conversion_with_refusals` when it
+refused a dataset (`plan_rewrite.CONVERSION_WITH_REFUSALS_TARGETS`), with the id of its transaction (`written_xid`),
 and in `plan_rewrite_backup` the before-image of the conversation's row and of each
 row it changed, and the key of each turn record it added (`ADDED_ROW`). For each
 conversation this job:
@@ -22,8 +23,9 @@ conversation this job:
    no conversion wrote it and the release it rolls back to reads it as it is
    (`not_converted`); stamped, it was born on `/v2`, created stamped
    (`harness.turn.conversation.store.store`), with no before-image to go back to
-   (`v2_born`), or, when the run found no backup table, `--drop-backup` dropped its
-   before-images (`no_backup`). Either is left as it is; the release it rolls back to
+   (`v2_born`), or `--drop-backup` dropped its before-images (`no_backup`): the run
+   found no backup table, or `plan_rewrite_conversations` still records a
+   conversion of it, as a `--drop-backup` that kept other conversations leaves it. Either is left as it is; the release it rolls back to
    cannot read it, and it reads again once `/v2` returns.
 3. Compares the conversation's `last_write_xid` with the conversion's
    `written_xid`. Triggers set `last_write_xid` to the writing transaction's id on
@@ -75,7 +77,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from harness.db import plan_rewrite
 from harness.db.engine import DATABASE_NOW, run_job
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
-from harness.db.price_key_rewrite import ADDED_ROW, CONVERSION_TARGETS
+from harness.db.price_key_rewrite import ADDED_ROW
 
 logger = logging.getLogger(__name__)
 
@@ -96,8 +98,8 @@ _RESTORED: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...], bool]]] = {
     ),
 }
 
-# The latest record of a conversation in the backup table that a conversion ($2) or
-# a restore ($3) wrote: its run, which of the two it is, whether it holds the
+# The latest record of a conversation in the backup table that a conversion (either
+# of $2) or a restore ($3) wrote: its run, which of the two it is, whether it holds the
 # transaction that wrote it, and whether a later transaction wrote a row a restore
 # puts back (`conversations.last_write_xid`).
 _LATEST: Final = (
@@ -108,8 +110,19 @@ _LATEST: Final = (
     "ON c.rewrite_id = b.rewrite_id AND c.conversation = b.conversation "
     "JOIN conversations v ON v.id = b.conversation "
     "WHERE b.conversation = $1 AND b.table_name = 'conversations' "
-    "AND c.targets IN ($2, $3) "
+    "AND (c.targets = ANY($2::text[]) OR c.targets = $3) "
     "ORDER BY b.taken_at DESC LIMIT 1"
+)
+# The targets a conversion is recorded under.
+_CONVERSIONS: Final = (
+    plan_rewrite.CONVERSION_TARGETS,
+    plan_rewrite.CONVERSION_WITH_REFUSALS_TARGETS,
+)
+# Whether `plan_rewrite_conversations` records a conversion of a conversation, which
+# a `--drop-backup` that kept other conversations' before-images leaves.
+_CONVERSION_RECORDED: Final = (
+    f"SELECT EXISTS (SELECT FROM {plan_rewrite.CONVERSATIONS_TABLE} "
+    "WHERE conversation = $1 AND targets = ANY($2::text[]) AND written_xid IS NOT NULL)"
 )
 # Whether a conversation is stamped converted.
 _STAMPED: Final = (
@@ -212,7 +225,7 @@ async def restore_conversation(
     if backup_held:
         await plan_rewrite.ensure_tables(conn)
         latest = await conn.fetchrow(
-            _LATEST, pk, CONVERSION_TARGETS, TARGETS_NAME, timeout=MIGRATION_CALL_TIMEOUT_S
+            _LATEST, pk, list(_CONVERSIONS), TARGETS_NAME, timeout=MIGRATION_CALL_TIMEOUT_S
         )
     if latest is not None and latest["targets"] == TARGETS_NAME:
         return Outcome.RESTORED_ALREADY
@@ -254,10 +267,16 @@ async def _unrecorded(conn: Any, pk: int, *, backup_held: bool) -> Outcome:
     """The outcome of conversation `pk`, which no conversion or restore record names,
     or whose latest record is a conversion's from before records held their
     transaction: `not_converted` unstamped, else `v2_born`, or `no_backup` when the
-    run found no backup table."""
+    run found no backup table or a conversion of it is recorded with no before-image
+    left."""
     if not await conn.fetchval(_STAMPED, pk, timeout=MIGRATION_CALL_TIMEOUT_S):
         return Outcome.NOT_CONVERTED
-    return Outcome.V2_BORN if backup_held else Outcome.NO_BACKUP
+    if not backup_held:
+        return Outcome.NO_BACKUP
+    recorded = await conn.fetchval(
+        _CONVERSION_RECORDED, pk, list(_CONVERSIONS), timeout=MIGRATION_CALL_TIMEOUT_S
+    )
+    return Outcome.NO_BACKUP if recorded else Outcome.V2_BORN
 
 
 @dataclass

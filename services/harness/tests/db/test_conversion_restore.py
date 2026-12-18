@@ -7,11 +7,13 @@ makes it (`0008_conversation_last_write_xid.sql`)."""
 from __future__ import annotations
 
 import ast
+import dataclasses
 import io
 import json
 import re
 from argparse import Namespace
 from collections.abc import Awaitable, Callable, Iterator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Final
 
@@ -388,7 +390,8 @@ async def test_a_conversation_no_conversion_recorded_is_named_for_its_stamp(
                 await conn.execute(text(f"DROP TABLE {table}"))
     else:
         async with pg_engine.begin() as conn:
-            await conn.execute(text(f"DELETE FROM {plan_rewrite.BACKUP_TABLE}"))
+            for table in (plan_rewrite.BACKUP_TABLE, plan_rewrite.CONVERSATIONS_TABLE):
+                await conn.execute(text(f"DELETE FROM {table}"))
 
     for mode in (Mode.DRY_RUN, Mode.APPLY):
         status, lines = await _restore(pg_engine, mode)
@@ -403,6 +406,136 @@ async def test_a_conversation_no_conversion_recorded_is_named_for_its_stamp(
                 text("SELECT to_regclass(:table)"), {"table": plan_rewrite.BACKUP_TABLE}
             )
         assert (held is None) is dropped
+
+
+async def _drop_backup(engine: AsyncEngine) -> tuple[int, list[_Json]]:
+    out = io.StringIO()
+    status = await plan_rewrite.run(
+        engine, mode=plan_rewrite.Mode.DROP_BACKUP, time_sql=StoreClock.SQL, out=out
+    )
+    lines = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert lines[0]["event"] == "plan_rewrite_start"
+    return status, lines[1:]
+
+
+async def _converted_days_ago(engine: AsyncEngine, pk: int, days: int) -> str:
+    """Date conversation `pk`'s before-images `days` back; the time they become
+    droppable, seven days on, as `--drop-backup` prints it."""
+    async with engine.begin() as conn:
+        taken = await conn.scalar(
+            text(
+                f"UPDATE {plan_rewrite.BACKUP_TABLE} "
+                "SET taken_at = now() - make_interval(days => :days) "
+                "WHERE conversation = :pk RETURNING taken_at"
+            ),
+            {"pk": pk, "days": days},
+        )
+    return (taken + timedelta(days=7)).isoformat()
+
+
+async def _imaged(engine: AsyncEngine) -> set[int]:
+    async with engine.connect() as conn:
+        held = await conn.scalar(
+            text("SELECT to_regclass(:table)"), {"table": plan_rewrite.BACKUP_TABLE}
+        )
+        if held is None:
+            return set()
+        rows = await conn.execute(
+            text(f"SELECT DISTINCT conversation FROM {plan_rewrite.BACKUP_TABLE}")
+        )
+        return {pk for (pk,) in rows}
+
+
+@pytest.mark.parametrize(
+    ("ages", "kept"),
+    [((8, 6), {1}), ((6, 6), {0, 1}), ((8, 8), set())],
+    ids=["one-inside", "all-inside", "all-outside"],
+)
+async def test_drop_backup_keeps_each_conversion_younger_than_seven_days(
+    pg_engine: AsyncEngine, clock: StoreClock, ages: tuple[int, int], kept: set[int]
+) -> None:
+    """`--drop-backup` keeps every before-image of a conversation converted within
+    seven days, prints when it can be dropped and exits 1; it drops the rest, which
+    a restore then names `no_backup`, and drops the tables when it keeps none."""
+    pks = [await _seed(pg_engine, f"conv-aged-{index}") for index in range(2)]
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
+    )
+    assert status == 0
+    droppable = [
+        await _converted_days_ago(pg_engine, pk, days) for pk, days in zip(pks, ages, strict=True)
+    ]
+
+    status, lines = await _drop_backup(pg_engine)
+
+    *held, summary = lines
+    assert status == (1 if kept else 0)
+    assert [(line["conversation"], line["reason"], line["droppable_at"]) for line in held] == [
+        (pks[index], "rollback_window", droppable[index]) for index in sorted(kept)
+    ]
+    assert summary["remainder"] == (
+        {"rollback_window": [pks[index] for index in sorted(kept)]} if kept else {}
+    )
+    assert await _imaged(pg_engine) == {pks[index] for index in kept}
+
+    status, lines = await _restore(pg_engine)
+    assert status == 0
+    assert {line["conversation"]: line["outcome"] for line in lines} == {
+        pk: "restored" if index in kept else "no_backup" for index, pk in enumerate(pks)
+    }
+
+
+async def _refuses_a_dataset(values: StoredValues) -> Conversion:
+    """A conversion in which dfo-apis refused the version 1 dataset."""
+    conversion = await _adds_a_turn_and_drops_the_lineage(values)
+    return dataclasses.replace(conversion, refused={_V1: "no_family"})
+
+
+async def test_a_conversion_with_refusals_keeps_its_before_image_at_any_age(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    """A conversation whose conversion refused a dataset holds that dataset's blocks
+    in its before-image alone: the run counts it and exits 1, `--drop-backup` keeps
+    it however old, and a restore still puts it back."""
+    refused = await _seed(pg_engine, "conv-refused")
+    clean = await _seed(pg_engine, "conv-clean")
+    before = await _rows(pg_engine, refused)
+    status, summary, _ = await _run(
+        pg_engine,
+        RewriteMode.APPLY,
+        new_key=_new,
+        convert=_refuses_a_dataset,
+        conversations=[refused],
+    )
+    assert (status, summary["converted"], summary["converted_with_refusals"]) == (1, 1, 1)
+    status, summary, _ = await _run(
+        pg_engine,
+        RewriteMode.APPLY,
+        new_key=_new,
+        convert=_adds_a_turn_and_drops_the_lineage,
+        conversations=[clean],
+    )
+    assert (status, summary["converted_with_refusals"]) == (0, 0)
+    for pk in (refused, clean):
+        await _converted_days_ago(pg_engine, pk, 30)
+
+    status, (line, summary) = await _drop_backup(pg_engine)
+
+    assert status == 1
+    assert (line["conversation"], line["reason"], line["droppable_at"]) == (
+        refused,
+        "conversion_refusals",
+        None,
+    )
+    assert summary["remainder"] == {"conversion_refusals": [refused]}
+    assert await _imaged(pg_engine) == {refused}
+    status, lines = await _restore(pg_engine)
+    assert status == 0
+    assert {line["conversation"]: line["outcome"] for line in lines} == {
+        refused: "restored",
+        clean: "no_backup",
+    }
+    assert await _rows(pg_engine, refused) == before
 
 
 type _Write = Callable[[AsyncEngine, int], Awaitable[None]]

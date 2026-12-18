@@ -53,8 +53,10 @@ For each conversation:
    where its stored text is what its writer's encoder
    (`harness.db.jsonb.to_json_param`) gives for its value (`not_round_trip`
    otherwise). Record the conversation in `plan_rewrite_conversations` under targets
-   `v2_conversion` (`CONVERSION_TARGETS`) when this run converted it, else
-   `price_key_rewrite`, and the before-image of every changed row, the conversation's
+   `v2_conversion` (`CONVERSION_TARGETS`) when this run converted it,
+   `v2_conversion_with_refusals` (`CONVERSION_WITH_REFUSALS_TARGETS`) when that
+   conversion refused one or more datasets, else `price_key_rewrite`, and the
+   before-image of every changed row, the conversation's
    own included, in `plan_rewrite_backup`, and the key of each turn record the
    conversion added under `ADDED_ROW`; bump the conversation's `version` and each
    changed cursor's, and clear a lapsed lease so a stalled holder's writes fail.
@@ -63,7 +65,9 @@ The job shares `harness.db.plan_rewrite`'s session lock, so the two never run
 together, and takes the migrations' advisory lock in each transaction. The tables
 it records in are the migrations' (`0007_rewrite_record_tables.sql`), created
 again where `--drop-backup` dropped them.
-`plan_rewrite --drop-backup` drops the tables it writes.
+`plan_rewrite --drop-backup` drops the tables it writes, keeping the before-images
+of a conversion younger than `plan_rewrite.ROLLBACK_WINDOW_DAYS` and of one recorded
+with refusals at any age.
 `python -m harness.db.conversion_restore` puts a converted conversation back to its
 before-images, for a rollback to a release that reads version 1 datasets.
 
@@ -76,12 +80,13 @@ Modes: the default dry run does every write and rolls back. `--apply` commits.
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation with a change or a problem, naming its row id and public id, the
 keys moved, the datasets converted and refused, and up to 20 keys of each
-problem, and one summary line counting the conversations converted, the readings
+problem, and one summary line counting the conversations converted, those of them
+whose conversion refused a dataset (`converted_with_refusals`), the readings
 refused by code and the conversations left `transient`. A conversation's
 `transient_datasets` holds dataset ids and the component keys of cards whose
 conversion failed transiently. Exit status: 0 when
-nothing is left over, 1 when a conversation is refused or errs, or the database
-refused, 3 when only `busy` or `transient` conversations remain, 2 on a usage
+nothing is left over, 1 when a conversation is refused or errs, this run converted
+a conversation with refusals, or the database refused, 3 when only `busy` or `transient` conversations remain, 2 on a usage
 error or with no database configured.
 
 The key `new_key` gives is the harness's own (`NEW_KEY_FUNCTION`), read by name
@@ -143,8 +148,11 @@ from harness.settings import Settings
 
 TARGETS_NAME: Final = "price_key_rewrite"
 # The targets a rewrite that converted the conversation is recorded under, so a
-# restore finds the conversion by its record (`harness.db.conversion_restore`).
-CONVERSION_TARGETS: Final = "v2_conversion"
+# restore finds the conversion by its record (`harness.db.conversion_restore`), and
+# those of a conversion that refused a dataset, whose before-image
+# `plan_rewrite --drop-backup` keeps at any age.
+CONVERSION_TARGETS: Final = plan_rewrite.CONVERSION_TARGETS
+CONVERSION_WITH_REFUSALS_TARGETS: Final = plan_rewrite.CONVERSION_WITH_REFUSALS_TARGETS
 # The prefix of the `plan_rewrite_backup.table_name` of a row the conversion added,
 # whose `row` holds the added row's key alone.
 ADDED_ROW: Final = "added:"
@@ -1094,13 +1102,16 @@ async def rewrite_conversation(
         conversation=conversation,
         texts=texts,
         rewrite_id=rewrite_id,
-        targets=(
-            CONVERSION_TARGETS
-            if conversion.outcome is ConversionOutcome.CONVERTED
-            else TARGETS_NAME
-        ),
+        targets=_targets(conversion),
     )
     return Rewritten(Outcome.REWRITTEN, plan, conversion)
+
+
+def _targets(conversion: Conversion) -> str:
+    """The targets a rewrite after `conversion` is recorded under."""
+    if conversion.outcome is not ConversionOutcome.CONVERTED:
+        return TARGETS_NAME
+    return CONVERSION_WITH_REFUSALS_TARGETS if conversion.refused else CONVERSION_TARGETS
 
 
 type Connection = Callable[[], AbstractAsyncContextManager[Any]]
@@ -1226,6 +1237,7 @@ class Summary:
     rewritten: int = 0
     keys_moved: int = 0
     converted: int = 0
+    converted_with_refusals: int = 0
     refused: Counter[str] = field(default_factory=Counter)
     reported: Counter[str] = field(default_factory=Counter)
     left: dict[str, list[int]] = field(default_factory=lambda: defaultdict(list))
@@ -1239,6 +1251,7 @@ class Summary:
             "rewritten": self.rewritten,
             "keys_moved": self.keys_moved,
             "converted": self.converted,
+            "converted_with_refusals": self.converted_with_refusals,
             "refused_readings": dict(sorted(self.refused.items())),
             "transient": len(self.left.get("transient", ())),
             "reported": dict(sorted(self.reported.items())),
@@ -1246,7 +1259,9 @@ class Summary:
         }
 
     def status(self) -> int:
-        if any(reason not in {"busy", "transient"} for reason in self.left):
+        if self.converted_with_refusals or any(
+            reason not in {"busy", "transient"} for reason in self.left
+        ):
             return 1
         return 3 if self.left else 0
 
@@ -1385,6 +1400,7 @@ async def _one(
         return
     if conversion is not None and conversion.outcome is ConversionOutcome.CONVERTED:
         summary.converted += 1
+        summary.converted_with_refusals += bool(conversion.refused)
         summary.refused.update(conversion.refused.values())
     if outcome is Outcome.UNCHANGED:
         if plan is not None and plan.problems:
