@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis.auth import ApisAuthError
+from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER, ApisAuthError
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
@@ -869,6 +869,24 @@ async def test_a_first_party_write_sends_no_caller() -> None:
     request = requests[0]
     assert "caller" not in json.loads(request.content)
     assert not any("caller" in key.lower() for key in request.headers)
+
+
+async def test_published_component_sends_the_same_workload_id_token_beside_its_secret() -> None:
+    requests, handler = _counting_handler(httpx2.Response(201, json=WRITE_BODY))
+
+    async def cloud_run_auth() -> Mapping[str, str]:
+        return {TOKEN_HEADER: "Bearer workload.email.signature"}
+
+    async with PlatformAssembler(
+        settings=_settings(), auth=cloud_run_auth, transport=httpx2.MockTransport(handler)
+    ) as assembler:
+        await assembler.create_component(intent=INTENT, caller=Caller.FIRST_PARTY)
+        await assembler.get_component(component_id="cmp_1")
+
+    assert requests[0].headers[PRINCIPAL_HEADER]
+    assert requests[0].headers[SERVICE_TOKEN_HEADER] == "workload.email.signature"
+    assert requests[0].headers[TOKEN_HEADER] == "Bearer workload.email.signature"
+    assert SERVICE_TOKEN_HEADER not in requests[1].headers
 
 
 # --- WriteReply mapping ------------------------------------------------------

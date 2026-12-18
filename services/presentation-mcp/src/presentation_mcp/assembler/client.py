@@ -25,7 +25,7 @@ from dataclasses import replace
 from typing import Any, Self
 
 import httpx2
-from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
 from common.apis.client import LiveApisClient
 from common.apis.components import COMPONENT_ID, COMPONENT_PATH, DATASET_ID, STRONG_ETAG, VERSION_ID
 from common.apis.derived_replay import ReplayBusy, ReplayFailed, ReplayPending, replay_derived
@@ -1239,11 +1239,20 @@ class PlatformAssembler:
             request_headers = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise PlatformTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
-        if path.startswith("/v2/") and "Authorization" in request_headers:
-            request_headers.setdefault(
-                "X-Serverless-Authorization", request_headers.pop("Authorization")
-            )
+        v2 = path == "/v2" or path.startswith("/v2/")
+        if v2 and "Authorization" in request_headers:
+            request_headers.setdefault(TOKEN_HEADER, request_headers.pop("Authorization"))
+        proof = (
+            service_token_headers(request_headers)
+            if headers
+            and PRINCIPAL_HEADER in headers
+            and not v2
+            and path.startswith("/")
+            and not path.startswith("//")
+            else {}
+        )
         request_headers.update(headers or {})
+        request_headers.update(proof)
         call_budget_s = max(self._retry_budget_s, self._read_timeout_s)
 
         with tracer.start_as_current_span(

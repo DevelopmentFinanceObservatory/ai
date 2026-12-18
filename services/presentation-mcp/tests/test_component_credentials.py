@@ -9,13 +9,14 @@ from typing import Any
 
 import httpx2
 import pytest
+from common.apis.client import LiveApisClient
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.service.caller import (
     current_visitor_token,
     set_supplied_caller,
     set_supplied_end_caller,
 )
-from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.client import _COMPONENTS_ROUTE, PlatformAssembler
 from presentation_mcp.assembler.contract import Caller, Refusal, WriteReply
 from presentation_mcp.settings import Settings
 from presentation_mcp.tools import ViewSupport, _component_reply
@@ -260,3 +261,74 @@ async def test_component_text_is_fenced_and_has_structured_caller_origin() -> No
         "text": {"origin": "caller", "text": text},
     }
     assert result.content[0].text.endswith("«Keep  the note .»")
+
+
+async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
+    invoker = "gcp.header.signature"
+    visitor = _jwt("user", 120)
+    observed = []
+
+    async def auth() -> dict[str, str]:
+        return {"X-Serverless-Authorization": f"Bearer {invoker}"}
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        observed.append(request.url.path)
+        assert request.headers["x-serverless-authorization"] == f"Bearer {invoker}"
+        if request.url.path.startswith("/v2/"):
+            assert request.headers["authorization"] == f"Bearer {visitor}"
+            assert "x-dfo-service-token" not in request.headers
+            assert "x-dfo-principal" not in request.headers
+            return httpx2.Response(200, json=_chart())
+        assert request.headers["x-dfo-service-token"] == invoker
+        assert "authorization" not in request.headers
+        if request.url.path == _COMPONENTS_ROUTE:
+            assert request.headers["x-dfo-principal"] == "legacy-publisher"
+            return httpx2.Response(
+                201, json={"component_id": "cmp_old", "revision": 1, "fact_summary": {}}
+            )
+        assert request.headers["x-dfo-principal"] == "legacy-refresh"
+        return httpx2.Response(200, json={"status": "current", "frame": _FRAME})
+
+    transport = httpx2.MockTransport(reply)
+    config = Settings(
+        v2_components_enabled=True,
+        dfo_caller_principal=SecretStr("relay"),
+        datasets_first_party_principal="legacy-publisher",
+    )
+    async with (
+        PlatformAssembler(settings=config, auth=auth, transport=transport) as assembler,
+        LiveApisClient(
+            base_url="http://apis",
+            auth=auth,
+            transport=transport,
+            live_refresh_principal="legacy-refresh",
+            native_components=True,
+            caller_principal="relay",
+        ) as live,
+    ):
+        set_supplied_caller("conversation:" + "4" * 32)
+        marker = current_visitor_token.set(visitor)
+        try:
+            await assembler.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
+            await live.read_component(component_id=_COMPONENT)
+            await assembler.create_component(
+                intent={
+                    **_INTENT,
+                    "frame_ref": {
+                        "spec_id": "ops_" + "8" * 32,
+                        "content_version": "ocv_" + "9" * 32,
+                    },
+                },
+                caller=Caller.FIRST_PARTY,
+            )
+            await live.refresh_frame(spec_id=_DATASET, content_version=_VERSION)
+        finally:
+            current_visitor_token.reset(marker)
+            set_supplied_caller(None)
+
+    assert observed == [
+        "/v2/components",
+        _COMPONENT_PATH,
+        _COMPONENTS_ROUTE,
+        "/api/datasets/frames/refresh",
+    ]

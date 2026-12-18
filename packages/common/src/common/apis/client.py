@@ -68,7 +68,7 @@ from typing import Any, Self
 
 import httpx2
 
-from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
 from common.apis.components import COMPONENT_ID, COMPONENT_PATH, chart_projection, component_frame
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
@@ -807,7 +807,7 @@ class LiveApisClient:
 
         Returns the 2xx response.
         """
-        headers = await self._with_auth(headers)
+        headers = await self._with_auth(headers, v2=path == "/v2" or path.startswith("/v2/"))
         attempt = 0
         while True:
             attempt += 1
@@ -830,7 +830,9 @@ class LiveApisClient:
                 raise error
             await self._sleep(random.uniform(0, self._backoff_base_s * 2 ** (attempt - 1)))
 
-    async def _with_auth(self, headers: Mapping[str, str] | None) -> dict[str, str]:
+    async def _with_auth(
+        self, headers: Mapping[str, str] | None, *, v2: bool = False
+    ) -> dict[str, str]:
         """`headers` plus the auth hook's, minted after the principal check has passed.
 
         The auth hook's headers win over a header of the same name in `headers`.
@@ -839,10 +841,14 @@ class LiveApisClient:
             LiveApisTransportError: the hook could not mint a token.
         """
         try:
-            auth = await self._auth() if self._auth else {}
+            auth = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise LiveApisTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
-        return {**(headers or {}), **auth}
+        if v2 and "Authorization" in auth:
+            auth.setdefault(TOKEN_HEADER, auth.pop("Authorization"))
+        principal = headers is not None and PRINCIPAL_HEADER in headers
+        proof = service_token_headers(auth) if principal and not v2 else {}
+        return {**(headers or {}), **auth, **proof}
 
     async def _attempt(
         self,

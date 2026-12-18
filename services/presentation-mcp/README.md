@@ -162,6 +162,8 @@ probe when run with `--v2-presentation`.
 
 When `V2_COMPONENTS_ENABLED=true`, the paired v2 API stores chart intents whose dataset versions are available through v2. The visitor credential controls ownership, and an edit sends the current strong validator to the platform. Tokenless writes create unowned components. An unmapped analysis rendering keeps the existing Presentation call. Native chart reads carry the renderer and stored intent under `payload.chart`.
 
+On Cloud Run, calls with the publish or refresh principal also send the same Google ID token used for invocation in `x-dfo-service-token`. Apis can compare the workload identity with the existing grant before changing enforcement.
+
 ## Running tests
 
 Run the test suite with pytest from the workspace root or the service directory.
