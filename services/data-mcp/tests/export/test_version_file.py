@@ -25,6 +25,7 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.v2_contract import problem_response
 
 from ..support.upstream_client import SyncHandler, _client, _settings, text_of
 
@@ -305,8 +306,7 @@ async def test_a_frame_whose_version_dfo_apis_no_longer_serves_refuses_frame_una
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        status = 410 if code == "version_expired" else 404
-        return httpx2.Response(status, json={"code": code, "action": "fix", "status": status})
+        return problem_response(code)
 
     result = await _call(handler, {"frame_ref": {"spec_id": DATASET, "content_version": RENDERING}})
 
@@ -376,16 +376,8 @@ async def test_a_file_still_being_written_refuses_with_route_11s_wait_and_no_lin
     11 answering `503 file_pending` refuses `operation_still_processing` with its wait,
     and the result links nothing."""
     requests: list[httpx2.Request] = []
-    pending = httpx2.Response(
-        503,
-        headers={"Retry-After": "8"},
-        json={
-            "code": "service_unavailable",
-            "cause": "file_pending",
-            "action": "retry",
-            "retry_after": 8,
-            "status": 503,
-        },
+    pending = problem_response(
+        "service_unavailable", cause="file_pending", retry_after=8, headers={"Retry-After": "8"}
     )
     frame = {"spec_id": DATASET, "content_version": VERSION}
 
@@ -414,9 +406,7 @@ async def test_a_file_route_11_refuses_maps_its_problem() -> None:
     """A route 11 refusal other than `file_pending` refuses as its problem maps, with no
     link."""
     requests: list[httpx2.Request] = []
-    refused = httpx2.Response(
-        404, json={"code": "not_found", "action": "stop", "status": 404, "title": "Not found"}
-    )
+    refused = problem_response("not_found")
     frame = {"spec_id": DATASET, "content_version": VERSION}
 
     result = await _call(_v2_door(requests, file=refused), {"frame_ref": frame, "format": "xlsx"})

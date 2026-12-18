@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from common.apis.v2_problem import Action
+
 
 class PlatformError(Exception):
     """An apis service presentation call failed with a parsed or classified RFC 9457 problem.
@@ -24,7 +26,9 @@ class PlatformError(Exception):
     the platform says a caller does with this occurrence, `None` from a platform
     that states none. `ceiling_kind`, `cap` and `count` are the members of an
     `over_ceiling` problem, naming the unit the limit counts, the limit in that
-    unit and the size that went over it. All are `None` on any other problem.
+    unit and the size that went over it. All are `None` on any other problem. `action` is
+    what a `/v2` problem says to do next, `None` for any other failure, and
+    `retry_after_s` the wait it names.
     """
 
     def __init__(
@@ -46,6 +50,8 @@ class PlatformError(Exception):
         ceiling_kind: str | None = None,
         cap: int | None = None,
         count: int | None = None,
+        action: Action | None = None,
+        retry_after_s: float | None = None,
     ) -> None:
         self.status = status
         self.code = code
@@ -63,6 +69,8 @@ class PlatformError(Exception):
         self.ceiling_kind = ceiling_kind
         self.cap = cap
         self.count = count
+        self.action = action
+        self.retry_after_s = retry_after_s
         super().__init__(f"platform call failed: status={status} code={code}")
 
 

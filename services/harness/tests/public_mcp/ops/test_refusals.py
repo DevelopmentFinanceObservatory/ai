@@ -100,6 +100,7 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
+from testkit.v2_contract import route_codes
 
 from ...support.public_mcp.public_mcp_macros import stated_move_facts
 from ...support.public_mcp.public_mcp_server import recorded_release_platform
@@ -149,6 +150,13 @@ def _executor_codes() -> set[str]:
     }
 
 
+_V2_ROUTES = (
+    ("POST", "/v2/components"),
+    ("GET", "/v2/components/{id}"),
+    ("GET", "/v2/datasets/{id}/versions/{cv}"),
+)
+
+
 def _presentation_codes() -> set[str]:
     source = Path(presentation_mcp.__file__).parent
     built = set().union(
@@ -160,7 +168,9 @@ def _presentation_codes() -> set[str]:
         if entry.classification == "refusal"
         and any(mapping.endpoint in _PRESENTATION_ENDPOINTS for mapping in entry.mappings)
     }
-    return built | passed
+    # `/v2/components` and its frame views answer these under `V2_COMPONENTS_ENABLED`.
+    # A rebuild's refusal reaches the caller under one of them.
+    return built | passed | set().union(*(route_codes(*route) for route in _V2_ROUTES))
 
 
 def _emitted() -> dict[str, set[str]]:

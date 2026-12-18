@@ -751,6 +751,9 @@ FAILURE_SENTENCES: Mapping[FailureClass, FailureText] = {
 _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.TRANSIENT: frozenset(
         {
+            "capacity_exhausted",
+            "model_unavailable",
+            "upstream_unavailable",
             "service_unavailable",
             "upstream_error",
             "operation_still_processing",
@@ -777,6 +780,9 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.TOO_BIG: frozenset(
         {
+            "too_many_rows",
+            "select_limit_exceeded",
+            "scope_too_broad",
             "over_ceiling",
             "frame_too_large",
             "collection_probe_ceiling",
@@ -786,6 +792,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.EMPTY: frozenset(
         {
+            "population_empty",
             "empty_answer",
             "rows_empty",
             "no_data_at_source",
@@ -799,6 +806,8 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.NOT_COVERED: frozenset(
         {
+            "requested_option_unavailable",
+            "conflicting_requested_options",
             "facet_not_available",
             "default_facet_undefined",
             "coverage_insufficient",
@@ -833,6 +842,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.UNITS: frozenset(
         {
+            "unit_request_unsupported",
             "unit_heterogeneous",
             "cross_frame_unit_mismatch",
             "cross_frame_unit_unbound",
@@ -849,6 +859,12 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.CANNOT_CALCULATE: frozenset(
         {
+            "role_incompatible",
+            "no_family",
+            "placement_error",
+            "pinned_variable",
+            "merge_unverified",
+            "edit_changes_shape",
             "non_finite_result",
             "share_of_zero_denominator",
             "quotient_of_zero_denominator",
@@ -887,6 +903,12 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.SOURCE_GONE: frozenset(
         {
+            "dataset_unknown",
+            "dataset_not_carried_over",
+            "version_expired",
+            "version_replaced",
+            "version_withdrawn",
+            "component_withdrawn",
             "frame_expired",
             "frame_not_held",
             "frame_not_served",
@@ -936,6 +958,9 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     ),
     FailureClass.CARD_REFUSED: frozenset(
         {
+            "authentication_required",
+            "forbidden",
+            "licence_not_redistributable",
             "binding_invalid",
             "constraint_violation",
             "schema_invalid",
@@ -964,9 +989,15 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             HarnessCode.FRAME_UNKNOWN,
         }
     ),
-    FailureClass.EDIT_CONFLICT: frozenset({"edit_conflict"}),
+    FailureClass.EDIT_CONFLICT: frozenset({"edit_conflict", "precondition_required"}),
     FailureClass.SYSTEM_FAULT: frozenset(
         {
+            "unauthenticated",
+            "invalid_api_key",
+            "method_not_allowed",
+            "route_removed",
+            "idempotency_key_reused",
+            "response_invalid",
             "internal_error",
             "request_invalid",
             "op_spec_invalid",
@@ -1078,6 +1109,23 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "recipe_not_migrated": FailureText(
         "A saved calculation this step builds on is waiting on maintenance",
         "and asking again later should work",
+    ),
+    # dfo-apis withdrew these, so asking again for the same thing meets the same answer.
+    "version_withdrawn": FailureText(
+        "The publisher's data behind this step was withdrawn", "so ask for another source"
+    ),
+    "component_withdrawn": FailureText("This card was withdrawn", "so ask for a new one"),
+    # A card saved with no sign-in would have no owner, and nobody could edit it.
+    "authentication_required": FailureText(
+        "Saving this card needs a current sign-in", "so send your message again to renew it"
+    ),
+    "forbidden": FailureText("This account may not change this card", "so ask for a new card"),
+    "licence_not_redistributable": FailureText(
+        "The publisher's licence does not let this data be shared", "so ask for another source"
+    ),
+    "response_invalid": FailureText(
+        "A service this step needs answered in a form that could not be read",
+        "and your question did not cause it",
     ),
     "entity_ambiguous": FailureText(
         "A place or organisation you named could be more than one in the data",

@@ -144,6 +144,10 @@ _DEFINITION = (
 )
 _LOST = f"The data behind a frame passed to {{name}} is no longer held. {_FETCH_AGAIN}"
 _BUSY = "The service behind {name} is busy or out of reach. {retry}"
+_UNVOUCHED = (
+    "The chart service did not accept this server's credentials for {name}. The fault is on "
+    "DFO's side, not in the call's arguments."
+)
 _NO_PAIRS = (
     "No member of one side pairs with a member of the other, so {name} has nothing to "
     "combine. Check that both frames name the same entities."
@@ -555,6 +559,49 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "The chart was stored in a form this deployment does not read. Create it again."
     ),
     "write_refused": "The chart service refused to store this chart.",
+    # The `/v2` component and version routes, which `V2_COMPONENTS_ENABLED` sends to: each
+    # code their contract lists, and the codes presentation-mcp states for them itself.
+    "version_expired": (
+        f"The data behind a frame passed to {{name}} is no longer stored. {_FETCH_AGAIN}"
+    ),
+    "version_replaced": (
+        f"The data behind a frame passed to {{name}} was withdrawn and a corrected version "
+        f"stands in its place. {_FETCH_AGAIN}"
+    ),
+    "version_withdrawn": (
+        "The data behind a frame passed to {name} was withdrawn, so it cannot be drawn. "
+        "Search again for another source of the data."
+    ),
+    "component_withdrawn": "This chart was withdrawn. Draw another one from the data.",
+    "dataset_unknown": _DEFINITION,
+    "dataset_not_carried_over": _DEFINITION,
+    "identity_quarantined": _DEFINITION,
+    "select_limit_exceeded": (
+        "The chart would draw more values, series or points than one chart holds. "
+        "Narrow show, or filter the frame first."
+    ),
+    "payload_too_large": (
+        "The call to {name} is too large to store. Shorten the title or narrow what it draws."
+    ),
+    "unauthenticated": _UNVOUCHED,
+    "invalid_api_key": _UNVOUCHED,
+    "forbidden": "This caller may not store or read this chart.",
+    "rate_limited": "This caller has sent too many requests. {retry}",
+    "capacity_exhausted": _BUSY,
+    "upstream_unavailable": _BUSY,
+    # `precondition_required` and `authentication_required` answer an edit or a signed-in
+    # visitor's create, which a public chart never sends.
+    "precondition_required": "The chart changed while it was written.",
+    "authentication_required": "Only the chart's owner can change it. Draw another chart.",
+    "idempotency_key_reused": (
+        "The chart service holds another chart for this call. Change the title or what the "
+        "chart draws, then repeat the call."
+    ),
+    "response_invalid": (
+        "The chart service answered {name} in a form it could not read, so the chart may or "
+        "may not be stored. The fault is on DFO's side, and repeating the call is unlikely "
+        "to help."
+    ),
 }
 
 

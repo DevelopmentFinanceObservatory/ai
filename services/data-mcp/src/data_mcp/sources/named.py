@@ -318,8 +318,10 @@ async def read_documentation(
         )
         return _Documentation.model_validate(response.json())
     except UpstreamError as exc:
-        if client.v2_graph_enabled and exc.status == 404:
-            return to_tool_result(ToolRefusal.node_not_held(dcids=[ref]))
+        if exc.action is not None and exc.code == "not_found":
+            # A `/v2` problem. The routing 404 of a deployment that mounts no `/v2` route
+            # carries no `action`.
+            return to_tool_result(ToolRefusal.node_not_held(dcids=[ref], trace_id=exc.trace_id))
         return refusal_from_upstream(exc, ref)
     except ValueError as exc:
         return to_tool_result(

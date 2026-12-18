@@ -75,7 +75,7 @@ class _NotAVersion(Exception):  # noqa: N818 -- a branch to the tool's refusal, 
 
 def _problem_code(exc: UpstreamError) -> str | None:
     problem = problem_of(exc)
-    return None if problem is None else str(problem["code"])
+    return None if problem is None else problem.code
 
 
 def _refusal(exc: UpstreamError, *, spec_id: str) -> ToolRefusal:
@@ -267,13 +267,10 @@ async def _file_ready(
         )
     except UpstreamError as exc:
         problem = problem_of(exc)
-        if problem is not None and problem.get("cause") == "file_pending":
-            wait = problem.get("retry_after")
-            if not isinstance(wait, int | float) or isinstance(wait, bool):
-                wait = (
-                    exc.retry_after_s if exc.retry_after_s is not None else DEADLINE_RETRY_AFTER_S
-                )
-            return ToolRefusal.file_pending(file_name=file_name, retry_after_s=float(wait))
+        if problem is not None and problem.cause == "file_pending":
+            # The error carries the wait of the document, or else of its `Retry-After`.
+            wait = exc.retry_after_s if exc.retry_after_s is not None else DEADLINE_RETRY_AFTER_S
+            return ToolRefusal.file_pending(file_name=file_name, retry_after_s=wait)
         return refusal_for_v2_error(exc, tool="download_data")
     if response.status_code in (200, 302):
         return None

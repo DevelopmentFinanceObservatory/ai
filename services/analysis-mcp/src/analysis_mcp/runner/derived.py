@@ -10,6 +10,7 @@ import httpx2
 from common.apis.auth import ApisAuthError, AuthProvider, apis_auth_provider
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.derived_replay import problem_json as _json
+from common.apis.v2_problem import read_v2_problem
 from common.materialisation.frame_ref import FrameRef
 from common.reading.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
 from common.service.caller import vouched_caller_headers
@@ -129,6 +130,12 @@ def _derived_unread(answer: httpx2.Response | ToolRefusal) -> DerivedUnread:
     if isinstance(answer, ToolRefusal):
         return DerivedUnread(
             code=ToolErrorCode.UPSTREAM_ERROR.value, retryable=True, detail=answer.message
+        )
+    if (v2 := read_v2_problem(answer.content, status=answer.status_code)) is not None:
+        return DerivedUnread(
+            code=v2.code,
+            retryable=v2.retryable,
+            detail=v2.detail or f"dfo-apis answered {answer.status_code}",
         )
     problem = _json(answer) or {}
     code = problem.get("code")

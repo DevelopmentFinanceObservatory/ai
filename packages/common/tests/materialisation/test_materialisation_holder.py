@@ -28,6 +28,7 @@ from common.materialisation.stores.holder import (
 )
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import LEGACY_TRACE_FORMAT, MaterialisationTrace
+from testkit.v2_contract import problem_response
 
 _SPEC = "spec_" + "1" * 32
 _FRAME_CV = "cv_" + "2" * 32
@@ -135,10 +136,6 @@ _RECORD = MintRecord(
 )
 
 
-def _v2_problem(status: int, code: str, action: str) -> httpx2.Response:
-    return httpx2.Response(status, json={"code": code, "action": action, "status": status})
-
-
 @pytest.mark.parametrize(
     ("version", "expected", "paths"),
     [
@@ -149,7 +146,7 @@ def _v2_problem(status: int, code: str, action: str) -> httpx2.Response:
             id="served",
         ),
         pytest.param(
-            _v2_problem(404, "not_found", "stop"),
+            problem_response("not_found"),
             FrameNotNamed(),
             [_V2_VERSION, _RENDERINGS],
             id="no-v2-version",
@@ -161,7 +158,7 @@ def _v2_problem(status: int, code: str, action: str) -> httpx2.Response:
             id="pinned-v1-pair",
         ),
         pytest.param(
-            _v2_problem(503, "service_unavailable", "retry"),
+            problem_response("service_unavailable"),
             NameUnread(),
             [_V2_VERSION],
             id="unread",
@@ -356,8 +353,8 @@ _CALLER_RECORDS = {
         pytest.param(
             httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}), False, id="v2"
         ),
-        pytest.param(_v2_problem(404, "not_found", "stop"), True, id="v1"),
-        pytest.param(_v2_problem(503, "service_unavailable", "retry"), False, id="unread"),
+        pytest.param(problem_response("not_found"), True, id="v1"),
+        pytest.param(problem_response("service_unavailable"), False, id="unread"),
     ],
 )
 async def test_a_mint_record_is_written_only_over_a_dataset_pair_that_is_no_v2_version(
@@ -373,7 +370,7 @@ async def test_a_mint_record_is_written_only_over_a_dataset_pair_that_is_no_v2_v
         asked.append(request.url.path)
         if request.url.path == _V2_VERSION:
             return version
-        return _v2_problem(404, "not_found", "stop")
+        return problem_response("not_found")
 
     store = InMemoryMaterialisationStore()
     set_store(store)

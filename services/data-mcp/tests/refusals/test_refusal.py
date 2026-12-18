@@ -28,6 +28,9 @@ from data_mcp.refusals.upstream_map import (
     FacetAlternative,
     FacetIssue,
 )
+from data_mcp.refusals.v2_problem import refusal_for_v2_error
+from data_mcp.settings import Settings
+from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.errors import (
     UpstreamError,
     UpstreamSurfaceUnavailable,
@@ -36,6 +39,7 @@ from data_mcp.upstream.errors import (
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
+from testkit.v2_contract import problem_codes, problem_response
 
 from ..support.upstream_client import _client, _counting_handler, _problem_body
 
@@ -1997,3 +2001,22 @@ def test_to_tool_result_carries_capability_version_in_structured_content_alone_a
             "retry_after_s": 2.5,
         }
     }
+
+
+@pytest.mark.parametrize("code", sorted(problem_codes()))
+def test_every_v2_problem_refuses_under_its_code_with_a_wait_only_to_retry(code: str) -> None:
+    """The retry mode of every refusal follows the problem's `action`. A code no typed
+    refusal stands for refuses `upstream_error` naming it."""
+    status, action = problem_codes()[code]
+    answered = problem_response(code, detail="What happened.", headers={"Retry-After": "9"})
+    exc = UpstreamClient(settings=Settings())._to_upstream_error(answered)
+
+    refusal = refusal_for_v2_error(exc, tool="get_data")
+
+    assert (exc.status, exc.code, exc.action) == (status, code, action)
+    repeats = {RetryMode.RETRY_AFTER_DELAY, RetryMode.REFRESH_THEN_RETRY}
+    assert (refusal.retry_mode in repeats) is (action == "retry")
+    if refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY:
+        assert refusal.retry_after_s == 9.0
+    if refusal.code == "upstream_error":
+        assert refusal.upstream_code == code

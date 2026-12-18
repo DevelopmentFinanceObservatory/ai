@@ -16,10 +16,12 @@ import random
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
+from dataclasses import replace
 from typing import Any, Self
 
 import httpx2
 from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.v2_problem import read_v2_problem
 from common.http import default_sleep, parse_problem_json
 from common.service.call_limit import CallDeadline
 from common.service.caller import vouched_caller_headers
@@ -32,6 +34,7 @@ from data_mcp.upstream.errors import (
     UpstreamError,
     UpstreamSurfaceUnavailable,
     UpstreamTransportError,
+    v2_upstream_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -145,6 +148,10 @@ NON_RETRYABLE_CODES = frozenset({"upstream_version_changed", "operation_failed"}
 # that can pass later (`common.apis.parsers.TRANSIENT_STATUSES`).
 _RETRYABLE_STATUS_FALLBACK = frozenset({408, 425, 429, 502, 503, 504})
 
+# The statuses of a `/v2` problem the client repeats itself. A 500 and a 429 also state
+# `retry`, and are left to the caller with the wait they name.
+_V2_RETRIED_STATUSES = frozenset({502, 503, 504})
+
 # Bounds what is kept on the error, not what is parsed.
 _ERROR_BODY_CAP_BYTES = 64 * 1024
 
@@ -206,11 +213,14 @@ def is_retryable(error: UpstreamError) -> bool:
     """Whether repeating the request that failed with `error` could succeed.
 
     A transport error, or a 5xx reporting `retryable: true` with a `code`
-    outside `NON_RETRYABLE_CODES`. The client's own retry loop and any caller
+    outside `NON_RETRYABLE_CODES`. A `/v2` problem is repeated when its action is `retry`
+    and its status is in `_V2_RETRIED_STATUSES`. The client's own retry loop and any caller
     that repeats a request itself use this one test.
     """
     if isinstance(error, UpstreamTransportError):
         return True
+    if error.action is not None:
+        return error.retryable and error.status in _V2_RETRIED_STATUSES
     if error.code in NON_RETRYABLE_CODES:
         return False
     # A 4xx describes the request, so repeating it reproduces it. 501
@@ -541,6 +551,7 @@ class UpstreamClient:
     def _to_upstream_error(self, response: httpx2.Response) -> UpstreamError:
         """Classify a non-2xx response into an `UpstreamError`.
 
+        A `/v2` problem is read by its `action` (`v2_upstream_error`).
         Falls back to `_RETRYABLE_STATUS_FALLBACK` when the body is not a
         problem document, leaving `code` as `None`. `code` is only ever the
         problem's own `code`, read off the wire. A `cause` member (a failed
@@ -549,8 +560,17 @@ class UpstreamClient:
         """
         # Parse in full, cap only what is kept. Capping first truncates an
         # oversized problem mid-JSON and loses the `code` #26 reads.
-        problem = parse_problem_json(response.content)
         body = response.content[:_ERROR_BODY_CAP_BYTES]
+        v2 = read_v2_problem(
+            response.content,
+            status=response.status_code,
+            retry_after=response.headers.get("Retry-After"),
+        )
+        if v2 is not None:
+            if len(response.content) > _ERROR_BODY_CAP_BYTES:
+                v2 = replace(v2, document={})
+            return v2_upstream_error(v2, body=body)
+        problem = parse_problem_json(response.content)
         if problem is None:
             return UpstreamError(
                 status=response.status_code,

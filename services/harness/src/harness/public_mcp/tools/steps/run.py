@@ -107,7 +107,7 @@ from common.mcp.refusal import (
     log_unexpected_error,
     refusal_meta,
 )
-from common.mcp.tool_annotations import STORES_PUBLIC_COPIES
+from common.mcp.tool_annotations import STORES_NEW_PUBLIC_COPIES, STORES_PUBLIC_COPIES
 from common.reading.lists import joined
 from common.reading.waits import wait_words
 from common.service.call_limit import (
@@ -121,6 +121,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool, ToolResult
 from mcp import types as mt
 from mcp.types import TextContent
+from presentation_mcp.settings import settings as presentation_settings
 from presentation_mcp.tools import current_view_support
 from pydantic import PrivateAttr
 
@@ -155,7 +156,8 @@ CONCURRENCY = 2
 # one of them wrote nothing. They are the rows of `refusals._PRESENTATION_MESSAGES`,
 # every code presentation-mcp's tools answer, less those a lost reply or a failing
 # service answers (`service_unavailable`, `transient_unavailable`, `timeout`,
-# `upstream_error`, `internal_error`) and `not_found`, a read's. Each is a check of the
+# `upstream_error`, `internal_error`, `capacity_exhausted`, `upstream_unavailable`,
+# `response_invalid`) and a read's (`not_found`, `component_withdrawn`). Each is a check of the
 # executor (`request_invalid`, `capability_unavailable`), presentation-mcp's own check
 # before it calls the platform (`frame_ref_incomplete`, `rendering_not_recorded`,
 # `schema_invalid`, `method_not_allowed`), or a refusal the dfo-apis components door
@@ -179,6 +181,21 @@ _PRE_WRITE_CODES = frozenset(
         "unsupported_schema_version",
         "write_refused",
         "edit_conflict",
+        "version_expired",
+        "version_replaced",
+        "version_withdrawn",
+        "dataset_unknown",
+        "dataset_not_carried_over",
+        "identity_quarantined",
+        "select_limit_exceeded",
+        "payload_too_large",
+        "unauthenticated",
+        "invalid_api_key",
+        "forbidden",
+        "rate_limited",
+        "precondition_required",
+        "authentication_required",
+        "idempotency_key_reused",
     }
 )
 # The deadline of a plan run with none set, as the public parent sets one: the call
@@ -989,12 +1006,15 @@ class RunStepsTool(Tool):
         catalogue from `catalogue`, and ending each returned frame's digest with the
         `Next:` line `line` renders. A call with no deadline of its own gets one of
         `deadline_s`."""
+        # A chart step stores a component as `chart` does, and is as idempotent as it.
+        native = presentation_settings().v2_components_enabled
+        annotations = STORES_NEW_PUBLIC_COPIES if native else STORES_PUBLIC_COPIES
         tool = cls(
             name=RUN_STEPS,
             title="Run analysis steps",
             description="",
             parameters={"type": "object"},
-            annotations=STORES_PUBLIC_COPIES.model_copy(update={"title": "Run analysis steps"}),
+            annotations=annotations.model_copy(update={"title": "Run analysis steps"}),
         )
         tool._catalogue = catalogue
         tool._handlers = handlers

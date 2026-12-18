@@ -114,23 +114,24 @@ async def test_studio_keeps_a_visitor_token_only_on_v2_with_time_left(
     ("ttl", "address_headers", "enforced", "uses_address"),
     [
         (120, ["trusted"], True, False),
-        (10, ["trusted"], True, True),
-        (-1, ["trusted"], True, True),
-        (10, ["trusted", "trusted"], True, False),
-        (10, ["user:invalid"], True, False),
+        (None, ["trusted"], True, True),
+        (None, ["trusted", "trusted"], True, False),
+        (None, ["user:invalid"], True, False),
+        # A process with no Studio token trusts neither header, so the visitor's sign-in
+        # is unread and the component has no owner.
         (10, ["trusted"], False, False),
     ],
 )
-async def test_studio_component_uses_address_only_when_no_fresh_visitor_remains(
+async def test_studio_component_uses_address_only_for_a_visitor_with_no_sign_in(
     monkeypatch: pytest.MonkeyPatch,
-    ttl: int,
+    ttl: int | None,
     address_headers: list[str],
     enforced: bool,
     uses_address: bool,
 ) -> None:
     account = "user:" + "a" * 32
     address = "ip:" + "b" * 32
-    token = _token(ttl)
+    token = None if ttl is None else _token(ttl)
     observed: list[httpx2.Request] = []
     other_routes: list[dict[str, str]] = []
 
@@ -166,9 +167,10 @@ async def test_studio_component_uses_address_only_when_no_fresh_visitor_remains(
     app.include_router(create_studio_router(studio, settings=settings))
     headers = [
         ("authorization", "Bearer internal"),
-        (VISITOR_TOKEN_HEADER, token),
         ("x-dfo-caller", account),
     ]
+    if token is not None:
+        headers.append((VISITOR_TOKEN_HEADER, token))
     headers += [
         ("x-dfo-studio-address", address if value == "trusted" else value)
         for value in address_headers
@@ -193,7 +195,7 @@ async def test_studio_component_uses_address_only_when_no_fresh_visitor_remains(
     expected = address if uses_address else account if enforced else None
     assert request.headers.get("x-dfo-end-caller") == expected
     assert request.headers.get("authorization") == (
-        f"Bearer {token}" if ttl > 30 and enforced else None
+        f"Bearer {token}" if token is not None and enforced else None
     )
     assert all(
         item.get("x-dfo-end-caller") == (account if enforced else None) for item in other_routes

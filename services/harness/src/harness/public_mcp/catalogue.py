@@ -412,6 +412,13 @@ CHART_DESCRIPTION = (
     "returns the same chart. DFO keeps the chart under an id that anyone holding it can "
     "read."
 )
+# With `V2_COMPONENTS_ENABLED`, dfo-apis answers a repeated create with the chart it stored
+# for 24 hours, and stores another after that.
+NATIVE_CHART_DESCRIPTION = (
+    "Draws a frame as a chart, table or headline card the user sees. The same call made "
+    "again within 24 hours returns the same chart. DFO keeps the chart under an id that "
+    "anyone holding it can read."
+)
 
 _MACRO_MODELS: dict[str, type[BaseModel]] = {
     "top_n": TopN,

@@ -321,7 +321,7 @@ async def test_a_dataset_dfo_apis_refuses_becomes_a_history_stub() -> None:
 @pytest.mark.parametrize(
     ("refusal", "refused", "transient"),
     [
-        (problem(404, "dataset_unknown", "stop", "gone"), "dataset_unknown", None),
+        (problem(404, "dataset_unknown", "fix", "gone"), "dataset_unknown", None),
         (
             problem(422, "describe_not_definite", "stop", "two parts"),
             "describe_not_definite",

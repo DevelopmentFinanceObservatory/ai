@@ -297,7 +297,9 @@ class LiveApisClient:
                 rejected principal.
         """
         if self.native_components and COMPONENT_ID.fullmatch(component_id):
-            component = await self._read_native_component(component_id, revision=revision)
+            component = await self._read_native_component(
+                component_id, revision=revision, owner_token=None
+            )
             if component.frame_ref != frame:
                 raise LiveApisError(
                     status=409,
@@ -661,15 +663,21 @@ class LiveApisClient:
         return name
 
     async def read_component(
-        self, *, component_id: str, revision: int | None = None
+        self, *, component_id: str, revision: int | None = None, owner_token: str | None = None
     ) -> ComponentRead:
         """A component revision (the head when `revision` is `None`).
+
+        `owner_token` is a visitor's bearer (`common.service.caller.visitor_credential`) a
+        `/v2` component is read under, so its owner reads one that is not published.
+        Without it the read names the current caller, if any.
 
         Raises:
             LiveApisError: `not_found` for an unknown component or revision.
         """
         if self.native_components and COMPONENT_ID.fullmatch(component_id):
-            return await self._read_native_component(component_id, revision=revision)
+            return await self._read_native_component(
+                component_id, revision=revision, owner_token=owner_token
+            )
         response = await self._send(
             "GET",
             _COMPONENT_PATH.format(component_id=segment(component_id)),
@@ -681,13 +689,16 @@ class LiveApisClient:
         return ComponentRead(frame_ref=frame_ref, body=body)
 
     async def _read_native_component(
-        self, component_id: str, *, revision: int | None
+        self, component_id: str, *, revision: int | None, owner_token: str | None
     ) -> ComponentRead:
         path = f"{COMPONENT_PATH}/{segment(component_id)}"
+        headers = vouched_caller_headers(self._caller_principal, path=path)
+        if owner_token is not None:
+            headers["Authorization"] = f"Bearer {owner_token}"
         response = await self._send(
             "GET",
             path,
-            headers=vouched_caller_headers(self._caller_principal, path=path),
+            headers=headers,
             params=None if revision is None else {"revision": revision},
         )
         body = json_object(response, "v2 component")

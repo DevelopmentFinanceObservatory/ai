@@ -48,6 +48,7 @@ from harness.public_mcp.tools.steps.run import FrameNotHeld, run_steps
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
+from testkit.v2_contract import problem_response
 
 from ...support.public_mcp.move_facts_cases import move_facts_cases
 from ...support.public_mcp.public_mcp_macros import (
@@ -1210,10 +1211,16 @@ async def test_a_spec_frame_whose_record_read_refuses_states_its_verdict(
     is read as given, as a verb sends it, and apis here holds no pair."""
     requested = apis({})
     body = {"code": code, "retryable": status == 503, "detail": code}
+
+    def lookup(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/v2/"):
+            return problem_response("not_found")
+        return httpx2.Response(status, json=body)
+
     set_record_lookup(
         LiveApisClient(
             base_url="http://apis.test",
-            transport=httpx2.MockTransport(lambda _: httpx2.Response(status, json=body)),
+            transport=httpx2.MockTransport(lookup),
             max_attempts=1,
         )
     )
@@ -1491,7 +1498,7 @@ async def test_share_of_total_reads_a_store_miss_frame_once_per_public_call(
         if request.url.path.startswith("/v2/datasets/"):
             # The `/v2` version route, asked first of a pair the store lacks, serves no
             # version under the pair.
-            return httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404})
+            return problem_response("not_found")
         asked.append(request.url.path)
         return httpx2.Response(200, json=name)
 

@@ -153,6 +153,7 @@ from testkit.harness.data_mcp_definitions import (
     problem,
     recorded_import,
 )
+from testkit.v2_contract import check_body, problem_response
 
 from ..support.public_mcp.public_mcp_server import (
     COMBINED,
@@ -1819,14 +1820,17 @@ async def test_two_identical_public_charts_are_one_component_and_one_card_unit(
 
 
 class _NativeComponents(_CardUnits):
-    """dfo-apis's `/v2/components` door: a create whose caller and body it holds
-    replays the component it stored for them (dfo-apis `v2/component_writes.py`)."""
+    """dfo-apis's `/v2/components` door: a create whose caller, `Idempotency-Key` and body
+    it holds replays the component it stored for them."""
 
     @override
     def answer(self, request: httpx2.Request) -> httpx2.Response:
         if request.url.path != "/v2/components":
             return super().answer(request)
-        key = request.headers.get("x-dfo-caller", "") + request.content.decode()
+        check_body("ComponentCreateRequest", json.loads(request.content))
+        token = request.headers["idempotency-key"]
+        self.tokens.append(token)
+        key = "\n".join((request.headers.get("x-dfo-caller", ""), token, request.content.decode()))
         replayed = key in self.minted
         if not replayed:
             component_id = f"comp_{len(self.minted) + 1:026d}"
@@ -1864,12 +1868,16 @@ async def test_two_identical_public_charts_are_one_native_component(
     schema = listed["chart"].input_schema["properties"]
     assert not {"component_id", "write_token"} & set(schema)
     component_id = f"comp_{1:026d}"
-    assert (units.spent, units.tokens) == (1, [])
+    key, repeated = units.tokens
+    assert key == repeated
+    assert units.spent == 1
     for result in results:
         text = "\n".join(b.text for b in result.content if isinstance(b, mt.TextContent))
         assert not result.is_error, text
         assert f"`{component_id}`" in text
-        assert "write_token" not in json.dumps([text, result.meta, result.structured_content])
+        served = json.dumps([text, result.meta, result.structured_content])
+        assert "write_token" not in served
+        assert key not in served
 
 
 async def test_only_a_public_write_is_keyed_on_its_content(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2162,9 +2170,7 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         if request.url.path.startswith("/v2/datasets/"):
-            return httpx2.Response(
-                404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
-            )
+            return problem_response("dataset_unknown")
         return httpx2.Response(
             404, json={"code": "spec_not_found", "detail": "unknown", "retryable": False}
         )

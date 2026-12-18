@@ -41,6 +41,7 @@ from fastmcp import Client
 from testkit import identity_v2
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.v2_contract import problem_response
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
 from ..support.upstream_client import _client, _settings, text_of
@@ -96,12 +97,8 @@ def _facts(**overrides: Any) -> dict[str, Any]:
     }
 
 
-def _problem(status: int, code: str, action: str, **extra: Any) -> httpx2.Response:
-    return httpx2.Response(
-        status,
-        json={"code": code, "action": action, "status": status, "detail": "because", **extra},
-        headers={"Content-Type": "application/problem+json"},
-    )
+def _problem(code: str, **extra: Any) -> httpx2.Response:
+    return problem_response(code, detail="because", **extra)
 
 
 @pytest.fixture(autouse=True)
@@ -486,46 +483,42 @@ _FAILED_JOB = {
     ("answers", "code", "retry_mode", "fix"),
     [
         pytest.param(
-            {("POST", _VERSIONS): [_problem(503, "capacity_exhausted", "retry", retry_after=7)]},
+            {("POST", _VERSIONS): [_problem("capacity_exhausted", retry_after=7)]},
             "upstream_error",
             "retry_after_delay",
             {"kind": "service_failure"},
             id="retry",
         ),
         pytest.param(
-            {("POST", _VERSIONS): [_problem(503, "service_unavailable", "retry", retry_after=7)]},
+            {("POST", _VERSIONS): [_problem("service_unavailable", retry_after=7)]},
             "service_unavailable",
             "retry_after_delay",
             {},
             id="service_unavailable",
         ),
         pytest.param(
-            {("POST", _VERSIONS): [_problem(404, "dataset_unknown", "fix")]},
+            {("POST", _VERSIONS): [_problem("dataset_unknown")]},
             "definition_not_held",
             "correct_and_retry",
             {"definition_id": _DATASET},
             id="dataset_unknown",
         ),
         pytest.param(
-            {("POST", _VERSIONS): [_problem(422, "too_many_rows", "fix")]},
+            {("POST", _VERSIONS): [_problem("too_many_rows")]},
             "over_ceiling",
             "correct_and_retry",
             {},
             id="too_many_rows",
         ),
         pytest.param(
-            {
-                ("POST", _VERSIONS): [
-                    _problem(422, "facet_not_available", "fix", pointer="/scope/unit")
-                ]
-            },
+            {("POST", _VERSIONS): [_problem("facet_not_available", pointer="/scope/unit")]},
             "facet_not_available",
             "correct_and_retry",
             {},
             id="facet_not_available",
         ),
         pytest.param(
-            {("POST", _VERSIONS): [_problem(422, "unit_request_unsupported", "fix")]},
+            {("POST", _VERSIONS): [_problem("unit_request_unsupported")]},
             "upstream_error",
             "do_not_retry",
             {"detail": "because"},
@@ -534,7 +527,7 @@ _FAILED_JOB = {
         pytest.param(
             {
                 ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
-                ("GET", f"/v2/jobs/{_JOB}"): [_problem(404, "not_found", "stop")],
+                ("GET", f"/v2/jobs/{_JOB}"): [_problem("not_found")],
             },
             "service_unavailable",
             "retry_after_delay",
@@ -556,7 +549,7 @@ _FAILED_JOB = {
                         headers={"Preference-Applied": "wait=1"},
                     )
                 ],
-                ("GET", f"{_VERSIONS}/{_CV}"): [_problem(404, "not_found", "stop")],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("not_found")],
             },
             "upstream_error",
             "do_not_retry",
@@ -566,7 +559,7 @@ _FAILED_JOB = {
         pytest.param(
             {
                 ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
-                ("GET", _ROWS): [_problem(410, "version_expired", "stop")],
+                ("GET", _ROWS): [_problem("version_expired")],
             },
             "upstream_error",
             "do_not_retry",
@@ -658,14 +651,14 @@ _SUCCEEDED = httpx2.Response(
             {
                 ("POST", _VERSIONS): [_QUEUED],
                 ("GET", f"/v2/jobs/{_JOB}"): [_SUCCEEDED],
-                ("GET", f"{_VERSIONS}/{_CV}"): [_problem(404, "dataset_unknown", "fix")],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("dataset_unknown")],
             },
             id="version_route",
         ),
         pytest.param(
             {
                 ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
-                ("GET", _ROWS): [_problem(404, "dataset_unknown", "fix")],
+                ("GET", _ROWS): [_problem("dataset_unknown")],
             },
             id="rows_route",
         ),
@@ -688,7 +681,7 @@ async def test_a_not_held_code_after_the_version_request_refuses_with_its_own_co
 
 @pytest.mark.parametrize("code", ["capacity_exhausted", "service_unavailable"])
 async def test_a_retry_problem_refuses_with_the_wait_it_names(code: str) -> None:
-    answers = {("POST", _VERSIONS): [_problem(503, code, "retry", retry_after=7)]}
+    answers = {("POST", _VERSIONS): [_problem(code, retry_after=7)]}
 
     result = await _call_get_data(_apis(answers), _StubStore(None), {"spec_id": _DATASET})
 
@@ -1183,7 +1176,7 @@ async def test_a_background_call_sends_the_version_request_alone_and_answers_at_
 
 
 async def test_a_background_call_refused_by_dfo_apis_answers_the_refusal() -> None:
-    apis = _apis({("POST", _VERSIONS): [_problem(404, "dataset_unknown", "stop")]})
+    apis = _apis({("POST", _VERSIONS): [_problem("dataset_unknown")]})
 
     with _as_the_harness():
         result = await _call_get_data(
@@ -1506,7 +1499,7 @@ async def test_derived_dataset_refuses_before_reading_or_saving_the_wrong_file(
     apis = _apis(
         {
             ("POST", "/v2/datasets"): [
-                _problem(410, "version_withdrawn", "stop")
+                _problem("version_withdrawn")
                 if failure == "withdrawn"
                 else httpx2.Response(201, json=created)
             ],

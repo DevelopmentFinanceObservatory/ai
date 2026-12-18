@@ -17,8 +17,11 @@ on the wire.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import math
 import random
+import secrets
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -28,15 +31,27 @@ import httpx2
 from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
 from common.apis.client import LiveApisClient
 from common.apis.components import COMPONENT_ID, COMPONENT_PATH, DATASET_ID, STRONG_ETAG, VERSION_ID
-from common.apis.derived_replay import ReplayBusy, ReplayFailed, ReplayPending, replay_derived
+from common.apis.derived_replay import (
+    ReplayBusy,
+    ReplayFailed,
+    ReplayPending,
+    replay_derived,
+    retry_after_s,
+)
 from common.apis.errors import LiveApisError, LiveApisNotConfigured
 from common.apis.models import Current, Moved, Pending
+from common.apis.v2_problem import Action, read_v2_problem
 from common.http import default_sleep, parse_problem_json
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import frame_verdict
 from common.materialisation.rendering import record_bare_read
 from common.mcp.refusal import RetryMode
-from common.service.caller import WEBSITE_CALLER, current_caller, vouched_caller_headers
+from common.service.caller import (
+    WEBSITE_CALLER,
+    current_caller,
+    visitor_credential_expired,
+    vouched_caller_headers,
+)
 from opentelemetry import trace
 from pydantic import ValidationError
 
@@ -53,16 +68,22 @@ from presentation_mcp.assembler.errors import PlatformError, PlatformTransportEr
 from presentation_mcp.assembler.holder import admitted_release, held_release
 from presentation_mcp.assembler.native import (
     chart_create,
+    component_patch,
     invalid_response,
+    native_create,
     presentation_body,
     response_object,
 )
 from presentation_mcp.assembler.refusals import (
+    AUTHENTICATION_REQUIRED,
     COMPUTED_AGAIN,
     DEFAULT_ACCEPT_HEADER,
+    FETCH_AGAIN_FIX,
     FETCHED_AGAIN,
     PRINCIPAL_HEADER,
+    REBUILT_AGAIN,
     RENDERED_AGAIN,
+    VERSION_REFETCHED,
     WRITE_REFUSED,
     WRITE_REFUSED_DETAIL,
     WRITE_REFUSED_FIX,
@@ -85,7 +106,9 @@ from presentation_mcp.assembler.refusals import (
     replay_waits,
     resolves_alone,
     retry_shortly,
+    sign_in_expired,
     verdict_refusal,
+    version_expired,
     write_token_refusal,
 )
 from presentation_mcp.settings import Settings
@@ -105,27 +128,14 @@ _RELEASE_ROUTE = "/api/presentation/release"
 _SERVICE_ROUTE = "/v2"
 _NATIVE_COMPONENT_ROUTE = COMPONENT_PATH + "/{component_id}"
 _DATASET_ROUTE = "/v2/datasets/{dataset_id}"
-_VERSION_ROUTE = _DATASET_ROUTE + "/versions/{version_id}"
-
-
-def _chart_patch(intent: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str, Any]:
-    chart_type = intent.get("type")
-    if "frame_ref" in patch or ("type" in patch and patch["type"] != chart_type):
-        raise PlatformError(
-            status=400,
-            code="request_invalid",
-            retryable=False,
-            detail="An edit preserves the component type and source frame.",
-        )
-    state = {
-        key: value for key, value in intent.items() if key not in {"frame_ref", "type", "title"}
-    }
-    changes = {key: value for key, value in patch.items() if key not in {"type", "title"}}
-    state.update(changes)
-    result: dict[str, Any] = {"select": {"intent": state}}
-    if "title" in patch:
-        result["title"] = patch["title"]
-    return result
+_VERSIONS_ROUTE = _DATASET_ROUTE + "/versions"
+_VERSION_ROUTE = _VERSIONS_ROUTE + "/{version_id}"
+# The header dfo-apis keys a component create on, for the caller that sends it: the same key
+# and body answer the component the first create stored, for 24 hours.
+_IDEMPOTENCY_HEADER = "Idempotency-Key"
+# What a rebuild's `Prefer: wait` keeps back of the read timeout, so an answer dfo-apis
+# holds to the end of the wait still arrives inside it.
+_WAIT_MARGIN_S = 5.0
 
 
 def _changed_intent(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -159,13 +169,24 @@ def _render_alternatives(alternatives: Sequence[Mapping[str, Any]]) -> str:
     """Each legal value as `label (ref)`, or its ref alone where the two match.
 
     A retry's select names values by ref (`country/USA`), so the ref rides
-    beside the label the model reads.
+    beside the label the model reads. A `/v2` problem's alternative has a label and no ref.
     """
     rendered = []
     for alt in alternatives:
-        label, ref = str(alt["label"]), str(alt["ref"])
-        rendered.append(ref if label == ref else f"{label} ({ref})")
+        label, ref = alt.get("label"), alt.get("ref")
+        if label is None or ref is None or label == ref:
+            rendered.append(str(label if ref is None else ref))
+        else:
+            rendered.append(f"{label} ({ref})")
     return ", ".join(rendered)
+
+
+# What a `/v2` problem's `action` tells a caller to do.
+_ACTION_RETRY_MODES: Mapping[Action, RetryMode] = {
+    "retry": RetryMode.RETRY_AFTER_DELAY,
+    "fix": RetryMode.CORRECT_AND_RETRY,
+    "stop": RetryMode.DO_NOT_RETRY,
+}
 
 
 def _render_fix(exc: PlatformError) -> str | None:
@@ -336,10 +357,8 @@ class PlatformAssembler:
         `frame_ref_incomplete` before any call.
 
         With `v2_components_enabled`, a create `native.chart_create` can translate
-        goes to `/v2/components`, which takes no write token. dfo-apis keys that
-        create on the caller and the body, and replays it for 24 hours. The body of a
-        `content_keyed` create names a fixed version, so an identical call sends an
-        identical body.
+        goes to `/v2/components`, which takes no write token and keys the create on its
+        `Idempotency-Key` (`_create_native`).
 
         `caller` picks the headers that name who the card counts against
         (`_card_write_headers`).
@@ -351,7 +370,9 @@ class PlatformAssembler:
         so its token is derived from the version it draws.
         """
         if self._v2_components_enabled and "kind" in intent and not content_keyed:
-            return await self._create_native(intent, with_chart=False)
+            return await self._native_write(
+                native_create(intent), with_chart=False, content_keyed=False
+            )
         return await self._create_catalogue(
             intent, caller=caller, rebuild=rebuild_lost_frames, content_keyed=content_keyed
         )
@@ -378,14 +399,43 @@ class PlatformAssembler:
                 rebuild=rebuild,
                 content_keyed=content_keyed,
             )
-        if "source" in native and "version" not in native["source"]:
-            try:
-                native["source"]["version"] = await self._latest_version(
-                    native["source"]["dataset"]
-                )
-            except PlatformError as exc:
+        return await self._create_chart(native, rebuild=rebuild, content_keyed=content_keyed)
+
+    async def _create_chart(
+        self, native: dict[str, Any], *, rebuild: bool, content_keyed: bool
+    ) -> WriteReply | Refusal:
+        """Create the component `native` states (`chart_create`), its source fixed at the
+        dataset's latest version when it names none. With `rebuild`, a version whose files
+        aged out is built again (`_rebuilt_version`) and drawn, the reply's `frame_note`
+        naming both versions when they differ."""
+        source = native.get("source")
+        with_chart = "intent" in native.get("select", {})
+        try:
+            if source is not None and "version" not in source:
+                source["version"] = await self._latest_version(source["dataset"])
+            return await self._create_native(
+                native, with_chart=with_chart, content_keyed=content_keyed
+            )
+        except PlatformError as exc:
+            if not (rebuild and source is not None and version_expired(exc)):
                 return self._refusal(exc)
-        return await self._create_native(native, with_chart="intent" in native.get("select", {}))
+            lost = exc
+        rebuilt = await self._rebuilt_version(source["dataset"], source["version"], lost)
+        if isinstance(rebuilt, Refusal):
+            return rebuilt
+        dataset, version = rebuilt
+        # The refused create stored nothing, and the rebuilt body is keyed on its own.
+        drawn = await self._native_write(
+            {**native, "source": {"dataset": dataset, "version": version}},
+            with_chart=with_chart,
+            content_keyed=content_keyed,
+        )
+        if isinstance(drawn, Refusal) or version == source["version"]:
+            return drawn
+        note = rebuilt_note(
+            source["dataset"], source["version"], how=REBUILT_AGAIN, read=(dataset, version)
+        )
+        return replace(drawn, frame_note=note)
 
     async def _create_legacy(
         self,
@@ -676,24 +726,112 @@ class PlatformAssembler:
             component_create=component_create,
         )
 
-    async def _create_native(
-        self, body: Mapping[str, Any], *, with_chart: bool
+    async def _native_write(
+        self, body: Mapping[str, Any], *, with_chart: bool, content_keyed: bool
     ) -> WriteReply | Refusal:
+        """`_create_native`, with a create the platform refused as its refusal."""
+        try:
+            return await self._create_native(
+                body, with_chart=with_chart, content_keyed=content_keyed
+            )
+        except PlatformError as exc:
+            return self._refusal(exc)
+
+    async def _create_native(
+        self, body: Mapping[str, Any], *, with_chart: bool, content_keyed: bool
+    ) -> WriteReply | Refusal:
+        """Create the component `body` states through `POST /v2/components`.
+
+        The create carries an `Idempotency-Key`, the same on every attempt, so an attempt
+        whose reply was lost is repeated and answers the component it stored. With
+        `content_keyed` the key is derived from `body` as it is posted, its source version
+        included, and the admitted release (`_write_token`): the key of two creates differs
+        whenever their bodies do. The body is then posted in the key order the key is
+        derived over, so one key always goes with the same bytes. Any other create draws a
+        random key of its own.
+
+        A create under a visitor's sign-in that has run out refuses before any call
+        (`refusals.sign_in_expired`), as a revise does, since sent without it the component
+        would have no owner. A visitor who carried no sign-in creates one with no owner.
+
+        Raises:
+            PlatformError: The platform refused the create or answered outside the
+                contract.
+        """
         headers = self._native_headers(COMPONENT_PATH, component_create=True)
+        if "Authorization" not in headers and visitor_credential_expired():
+            return sign_in_expired()
+        posted: dict[str, Any] = dict(body)
+        if content_keyed:
+            posted = json.loads(json.dumps(posted, sort_keys=True))
+            key = self._write_token(posted, content_keyed=True)
+        else:
+            key = secrets.token_urlsafe(24)
+        response = await self.request(
+            "POST",
+            COMPONENT_PATH,
+            route=COMPONENT_PATH,
+            json=posted,
+            headers={**headers, _IDEMPOTENCY_HEADER: key},
+        )
+        projected = presentation_body(response_object(response), required=with_chart)
+        projected["tokenless"] = "Authorization" not in headers
+        return self._write_reply(projected)
+
+    async def _rebuilt_version(
+        self, dataset: str, version: str, lost: PlatformError
+    ) -> tuple[str, str] | Refusal:
+        """The dataset and version dfo-apis built again for `version`, whose files aged out
+        (`lost`), or the refusal of a rebuild that gave none. Unchanged source data gives
+        the same version.
+
+        The rebuild is the request a `version_expired` problem offers in `next`
+        (`POST /v2/datasets/{id}/versions?rebuild=`), held for as long as one read may take.
+        A build still running and a retryable failure refuse retryably, and the same call
+        joins that build. A version taken down meanwhile and a spent limit refuse as
+        themselves, and any other failure as `lost`, whose way on is another fetch.
+        """
+        path = _VERSIONS_ROUTE.format(dataset_id=dataset)
+        wait_s = max(0, math.floor(self._read_timeout_s - _WAIT_MARGIN_S))
         try:
             response = await self.request(
                 "POST",
-                COMPONENT_PATH,
-                route=COMPONENT_PATH,
-                json=dict(body),
-                headers=headers,
-                retry=False,
+                path,
+                route=_VERSIONS_ROUTE,
+                json={},
+                params={"rebuild": version},
+                headers={
+                    **vouched_caller_headers(self._caller_principal, path=path),
+                    "Prefer": f"wait={wait_s}",
+                },
             )
-            projected = presentation_body(response_object(response), required=with_chart)
+            if response.status_code == httpx2.codes.ACCEPTED:
+                waiting = ReplayPending(retry_after_s=retry_after_s(response), operations=())
+                return replay_waits(dataset, version, waiting)
+            facts = response_object(response)
+            built = facts.get("dataset"), facts.get("id")
+            match built:
+                case (str(built_dataset), str(built_version)) if DATASET_ID.fullmatch(
+                    built_dataset
+                ) and VERSION_ID.fullmatch(built_version):
+                    return built_dataset, built_version
+            raise invalid_response()
         except PlatformError as exc:
-            return self._refusal(exc)
-        projected["tokenless"] = "Authorization" not in headers
-        return self._write_reply(projected)
+            # A version taken down, and a limit of the caller's with its own wait.
+            if exc.status in (httpx2.codes.GONE, httpx2.codes.TOO_MANY_REQUESTS):
+                return self._refusal(exc)
+            if exc.retryable:
+                return retry_shortly(
+                    f"The frame {dataset}, {version} could not be rebuilt just now."
+                )
+            logger.warning(
+                "rebuild of %s/%s refused: status=%s code=%s",
+                dataset,
+                version,
+                exc.status,
+                exc.code,
+            )
+            return self._refusal(lost)
 
     async def _revise_native(
         self, component_id: str, patch: Mapping[str, Any]
@@ -704,7 +842,7 @@ class PlatformAssembler:
             if "Authorization" not in headers:
                 raise PlatformError(
                     status=401,
-                    code="authentication_required",
+                    code=AUTHENTICATION_REQUIRED,
                     retryable=False,
                     detail="An active owner credential is required to revise this component.",
                 )
@@ -719,13 +857,14 @@ class PlatformAssembler:
             if len(tags) != 1 or not STRONG_ETAG.fullmatch(tags[0]) or encoding != "identity":
                 raise invalid_response()
             current = presentation_body(response_object(original), requested_id=component_id)
-            if isinstance(intent := current.get("stored_intent"), dict):
-                patch = _chart_patch(intent, patch)
+            body = component_patch(
+                patch, kind=original.json().get("kind"), stored=current.get("stored_intent")
+            )
             headers = self._native_headers(path)
             if "Authorization" not in headers:
                 raise PlatformError(
                     status=401,
-                    code="authentication_required",
+                    code=AUTHENTICATION_REQUIRED,
                     retryable=False,
                     detail="The owner credential expired before the revision was sent.",
                 )
@@ -733,7 +872,7 @@ class PlatformAssembler:
                 "PATCH",
                 path,
                 route=_NATIVE_COMPONENT_ROUTE,
-                json=dict(patch),
+                json=body,
                 headers={
                     **headers,
                     "Accept-Encoding": "identity",
@@ -918,14 +1057,14 @@ class PlatformAssembler:
                     query=query,
                     rebuild_lost_frames=rebuild_lost_frames,
                 )
-            facts = await self._read_version(dataset, version, params=params)
-            presentation = facts.get("presentation")
-            if not isinstance(presentation, dict):
-                raise invalid_response()
+            presentation = await self._version_view(dataset, version, params=params)
         except PlatformError as exc:
+            if rebuild_lost_frames and version is not None and version_expired(exc):
+                return await self._rebuilt_version_view(dataset, version, exc, params=params)
             if exc.status == 404 and exc.code in {"not_found", "dataset_unknown"}:
-                # A historically held frame may not have a native version. Preserve
-                # its exact rendering and do not reopen withdrawn or expired data.
+                # An earlier frame may have no `/v2` version, and the earlier route holds
+                # its exact rendering. A version dfo-apis withdrew answers 410 and never
+                # reaches that route.
                 return await self._legacy_frame_view(
                     requested_dataset,
                     requested_version,
@@ -937,6 +1076,32 @@ class PlatformAssembler:
         if requested_version is None:
             await record_bare_read(dataset, version, logger=logger)
         return presentation
+
+    async def _version_view(
+        self, dataset: str, version: str, *, params: Mapping[str, str]
+    ) -> dict[str, Any]:
+        facts = await self._read_version(dataset, version, params=params)
+        presentation = facts.get("presentation")
+        if not isinstance(presentation, dict):
+            raise invalid_response()
+        return presentation
+
+    async def _rebuilt_version_view(
+        self, dataset: str, version: str, lost: PlatformError, *, params: Mapping[str, str]
+    ) -> Mapping[str, Any] | Refusal:
+        """The view of `version`, refused as `lost`, at the version built again in its place
+        (`_rebuilt_version`), with both named under `FRAME_NOTE_KEY` when they differ."""
+        rebuilt = await self._rebuilt_version(dataset, version, lost)
+        if isinstance(rebuilt, Refusal):
+            return rebuilt
+        try:
+            view = await self._version_view(*rebuilt, params=params)
+        except PlatformError as exc:
+            return self._refusal(exc)
+        if rebuilt[1] == version:
+            return view
+        note = rebuilt_note(dataset, version, how=REBUILT_AGAIN, read=rebuilt)
+        return {**view, FRAME_NOTE_KEY: note}
 
     async def _read_version(
         self, dataset: str, version: str, *, params: Mapping[str, str] | None = None
@@ -1196,6 +1361,8 @@ class PlatformAssembler:
             detail, fix = WRITE_REFUSED_DETAIL, WRITE_REFUSED_FIX
         else:
             detail, fix = exc.detail or "The platform refused this call.", _render_fix(exc)
+            if fix is None and exc.code in VERSION_REFETCHED:
+                fix = FETCH_AGAIN_FIX
         if isinstance(exc.trace_id, str) and exc.trace_id:
             logger.warning(
                 "platform refused a call code=%s status=%s platform_trace_id=%s",
@@ -1209,6 +1376,7 @@ class PlatformAssembler:
             detail=detail,
             fix=fix,
             pointer=exc.pointer,
+            retry_after_s=exc.retry_after_s if retry is RetryMode.RETRY_AFTER_DELAY else None,
             limit_name=exc.limit_name,
             ceiling=Ceiling(kind=exc.ceiling_kind, cap=exc.cap, count=exc.count)
             if exc.ceiling_kind
@@ -1216,10 +1384,13 @@ class PlatformAssembler:
         )
 
     def _occurrence_retry_mode(self, exc: PlatformError) -> RetryMode:
-        """The retry mode the problem states (`retry_mode`), when it states a known one.
+        """The retry mode the problem states (`retry_mode`), when it states a known one, or
+        the one a `/v2` problem's `action` names.
         A platform that states none answers by `retryable`, giving `DO_NOT_RETRY` when
         false and otherwise the code's mode from the cached `release()` table
         (`_retry_mode_for`)."""
+        if exc.action is not None:
+            return _ACTION_RETRY_MODES[exc.action]
         stated = self._parse_retry_mode(exc.retry_mode)
         if stated is not None:
             return stated
@@ -1466,12 +1637,31 @@ class PlatformAssembler:
         return httpx2.Timeout(self._connect_timeout_s, read=read)
 
     def _to_platform_error(self, response: httpx2.Response) -> PlatformError:
-        """Classify a non-2xx response into a `PlatformError`.
+        """Classify a non-2xx response into a `PlatformError`, a `/v2` problem by its
+        `action` (`common.apis.v2_problem`).
 
         Falls back to treating any unparsed 5xx as retryable and any
         unparsed 4xx as not, leaving `code` as `None` either way; `code` is
         only read off the wire.
         """
+        v2 = read_v2_problem(
+            response.content,
+            status=response.status_code,
+            retry_after=response.headers.get("Retry-After"),
+        )
+        if v2 is not None:
+            return PlatformError(
+                status=response.status_code,
+                code=v2.code,
+                retryable=v2.retryable,
+                detail=v2.detail,
+                pointer=v2.pointer,
+                alternatives=v2.alternatives,
+                trace_id=v2.trace_id,
+                cause_code=v2.cause,
+                action=v2.action,
+                retry_after_s=v2.retry_after_s,
+            )
         problem = parse_problem_json(response.content)
         if problem is None:
             return PlatformError(
@@ -1505,9 +1695,10 @@ class PlatformAssembler:
         """Whether `error` is eligible for another attempt.
 
         Every call this client makes is safe to repeat: a read changes nothing,
-        a revise merges the same patch into the same stored intent, and a create
-        carries its own write token, so the platform answers a repeat with the
-        draft the first attempt stored.
+        a revise merges the same patch into the same stored intent, a create
+        carries its own write token or `Idempotency-Key`, so the platform answers
+        a repeat with the draft the first attempt stored, and a version rebuild
+        joins the build the first attempt started.
         A transport error is therefore always eligible, and so is a received
         5xx that reports `retryable: true` (a platform `timeout` 504 can arrive
         while the worker still commits). A 4xx describes the request, so

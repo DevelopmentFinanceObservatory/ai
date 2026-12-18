@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
+import re
 import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
+from common.mcp.refusal import RetryMode
 from common.service.caller import (
     current_visitor_token,
     set_supplied_caller,
@@ -25,9 +30,11 @@ from presentation_mcp.assembler.contract import (
     WriteReply,
 )
 from presentation_mcp.assembler.holder import set_assembler
+from presentation_mcp.assembler.native import _PATCH_MEMBERS
 from presentation_mcp.settings import Settings
 from presentation_mcp.tools import ViewSupport, _component_reply
 from pydantic import SecretStr
+from testkit.v2_contract import check_body, contract, problem_response, route_codes
 
 _COMPONENT = "comp_" + "7" * 26
 _DATASET = "spec_" + "1" * 32
@@ -52,6 +59,18 @@ def _jwt(tier: str, offset: int) -> str:
         .rstrip("=")
     )
     return f"header.{payload}.signature"
+
+
+@contextmanager
+def _visitor(credential: str) -> Generator[None]:
+    """A Studio conversation's call, serving the visitor `credential` names."""
+    set_supplied_caller("conversation:" + "4" * 32)
+    marker = current_visitor_token.set(credential)
+    try:
+        yield
+    finally:
+        current_visitor_token.reset(marker)
+        set_supplied_caller(None)
 
 
 def _client(handler: Any, *, enabled: bool = True) -> PlatformAssembler:
@@ -96,12 +115,11 @@ def _verdict(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("presentation_mcp.assembler.client.frame_verdict", same_pair)
 
 
-@pytest.mark.parametrize(
-    ("tier", "ttl"), [("user", 120), ("guest", 120), ("guest", 5), ("user", -2)]
-)
-async def test_chart_writes_keep_intent_and_use_only_a_fresh_visitor(tier: str, ttl: int) -> None:
+@pytest.mark.parametrize("tier", ["user", "guest", None])
+async def test_chart_writes_keep_intent_under_the_visitor_they_serve(tier: str | None) -> None:
+    """A visitor with no sign-in at all creates a component with no owner."""
     requests = []
-    credential = _jwt(tier, ttl)
+    credential = None if tier is None else _jwt(tier, 120)
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
@@ -122,11 +140,11 @@ async def test_chart_writes_keep_intent_and_use_only_a_fresh_visitor(tier: str, 
     assert drawn.component_id == _COMPONENT
     assert drawn.fact_summary == {"latest": 10.0}
     assert drawn.period_mode == "rolling"
-    assert drawn.tokenless is (ttl < 30)
+    assert drawn.tokenless is (tier is None)
     (request,) = requests
     assert request.method == "POST"
     assert request.url.path == "/v2/components"
-    assert request.headers.get("authorization") == (f"Bearer {credential}" if ttl > 30 else None)
+    assert request.headers.get("authorization") == (f"Bearer {credential}" if tier else None)
     assert request.headers["x-serverless-authorization"] == "Bearer cloud-run"
     assert request.headers["x-dfo-caller-principal"] == "relay"
     assert request.headers["x-dfo-end-caller"] == "ip:" + "5" * 32
@@ -137,6 +155,28 @@ async def test_chart_writes_keep_intent_and_use_only_a_fresh_visitor(tier: str, 
         "source": {"dataset": _DATASET, "version": _VERSION},
         "select": {"intent": {"select": _INTENT["select"], "window": _INTENT["window"]}},
     }
+
+
+@pytest.mark.parametrize("ttl", [5, -2], ids=["too-little-time", "past"])
+@pytest.mark.parametrize(
+    "intent", [_INTENT, {"kind": "note", "text": "A note"}], ids=["chart", "native"]
+)
+async def test_a_create_under_a_sign_in_that_ran_out_refuses_before_any_call(
+    ttl: int, intent: dict[str, Any]
+) -> None:
+    requests = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(201, json=_chart())
+
+    async with _client(reply) as client:
+        with _visitor(_jwt("user", ttl)):
+            drawn = await client.create_component(intent=intent, caller=Caller.FIRST_PARTY)
+
+    assert isinstance(drawn, Refusal)
+    assert (drawn.error, drawn.retry) == ("authentication_required", RetryMode.DO_NOT_RETRY)
+    assert requests == []
 
 
 @pytest.mark.parametrize("etag", ['"current"', 'W/"weak"', "", '"one", "two"'])
@@ -156,13 +196,8 @@ async def test_edit_uses_one_strong_plain_get_validator_and_never_retries_confli
             return httpx2.Response(200, json=_chart(), headers={"ETag": etag})
         assert request.headers["if-match"] == etag
         assert request.headers["content-type"] == "application/merge-patch+json"
-        assert json.loads(request.content) == {
-            "title": None,
-            "select": {"intent": {"select": _INTENT["select"], "window": _INTENT["window"]}},
-        }
-        return httpx2.Response(
-            412, json={"code": "edit_conflict", "detail": "The card changed.", "retryable": False}
-        )
+        assert json.loads(request.content) == {"title": None}
+        return problem_response("edit_conflict", current='"newer"')
 
     async with _client(reply) as client:
         set_supplied_caller("conversation:" + "4" * 32)
@@ -180,7 +215,7 @@ async def test_edit_uses_one_strong_plain_get_validator_and_never_retries_confli
 
     assert isinstance(edited, Refusal)
     if etag == '"current"':
-        assert edited.error == "edit_conflict"
+        assert (edited.error, edited.retry) == ("edit_conflict", RetryMode.CORRECT_AND_RETRY)
         assert [r.method for r in requests] == ["GET", "PATCH"]
     else:
         assert edited.error == "response_invalid"
@@ -342,14 +377,21 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
 
 
 async def _public_creates(
-    intent: dict[str, Any], *, times: int = 1
+    intent: dict[str, Any],
+    *,
+    times: int = 1,
+    release: str = "2026.8.0",
+    answer: Callable[[httpx2.Request], httpx2.Response | None] = lambda _request: None,
 ) -> tuple[list[httpx2.Request], list[WriteReply | Refusal]]:
     """The requests and replies of `times` content-keyed creates of `intent`, the form
-    `/mcp`'s `chart` sends, from one outside client."""
+    `/mcp`'s `chart` sends, from one outside client, under the admitted `release`. `answer`
+    answers a request first, when it returns a response."""
     requests: list[httpx2.Request] = []
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
+        if (answered := answer(request)) is not None:
+            return answered
         if request.url.path == "/v2/components":
             return httpx2.Response(201 if len(requests) == 1 else 200, json=_chart())
         return httpx2.Response(
@@ -360,7 +402,7 @@ async def _public_creates(
         line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
     )
     async with _client(reply) as client:
-        set_assembler(client, AdmittedRelease(catalog_version="2026.8.0", limits=limits))
+        set_assembler(client, AdmittedRelease(catalog_version=release, limits=limits))
         set_supplied_caller("ip:" + "a" * 32)
         try:
             replies = [
@@ -379,16 +421,19 @@ async def _public_creates(
 
 
 async def test_identical_public_creates_post_one_native_request_under_one_caller() -> None:
-    """dfo-apis replays a native create on its caller and body, so the two creates must
-    differ in neither. No write token goes out or comes back."""
+    """dfo-apis replays a native create on its caller, key and body, so the two creates must
+    differ in none. The key stays out of every reply."""
     (first, second), replies = await _public_creates(_INTENT, times=2)
 
     assert first.url.path == second.url.path == "/v2/components"
     assert first.content == second.content
     assert first.headers["x-dfo-caller"] == second.headers["x-dfo-caller"]
     assert json.loads(first.content)["source"] == {"dataset": _DATASET, "version": _VERSION}
+    key = first.headers["idempotency-key"]
+    assert second.headers["idempotency-key"] == key
     assert b"cmw_" not in first.content
     for reply in replies:
+        assert key not in repr(reply)
         assert isinstance(reply, WriteReply)
         assert (reply.component_id, reply.revision) == (_COMPONENT, 1)
         assert reply.write_token is None
@@ -418,3 +463,350 @@ async def test_a_public_create_with_no_fixed_version_refuses_before_any_call(
     assert isinstance(reply, Refusal)
     assert reply.error == "frame_ref_incomplete"
     assert requests == []
+
+
+_CREATE_KEY = re.compile(r"[A-Za-z0-9_-]{16,128}")
+
+
+def _key(request: httpx2.Request) -> str:
+    key = request.headers["idempotency-key"]
+    assert _CREATE_KEY.fullmatch(key)
+    return key
+
+
+async def test_a_public_create_keys_on_the_bytes_it_posts_and_the_release() -> None:
+    """One key must always go with one body, else dfo-apis answers `idempotency_key_reused`.
+    Two creates that differ in the order of their arguments alone post the same bytes."""
+    other_version = {**_FRAME, "content_version": "cv_" + "3" * 32}
+    reordered = dict(reversed(_INTENT.items()))
+    reordered["select"] = dict(reversed(_INTENT["select"].items()))
+    sent = {}
+    for name, intent, release in (
+        ("first", _INTENT, "2026.8.0"),
+        ("reordered", reordered, "2026.8.0"),
+        ("title", {**_INTENT, "title": "Other"}, "2026.8.0"),
+        ("version", {**_INTENT, "frame_ref": other_version}, "2026.8.0"),
+        ("release", _INTENT, "2026.9.0"),
+    ):
+        ((request,), _) = await _public_creates(intent, release=release)
+        sent[name] = (_key(request), request.content)
+
+    assert sent["reordered"] == sent["first"]
+    assert len({key for key, _ in sent.values()}) == 4
+
+
+async def test_a_create_whose_reply_was_lost_is_repeated_under_its_own_key(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Every attempt of one create carries one key, and another create another, so dfo-apis
+    returns the component a lost reply named and never joins two creates."""
+    requests: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            raise httpx2.ReadError("reset")
+        if len(requests) == 2:
+            return problem_response("service_unavailable")
+        return httpx2.Response(201, json=_chart())
+
+    async def no_wait(_seconds: float) -> None:
+        return None
+
+    with caplog.at_level(logging.DEBUG):
+        async with _client(reply) as client:
+            client._sleep = no_wait
+            with _visitor(_jwt("user", 120)):
+                drawn = [
+                    await client.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
+                    for _ in range(2)
+                ]
+
+    assert all(isinstance(reply, WriteReply) for reply in drawn)
+    first, second, third, other = (_key(request) for request in requests)
+    assert first == second == third != other
+    assert first not in caplog.text
+
+
+_REBUILT = "cv_" + "5" * 32
+_VERSIONS = f"/v2/datasets/{_DATASET}/versions"
+_REBUILD_NEXT = [
+    {
+        "tool": "get_data",
+        "method": "POST",
+        "href": f"{_VERSIONS}?rebuild={_VERSION}",
+        "body": {},
+    }
+]
+
+
+def _expired_until_rebuilt(
+    rebuilt: httpx2.Response,
+) -> Callable[[httpx2.Request], httpx2.Response | None]:
+    """dfo-apis once the files of `_VERSION` aged out, answering its rebuild `rebuilt`."""
+    built = False
+
+    def answer(request: httpx2.Request) -> httpx2.Response | None:
+        nonlocal built
+        if request.url.path == _VERSIONS:
+            assert request.method == "POST"
+            assert dict(request.url.params) == {"rebuild": _VERSION}
+            assert json.loads(request.content) == {}
+            assert request.headers["prefer"].startswith("wait=")
+            built = rebuilt.status_code in (200, 201)
+            return rebuilt
+        if request.url.path == "/v2/components":
+            version = json.loads(request.content)["source"]["version"]
+        else:
+            version = request.url.path.rpartition("/")[2]
+        if version == _VERSION and not built:
+            return problem_response("version_expired", next=_REBUILD_NEXT)
+        if request.method == "GET":
+            view = {**_FRAME, "content_version": version}
+            return httpx2.Response(
+                200, json={"id": version, "dataset": _DATASET, "presentation": view}
+            )
+        return None
+
+    return answer
+
+
+@pytest.mark.parametrize("version", [_REBUILT, _VERSION], ids=["moved", "unchanged"])
+async def test_a_public_chart_on_an_expired_version_draws_the_version_built_again(
+    version: str,
+) -> None:
+    facts = httpx2.Response(201, json={"id": version, "dataset": _DATASET})
+    requests, (drawn,) = await _public_creates(_INTENT, answer=_expired_until_rebuilt(facts))
+
+    assert [request.url.path for request in requests] == [
+        "/v2/components",
+        _VERSIONS,
+        "/v2/components",
+    ]
+    refused, _, stored = requests
+    check_body("ComponentCreateRequest", json.loads(stored.content))
+    assert json.loads(stored.content)["source"] == {"dataset": _DATASET, "version": version}
+    assert isinstance(drawn, WriteReply)
+    if version == _VERSION:
+        assert drawn.frame_note is None
+    else:
+        assert _key(refused) != _key(stored)
+        assert drawn.frame_note is not None
+        assert {_VERSION, _REBUILT} <= set(re.findall(r"cv_\w+", drawn.frame_note))
+
+
+async def test_a_public_frame_view_of_an_expired_version_reads_the_one_built_again() -> None:
+    facts = httpx2.Response(200, json={"id": _REBUILT, "dataset": _DATASET})
+    answer = _expired_until_rebuilt(facts)
+    async with _client(lambda request: answer(request) or httpx2.Response(500)) as client:
+        view = await client.get_frame_view(frame_ref=_FRAME, rebuild_lost_frames=True)
+        kept = await client.get_frame_view(frame_ref=_FRAME)
+
+    assert not isinstance(view, Refusal)
+    assert view["content_version"] == _REBUILT
+    assert _VERSION in view["frame_note"]
+    # Studio asks for no rebuild, and its own replay stands a lost frame up.
+    assert not isinstance(kept, Refusal)
+
+
+@pytest.mark.parametrize(
+    ("rebuild", "code", "retry"),
+    [
+        pytest.param(
+            httpx2.Response(202, json={"id": "job_1"}, headers={"Retry-After": "7"}),
+            "transient_unavailable",
+            RetryMode.RETRY_AFTER_DELAY,
+            id="building",
+        ),
+        pytest.param(
+            problem_response("version_withdrawn"),
+            "version_withdrawn",
+            RetryMode.DO_NOT_RETRY,
+            id="withdrawn",
+        ),
+        pytest.param(
+            problem_response("allowance_exhausted", retry_after=7),
+            "allowance_exhausted",
+            RetryMode.RETRY_AFTER_DELAY,
+            id="allowance",
+        ),
+        pytest.param(
+            problem_response("too_many_rows"),
+            "version_expired",
+            RetryMode.CORRECT_AND_RETRY,
+            id="refused",
+        ),
+    ],
+)
+async def test_a_rebuild_that_gives_no_version_draws_nothing(
+    rebuild: httpx2.Response, code: str, retry: RetryMode
+) -> None:
+    requests, (refused,) = await _public_creates(_INTENT, answer=_expired_until_rebuilt(rebuild))
+
+    assert isinstance(refused, Refusal)
+    assert (refused.error, refused.retry) == (code, retry)
+    assert refused.retry_after_s == (7.0 if retry is RetryMode.RETRY_AFTER_DELAY else None)
+    assert [request.url.path for request in requests] == ["/v2/components", _VERSIONS]
+
+
+@pytest.mark.parametrize("code", ["version_withdrawn", "version_replaced"])
+async def test_a_version_taken_down_is_never_built_again(code: str) -> None:
+    requests, (refused,) = await _public_creates(_INTENT, answer=lambda _: problem_response(code))
+
+    assert isinstance(refused, Refusal)
+    assert refused.error == code
+    assert [request.url.path for request in requests] == ["/v2/components"]
+
+
+_RETRY_MODES = {
+    "retry": RetryMode.RETRY_AFTER_DELAY,
+    "fix": RetryMode.CORRECT_AND_RETRY,
+    "stop": RetryMode.DO_NOT_RETRY,
+}
+
+
+@pytest.mark.parametrize("code", sorted(route_codes("POST", "/v2/components")))
+async def test_every_problem_of_a_create_reaches_the_caller_with_its_action(code: str) -> None:
+    answered = problem_response(
+        code, detail="The detail.", pointer="/select", headers={"Retry-After": "9"}
+    )
+    async with _client(lambda _request: answered) as client:
+        client._max_attempts = 1
+        refused = await client.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
+
+    action = answered.json()["action"]
+    assert isinstance(refused, Refusal)
+    assert (refused.error, refused.retry) == (code, _RETRY_MODES[action])
+    assert (refused.detail, refused.pointer) == ("The detail.", "/select")
+    assert refused.retry_after_s == (9.0 if action == "retry" else None)
+
+
+async def test_a_problems_alternatives_are_named_by_their_labels() -> None:
+    offered = [
+        {
+            "relation": "edit",
+            "label": "Constant 2023 prices",
+            "ask": {"question": "Debt in constant 2023 prices"},
+        }
+    ]
+    answered = problem_response("binding_invalid", alternatives=offered)
+    async with _client(lambda _request: answered) as client:
+        refused = await client.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
+
+    assert isinstance(refused, Refusal)
+    assert "Constant 2023 prices" in str(refused.fix)
+
+
+_SELECTED = {"select": _INTENT["select"], "window": _INTENT["window"]}
+
+
+@pytest.mark.parametrize(
+    ("patch", "sent"),
+    [
+        pytest.param({"title": None}, {"title": None}, id="clear-title"),
+        pytest.param({"title": "New", "type": "line_chart"}, {"title": "New"}, id="title"),
+        pytest.param(
+            {"window": None},
+            {"select": {"intent": {"select": _INTENT["select"]}}},
+            id="clear-field",
+        ),
+        pytest.param(
+            {"scale": "log", "order": None},
+            {"select": {"intent": {**_SELECTED, "scale": "log"}}},
+            id="set-field",
+        ),
+        pytest.param(
+            {"published": False, "fix": True, "kind": "line"},
+            {"published": False, "fix": True, "kind": "line"},
+            id="native-members",
+        ),
+        pytest.param(
+            {"published": True, "scale": "log"},
+            {"published": True, "select": {"intent": {**_SELECTED, "scale": "log"}}},
+            id="both",
+        ),
+        pytest.param(
+            {"select": {"intent": _SELECTED}}, {"select": {"intent": _SELECTED}}, id="whole-intent"
+        ),
+        pytest.param({"text": None}, {"text": None}, id="clear-text"),
+    ],
+)
+async def test_a_patch_is_sent_as_the_contract_takes_it(
+    patch: dict[str, Any], sent: dict[str, Any]
+) -> None:
+    bodies = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "PATCH":
+            bodies.append(json.loads(request.content))
+        return httpx2.Response(200, json=_chart(), headers={"ETag": '"one"'})
+
+    async with _client(reply) as client:
+        with _visitor(_jwt("user", 120)):
+            edited = await client.revise_component(
+                component_id=_COMPONENT, patch=patch, write_token="", caller=Caller.FIRST_PARTY
+            )
+
+    assert isinstance(edited, WriteReply), edited
+    (body,) = bodies
+    check_body("ComponentPatch", body)
+    assert body == sent
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [{"frame_ref": _FRAME}, {"type": "bar_chart"}],
+    ids=["frame", "type"],
+)
+async def test_a_patch_moving_the_frame_or_the_type_is_refused_unsent(
+    patch: dict[str, Any],
+) -> None:
+    methods = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        methods.append(request.method)
+        return httpx2.Response(200, json=_chart(), headers={"ETag": '"one"'})
+
+    async with _client(reply) as client:
+        with _visitor(_jwt("user", 120)):
+            refused = await client.revise_component(
+                component_id=_COMPONENT, patch=patch, write_token="", caller=Caller.FIRST_PARTY
+            )
+
+    assert isinstance(refused, Refusal)
+    assert (refused.error, refused.retry) == ("request_invalid", RetryMode.CORRECT_AND_RETRY)
+    assert methods == ["GET"]
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        _INTENT,
+        {**_INTENT, "title": None, "window": None},
+        {"type": "note_narration", "text": "A note"},
+        {"type": "source_card", "frame_ref": _FRAME},
+        {"kind": "note", "text": "A note", "title": None},
+        {"kind": "source", "source": {"dataset": _DATASET, "version": _VERSION}, "cite": True},
+    ],
+    ids=["chart", "cleared", "note", "source", "native-note", "citation"],
+)
+async def test_a_native_create_posts_a_body_the_contract_takes(intent: dict[str, Any]) -> None:
+    bodies = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(json.loads(request.content))
+        return httpx2.Response(201, json=_chart())
+
+    async with _client(reply) as client:
+        created = await client.create_component(intent=intent, caller=Caller.FIRST_PARTY)
+
+    assert isinstance(created, WriteReply)
+    (body,) = bodies
+    check_body("ComponentCreateRequest", body)
+    assert None not in [*body.values(), *body.get("select", {}).get("intent", {}).values()]
+
+
+def test_the_patch_members_are_the_contracts() -> None:
+    stated = set(contract()["components"]["schemas"]["ComponentPatch"]["properties"])
+
+    assert stated - {"select"} == _PATCH_MEMBERS

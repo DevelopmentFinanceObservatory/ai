@@ -16,6 +16,7 @@ from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
+from testkit.v2_contract import problem_response
 
 from ..support.upstream_client import Handler, _client
 
@@ -39,12 +40,8 @@ def _described() -> dict[str, Any]:
     return described
 
 
-def _problem(status: int, code: str, action: str, **extra: Any) -> httpx2.Response:
-    return httpx2.Response(
-        status,
-        json={"code": code, "action": action, "status": status, "detail": "because", **extra},
-        headers={"Content-Type": "application/problem+json"},
-    )
+def _problem(code: str, **extra: Any) -> httpx2.Response:
+    return problem_response(code, detail="because", **extra)
 
 
 class _Apis:
@@ -147,9 +144,7 @@ async def test_an_option_dfo_apis_cannot_apply_refuses_under_its_code_and_is_not
     ]
     apis = _Apis(
         stored=_problem(
-            422,
             "requested_option_unavailable",
-            "fix",
             pointer="/options/0",
             cause="option_not_covered",
             alternatives=alternatives,
@@ -173,7 +168,7 @@ async def test_an_option_dfo_apis_cannot_apply_refuses_under_its_code_and_is_not
 
 
 async def test_an_invalid_edit_names_resolve_definition_and_its_arguments() -> None:
-    apis = _Apis(stored=_problem(400, "request_invalid", "fix", pointer="/base"))
+    apis = _Apis(stored=_problem("request_invalid", pointer="/base"))
 
     result = await _call(apis, {"spec_id": _BASE, "clear": ["roles.recipient"]})
 
@@ -186,7 +181,7 @@ async def test_an_invalid_edit_names_resolve_definition_and_its_arguments() -> N
 
 
 async def test_an_unmounted_datasets_route_refuses_naming_its_setting_and_no_retry() -> None:
-    apis = _Apis(stored=_problem(404, "not_found", "stop"))
+    apis = _Apis(stored=_problem("not_found"))
 
     result = await _call(apis, {"spec_id": _BASE, "clear": ["roles.recipient"]})
 

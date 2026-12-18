@@ -17,7 +17,7 @@ from data_mcp.skills.client import skill_entry as data_mcp_skill_entry
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
-from harness.public_mcp.combined import CHILDREN
+from harness.public_mcp.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.skill.generate import (
     DESCRIPTION,
@@ -30,10 +30,12 @@ from harness.public_mcp.skill.generate import (
     worked_plans,
 )
 from harness.public_mcp.skill.serve import SOURCE_SKILL_SHADOWED, DfoSkill
+from harness.public_mcp.tools.chart.reply import show_instruction
 from harness.public_mcp.tools.steps.validate import validate_plan
 from harness.server import create_app
 from harness.settings import Settings
 from mcp import types as mt
+from presentation_mcp.tools import ViewSupport
 
 from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # fixtures
     COMBINED,
@@ -135,6 +137,29 @@ async def test_skill_md_is_its_pinned_prose_and_its_front_matter_parses(
     assert bundle.main.digest == _SKILL_MD_DIGEST
     assert without_chart.main == bundle.main
     assert data_mcp_skill_entry(bundle.as_skill())["frontmatter"] == FRONTMATTER
+
+
+@pytest.mark.parametrize("native", [False, True])
+async def test_the_chart_tool_and_the_skill_say_how_long_a_repeat_returns_one_chart(
+    native: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """dfo-apis replays a `/v2` create for 24 hours, so a promise past that is made only
+    with `V2_COMPONENTS_ENABLED` off."""
+    if native:
+        monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
+    read = await read_catalogue(CHILDREN, shape=public_tool)
+    (operations,) = [f for f in build_skill(read).files if f.path == OPERATIONS_FILE]
+    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+
+    description = tools["chart"].description
+    assert description is not None
+    for text in (description, operations.text, show_instruction(ViewSupport.DECLARED)):
+        assert "returns the same chart" in text
+        assert ("24 hours" in text) is native
+    hints = {name: tool.annotations.idempotent_hint for name, tool in tools.items()}
+    assert (hints["chart"], hints["run_steps"]) == (not native, not native)
+    assert hints["get_data"] is True
 
 
 def test_the_description_fits_a_digest_and_heads_skill_md(bundle: SkillBundle) -> None:

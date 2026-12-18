@@ -1,4 +1,5 @@
-"""Lossless translation of catalogue charts to the native component contract."""
+"""Lossless translation of catalogue charts to the native component contract, for a create
+(`chart_create`) and for a revise (`component_patch`)."""
 
 from __future__ import annotations
 
@@ -18,8 +19,104 @@ CHART_KINDS = {
 }
 
 
+# The catalogue member each native kind draws, by the kind.
+_CATALOGUE_TYPES = {
+    **{kind: member for member, kind in CHART_KINDS.items()},
+    "note": "note_narration",
+    "source": "source_card",
+}
+
+# The members of the contract's `ComponentPatch`, which a patch may set beside a chart's
+# intent fields. `select` names both the native selection and the chart's own, told apart
+# by `_native_selection`.
+_PATCH_MEMBERS = frozenset(
+    {
+        "kind",
+        "title",
+        "text",
+        "source",
+        "items",
+        "published",
+        "listed",
+        "cite",
+        "fix",
+        "require_snapshot",
+    }
+)
+_SELECT_MEMBERS = frozenset({"series", "limit", "intent"})
+
+
+def _without_nulls(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """`fields` less those set to null, which an intent states as no field."""
+    return {key: value for key, value in fields.items() if value is not None}
+
+
+def native_create(body: Mapping[str, Any]) -> dict[str, Any]:
+    """A native component's create `body` as `POST /v2/components` takes it: a member set to
+    null is left out, as a cleared field is."""
+    return _without_nulls(body)
+
+
+def _native_selection(select: object) -> bool:
+    """Whether `select` is the contract's `ComponentSelect`, not a chart's own selection,
+    which maps the frame's dimensions to values."""
+    return isinstance(select, Mapping) and bool(select) and select.keys() <= _SELECT_MEMBERS
+
+
+def _patch_refused(detail: str, pointer: str) -> PlatformError:
+    return PlatformError(
+        status=400,
+        code="request_invalid",
+        retryable=False,
+        detail=detail,
+        pointer=pointer,
+        retry_mode="correct_and_retry",
+    )
+
+
+def component_patch(
+    patch: Mapping[str, Any], *, kind: object, stored: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """`patch` as the contract's `ComponentPatch` for a component of `kind`.
+
+    The members of `ComponentPatch` go as given. A chart's intent fields, every other
+    field, merge into `stored`, the chart's stored intent, and go as a whole
+    `select.intent`, since the platform replaces the prior one; a field set to null leaves
+    the intent. `select` is sent only when the patch changes it. `stored` is `None` for a
+    component that draws no catalogue chart, which takes no intent field.
+
+    Raises:
+        PlatformError: `request_invalid`, for a patch that moves the source frame or the
+            component's type, or that sets an intent field the component has no intent for.
+    """
+    if "frame_ref" in patch:
+        raise _patch_refused("An edit keeps the component's source frame.", "/frame_ref")
+    if "type" in patch and patch["type"] != _CATALOGUE_TYPES.get(str(kind)):
+        raise _patch_refused("An edit keeps the component's type.", "/type")
+    fields = {key: value for key, value in patch.items() if key != "type"}
+    result = {key: value for key, value in fields.items() if key in _PATCH_MEMBERS}
+    changes = {key: value for key, value in fields.items() if key not in _PATCH_MEMBERS}
+    base = stored
+    if _native_selection(changes.get("select")):
+        select = changes.pop("select")
+        if not changes:
+            return {**result, "select": dict(select)}
+        # A whole native intent with chart fields beside it: the fields change that intent.
+        base = select.get("intent")
+    if not changes:
+        return result
+    if not isinstance(base, Mapping):
+        raise _patch_refused(
+            "This component holds no chart to change these fields of.",
+            "/" + min(changes),
+        )
+    kept = {key: value for key, value in base.items() if key not in {"type", "frame_ref", "title"}}
+    return {**result, "select": {"intent": _without_nulls({**kept, **changes})}}
+
+
 def chart_create(intent: Mapping[str, Any]) -> dict[str, Any] | None:
     """Build the v2 request when the source has a representable dataset and version."""
+    intent = _without_nulls(intent)
     kind = intent.get("type")
     frame = intent.get("frame_ref")
     if (

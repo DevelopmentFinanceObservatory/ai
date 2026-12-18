@@ -61,6 +61,7 @@ import pyarrow as pa
 import pyarrow.csv as pa_csv
 from common.apis.move_facts import MoveFacts
 from common.apis.parsers import segment
+from common.apis.v2_problem import v2_problem
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
@@ -201,13 +202,10 @@ def _refuse_not_held(exc: UpstreamError, *, dataset_id: str) -> None:
         Refused: The version request answered a code in `_NOT_HELD_CODES`.
     """
     problem = problem_of(exc)
-    if problem is None or problem["code"] not in _NOT_HELD_CODES:
+    if problem is None or problem.code not in _NOT_HELD_CODES:
         return
-    trace_id = problem.get("trace_id")
     raise Refused(
-        ToolRefusal.definition_not_held(
-            definition_id=dataset_id, trace_id=trace_id if isinstance(trace_id, str) else None
-        )
+        ToolRefusal.definition_not_held(definition_id=dataset_id, trace_id=problem.trace_id)
     ) from exc
 
 
@@ -376,17 +374,10 @@ async def _follow_job(
         if status == "succeeded":
             return _built_version_link(job, job_id=job_id)
         if status == "failed":
-            problem = job.get("problem")
-            if not isinstance(problem, Mapping) or not isinstance(problem.get("code"), str):
+            problem = v2_problem(job.get("problem"))
+            if problem is None:
                 raise _unusable(f"the failed job {job_id} names no problem")
-            status_code = problem.get("status")
-            raise Refused(
-                refusal_for_v2_problem(
-                    problem,
-                    status=status_code if type(status_code) is int else None,
-                    tool="get_data",
-                )
-            )
+            raise Refused(refusal_for_v2_problem(problem, tool="get_data"))
         if status not in ("queued", "running"):
             raise _unusable(f"the job {job_id} reports status {status!r}")
         wait = _wait_s(deadline)
@@ -412,7 +403,7 @@ async def _follow_job(
             )
         except UpstreamError as exc:
             problem = problem_of(exc)
-            if problem is not None and problem["code"] == "not_found":
+            if problem is not None and problem.code == "not_found":
                 raise Refused(
                     ToolRefusal.service_unavailable(
                         service="dfo-apis",
@@ -421,9 +412,9 @@ async def _follow_job(
                         retry_after_s=DEADLINE_RETRY_AFTER_S,
                     )
                 ) from exc
-            if problem is not None and problem["action"] != "retry":
+            if problem is not None and not problem.retryable:
                 raise Refused(refusal_for_v2_error(exc, tool="get_data")) from exc
-            last_error = problem["code"] if problem is not None else "a transport error"
+            last_error = problem.code if problem is not None else "a transport error"
             await _pause(deadline)
             continue
         last_error = None

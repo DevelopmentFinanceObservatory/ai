@@ -61,6 +61,7 @@ from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.terms.records import EvidenceIssueCode
 from harness.tools.build import TOOL_NAMES
 from harness.wire.base import ErrorCode
+from testkit.v2_contract import problem_codes
 
 
 @pytest.mark.parametrize(
@@ -307,6 +308,10 @@ _FAILURE_SOURCES: tuple[Collection[str], ...] = (
     COMPILER_PROVABLE_CODES,
     STOP_CODES,
     _spec_kit_presentation_codes(),
+    # What presentation-mcp answers from `/v2`: the registry's refusals, and three of its own
+    # reading of the route.
+    problem_codes(),
+    {"authentication_required", "idempotency_key_reused", "response_invalid"},
     # The codes a refused plan's step is worded from.
     StopCode,
     ProblemCode,

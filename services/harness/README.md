@@ -102,7 +102,7 @@ A refusal is `{"code", "detail"}`. `harness.studio.refresh.REFRESH_CODES` lists 
 
 Any other code arrives under 422 and is permanent. It is passed through unchanged from the service that refused: an apis service refusal that is not retryable (`render_target_mismatch`, `binding_invalid`, `rendering_not_recorded`, `refresh_not_permitted`), or a replay refusal (`recipe_normal_form_changed`, `root_rendering_ambiguous`, a verb's own code such as `growth_gap_year`).
 
-A refresh has `live_refresh_deadline_s` (45 s) before its replay starts no new mint, verb, or anchor call, and the run is cancelled 8 s later with a `pending` answer, so no request runs past 53 s. Requests for one `(component_id, revision)` share one run in a process. Two instances replaying one card send the runner the same trees, and it stores one frame for each.
+A refresh has `live_refresh_deadline_s` (45 s) before its replay starts no new mint, verb, or anchor call, and the run is cancelled 8 s later with a `pending` answer, so no request runs past 53 s. Requests for one `(component_id, revision)` share one run in a process. With `V2_COMPONENTS_ENABLED`, a `comp_` card is read under the visitor token the website sends in `x-dfo-visitor-token`, so the owner of an unpublished card can refresh it, and only requests with the same token share that run. A request with no token, or one that has run out, reads the card as anyone may. Two instances replaying one card send the runner the same trees, and it stores one frame for each.
 
 ## The workflow
 

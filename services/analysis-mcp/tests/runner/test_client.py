@@ -23,7 +23,13 @@ from analysis_mcp.opspec.identity import op_spec_hash_for
 from analysis_mcp.runner import pipeline, verbs
 from analysis_mcp.runner import tree as runner_tree
 from analysis_mcp.runner.client import refusal_for, run_tree
-from analysis_mcp.runner.derived import RunnerClient, read_derived_manifest, runner_holder
+from analysis_mcp.runner.derived import (
+    DerivedUnread,
+    RunnerClient,
+    read_derived_manifest,
+    read_graph_nodes,
+    runner_holder,
+)
 from analysis_mcp.summary.checks import VerbSummary
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
@@ -54,6 +60,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
 from starlette.requests import Request
+from testkit.v2_contract import problem_response
 
 from ..runner_record.bounded_summaries import CASES as BOUNDED_CASES
 from ..runner_record.bounded_summaries import _root_ref
@@ -131,9 +138,7 @@ class _Runner:
                 return self.v2_answer
             if dataset_id in self.v2_datasets:
                 return httpx2.Response(200, json={"id": dataset_id})
-            return httpx2.Response(
-                404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
-            )
+            return problem_response("dataset_unknown")
         self.requests.append(request)
         if isinstance(self.answer, httpx2.Response):
             return self.answer
@@ -868,9 +873,7 @@ def _naming_apis(
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.startswith("/v2/datasets/"):
-            return version or httpx2.Response(
-                404, json={"code": "not_found", "action": "stop", "status": 404}
-            )
+            return version or problem_response("not_found")
         paths.append(request.url.path)
         if isinstance(name, Exception):
             raise name
@@ -2882,29 +2885,25 @@ async def test_a_bare_spec_id_naming_a_v2_dataset_refuses_before_any_runner_call
         assert _posts(runner)[-1]["tree"]["inputs"] == {"data": {"spec_id": _SPEC}}
 
 
-def _v2_problem(status: int, code: str, action: str) -> httpx2.Response:
-    return httpx2.Response(status, json={"code": code, "action": action, "status": status})
-
-
 @pytest.mark.parametrize(
     ("answer", "code", "retry_mode", "upstream_code"),
     [
         pytest.param(
-            _v2_problem(503, "service_unavailable", "retry"),
+            problem_response("service_unavailable"),
             "upstream_error",
             "retry_after_delay",
             "service_unavailable",
             id="5xx",
         ),
         pytest.param(
-            _v2_problem(429, "rate_limited", "retry"),
+            problem_response("rate_limited"),
             "upstream_error",
             "retry_after_delay",
             "rate_limited",
             id="429",
         ),
         pytest.param(
-            _v2_problem(401, "unauthenticated", "fix"),
+            problem_response("unauthenticated"),
             "upstream_error",
             "do_not_retry",
             "unauthenticated",
@@ -2919,7 +2918,7 @@ def _v2_problem(status: int, code: str, action: str) -> httpx2.Response:
             id="route_group_absent",
         ),
         pytest.param(
-            _v2_problem(409, "identity_quarantined", "stop"),
+            problem_response("identity_quarantined"),
             "upstream_error",
             "do_not_retry",
             "identity_quarantined",
@@ -2952,8 +2951,8 @@ async def test_a_bare_spec_id_route_6_did_not_place_refuses_before_any_runner_ca
     "answer",
     [
         httpx2.Response(308, headers={"Location": "/v2/datasets/" + _OTHER_SPEC}),
-        _v2_problem(404, "not_found", "stop"),
-        _v2_problem(410, "dataset_not_carried_over", "stop"),
+        problem_response("not_found"),
+        problem_response("dataset_not_carried_over"),
     ],
     ids=["mapped_v1_id", "not_found", "not_carried_over"],
 )
@@ -4324,6 +4323,30 @@ async def test_a_derived_frame_read_waits_the_read_timeout_not_the_compute_timeo
     await read_derived_manifest(FrameRef(**_DERIVED))
 
     assert reads[0].extensions["timeout"]["read"] == 7.0
+
+
+@pytest.mark.parametrize(
+    ("code", "retryable"), [("service_unavailable", True), ("request_invalid", False)]
+)
+async def test_a_refused_graph_names_read_can_be_repeated_when_its_problem_says_so(
+    code: str, retryable: bool
+) -> None:
+    runner_holder.set(
+        RunnerClient(
+            base_url="http://runner.test",
+            timeout_s=130.0,
+            read_timeout_s=7.0,
+            caller_principal=None,
+            auth=_no_token,
+            v2_graph_enabled=True,
+            transport=httpx2.MockTransport(lambda _request: problem_response(code)),
+        )
+    )
+
+    with pytest.raises(DerivedUnread) as raised:
+        await read_graph_nodes(["country/KEN"])
+
+    assert (raised.value.code, raised.value.retryable) == (code, retryable)
 
 
 # resolve_anchor --------------------------------------------------------------------

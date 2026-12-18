@@ -65,6 +65,7 @@ whether repeating the request can succeed.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
@@ -74,7 +75,7 @@ from typing import Any, Final
 from common.apis import models
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient, component_render
-from common.apis.components import COMPONENT_ID, COMPONENT_ID_RE
+from common.apis.components import COMPONENT_ID, COMPONENT_ID_RE, COMPONENT_PATH
 from common.apis.errors import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
 from common.apis.models import DatasetVersion, FramePair, RefreshResult
 from common.apis.recipe import recipe_migration
@@ -82,7 +83,13 @@ from common.materialisation.frame_name import requests_kinds
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
 from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
-from common.service.caller import WEBSITE_SURFACE, shared_work_context
+from common.service.caller import (
+    VISITOR_TOKEN_HEADER,
+    WEBSITE_SURFACE,
+    current_visitor_token,
+    shared_work_context,
+    visitor_credential,
+)
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
 from common.telemetry.tracing import (
@@ -514,11 +521,16 @@ async def _gathered[T](calls: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
     return [task.result() for task in tasks]
 
 
-def _log_failed_run(key: tuple[str, int], exc: BaseException) -> None:
+# A run's card, its revision, and for a `/v2` component read under its owner's token the
+# token's digest, so a request joins only a run that reads what it may read.
+type _RunKey = tuple[str, int, str | None]
+
+
+def _log_failed_run(key: _RunKey, exc: BaseException) -> None:
     """Log a run that failed, once, as it ends: `_run` turns every expected failure
     into an answer, so this is a fault. Every request still waiting on the run also
     raises it to its route, which logs its own request."""
-    logger.error("refresh run of %s %s failed", *key, exc_info=exc)
+    logger.error("refresh run of %s %s failed", *key[:2], exc_info=exc)
 
 
 class LiveRefresh:
@@ -563,7 +575,7 @@ class LiveRefresh:
         # The run of each card being refreshed now, so concurrent requests for one
         # card replay it once. Its size is the count the in-flight cap checks: a run
         # stays in it until it ends.
-        self._runs: SingleFlight[tuple[str, int], _Ran] = SingleFlight(on_failure=_log_failed_run)
+        self._runs: SingleFlight[_RunKey, _Ran] = SingleFlight(on_failure=_log_failed_run)
 
     def rolling_cards(self, *, surface: str, max_replays: int | None = None) -> RollingCards:
         """Rolling-card rules for `surface` that replay through this refresh
@@ -589,12 +601,24 @@ class LiveRefresh:
         anybody still waits on it. A run the process's shutdown cancels under a
         waiting request answers it pending (`pending:run_cancelled`). A request once
         the process lifecycle's gate has shut starts no run and answers pending
-        (`pending:closed`), before it takes a rate token."""
+        (`pending:closed`), before it takes a rate token.
+
+        A `/v2` component is read under the request's visitor token when it carries one
+        with time left (`common.service.caller.visitor_credential`), so its owner's
+        request draws a card nobody else may read, and that run is shared with requests
+        carrying the same token alone. A request with no such token reads the card as
+        anyone may."""
         if not LIFECYCLE.admitting:
             return _pending(RESUME_RETRY_AFTER_S, reason="closed")
         if not await self._bucket.consume():
             return _pending(max(1.0, 1 / self._bucket.refill_rate), reason="rate")
-        key = (component_id, revision)
+        native = self._native_components and COMPONENT_ID.fullmatch(component_id) is not None
+        owner_token = visitor_credential(COMPONENT_PATH) if native else None
+        key = (
+            component_id,
+            revision,
+            None if owner_token is None else hashlib.sha256(owner_token.encode()).hexdigest(),
+        )
         # The map's read, the cap's check and the run's start have no await
         # between them, so concurrent requests on the event loop need no lock.
         if key not in self._runs and len(self._runs) >= self._max_in_flight:
@@ -611,6 +635,7 @@ class LiveRefresh:
                     component_id=component_id,
                     revision=revision,
                     started_by=current_trace_id(),
+                    owner_token=owner_token,
                 ),
                 context=lambda: shared_work_context(surface=WEBSITE_SURFACE),
             )
@@ -623,7 +648,9 @@ class LiveRefresh:
         record_span(RUN_TRACE_SPAN, {"dfo.run_trace_id": ran.trace_id})
         return ran.answer
 
-    async def _run(self, *, component_id: str, revision: int, started_by: str) -> _Ran:
+    async def _run(
+        self, *, component_id: str, revision: int, started_by: str, owner_token: str | None
+    ) -> _Ran:
         """One refresh under its deadline and hard stop, with every expected
         failure turned into an answer, in a span of its own (`RUN_SPAN`) that names
         the trace of the request that started it, `started_by`."""
@@ -633,16 +660,23 @@ class LiveRefresh:
             "dfo.started_by_trace_id": started_by,
         }
         with work_span(RUN_SPAN, attributes):
-            answer = await self._answered(component_id=component_id, revision=revision)
+            answer = await self._answered(
+                component_id=component_id, revision=revision, owner_token=owner_token
+            )
             return _Ran(answer=answer, trace_id=current_trace_id())
 
-    async def _answered(self, *, component_id: str, revision: int) -> _Answer:
+    async def _answered(
+        self, *, component_id: str, revision: int, owner_token: str | None
+    ) -> _Answer:
         """`_run`'s refresh, under its deadline and hard stop."""
         deadline = CallDeadline.after(self._deadline_s)
         try:
             async with asyncio.timeout(self._deadline_s + self._grace_s) as hard_stop:
                 return await self._refresh(
-                    component_id=component_id, revision=revision, deadline=deadline
+                    component_id=component_id,
+                    revision=revision,
+                    deadline=deadline,
+                    owner_token=owner_token,
                 )
         except TimeoutError:
             if not hard_stop.expired():
@@ -664,10 +698,17 @@ class LiveRefresh:
             )
 
     async def _refresh(
-        self, *, component_id: str, revision: int, deadline: CallDeadline
+        self,
+        *,
+        component_id: str,
+        revision: int,
+        deadline: CallDeadline,
+        owner_token: str | None,
     ) -> _Answer:
         if self._native_components and COMPONENT_ID.fullmatch(component_id):
-            return await self._native_refresh(component_id=component_id, revision=revision)
+            return await self._native_refresh(
+                component_id=component_id, revision=revision, owner_token=owner_token
+            )
         frame = await self._derived_frame(component_id=component_id, revision=revision)
         recipe = await self._apis.read_recipe(
             spec_id=frame.spec_id, content_version=frame.content_version
@@ -734,11 +775,13 @@ class LiveRefresh:
         render = await self._apis.render(component_id=component_id, revision=revision, frame=target)
         return _Answer(status=200, body={"status": "redrawn", "render": render}, outcome="redrawn")
 
-    async def _native_refresh(self, *, component_id: str, revision: int) -> _Answer:
+    async def _native_refresh(
+        self, *, component_id: str, revision: int, owner_token: str | None
+    ) -> _Answer:
         """The API pass draws native components, so refresh only reads its result."""
         try:
             component = await self._apis.read_component(
-                component_id=component_id, revision=revision
+                component_id=component_id, revision=revision, owner_token=owner_token
             )
         except LiveApisError as exc:
             if exc.status == 404:
@@ -946,6 +989,10 @@ def create_live_refresh_router(*, settings: Settings) -> APIRouter:
                 f"the body is not {{component_id, revision}}: {exc.error_count()} error(s)",
             ).response()
 
+        # The live-refresh principal vouches for the visitor the website names. A header
+        # sent twice names none.
+        visitor = request.headers.getlist(VISITOR_TOKEN_HEADER)
+        current_visitor_token.set(visitor[0] if len(visitor) == 1 else None)
         service: LiveRefresh = request.app.state.live_refresh
         started = time.monotonic()
         with use_request_span("studio.refresh") as span:

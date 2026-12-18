@@ -97,6 +97,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import TypeAdapter
 from testkit.clock import FakeClock
+from testkit.v2_contract import problem_response
 
 from ...support.cards.recipe_replay import (
     BESIDE,
@@ -2531,7 +2532,7 @@ def _names_no_frame(asked: list[str]) -> LiveApisClient:
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.startswith("/v2/datasets/"):
-            return httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404})
+            return problem_response("not_found")
         asked.append(request.url.path)
         problem = {"code": "snapshot_not_found", "retryable": False, "detail": "none"}
         return httpx2.Response(404, json=problem)

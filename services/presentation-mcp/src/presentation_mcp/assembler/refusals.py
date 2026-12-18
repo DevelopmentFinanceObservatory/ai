@@ -192,6 +192,39 @@ def frame_lost(exc: PlatformError, spec_id: str) -> bool:
 FETCHED_AGAIN = "fetched again at its newest version"
 RENDERED_AGAIN = "rendered again from its dataset's current version"
 COMPUTED_AGAIN = "computed again from its recipe on current data"
+REBUILT_AGAIN = "built again from the same definition"
+
+# What a caller does for a frame whose version dfo-apis no longer serves.
+FETCH_AGAIN_FIX = "Call get_data for the same data and pass the frame_ref it returns."
+
+# The codes of a version dfo-apis no longer serves that another fetch stands in for. One it
+# withdrew with no successor (`version_withdrawn`) has none.
+VERSION_REFETCHED = frozenset({"version_expired", "version_replaced"})
+
+
+def version_expired(exc: PlatformError) -> bool:
+    """Whether dfo-apis refused a dataset version because its files aged out, the one state
+    of a version its rebuild request mends. A version taken down answers another code
+    (`version_withdrawn`, `version_replaced`) and is never built again."""
+    return exc.status == httpx2.codes.GONE and exc.code == "version_expired"
+
+
+# The code of a write whose visitor's sign-in no longer stands.
+AUTHENTICATION_REQUIRED = "authentication_required"
+
+
+def sign_in_expired() -> Refusal:
+    """The refusal of a create made under a visitor's sign-in that has run out. Sent without
+    it, the component would have no owner, and its maker could never edit or remove it."""
+    return Refusal(
+        error=AUTHENTICATION_REQUIRED,
+        retry=RetryMode.DO_NOT_RETRY,
+        detail=(
+            "The visitor's sign-in for this message ran out before the component was saved, "
+            "so nothing was saved. Sending the message again saves it under a current "
+            "sign-in."
+        ),
+    )
 
 
 def rebuilt_note(spec_id: str, asked: str, *, how: str, read: tuple[object, object]) -> str:
@@ -226,7 +259,7 @@ def rendering_not_recorded(spec_id: str, asked: str, *, options: Sequence[str] =
         error="rendering_not_recorded",
         retry=RetryMode.CORRECT_AND_RETRY,
         detail=(f"No record states how to read the frame {spec_id}, {asked} with the same rows."),
-        fix="Call get_data for the same data and pass the frame_ref it returns.",
+        fix=FETCH_AGAIN_FIX,
     )
 
 
@@ -249,7 +282,7 @@ def _frame_gone(spec_id: str, asked: str) -> Refusal:
         error="frame_unavailable",
         retry=RetryMode.CORRECT_AND_RETRY,
         detail=f"The frame {spec_id}, {asked} is no longer held.",
-        fix="Call get_data for the same data and pass the frame_ref it returns.",
+        fix=FETCH_AGAIN_FIX,
     )
 
 
@@ -260,7 +293,7 @@ def _frame_taken_down(spec_id: str, asked: str) -> Refusal:
         error="frame_unavailable",
         retry=RetryMode.CORRECT_AND_RETRY,
         detail=f"The data behind the frame {spec_id}, {asked} was taken down.",
-        fix="Call get_data for the same data and pass the frame_ref it returns.",
+        fix=FETCH_AGAIN_FIX,
     )
 
 

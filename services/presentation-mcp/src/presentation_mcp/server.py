@@ -135,7 +135,7 @@ _WRITE_ANNOTATIONS = ToolAnnotations(
 # the platform does not hold again. The harness keeps `frame_unavailable` and
 # replays the frame itself. A public create keys its write token on the body it posts
 # (`content_keyed`), so the same chart call returns the same component at revision 1. A
-# native create sends no token (`PlatformAssembler.create_component`).
+# native create sends an `Idempotency-Key` in its place (`PlatformAssembler.create_component`).
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "write_component": PublicShape(
         hidden=frozenset({REBUILD_LOST_FRAMES, CONTENT_KEYED}),

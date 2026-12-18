@@ -40,6 +40,7 @@ from presentation_mcp.projection.projection import (
     kind_text,
     summary_lines,
 )
+from presentation_mcp.settings import settings as presentation_settings
 from presentation_mcp.tools import ViewSupport
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,8 @@ SHOW_INSTRUCTION = (
     "To show a step's chart, call chart with that step's args and its frame as a "
     "{spec_id, content_version} pair; the same call returns the same chart."
 )
+# With `V2_COMPONENTS_ENABLED`, dfo-apis returns the stored chart for 24 hours.
+NATIVE_SHOW_INSTRUCTION = f"{SHOW_INSTRUCTION.removesuffix('.')} for 24 hours."
 SHOW_INSTRUCTION_UNKNOWN = (
     "To show a step's chart where views draw, call chart with that step's args and its "
     "frame as a {spec_id, content_version} pair; otherwise describe it."
@@ -302,7 +305,10 @@ def show_state(
 
 def show_instruction(views: ViewSupport) -> str:
     """How to show a chart a step left not shown yet, on this client."""
-    return SHOW_INSTRUCTION_UNKNOWN if views is ViewSupport.UNKNOWN else SHOW_INSTRUCTION
+    if views is ViewSupport.UNKNOWN:
+        return SHOW_INSTRUCTION_UNKNOWN
+    native = presentation_settings().v2_components_enabled
+    return NATIVE_SHOW_INSTRUCTION if native else SHOW_INSTRUCTION
 
 
 def _ids(*, component_id: str | None, revision: int | None) -> str:
