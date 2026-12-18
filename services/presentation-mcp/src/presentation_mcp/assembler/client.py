@@ -25,8 +25,9 @@ from dataclasses import replace
 from typing import Any, Self
 
 import httpx2
-from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
+from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
 from common.apis.client import LiveApisClient
+from common.apis.components import COMPONENT_ID, COMPONENT_PATH, DATASET_ID, STRONG_ETAG, VERSION_ID
 from common.apis.derived_replay import ReplayBusy, ReplayFailed, ReplayPending, replay_derived
 from common.apis.errors import LiveApisError, LiveApisNotConfigured
 from common.apis.models import Current, Moved, Pending
@@ -49,6 +50,12 @@ from presentation_mcp.assembler.contract import (
 )
 from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
 from presentation_mcp.assembler.holder import held_release
+from presentation_mcp.assembler.native import (
+    chart_create,
+    invalid_response,
+    presentation_body,
+    response_object,
+)
 from presentation_mcp.assembler.refusals import (
     COMPUTED_AGAIN,
     DEFAULT_ACCEPT_HEADER,
@@ -93,6 +100,38 @@ _FRAME_ROUTE = "/api/presentation/frames/{spec_id}/{content_version}"
 # `content_version` beside the pair route's body.
 _SPEC_FRAME_ROUTE = "/api/presentation/frames/{spec_id}"
 _RELEASE_ROUTE = "/api/presentation/release"
+_SERVICE_ROUTE = "/v2"
+_NATIVE_COMPONENT_ROUTE = COMPONENT_PATH + "/{component_id}"
+_DATASET_ROUTE = "/v2/datasets/{dataset_id}"
+_VERSION_ROUTE = _DATASET_ROUTE + "/versions/{version_id}"
+
+
+def _chart_patch(intent: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str, Any]:
+    chart_type = intent.get("type")
+    if "frame_ref" in patch or ("type" in patch and patch["type"] != chart_type):
+        raise PlatformError(
+            status=400,
+            code="request_invalid",
+            retryable=False,
+            detail="An edit preserves the component type and source frame.",
+        )
+    state = {
+        key: value for key, value in intent.items() if key not in {"frame_ref", "type", "title"}
+    }
+    changes = {key: value for key, value in patch.items() if key not in {"type", "title"}}
+    state.update(changes)
+    result: dict[str, Any] = {"select": {"intent": state}}
+    if "title" in patch:
+        result["title"] = patch["title"]
+    return result
+
+
+def _changed_intent(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {"field": key, "prior": before.get(key), "new": after.get(key), "disclosed": True}
+        for key in sorted(before.keys() | after.keys())
+        if before.get(key) != after.get(key)
+    ]
 
 
 def _str_member(problem: Mapping[str, Any], name: str) -> str | None:
@@ -188,6 +227,8 @@ class PlatformAssembler:
             transport: `httpx2` transport override, `httpx2.MockTransport` in
                 tests.
         """
+        self._v2_presentation_enabled = settings.v2_presentation_enabled
+        self._v2_components_enabled = settings.v2_components_enabled
         self._retry_budget_s = settings.upstream_retry_budget_s
         self._max_attempts = settings.upstream_max_attempts
         self._backoff_base_s = settings.upstream_backoff_base_s
@@ -269,7 +310,13 @@ class PlatformAssembler:
         both versions. Without it, the platform's `frame_unavailable` is the
         reply.
         """
-        write_token = new_write_token()
+        if self._v2_components_enabled and "kind" in intent:
+            return await self._create_native(intent, with_chart=False)
+        return await self._create_catalogue(intent, caller=caller, rebuild=rebuild_lost_frames)
+
+    async def _create_catalogue(
+        self, intent: Mapping[str, Any], *, caller: Caller, rebuild: bool
+    ) -> WriteReply | Refusal:
         # A create's intent is complete. The platform resolves a `spec_` id
         # with no content_version to its newest version and stores that pair,
         # so only another id alone is refused. `frame_ref` is create-only, so
@@ -286,21 +333,46 @@ class PlatformAssembler:
         if isinstance(presentable, Refusal):
             return presentable
         body, sent = presentable
+        native = chart_create(body) if self._v2_components_enabled else None
+        if native is None:
+            return await self._create_legacy(
+                body, intent=intent, sent=sent, caller=caller, rebuild=rebuild
+            )
+        if "source" in native and "version" not in native["source"]:
+            try:
+                native["source"]["version"] = await self._latest_version(
+                    native["source"]["dataset"]
+                )
+            except PlatformError as exc:
+                return self._refusal(exc)
+        return await self._create_native(native, with_chart="intent" in native.get("select", {}))
+
+    async def _create_legacy(
+        self,
+        body: Mapping[str, Any],
+        *,
+        intent: Mapping[str, Any],
+        sent: Sent | None,
+        caller: Caller,
+        rebuild: bool,
+    ) -> WriteReply | Refusal:
+        write_token = new_write_token()
         try:
             response = await self._post_create(body, write_token=write_token, caller=caller)
         except PlatformError as exc:
-            rebuild = (
+            replacement = (
                 await self._rebuilt_intent(intent, sent, exc)
-                if rebuild_lost_frames and sent is not None
+                if rebuild and sent is not None
                 else None
             )
-            if rebuild is None:
+            if replacement is None:
                 return self._refusal(exc)
-            if isinstance(rebuild, Refusal):
-                return rebuild
+            if isinstance(replacement, Refusal):
+                return replacement
             # The refused create stored nothing, so the same write token keys this one.
-            return await self._create_rebuilt(rebuild, write_token=write_token, caller=caller)
+            return await self._create_rebuilt(replacement, write_token=write_token, caller=caller)
         reply = self._write_reply(response.json())
+        frame_ref = intent.get("frame_ref")
         if (
             isinstance(frame_ref, Mapping)
             and isinstance(bare_id := frame_ref.get("spec_id"), str)
@@ -480,7 +552,7 @@ class PlatformAssembler:
             headers = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             return self._refusal(PlatformTransportError(detail=f"no dfo-apis ID token: {exc}"))
-        headers.update(vouched_caller_headers(self._caller_principal))
+        headers.update(vouched_caller_headers(self._caller_principal, path=path))
         timeout = self._attempt_timeout(max(self._retry_budget_s, self._read_timeout_s))
         try:
             return await self._client.post(path, json=dict(body), headers=headers, timeout=timeout)
@@ -498,6 +570,93 @@ class PlatformAssembler:
             headers=self._card_write_headers(caller),
         )
 
+    def _native_headers(self, path: str, *, component_create: bool = False) -> dict[str, str]:
+        return vouched_caller_headers(
+            self._caller_principal,
+            path=path,
+            caller_required=True,
+            component_create=component_create,
+        )
+
+    async def _create_native(
+        self, body: Mapping[str, Any], *, with_chart: bool
+    ) -> WriteReply | Refusal:
+        headers = self._native_headers(COMPONENT_PATH, component_create=True)
+        try:
+            response = await self.request(
+                "POST",
+                COMPONENT_PATH,
+                route=COMPONENT_PATH,
+                json=dict(body),
+                headers=headers,
+                retry=False,
+            )
+            projected = presentation_body(response_object(response), required=with_chart)
+        except PlatformError as exc:
+            return self._refusal(exc)
+        projected["tokenless"] = "Authorization" not in headers
+        return self._write_reply(projected)
+
+    async def _revise_native(
+        self, component_id: str, patch: Mapping[str, Any]
+    ) -> WriteReply | Refusal:
+        path = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
+        headers = self._native_headers(path)
+        try:
+            if "Authorization" not in headers:
+                raise PlatformError(
+                    status=401,
+                    code="authentication_required",
+                    retryable=False,
+                    detail="An active owner credential is required to revise this component.",
+                )
+            original = await self.request(
+                "GET",
+                path,
+                route=_NATIVE_COMPONENT_ROUTE,
+                headers={**headers, "Accept-Encoding": "identity"},
+            )
+            tags = original.headers.get_list("etag")
+            encoding = original.headers.get("content-encoding", "identity").lower()
+            if len(tags) != 1 or not STRONG_ETAG.fullmatch(tags[0]) or encoding != "identity":
+                raise invalid_response()
+            current = presentation_body(response_object(original), requested_id=component_id)
+            if isinstance(intent := current.get("stored_intent"), dict):
+                patch = _chart_patch(intent, patch)
+            headers = self._native_headers(path)
+            if "Authorization" not in headers:
+                raise PlatformError(
+                    status=401,
+                    code="authentication_required",
+                    retryable=False,
+                    detail="The owner credential expired before the revision was sent.",
+                )
+            response = await self.request(
+                "PATCH",
+                path,
+                route=_NATIVE_COMPONENT_ROUTE,
+                json=dict(patch),
+                headers={
+                    **headers,
+                    "Accept-Encoding": "identity",
+                    "If-Match": tags[0],
+                    "Content-Type": "application/merge-patch+json",
+                },
+                retry=False,
+            )
+            revised = presentation_body(
+                response_object(response),
+                requested_id=component_id,
+                required="stored_intent" in current,
+            )
+        except PlatformError as exc:
+            return self._refusal(exc)
+        if isinstance(current.get("stored_intent"), dict) and isinstance(
+            revised.get("stored_intent"), dict
+        ):
+            revised["changed"] = _changed_intent(current["stored_intent"], revised["stored_intent"])
+        return self._write_reply(revised, stored=current["revision"] == revised["revision"])
+
     async def revise_component(
         self,
         *,
@@ -509,6 +668,8 @@ class PlatformAssembler:
         # `caller` picks the headers that name who the card counts against
         # (`_card_write_headers`). A repeated identical patch is the platform's
         # structural no-op, so a revise is safe to retry.
+        if self._v2_components_enabled and COMPONENT_ID.fullmatch(component_id):
+            return await self._revise_native(component_id, patch)
         refusal = component_id_refusal(component_id) or write_token_refusal(write_token)
         if refusal is not None:
             return refusal
@@ -559,10 +720,37 @@ class PlatformAssembler:
         query: str | None = None,
         rebuild_lost_frames: bool = False,
     ) -> Mapping[str, Any] | Refusal:
+        if self._v2_components_enabled and "dataset" in frame_ref:
+            return await self._native_facts(frame_ref, dimension=dimension, query=query)
         checked = frame_ref_or_refusal(frame_ref)
         if isinstance(checked, Refusal):
             return checked
         spec_id, content_version = checked
+        if self._v2_components_enabled and DATASET_ID.fullmatch(spec_id):
+            return await self._catalogue_frame_view(
+                spec_id,
+                content_version,
+                dimension=dimension,
+                query=query,
+                rebuild_lost_frames=rebuild_lost_frames,
+            )
+        return await self._legacy_frame_view(
+            spec_id,
+            content_version,
+            dimension=dimension,
+            query=query,
+            rebuild_lost_frames=rebuild_lost_frames,
+        )
+
+    async def _legacy_frame_view(
+        self,
+        spec_id: str,
+        content_version: str | None,
+        *,
+        dimension: str | None,
+        query: str | None,
+        rebuild_lost_frames: bool,
+    ) -> Mapping[str, Any] | Refusal:
         params = {
             k: v for k, v in {"dimension": dimension, "query": query}.items() if v is not None
         } or None
@@ -584,6 +772,110 @@ class PlatformAssembler:
                 )
             return self._refusal(exc)
         return response.json()
+
+    async def _latest_version(self, dataset: str) -> str:
+        path = _DATASET_ROUTE.format(dataset_id=dataset)
+        definition = response_object(await self.request("GET", path, route=_DATASET_ROUTE))
+        latest = definition.get("latest_version")
+        version = latest.get("version") if isinstance(latest, dict) else None
+        if version is None:
+            raise PlatformError(
+                status=404,
+                code="not_found",
+                retryable=False,
+                detail="This dataset has no stored version.",
+            )
+        if not isinstance(version, str) or not VERSION_ID.fullmatch(version):
+            raise invalid_response()
+        return version
+
+    async def _catalogue_frame_view(
+        self,
+        dataset: str,
+        version: str | None,
+        *,
+        dimension: str | None,
+        query: str | None,
+        rebuild_lost_frames: bool,
+    ) -> Mapping[str, Any] | Refusal:
+        requested_dataset, requested_version = dataset, version
+        params = {"view": "presentation"}
+        if dimension is not None:
+            params["dimension"] = dimension
+        if query is not None:
+            params["q"] = query
+        try:
+            if version is None:
+                version = await self._latest_version(dataset)
+            else:
+                source = await self._platform_pair(dataset, version)
+                if isinstance(source, Refusal):
+                    return source
+                dataset, version = source.pair
+            if not (DATASET_ID.fullmatch(dataset) and VERSION_ID.fullmatch(version)):
+                return await self._legacy_frame_view(
+                    requested_dataset,
+                    requested_version,
+                    dimension=dimension,
+                    query=query,
+                    rebuild_lost_frames=rebuild_lost_frames,
+                )
+            facts = await self._read_version(dataset, version, params=params)
+            presentation = facts.get("presentation")
+            if not isinstance(presentation, dict):
+                raise invalid_response()
+        except PlatformError as exc:
+            if exc.status == 404 and exc.code in {"not_found", "dataset_unknown"}:
+                # A historically held frame may not have a native version. Preserve
+                # its exact rendering and do not reopen withdrawn or expired data.
+                return await self._legacy_frame_view(
+                    requested_dataset,
+                    requested_version,
+                    dimension=dimension,
+                    query=query,
+                    rebuild_lost_frames=rebuild_lost_frames,
+                )
+            return self._refusal(exc)
+        if requested_version is None:
+            await record_bare_read(dataset, version, logger=logger)
+        return presentation
+
+    async def _read_version(
+        self, dataset: str, version: str, *, params: Mapping[str, str] | None = None
+    ) -> dict[str, Any]:
+        path = _VERSION_ROUTE.format(dataset_id=dataset, version_id=version)
+        facts = response_object(
+            await self.request("GET", path, route=_VERSION_ROUTE, params=params)
+        )
+        if facts.get("id") != version or facts.get("dataset") != dataset:
+            raise invalid_response()
+        return facts
+
+    async def _native_facts(
+        self, frame_ref: Mapping[str, Any], *, dimension: str | None, query: str | None
+    ) -> Mapping[str, Any] | Refusal:
+        dataset, version = frame_ref.get("dataset"), frame_ref.get("version")
+        if (
+            not isinstance(dataset, str)
+            or not DATASET_ID.fullmatch(dataset)
+            or (
+                version is not None
+                and not (isinstance(version, str) and VERSION_ID.fullmatch(version))
+            )
+            or frame_ref.keys() - {"dataset", "version"}
+            or dimension is not None
+            or query is not None
+        ):
+            return Refusal(
+                error="request_invalid",
+                retry=RetryMode.CORRECT_AND_RETRY,
+                detail="Pass a dataset and optional version for native frame facts without dimension or query.",
+                pointer="/frame_ref",
+            )
+        try:
+            return await self._read_version(dataset, version or await self._latest_version(dataset))
+        except PlatformError as exc:
+            return self._refusal(exc)
 
     async def _rebuilt_frame_view(
         self,
@@ -657,6 +949,24 @@ class PlatformAssembler:
         component_id: str,
         revision: int | None = None,
     ) -> Mapping[str, Any] | Refusal:
+        if self._v2_components_enabled and COMPONENT_ID.fullmatch(component_id):
+            path = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
+            try:
+                response = await self.request(
+                    "GET",
+                    path,
+                    route=_NATIVE_COMPONENT_ROUTE,
+                    params=None
+                    if revision is None
+                    else {"view": "presentation", "revision": revision},
+                    headers=self._native_headers(path),
+                )
+                result = presentation_body(response_object(response), requested_id=component_id)
+                if revision is not None and result["revision"] != revision:
+                    raise invalid_response()
+                return result
+            except PlatformError as exc:
+                return self._refusal(exc)
         refusal = component_id_refusal(component_id)
         if refusal is not None:
             return refusal
@@ -681,8 +991,22 @@ class PlatformAssembler:
         document's `retry_modes` table for `_refusal` to compose a retry mode
         from.
         """
-        response = await self.request("GET", _RELEASE_ROUTE, route=_RELEASE_ROUTE)
-        document = response.json()
+        if self._v2_presentation_enabled:
+            response = await self.request(
+                "GET", _SERVICE_ROUTE, route=_SERVICE_ROUTE, params={"view": "presentation"}
+            )
+            body = response.json()
+            document = body.get("presentation") if isinstance(body, Mapping) else None
+            if not isinstance(document, Mapping):
+                raise PlatformError(
+                    status=502,
+                    code="response_invalid",
+                    retryable=False,
+                    detail="The v2 service did not return its Presentation release.",
+                )
+        else:
+            response = await self.request("GET", _RELEASE_ROUTE, route=_RELEASE_ROUTE)
+            document = response.json()
         retry_modes = document.get("retry_modes")
         if isinstance(retry_modes, Mapping):
             parsed = {code: self._parse_retry_mode(mode) for code, mode in retry_modes.items()}
@@ -721,9 +1045,13 @@ class PlatformAssembler:
             component_id=body["component_id"],
             revision=body["revision"],
             changed=tuple(body.get("changed") or ()),
-            fact_summary=body["fact_summary"],
+            fact_summary=body.get("fact_summary", {}),
             resolved_payload=body.get("resolved_payload"),
             write_token=body.get("write_token"),
+            warnings=body.get("warnings"),
+            caller_text=body.get("caller_text"),
+            tokenless=body.get("tokenless"),
+            native_component=body.get("native_component"),
             **period_members(body),
         )
 
@@ -887,6 +1215,7 @@ class PlatformAssembler:
         json: Any | None = None,
         params: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
+        retry: bool = True,
     ) -> httpx2.Response:
         """Issue one apis presentation call, retried within a wall-clock budget.
 
@@ -917,10 +1246,14 @@ class PlatformAssembler:
             request_headers = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise PlatformTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
+        v2 = path == "/v2" or path.startswith("/v2/")
+        if v2 and "Authorization" in request_headers:
+            request_headers.setdefault(TOKEN_HEADER, request_headers.pop("Authorization"))
         proof = (
             service_token_headers(request_headers)
             if headers
             and PRINCIPAL_HEADER in headers
+            and not v2
             and path.startswith("/")
             and not path.startswith("//")
             else {}
@@ -977,7 +1310,7 @@ class PlatformAssembler:
                     if result.status is not None:
                         attempt_span.set_attribute("http.response.status_code", result.status)
 
-                should_retry = self._should_retry(result) and attempt < self._max_attempts
+                should_retry = retry and self._should_retry(result) and attempt < self._max_attempts
                 backoff = 0.0
                 if should_retry:
                     backoff = random.uniform(0, self._backoff_base_s * (2 ** (attempt - 1)))

@@ -975,6 +975,59 @@ async def test_describe_component_carries_the_requested_revisions_envelope_in_me
     assert _envelope(first)["component"]["title"]["text"] != "New"
 
 
+async def test_describe_native_component_draws_its_saved_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    component_id = "comp_" + "7" * 26
+    seen = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/presentation/release":
+            return httpx2.Response(200, json=RELEASE)
+        assert request.url.path == f"/v2/components/{component_id}"
+        query = dict(request.url.params)
+        seen.append(query)
+        revision = 1 if query == {"view": "presentation", "revision": "1"} else 2
+        payload = {
+            "catalog_version": RELEASE["catalog_version"],
+            "component_id": component_id,
+            "revision": revision,
+            "component": {"type": "line_chart"},
+        }
+        return httpx2.Response(
+            200,
+            json={
+                "id": component_id,
+                "revision": revision,
+                "payload": {
+                    "chart": {
+                        "resolved_payload": payload,
+                        "stored_intent": {"type": "line_chart"},
+                        "fact_summary": {},
+                    }
+                },
+            },
+        )
+
+    def wire(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
+        return PlatformAssembler(
+            settings=settings, auth=auth, transport=httpx2.MockTransport(reply)
+        )
+
+    monkeypatch.setattr(server, "PlatformAssembler", wire)
+    server.settings.set(_required().model_copy(update={"v2_components_enabled": True}))
+
+    async with _client() as client:
+        head = await _call_result(client, "describe_component", {"component_id": component_id})
+        first = await _call_result(
+            client, "describe_component", {"component_id": component_id, "revision": 1}
+        )
+
+    assert seen == [{}, {"view": "presentation", "revision": "1"}]
+    assert _envelope(head)["revision"] == 2
+    assert _envelope(first)["revision"] == 1
+
+
 _PERIOD = {
     "period_mode": "rolling",
     "period_start": "2020",

@@ -1517,3 +1517,54 @@ async def test_the_refresh_reaches_a_verb_through_the_vouched_executor(
 
     assert reached == ["growth"]
     assert answer.is_error
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_native_refresh_reads_the_requested_live_drawing(
+    apis: RecordedApis, enabled: bool
+) -> None:
+    component_id = "comp_" + "3" * 26
+    dataset = "spec_" + "1" * 32
+    saved = "cv_" + "2" * 32
+    drawn = "cv_" + "3" * 32
+    requests: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        assert request.method == "GET"
+        assert request.url.path == f"/v2/components/{component_id}"
+        assert request.url.params["revision"] == "1"
+        return httpx2.Response(
+            200,
+            json={
+                "id": component_id,
+                "revision": 1,
+                "source": {"dataset": dataset},
+                "drawn_on": {"version": drawn},
+                "revisions": [{"version": saved, "revision": 1}],
+                "payload": {
+                    "chart": {
+                        "stored_intent": {},
+                        "resolved_payload": {"component_id": component_id, "revision": 1},
+                        "fact_summary": {},
+                    }
+                },
+            },
+        )
+
+    settings = SETTINGS.model_copy(update={"v2_components_enabled": enabled})
+    async with LiveApisClient(
+        base_url="http://apis", native_components=enabled, transport=httpx2.MockTransport(reply)
+    ) as native:
+        service = service_over(apis, Replayer(apis), apis=native, native_components=enabled)
+        async with client_of(service, settings=settings) as client:
+            response = await refresh(client, component_id=component_id)
+
+    if not enabled:
+        assert_refused(response, "request_invalid")
+        assert not requests
+        return
+    assert len(requests) == 1
+    assert response.status_code == 200
+    assert response.json()["status"] == "redrawn"
+    assert response.json()["render"]["frame"] == {"spec_id": dataset, "content_version": drawn}

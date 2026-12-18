@@ -193,6 +193,10 @@ class WriteReply:
     # a create result alone. `server.py` keeps it out of `_meta` and out of
     # the Prefab shell. `None` on a revise.
     write_token: str | None = None
+    warnings: list[dict[str, Any]] | None = None
+    caller_text: Mapping[str, Any] | None = None
+    tokenless: bool | None = None
+    native_component: Mapping[str, Any] | None = None
     # Creates only: the sentence naming the version the intent's frame_ref
     # asked for and the one built in its place, when the platform no longer
     # held the one asked for. Model vocabulary, under

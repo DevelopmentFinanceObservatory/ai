@@ -56,6 +56,7 @@ from data_mcp.upstream.catalogue_counts import (
 )
 from data_mcp.upstream.deadline import within_current_call
 from data_mcp.upstream.errors import UpstreamError
+from data_mcp.upstream.graph_v2 import NODE, Node, pages
 from data_mcp.upstream.holder import get_client
 
 logger = logging.getLogger(__name__)
@@ -189,14 +190,26 @@ async def _counts_line(
 async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalogue | ToolResult:
     """The Graph API's source catalogue, or the refusal for a read that failed;
     `deadline` bounds the read, retries included."""
+    client = get_client()
     try:
-        response = await get_client().request(
+        if client.v2_graph_enabled:
+            sources = []
+            async for group in pages(
+                client, NODE, params={"kind": "source", "page_size": 500}, deadline=deadline
+            ):
+                entries = [Node.model_validate(item) for item in group]
+                for entry in entries:
+                    card = CatalogueEntry.model_validate(entry.catalogue)
+                    if card.source.ref != entry.id:
+                        raise ValueError("a catalogue entry names another publisher")
+                    sources.append(card)
+            return _Catalogue(sources=sources)
+        response = await client.request(
             "GET", CATALOGUE_ROUTE, route=CATALOGUE_ROUTE, deadline=deadline
         )
+        return _Catalogue.model_validate(response.json())
     except UpstreamError as exc:
         return refusal_from_upstream(exc, None)
-    try:
-        return _Catalogue.model_validate(response.json())
     except ValueError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(

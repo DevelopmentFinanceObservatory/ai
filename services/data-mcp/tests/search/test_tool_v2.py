@@ -101,7 +101,7 @@ def _answering(answer: dict[str, Any]) -> tuple[list[httpx2.Request], Handler]:
     return seen, handler
 
 
-def test_the_contract_copy_is_the_one_the_fixtures_were_generated_from() -> None:
+def test_the_current_contract_and_fixture_validation_register_have_the_same_digest() -> None:
     packaged = (_TESTS / "contract-v2" / "openapi.json").read_bytes()
     register = json.loads((_FIXTURES / "equality.json").read_text())
     assert hashlib.sha256(packaged).hexdigest() == _MANIFEST["contract_sha256"]

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pyarrow as pa
+from common.apis.components import COMPONENT_ID
 from common.mcp.echoed_text import quoted_value, truncate_value
 from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.mcp.refusal import RetryMode
@@ -511,7 +512,9 @@ def component_of(written: OpResult) -> dict[str, str] | None:
     component_id = reply.get("component_id")
     token = reply.get(WRITE_TOKEN_KEY)
     handle = {}
-    if isinstance(component_id, str) and COMPONENT_ID_PATTERN.fullmatch(component_id):
+    if isinstance(component_id, str) and (
+        COMPONENT_ID_PATTERN.fullmatch(component_id) or COMPONENT_ID.fullmatch(component_id)
+    ):
         handle["component_id"] = component_id
     if isinstance(token, str) and WRITE_TOKEN_PATTERN.fullmatch(token):
         handle["write_token"] = token

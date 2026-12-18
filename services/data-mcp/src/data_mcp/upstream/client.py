@@ -111,6 +111,7 @@ def _log_body_unanswered(
 DATASETS_PREFIX = "/api/datasets"
 # apis mounts Graph once that surface lands.
 GRAPH_PREFIX = "/api/graph"
+GRAPH_V2_PREFIX = "/v2/graph"
 SKILLS_PREFIX = "/api/skills"
 
 # apis mounts these behind env flags, so an unmounted one answers
@@ -121,8 +122,12 @@ SKILLS_PREFIX = "/api/skills"
 GATED_PREFIXES: Mapping[str, str] = {
     DATASETS_PREFIX: f"{DATASETS_PREFIX}/capabilities",
     GRAPH_PREFIX: f"{GRAPH_PREFIX}/capabilities",
-    SKILLS_PREFIX: f"{SKILLS_PREFIX}/healthz",
+    GRAPH_V2_PREFIX: "/v2",
 }
+
+# Only the fallback HTTP client needs this probe while bundled guides are off.
+_LEGACY_SKILLS_PROBE = f"{SKILLS_PREFIX}/healthz"
+
 
 # Codes that reproduce identically on retry, whatever `retryable` the body
 # carries. `upstream_version_changed` is a 503 with `retryable: true`
@@ -257,6 +262,11 @@ class UpstreamClient:
             if settings.dfo_caller_principal is None
             else settings.dfo_caller_principal.get_secret_value()
         )
+        self.v2_graph_enabled = settings.v2_graph_enabled
+        self._surface_probes = {
+            **GATED_PREFIXES,
+            **({} if settings.local_skills_enabled else {SKILLS_PREFIX: _LEGACY_SKILLS_PROBE}),
+        }
         self._client = httpx2.AsyncClient(
             base_url=settings.dfo_apis_url,
             timeout=httpx2.Timeout(
@@ -295,7 +305,9 @@ class UpstreamClient:
         base = self._client.base_url if self._public_origin is None else self._public_origin
         return str(httpx2.URL(base).join(link))
 
-    def caller_headers(self, *, caller_required: bool = False) -> dict[str, str]:
+    def caller_headers(
+        self, *, caller_required: bool = False, path: str | None = None
+    ) -> dict[str, str]:
         """The headers that name the current request's caller to dfo-apis, sent on
         every `request`.
 
@@ -313,7 +325,9 @@ class UpstreamClient:
         door that names the caller an allowance counts against, which gets
         none. Empty otherwise, and dfo-apis counts the call against this service.
         """
-        return vouched_caller_headers(self._caller_principal, caller_required=caller_required)
+        return vouched_caller_headers(
+            self._caller_principal, caller_required=caller_required, path=path
+        )
 
     async def request(
         self,
@@ -386,7 +400,7 @@ class UpstreamClient:
             raise UpstreamAuthUnavailable(detail=f"no dfo-apis ID token: {exc}") from exc
         sent_headers = {
             **(headers or {}),
-            **self.caller_headers(caller_required=caller_required),
+            **self.caller_headers(caller_required=caller_required, path=path),
             **auth,
         }
         # The budget bounds retrying, not one attempt a caller asked for.
@@ -595,7 +609,7 @@ class UpstreamClient:
         """
         if error.code != "not_found":
             return error
-        prefix = next((p for p in GATED_PREFIXES if path.startswith(p)), None)
+        prefix = next((p for p in self._surface_probes if path.startswith(p)), None)
         if prefix is None:
             return error
         if prefix not in self._surface_missing:
@@ -611,7 +625,7 @@ class UpstreamClient:
             return error
         return UpstreamSurfaceUnavailable(
             prefix=prefix,
-            probe_path=GATED_PREFIXES[prefix],
+            probe_path=self._surface_probes[prefix],
             trace_id=error.trace_id,
             capability_version=error.capability_version,
             attempts=error.attempts,
@@ -641,7 +655,7 @@ class UpstreamClient:
                 return
             try:
                 probe = await self._client.get(
-                    GATED_PREFIXES[prefix],
+                    self._surface_probes[prefix],
                     headers=headers,
                     timeout=self._attempt_timeout(timeout_s),
                 )

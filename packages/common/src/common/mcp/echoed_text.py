@@ -50,3 +50,19 @@ def quoted_value(value: str, *, cap: bool = True) -> str:
     inner = value.replace("\\", "\\\\").replace('"', '\\"')
     shown = truncate_value(inner) if cap else escape_control_chars(inner)
     return f'"{shown}"'
+
+
+_FENCE_CHARS = frozenset("«»\u2039\u203a《》≪≫⟪⟫〈〉⟨⟩\u276e\u276f❰❱\uff1c\uff1e")
+_LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
+
+
+def fenced_value(value: str) -> str:
+    """Quote an untrusted label or caller-authored value on a single line."""
+    content = "".join(
+        char
+        for char in value
+        if char not in _FENCE_CHARS
+        and char not in _LINE_BREAKS
+        and not any(part in _FENCE_CHARS for part in unicodedata.normalize("NFKC", char))
+    )
+    return f"«{truncate_value(content)}»"

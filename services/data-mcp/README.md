@@ -273,22 +273,22 @@ Both backends are wrapped with `CachingDefinitionStore`, which maintains an in-m
 
 Settings load from environment variables using `data_mcp.settings.Settings`.
 
-| Environment variable                 | Default                 | Description                                                                   |
-| ------------------------------------ | ----------------------- | ----------------------------------------------------------------------------- |
-| `DFO_APIS_URL`                       | `http://localhost:8083` | Base URL for upstream APIs                                                    |
-| `UPSTREAM_CONNECT_TIMEOUT_S`         | `5.0`                   | Upstream connection timeout in seconds                                        |
-| `UPSTREAM_READ_TIMEOUT_S`            | `50.0`                  | Upstream read timeout in seconds                                              |
-| `UPSTREAM_RETRY_BUDGET_S`            | `120.0`                 | Wall-clock retry budget for upstream requests                                 |
-| `UPSTREAM_MAX_ATTEMPTS`              | `3`                     | Maximum retry attempts for upstream calls                                     |
-| `UPSTREAM_BACKOFF_BASE_S`            | `1.0`                   | Base backoff duration in seconds                                              |
-| `DEFINITION_STORE_BUCKET`            | `None`                  | GCS bucket name for definition persistence                                    |
-| `DEFINITION_STORE_CACHE_MAX_ENTRIES` | `4096`                  | Capacity of the definition cache                                              |
-| `MAX_FRAME_ROWS`                     | `250000`                | Maximum row count accepted during frame materialisation                       |
-| `ARTIFACT_FETCH_BUDGET_S`            | `60.0`                  | Wall-clock budget for artifact retrieval                                      |
-| `GET_DATA_DEADLINE_S`                | `165.0`                 | Wall-clock deadline for a `get_data` call under `DIRECT_CALL_BUDGET`          |
-| `DFO_SITE_ORIGIN`                    | `None`                  | Public site origin for artifact and export links; required on Cloud Run       |
-| `DFO_CALLER_PRINCIPAL`               | `None`                  | Secret sent beside an `ip:`, `user:` or `conversation:` caller to dfo-apis    |
-| `PORT`                               | `8080`                  | Port for the streamable HTTP transport                                        |
+| Environment variable                 | Default                 | Description                                                                |
+| ------------------------------------ | ----------------------- | -------------------------------------------------------------------------- |
+| `DFO_APIS_URL`                       | `http://localhost:8083` | Base URL for upstream APIs                                                 |
+| `UPSTREAM_CONNECT_TIMEOUT_S`         | `5.0`                   | Upstream connection timeout in seconds                                     |
+| `UPSTREAM_READ_TIMEOUT_S`            | `50.0`                  | Upstream read timeout in seconds                                           |
+| `UPSTREAM_RETRY_BUDGET_S`            | `120.0`                 | Wall-clock retry budget for upstream requests                              |
+| `UPSTREAM_MAX_ATTEMPTS`              | `3`                     | Maximum retry attempts for upstream calls                                  |
+| `UPSTREAM_BACKOFF_BASE_S`            | `1.0`                   | Base backoff duration in seconds                                           |
+| `DEFINITION_STORE_BUCKET`            | `None`                  | GCS bucket name for definition persistence                                 |
+| `DEFINITION_STORE_CACHE_MAX_ENTRIES` | `4096`                  | Capacity of the definition cache                                           |
+| `MAX_FRAME_ROWS`                     | `250000`                | Maximum row count accepted during frame materialisation                    |
+| `ARTIFACT_FETCH_BUDGET_S`            | `60.0`                  | Wall-clock budget for artifact retrieval                                   |
+| `GET_DATA_DEADLINE_S`                | `165.0`                 | Wall-clock deadline for a `get_data` call under `DIRECT_CALL_BUDGET`       |
+| `DFO_SITE_ORIGIN`                    | `None`                  | Public site origin for artifact and export links; required on Cloud Run    |
+| `DFO_CALLER_PRINCIPAL`               | `None`                  | Secret sent beside an `ip:`, `user:` or `conversation:` caller to dfo-apis |
+| `PORT`                               | `8080`                  | Port for the streamable HTTP transport                                     |
 
 ## Running tests
 
@@ -297,3 +297,16 @@ Run the test suite with pytest from the workspace root or the service directory.
 ```bash
 pytest services/data-mcp/tests
 ```
+
+## Bundled guides
+
+`LOCAL_SKILLS_ENABLED=true` serves the public Markdown guides bundled in the
+image without calling the Skills API. The files are sourced from
+[DevelopmentFinanceObservatory/skills](https://github.com/DevelopmentFinanceObservatory/skills)
+and carry its CC BY 4.0 license. `skills/guides/UPSTREAM.json` in the package
+records the exact source revision and file digests.
+
+Update them offline from an official local checkout with
+`python3 services/data-mcp/scripts/sync_guides.py /path/to/skills <commit>`.
+Pass `--check` to verify the committed copy against that revision. Only
+public guide Markdown and the license are packaged.

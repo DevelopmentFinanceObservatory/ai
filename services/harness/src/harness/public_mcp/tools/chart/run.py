@@ -187,13 +187,14 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
+from common.apis.components import COMPONENT_ID, VERSION_ID
 from common.materialisation.records.record_verdict import (
     RecordVerdict,
     Verdict,
     frame_verdict,
     lookups_for_call,
 )
-from common.mcp.echoed_text import truncate_value
+from common.mcp.echoed_text import fenced_value, truncate_value
 from common.mcp.meta_keys import RESOLVED_PAYLOAD_META_KEY
 from common.mcp.refusal import RetryMode
 from common.reading.lists import joined
@@ -205,6 +206,7 @@ from presentation_mcp.assembler.contract import FRAME_NOTE_KEY
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
 from presentation_mcp.projection.card_facts import card_facts, model_caveats
 from presentation_mcp.server import app_meta
+from presentation_mcp.settings import settings as presentation_settings
 from presentation_mcp.tools import ViewSupport, current_view_support
 from pydantic import PrivateAttr
 
@@ -400,6 +402,20 @@ def answer_text(
     component_id = body.get("component_id") or (component or {}).get("component_id")
     changed = body.get("changed")
     frame_note = body.get(FRAME_NOTE_KEY)
+    if isinstance(component_id, str) and COMPONENT_ID.fullmatch(component_id):
+        notes = (*notes, *_native_notes(body)) if action == "create" else notes
+        if isinstance(changed, list):
+            changed = [
+                {
+                    key: fenced_value(value)
+                    if key in {"prior", "new"} and isinstance(value, str)
+                    else value
+                    for key, value in item.items()
+                }
+                if item.get("field") in {"title", "text"}
+                else item
+                for item in changed
+            ]
     return reply_text(
         envelope=envelope,
         action=action,
@@ -413,6 +429,24 @@ def answer_text(
         step=step,
         frame_note=frame_note if isinstance(frame_note, str) else None,
     )
+
+
+def _native_notes(body: Mapping[str, Any]) -> tuple[str, ...]:
+    notes = []
+    if body.get("tokenless") is True:
+        notes.append("This component has no owner and cannot be revised.")
+    warnings = body.get("warnings")
+    if not isinstance(warnings, list):
+        return tuple(notes)
+    for warning in warnings:
+        if not isinstance(warning, Mapping) or warning.get("code") != "not_kept":
+            continue
+        params = warning.get("params")
+        expires = params.get("expires_at") if isinstance(params, Mapping) else None
+        version = params.get("version") if isinstance(params, Mapping) else None
+        if isinstance(version, str) and VERSION_ID.fullmatch(version) and isinstance(expires, str):
+            notes.append(f"Version {version} expires at {truncate_value(expires)}.")
+    return tuple(notes)
 
 
 @dataclass
@@ -730,6 +764,8 @@ def _check_ids(arguments: Mapping[str, Any]) -> None:
     if isinstance(arguments.get("show"), Mapping):
         checked_pair(arguments["show"], argument="show")
     if not component_id:
+        return
+    if presentation_settings().v2_components_enabled and COMPONENT_ID.fullmatch(component_id):
         return
     if not COMPONENT_ID_PATTERN.fullmatch(component_id):
         raise ChartRefusalError(
@@ -1239,8 +1275,9 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     reads no frame and checks none; any other checks the frame first
     (`_frame_refused`)."""
     component_id = str(arguments["component_id"])
-    write_token = arguments["write_token"]
-    handle = {"component_id": component_id, "write_token": str(write_token)}
+    handle = {"component_id": component_id}
+    if write_token := arguments.get("write_token"):
+        handle["write_token"] = str(write_token)
     read = await in_time(
         run.call("describe_component", {"component_id": component_id, "include_projection": "none"})
     )

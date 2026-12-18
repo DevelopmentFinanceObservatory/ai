@@ -12,6 +12,8 @@ from common.mcp.refusal import RetryMode
 from common.service.caller import (
     ADDRESS_CALLER,
     WEBSITE_CALLER,
+    current_studio_address,
+    current_visitor_token,
     set_supplied_caller,
     set_supplied_end_caller,
 )
@@ -80,6 +82,18 @@ def studio_caller(*, caller: str | None, settings: Settings) -> str | None:
         return None
     caller = (caller or "").strip().lower()
     return caller if WEBSITE_CALLER.fullmatch(caller) else None
+
+
+def name_visitor(
+    values: list[str] | None, address: list[str] | None, *, settings: Settings
+) -> None:
+    """Keep the visitor credential and address of an admitted Studio proxy request."""
+    trusted = bool(settings.studio_api_token)
+    current_visitor_token.set(values[0] if trusted and values and len(values) == 1 else None)
+    address_key = address[0] if trusted and address and len(address) == 1 else None
+    current_studio_address.set(
+        address_key if address_key is not None and ADDRESS_CALLER.fullmatch(address_key) else None
+    )
 
 
 def name_callers(principal: str, conversation_id: str, end_caller: str | None) -> None:

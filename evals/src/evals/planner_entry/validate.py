@@ -48,10 +48,11 @@ import re
 import sys
 import traceback
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
@@ -94,6 +95,7 @@ from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 
+from evals.planner_entry import graph_v2_fixture
 from evals.planner_entry.entry import (
     RecordedSurface,
     TranslationCalls,
@@ -530,7 +532,7 @@ def _faults(
     return faults
 
 
-async def check_task(task: Task) -> list[str]:
+async def check_task(task: Task, *, graph_projection: Mapping[str, Any] | None = None) -> list[str]:
     """Every fault in `task`: its fields, its kinds, and each plan it states."""
     faults = []
     required, acceptable = set(task.required_kinds), set(task.acceptable_kinds)
@@ -556,6 +558,8 @@ async def check_task(task: Task) -> list[str]:
     witnessed: set[str] = set()
     try:
         held = load_recording(task.id).get("translation") or {}
+        if graph_projection is not None:
+            held = graph_v2_fixture.project(held, graph_projection)
     except Exception as exc:
         faults.append(f"recording: {type(exc).__name__}: {exc}")
         held = {}
@@ -756,16 +760,52 @@ def layout_faults(cases: Path = CASES_DIR) -> list[str]:
     return faults
 
 
+def _retired_graph_links(value: object) -> Iterator[str]:
+    if isinstance(value, dict):
+        links = value.get("links")
+        if isinstance(links, dict):
+            for key in ("children", "documentation"):
+                link = links.get(key)
+                if isinstance(link, str):
+                    parts = urlsplit(link)
+                    path = parts.path
+                    if path.startswith(("/api/graph/", "/api/v1/graph/")):
+                        yield link
+        for member in value.values():
+            yield from _retired_graph_links(member)
+    elif isinstance(value, list):
+        for member in value:
+            yield from _retired_graph_links(member)
+
+
+def graph_recording_faults(cases: Path = CASES_DIR, *, tasks: set[str] | None = None) -> list[str]:
+    """List saved Graph calls that must be recorded before the v1 readers are removed."""
+    faults = []
+    for path in sorted(cases.rglob("*.json")):
+        parts = path.relative_to(cases).parts
+        if path.name != "recording.json" and path.parent.name != "answers":
+            continue
+        if len(parts) < 3 or (tasks is not None and parts[1] not in tasks):
+            continue
+        body = json.loads(path.read_text(encoding="utf-8"))
+        where = "/".join(parts)
+        faults.extend(
+            f"{where} still records {link}" for link in sorted(set(_retired_graph_links(body)))
+        )
+    return faults
+
+
 async def check_all(
     tasks: Sequence[Task],
     *,
     report: Callable[[Task, list[str]], None] | None = None,
     coverage: bool = True,
+    graph_projections: Mapping[str, Any] | None = None,
 ) -> dict[str, list[str]]:
     """Each task's faults, by id, with the set's coverage faults under `""`."""
     faults: dict[str, list[str]] = {}
     for task in tasks:
-        found = await check_task(task)
+        found = await check_task(task, graph_projection=(graph_projections or {}).get(task.id))
         if report is not None:
             report(task, found)
         if found:
@@ -807,6 +847,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", help="comma-separated task ids; skips the coverage check")
     parser.add_argument("--show", metavar="ID", help="print the planner's brief for a task")
+    parser.add_argument(
+        "--require-v2-graph-links",
+        action="store_true",
+        help="fail if selected recordings still contain a retired Graph route",
+    )
+    parser.add_argument(
+        "--offline-v2-graph-fixture",
+        action="store_true",
+        help="replay the archived Graph lookups against the separate local v2 responses",
+    )
     args = parser.parse_args(argv)
     quiet_logs()
     tasks = load_tasks()
@@ -823,7 +873,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         amendments = [task for task in amendments if task.id in wanted]
         if missing := wanted - {task.id for task in [*tasks, *amendments]}:
             raise SystemExit(f"unknown task ids {sorted(missing)}")
-    faults = asyncio.run(check_all(tasks, report=_print, coverage=not args.only))
+    graph_projections = (
+        asyncio.run(graph_v2_fixture.replay()) if args.offline_v2_graph_fixture else None
+    )
+    faults = asyncio.run(
+        check_all(
+            tasks,
+            report=_print,
+            coverage=not args.only,
+            graph_projections=graph_projections,
+        )
+    )
+    if args.require_v2_graph_links:
+        selected = {task.id for task in tasks} if args.only else None
+        if old_graph := graph_recording_faults(tasks=selected):
+            faults.setdefault("", []).extend(old_graph)
     for amendment in amendments:
         if found := asyncio.run(check_amendment(amendment)):
             faults[amendment.id] = found

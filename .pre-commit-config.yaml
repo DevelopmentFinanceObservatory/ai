@@ -22,12 +22,12 @@ repos:
     rev: v6.0.0
     hooks:
       # Whitespace & endings. Chart parity bodies are named by the SHA-256 of their
-      # bytes, so no hook rewrites them.
+      # bytes, so no hook rewrites them. Bundled public guides retain upstream bytes.
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
         exclude: ^services/harness/tests/fixtures/cards/chart_parity/bodies/
       - id: end-of-file-fixer
-        exclude: ^services/harness/tests/fixtures/cards/chart_parity/bodies/
+        exclude: ^services/(harness/tests/fixtures/cards/chart_parity/bodies|data-mcp/src/data_mcp/skills/guides)/
       - id: mixed-line-ending
         args: [--fix=lf]
         exclude: ^services/harness/tests/fixtures/cards/chart_parity/bodies/
@@ -51,6 +51,7 @@ repos:
           (?x)^(
             \.idea/.*|
             \.vscode/.*|
+            services/data-mcp/tests/contract-v2/openapi\.json|
             services/harness/tests/fixtures/cards/chart_parity/bodies/.*
           )$
       - id: check-yaml
@@ -98,7 +99,7 @@ repos:
             .*\.lock|
             .*\.parquet|
             .*\.feather|
-            .*/tests/fixtures/.*\.jsonl?|
+            .*/tests/fixtures(?:-v2)?/.*\.jsonl?|
             .*/tests/wire_fixtures/.*\.json|
             services/harness/tests/fixtures/cards/chart_parity/bodies/.*|
             evals/src/evals/planner_entry/cases/[^/]+/[^/]+/(recording|answers/[0-9a-f]{16})\.json
@@ -119,6 +120,7 @@ repos:
     rev: 1.0.0
     hooks:
       - id: mdformat
+        exclude: ^services/data-mcp/src/data_mcp/skills/guides/
         additional_dependencies:
           - mdformat-gfm>=1.0.0
           - mdformat-frontmatter>=2.1.0

@@ -46,11 +46,15 @@ one, so an outside client cannot claim a surface.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import re
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import Context, ContextVar
+from urllib.parse import unquote, urlsplit
 
 from common.service.supplied_call import HARNESS_MCP_CLIENT, in_process_call
 
@@ -69,6 +73,10 @@ TURN_HEADER = "x-dfo-turn"
 # Studio turn serves (`current_end_caller`), whose allowance dfo-apis's `/v2` routes
 # count the call under.
 END_CALLER_HEADER = "x-dfo-end-caller"
+VISITOR_TOKEN_HEADER = "x-dfo-visitor-token"
+_VISITOR_JWT = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}")
+_VISITOR_TOKEN_MIN_TTL = 30
+
 
 # The form of a turn id: the trace id `harness.turn.conversation.state` mints per turn.
 TURN = re.compile(r"tr_[0-9a-f]{16}")
@@ -147,6 +155,9 @@ ANONYMOUS_WRITER = "anonymous"
 _supplied: ContextVar[str | None] = ContextVar("supplied_caller", default=None)
 _supplied_turn: ContextVar[str | None] = ContextVar("supplied_turn", default=None)
 _supplied_end_caller: ContextVar[str | None] = ContextVar("supplied_end_caller", default=None)
+current_visitor_token: ContextVar[str | None] = ContextVar("visitor_token", default=None)
+current_studio_address: ContextVar[str | None] = ContextVar("studio_address", default=None)
+
 # Set by `shared_work_context`: the context runs work several requests join, so
 # the current MCP request's headers name none of them.
 _shared_work: ContextVar[bool] = ContextVar("shared_work", default=False)
@@ -294,8 +305,34 @@ def current_surface() -> str | None:
     return None
 
 
+def visitor_credential(path: str | None) -> str | None:
+    """The website-issued bearer for an API v2 request with time to complete."""
+    target = urlsplit(path or "").path
+    if not (path and path.startswith("/") and (target == "/v2" or target.startswith("/v2/"))):
+        return None
+    if any(segment in {".", ".."} for segment in unquote(target).split("/")):
+        return None
+    token = current_visitor_token.get()
+    if token is None or len(token) > 4096 or not _VISITOR_JWT.fullmatch(token):
+        return None
+    payload = token.split(".")[1]
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except ValueError:
+        return None
+    if not isinstance(claims, dict) or claims.get("tier") not in ("user", "guest"):
+        return None
+    expiry = claims.get("exp")
+    valid = type(expiry) is int and expiry > time.time() + _VISITOR_TOKEN_MIN_TTL
+    return token if valid else None
+
+
 def vouched_caller_headers(
-    principal: str | None, *, caller_required: bool = False
+    principal: str | None,
+    *,
+    caller_required: bool = False,
+    path: str | None = None,
+    component_create: bool = False,
 ) -> dict[str, str]:
     """The headers that name the current request's caller to dfo-apis.
 
@@ -345,7 +382,13 @@ def vouched_caller_headers(
     elif CONVERSATION_CALLER.fullmatch(caller):
         if (turn := current_turn()) is not None:
             headers[TURN_HEADER] = turn
-        if (end_caller := current_end_caller()) is not None:
+        end_caller = current_end_caller()
+        credential = visitor_credential(path)
+        if credential is not None:
+            headers["Authorization"] = f"Bearer {credential}"
+        elif component_create and path == "/v2/components":
+            end_caller = current_studio_address.get() or end_caller
+        if end_caller is not None:
             headers[END_CALLER_HEADER] = end_caller
     else:
         return {}

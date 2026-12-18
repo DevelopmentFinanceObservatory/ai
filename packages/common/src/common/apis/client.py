@@ -68,7 +68,8 @@ from typing import Any, Self
 
 import httpx2
 
-from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
+from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
+from common.apis.components import COMPONENT_ID, COMPONENT_PATH, chart_projection, component_frame
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
     ApisRouteGroupAbsent,
@@ -105,6 +106,7 @@ from common.apis.parsers import (
     versions_page,
 )
 from common.http import default_sleep
+from common.service.caller import vouched_caller_headers
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +165,8 @@ class LiveApisClient:
         base_url: str,
         datasets_principal: str | None = None,
         live_refresh_principal: str | None = None,
+        native_components: bool = False,
+        caller_principal: str | None = None,
         auth: AuthProvider | None = None,
         transport: httpx2.AsyncBaseTransport | None = None,
         connect_timeout_s: float = 5.0,
@@ -189,6 +193,8 @@ class LiveApisClient:
         """
         self._datasets_principal = datasets_principal
         self._live_refresh_principal = live_refresh_principal
+        self.native_components = native_components
+        self._caller_principal = caller_principal
         self._auth = auth
         self._max_attempts = max_attempts
         self._backoff_base_s = backoff_base_s
@@ -290,6 +296,16 @@ class LiveApisClient:
                 acceptable target for the revision, `refresh_not_permitted` for a
                 rejected principal.
         """
+        if self.native_components and COMPONENT_ID.fullmatch(component_id):
+            component = await self._read_native_component(component_id, revision=revision)
+            if component.frame_ref != frame:
+                raise LiveApisError(
+                    status=409,
+                    code="render_target_mismatch",
+                    retryable=False,
+                    detail="This component revision does not draw the requested version.",
+                )
+            return component_render(component)
         response = await self._send(
             "POST",
             _RENDER_PATH.format(component_id=segment(component_id), revision=revision),
@@ -652,6 +668,8 @@ class LiveApisClient:
         Raises:
             LiveApisError: `not_found` for an unknown component or revision.
         """
+        if self.native_components and COMPONENT_ID.fullmatch(component_id):
+            return await self._read_native_component(component_id, revision=revision)
         response = await self._send(
             "GET",
             _COMPONENT_PATH.format(component_id=segment(component_id)),
@@ -661,6 +679,27 @@ class LiveApisClient:
         intent = body.get("stored_intent")
         frame_ref = frame_pair(intent.get("frame_ref")) if isinstance(intent, dict) else None
         return ComponentRead(frame_ref=frame_ref, body=body)
+
+    async def _read_native_component(
+        self, component_id: str, *, revision: int | None
+    ) -> ComponentRead:
+        path = f"{COMPONENT_PATH}/{segment(component_id)}"
+        response = await self._send(
+            "GET",
+            path,
+            headers=vouched_caller_headers(self._caller_principal, path=path),
+            params=None if revision is None else {"revision": revision},
+        )
+        body = json_object(response, "v2 component")
+        returned_revision = body.get("revision")
+        if (
+            body.get("id") != component_id
+            or type(returned_revision) is not int
+            or returned_revision < 1
+            or (revision is not None and revision != returned_revision)
+        ):
+            raise invalid(response, "v2 component")
+        return ComponentRead(frame_ref=component_frame(body), body=body)
 
     async def analysis_execution_identity(self) -> dict[str, str] | None:
         """The execution identity of the engine apis' analysis runner computes with,
@@ -768,7 +807,7 @@ class LiveApisClient:
 
         Returns the 2xx response.
         """
-        headers = await self._with_auth(headers)
+        headers = await self._with_auth(headers, v2=path == "/v2" or path.startswith("/v2/"))
         attempt = 0
         while True:
             attempt += 1
@@ -791,7 +830,9 @@ class LiveApisClient:
                 raise error
             await self._sleep(random.uniform(0, self._backoff_base_s * 2 ** (attempt - 1)))
 
-    async def _with_auth(self, headers: Mapping[str, str] | None) -> dict[str, str]:
+    async def _with_auth(
+        self, headers: Mapping[str, str] | None, *, v2: bool = False
+    ) -> dict[str, str]:
         """`headers` plus the auth hook's, minted after the principal check has passed.
 
         The auth hook's headers win over a header of the same name in `headers`.
@@ -800,11 +841,13 @@ class LiveApisClient:
             LiveApisTransportError: the hook could not mint a token.
         """
         try:
-            auth = await self._auth() if self._auth else {}
+            auth = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise LiveApisTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
+        if v2 and "Authorization" in auth:
+            auth.setdefault(TOKEN_HEADER, auth.pop("Authorization"))
         principal = headers is not None and PRINCIPAL_HEADER in headers
-        proof = service_token_headers(auth) if principal else {}
+        proof = service_token_headers(auth) if principal and not v2 else {}
         return {**(headers or {}), **auth, **proof}
 
     async def _attempt(
@@ -839,6 +882,19 @@ class LiveApisClient:
         absent = ApisRouteGroupAbsent(method=method, path=path, setting=setting)
         logger.error("%s", absent.detail)
         return absent
+
+
+def component_render(component: ComponentRead) -> dict[str, Any]:
+    """The read drawing in the format expected by Studio's live refresh response."""
+    chart = chart_projection(component.body)
+    if chart is None:
+        return component.body
+    return {
+        **chart,
+        "component_id": component.body["id"],
+        "revision": component.body["revision"],
+        "frame": component.frame_ref.as_json() if component.frame_ref is not None else None,
+    }
 
 
 def _principal_headers(principal: str | None, setting: str) -> dict[str, str]:
