@@ -140,7 +140,7 @@ union). `GET /api/studio/state` takes query parameters and no body.
   re-render from the current manifest and retry. Removing a block does not
   delete the component; it stays addressable.
 
-`/turn` reads at most 180,736 bytes of body, `/composition` 1,048,576 bytes, and `/cancel` and `/resume` 4,096 bytes each. A longer body is refused with 413 `resource_exhausted` before it is parsed. A `remove` or `pin` operation takes about 60 bytes, so a `/composition` body holds about 17,000 of them.
+`/turn` reads at most 6,356,992 bytes of body (six seeds of a version 1 spec block at 1,048,576 bytes each, and 65,536 bytes for the rest of the request), `/composition` 1,048,576 bytes, and `/cancel` and `/resume` 4,096 bytes each. A longer body is refused with 413 `resource_exhausted` before it is parsed. A `remove` or `pin` operation takes about 60 bytes, so a `/composition` body holds about 17,000 of them.
 
 ## The SSE stream
 
@@ -351,7 +351,7 @@ node reports the reference in a failed step, `seed_reference_unused`.
 A seed takes one of two forms. A `Seed` is a definite `/v2` Search part's
 own members, copied verbatim: `{dataset, steps}`.
 
-- `dataset` is the part's `dataset` member, `{id, href}`, its `id` `spec_`
+- `dataset` is the part's `dataset` member, `{id, href}`, its `href` at most 2,048 characters and its `id` `spec_`
   and 32 lowercase hex digits.
 - `steps` are the part's steps Studio reads (`SeedStep`): `{verb, phrase,
   over, period}`, with no other member, at most `MAX_SEED_OPERATIONS` (8) of
@@ -368,7 +368,7 @@ its `definition.identity` states, and asks the Search API's route 5 for the
 `/v2` dataset that identity imports to, as a stored conversation's
 conversion does, so the seed keeps the series the user saw. An import route
 5 refuses for good drops the seed (`seed_dropped`); one that fails for now
-fails its step `service_unavailable`.
+fails its step `service_unavailable`. The block is at most 1,048,576 bytes of compact JSON and its identity at most 65,536; a seed past either fails its own step `seed_invalid`.
 
 A seed carries no other member: one with any other is refused. Every label,
 sentence, coverage count and definition a seeded turn uses comes from the
