@@ -603,6 +603,21 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "The chart service holds another chart for this call. Change the title or what the "
         "chart draws, then repeat the call."
     ),
+    # POST /v2/components and the component PATCH answer 415 to a body sent under
+    # another Content-Type, which presentation-mcp never sends.
+    "unsupported_media_type": (
+        "The chart service refused the form in which {name} sent the chart. The fault is on "
+        "DFO's side, and repeating the call is unlikely to help."
+    ),
+    # presentation-mcp's `stored_unread`: the write stands, so a second call would store
+    # a second chart. The caller's own component is named, so the caller reads it.
+    "component_stored_unread": Row(
+        template=(
+            "The chart {name} wrote is stored, but it could not be read back just now. Pass "
+            "it to describe as ref to read it, and do not call {name} again for it."
+        ),
+        data=("stored_component", "url"),
+    ),
     "response_invalid": (
         "The chart service answered {name} in a form it could not read, so the chart may or "
         "may not be stored. The fault is on DFO's side, and repeating the call is unlikely "
@@ -1529,6 +1544,14 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
     (("left_members", "left_member_count"), _members("left")),
     (("right_members", "right_member_count"), _members("right")),
     (("dcids",), lambda d, _: f" DFO holds nothing under {_values(d['dcids'])}."),
+    (
+        ("stored_component", "url"),
+        lambda d, _: (
+            " The chart is "
+            + " at ".join(_literal(d[key]) for key in ("stored_component", "url") if key in d)
+            + "."
+        ),
+    ),
     (
         ("spec_id", "content_version"),
         lambda d, _: (

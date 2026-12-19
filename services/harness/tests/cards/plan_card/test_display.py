@@ -3783,7 +3783,7 @@ def _v2_view(block: dict[str, Any]) -> dict[str, Any]:
     label states."""
     part = described(block)
     label = block["resolved"]["shape"]["label"]
-    part["names"].append({"kind": "measure", "label": label, "role": "served"})
+    part["names"].append({"kind": "measure", "label": label, "origin": "served"})
     return spec_block_view(part)
 
 
@@ -5273,7 +5273,7 @@ def test_a_count_row_offers_only_the_counts_every_source_of_it_offers() -> None:
     )
     elected = elected_measure_of(
         {
-            "names": [{"kind": "measure", "label": "gross disbursements", "role": "served"}],
+            "names": [{"kind": "measure", "label": "gross disbursements", "origin": "served"}],
             "alternatives": [
                 {
                     "relation": "measure",

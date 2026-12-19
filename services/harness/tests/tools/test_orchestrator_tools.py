@@ -1104,8 +1104,8 @@ def _answer_digest_of(envelope: Mapping[str, Any]) -> dict[str, Any]:
     for asked in envelope["parts"]:
         part = {**described_block(asked["spec"]), "question": asked["variable_text"]}
         for mention in (asked.get("restatement") or {}).get("sources") or ():
-            role = "asked" if mention["polarity"] == "include" else "excluded"
-            name = {"kind": "source", "label": mention["text"], "role": role}
+            origin = "asked" if mention["polarity"] == "include" else "excluded"
+            name = {"kind": "source", "label": mention["text"], "origin": origin}
             part["names"].append(name | ({"node": mention["ref"]} if mention["ref"] else {}))
         parts.append(part)
     return _digest_of(*parts)
@@ -6450,7 +6450,12 @@ COUNTED_BLOCK = _block_of(
     {
         **FAMILY_BLOCK[ANSWER_ENTRY_KEY],
         "names": [
-            {"kind": "measure", "label": "gross disbursements", "node": "amount", "role": "assumed"}
+            {
+                "kind": "measure",
+                "label": "gross disbursements",
+                "node": "amount",
+                "origin": "assumed",
+            }
         ],
         "alternatives": [
             {
@@ -7729,7 +7734,7 @@ async def test_source_alias_confirmation_survives_an_orchestrator_pin():
                 "kind": "source",
                 "node": "provenance/OECDDAC2A",
                 "label": "OECD DAC2a",
-                "role": "asked",
+                "origin": "asked",
             }
         ],
     }
@@ -7757,7 +7762,7 @@ async def test_fetching_an_alternative_preserves_recorded_source_confirmation():
     search = _UnitSearch()
     gross = _offering_the_gross_count(search)
     held = search.search.datasets[_US_TOTAL_ID]
-    asked = {"kind": "source", "label": "DAC", "role": "asked"}
+    asked = {"kind": "source", "label": "DAC", "origin": "asked"}
     search.hold(replace(held, part={**held.part, "names": [*held.part["names"], asked]}))
     mention = {"text": "DAC", "ref": None, "polarity": "include"}
     tools = {
@@ -8800,7 +8805,7 @@ def _offering_the_gross_count(search: _UnitSearch) -> str:
             "label": other_label,
             "dataset": {"id": other, "href": f"/v2/datasets/{other}"},
         }
-        measure = {"kind": "measure", "label": label, "node": "amount", "role": "assumed"}
+        measure = {"kind": "measure", "label": label, "node": "amount", "origin": "assumed"}
         part = {
             **held.part,
             "names": [*held.part["names"], measure],

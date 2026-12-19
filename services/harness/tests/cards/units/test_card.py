@@ -229,7 +229,7 @@ _BASE = "spec_" + "a" * 32
 
 def _asked(kind: str, column: str, node: str, label: str) -> dict[str, str]:
     """A `/v2` part's name of a place the question asked for, on `column`."""
-    return {"kind": kind, "label": label, "node": node, "role": "asked", "about": f"{column}:"}
+    return {"kind": kind, "label": label, "node": node, "origin": "asked", "about": f"{column}:"}
 
 
 _KENYA = _asked("recipient", "destination", "country/KEN", "Kenya")
@@ -699,16 +699,19 @@ class _Route7:
         self.requests.append(request)
         if request.method != "GET" or request.url.path != f"/v2/datasets/{_DATASET}/options":
             return v2_contract.problem_response("request_invalid")
-        role = request.url.params["role"]
+        role = request.url.params["axis"]
 
         def item(ref: str, label: str) -> dict[str, Any]:
             edit = {"base": _DATASET, "set": {"roles": {role: [ref]}}}
-            return {"id": ref, "label": label, "coverage": {"from": 2000, "to": 2023}, "edit": edit}
+            coverage = {"from": 2000, "to": 2023}
+            return {"kind": "entity", "id": ref, "label": label, "coverage": coverage, "edit": edit}
 
         if "page_token" not in request.url.params:
-            page = {"items": [item("country/UGA", "Uganda")], "next_page_token": "p2"}
+            page = {"items": [item("country/UGA", "Uganda")], "partial": False}
+            page["next_page_token"] = "p2"
         else:
-            page = {"items": [item("country/KEN", "Kenya")]}
+            page = {"items": [item("country/KEN", "Kenya")], "partial": False}
+        v2_contract.check_body("OptionPage", page)
         return httpx2.Response(200, json=page)
 
 
@@ -733,7 +736,7 @@ async def test_a_roles_places_are_read_from_route_7_by_the_cards_dataset() -> No
         truncated=False,
         edits={"country/KEN": _pick("country/KEN"), "country/UGA": _pick("country/UGA")},
     )
-    assert [(r.method, r.url.path, r.url.params["role"]) for r in apis.requests] == [
+    assert [(r.method, r.url.path, r.url.params["axis"]) for r in apis.requests] == [
         ("GET", f"/v2/datasets/{_DATASET}/options", "recipient")
     ] * 2
 

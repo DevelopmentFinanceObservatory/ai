@@ -71,8 +71,8 @@ from harness.plan.terms.workflow import (
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place", "creditor", "debtor"})
 # The role column each public entity role of a part's `entity_axes` names.
 _ROLE_COLUMNS = {"provider": "origin", "recipient": "destination", "place": "observationAbout"}
-# The name roles of a source the part was asked for, and of one it was asked to leave out.
-_ASKED_SOURCE_ROLES = {"asked": "include", "excluded": "exclude"}
+# The name origins of a source the part was asked for, and of one it was asked to leave out.
+_ASKED_SOURCE_ORIGINS = {"asked": "include", "excluded": "exclude"}
 
 
 UNRESOLVED_REFUSALS = frozenset(
@@ -155,7 +155,7 @@ def source_mentions(
     answer labels it "OECD DAC2a"."""
     mentions = []
     for name in sequence(part.get("names")):
-        polarity = _ASKED_SOURCE_ROLES.get(str(name.get("role")))
+        polarity = _ASKED_SOURCE_ORIGINS.get(str(name.get("origin")))
         if name.get("kind") != "source" or polarity is None:
             continue
         label, node = text(name.get("label")), text(name.get("node"))
@@ -203,7 +203,7 @@ def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
             continue
         if node in expanded or text(name.get("total_of")) is not None:
             continue
-        if name.get("role") not in ("asked", "served", "assumed"):
+        if name.get("origin") not in ("asked", "served", "assumed"):
             continue
         entities.append({"role": column, "ref": node, "label": text(name.get("label")) or node})
     return entities
@@ -211,10 +211,10 @@ def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
 
 def provider_reported(part: Mapping[str, object]) -> bool:
     """Whether the source `part` serves is a table of the provider's own report of its
-    flows: a `source` name of role `provider_reported`, as the OECD and ONE aid tables
+    flows: a `source` name of origin `provider_reported`, as the OECD and ONE aid tables
     are named."""
     return any(
-        name.get("kind") == "source" and name.get("role") == "provider_reported"
+        name.get("kind") == "source" and name.get("origin") == "provider_reported"
         for name in sequence(part.get("names"))
     )
 
@@ -223,7 +223,7 @@ def bound_rows(
     part: Mapping[str, object], *, sent: Sequence[Mapping[str, object]] = ()
 ) -> tuple[BoundEntity, ...]:
     """The parties and places the question's words named that `part` bound, one
-    `BoundEntity` per name of role `asked` stating a node, in the part's order, its
+    `BoundEntity` per name of origin `asked` stating a node, in the part's order, its
     refs the node followed, for a set the part reads as its members, by each name whose
     `member_of` is that node. A name of a kind that is no party or place, and every
     name the answer assumed, served or the question left out, is no row.
@@ -248,7 +248,7 @@ def bound_rows(
     for name in names:
         node = text(name.get("node"))
         kind = text(name.get("kind"))
-        if name.get("role") != "asked" or kind not in _ENTITY_KINDS or node is None:
+        if name.get("origin") != "asked" or kind not in _ENTITY_KINDS or node is None:
             continue
         members = (
             member
@@ -311,7 +311,7 @@ def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
     """The `ref` and `label` of the first name of `kind` in `part` that names a node
     the part was not asked to leave out."""
     for name in sequence(part.get("names")):
-        if name.get("role") == "excluded":
+        if name.get("origin") == "excluded":
             continue
         if name.get("kind") == kind and (node := text(name.get("node"))):
             return {"ref": node, "label": text(name.get("label")) or node}
@@ -585,7 +585,7 @@ def measure_label(part: Mapping[str, object]) -> str | None:
         (
             text(name.get("label"))
             for name in sequence(part.get("names"))
-            if name.get("kind") == "measure" and name.get("role") != "excluded"
+            if name.get("kind") == "measure" and name.get("origin") != "excluded"
         ),
         None,
     )

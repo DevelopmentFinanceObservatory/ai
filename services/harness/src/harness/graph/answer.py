@@ -345,7 +345,10 @@ def link_evidence_to_terminal_frames(
     added up, so such a retrieval's ref counts as those StatVars.
     It carries the warnings the terminal step's answer raised
     (`StepRecord.warnings`), which hold for the whole frame, so its card
-    states them even when the frame's derived manifest does not read back.
+    states them even when the frame's derived manifest does not read back,
+    and the source each retrieval's search answer named
+    (`SelectedSource.provenance_ref` and `provenance_label`), which the card
+    names its source by (`harness.cards.frames.provenance.merged_manifest`).
 
     All-or-nothing: a frame with no retrieval under it (a workflow defect), or one whose retrieval
     has no `EvidenceRecord`, is not linked and a warning names it.
@@ -409,6 +412,13 @@ def link_evidence_to_terminal_frames(
             warnings=[
                 warning.model_dump(mode="json")
                 for warning in (records[step_id].warnings if step_id in records else ())
+            ],
+            source_names=[
+                {**evidence_by_step[source].frame_ref.model_dump(), "ref": ref, "label": label}
+                for source in sources
+                if (named := workflow.source_of(source)) is not None
+                and (ref := named.provenance_ref)
+                and (label := named.provenance_label)
             ],
         )
 

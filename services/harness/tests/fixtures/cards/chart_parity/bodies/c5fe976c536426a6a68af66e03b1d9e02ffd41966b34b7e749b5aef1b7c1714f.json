@@ -1,5 +1,5 @@
 {
-  "built_at": "2026-12-17T13:53:02Z",
+  "built_at": "2026-12-16T08:52:15Z",
   "citation": [
     {
       "licence": "OECD Terms and Conditions",
@@ -18,7 +18,10 @@
     "series": 101,
     "to": 2024
   },
-  "dataset": "spec_8c851d498d3e806d71b21abb3f785f47",
+  "dataset": {
+    "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47",
+    "id": "spec_8c851d498d3e806d71b21abb3f785f47"
+  },
   "dimensions": [
     {
       "axis": "origin",
@@ -46,22 +49,29 @@
       "name": "years"
     }
   ],
+  "expires_at": "2027-01-15T08:52:15Z",
   "files": {
     "bundle": {
-      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=bundle"
+      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=bundle",
+      "ready_in": 8,
+      "state": "pending"
     },
     "csv": {
       "bytes": 808921,
       "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=csv",
-      "sha256": "fbf5bbadcd1e270221977173d8028ea5eb4f15d279b2af8b907522f350c74244"
+      "sha256": "fbf5bbadcd1e270221977173d8028ea5eb4f15d279b2af8b907522f350c74244",
+      "state": "stored"
     },
     "parquet": {
       "bytes": 21281,
       "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=parquet",
-      "sha256": "67e070fd9c1c4289b550aeb95a1a9b5e5a07589b3fd691137e73c7549d39db37"
+      "sha256": "67e070fd9c1c4289b550aeb95a1a9b5e5a07589b3fd691137e73c7549d39db37",
+      "state": "stored"
     },
     "xlsx": {
-      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=xlsx"
+      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=xlsx",
+      "ready_in": 8,
+      "state": "pending"
     }
   },
   "id": "cv_ab22ec2f031120bb0e364310b6c2a730",
@@ -368,6 +378,7 @@
     }
   ],
   "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+  "retention": "temporary",
   "rows_sha256": "c5d1b1149080bf300202f309c5d462cb596830232bec9ff8c6d3f8a7eb004df7",
   "sentence": "Net disbursements to Kenya for official development assistance",
   "series": [

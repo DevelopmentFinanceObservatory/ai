@@ -1,5 +1,5 @@
 {
-  "built_at": "2026-12-17T13:53:14Z",
+  "built_at": "2026-12-16T08:52:22Z",
   "citation": [
     {
       "licence": "OECD Terms and Conditions",
@@ -15,7 +15,10 @@
     "series": 57,
     "to": 2025
   },
-  "dataset": "spec_5f1973deba513a335a36788de1c166ae",
+  "dataset": {
+    "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae",
+    "id": "spec_5f1973deba513a335a36788de1c166ae"
+  },
   "dimensions": [
     {
       "axis": "origin",
@@ -33,22 +36,29 @@
       "name": "years"
     }
   ],
+  "expires_at": "2027-01-15T08:52:22Z",
   "files": {
     "bundle": {
-      "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595/data?format=bundle"
+      "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595/data?format=bundle",
+      "ready_in": 8,
+      "state": "pending"
     },
     "csv": {
       "bytes": 330671,
       "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595/data?format=csv",
-      "sha256": "d1f314acf5cea19847530d7d9bdf703b913a028236b64ac6350d2781b84123b4"
+      "sha256": "d1f314acf5cea19847530d7d9bdf703b913a028236b64ac6350d2781b84123b4",
+      "state": "stored"
     },
     "parquet": {
       "bytes": 15696,
       "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595/data?format=parquet",
-      "sha256": "a08cca3ab8655f24cc5b19fe9228f8e0ed933f143a0cfdf2dd342f5e7a9e8d63"
+      "sha256": "a08cca3ab8655f24cc5b19fe9228f8e0ed933f143a0cfdf2dd342f5e7a9e8d63",
+      "state": "stored"
     },
     "xlsx": {
-      "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595/data?format=xlsx"
+      "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595/data?format=xlsx",
+      "ready_in": 8,
+      "state": "pending"
     }
   },
   "id": "cv_41cdd30a264a376793335132a3427595",
@@ -305,6 +315,7 @@
     }
   ],
   "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+  "retention": "temporary",
   "rows_sha256": "28765a7a582f92aac32ea092cd1137c73117147f274d1760db4ee6414ae5c9cc",
   "sentence": "Commitments for official development assistance",
   "series": [

@@ -430,7 +430,7 @@ def measure_named_by_words(part: Mapping[str, Any]) -> bool:
     """Whether the words of the question `part` answers named the measure it serves.
 
     They did when the part offers another measure of the same subject (a `measure`
-    alternative on the `what` axis) and its measure name has role `asked`: the answer
+    alternative on the `what` axis) and its measure name has origin `asked`: the answer
     gives that role only where the words set the measure apart from every measure
     alternative the part lists, and `assumed` where it elected the measure among them.
     """
@@ -439,7 +439,7 @@ def measure_named_by_words(part: Mapping[str, Any]) -> bool:
         for alternative in sequence(part.get("alternatives"))
     )
     return offers_other and any(
-        name.get("kind") == "measure" and name.get("role") == "asked"
+        name.get("kind") == "measure" and name.get("origin") == "asked"
         for name in sequence(part.get("names"))
     )
 

@@ -27,7 +27,10 @@ JSON body as indented JSON (`.json`), any other body as the bytes dev sent (`.bi
 either gzip-compressed (`.gz`) where its bytes exceed `_PLAIN_LIMIT`, so every file stays
 under the 5 MB the repository's pre-commit hook admits. A body is read byte for byte
 (`.gitattributes` marks the folder `-text`, and the pre-commit fixers skip it), and a
-body whose bytes no longer hash to its name refuses to replay.
+body whose bytes no longer hash to its name refuses to replay. Each reply to a path the
+pinned `/v2` contract covers is held to it as it is replayed or recorded
+(`testkit.v2_contract.check_reply`), so a reply the contract has moved past fails the test
+that is served it.
 
 Each test starts from empty process state: a conversation id of its own, no
 materialisation or definition store (the servers' lifespans install fresh ones), no
@@ -65,6 +68,7 @@ from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.holder import set_client as set_data_client
 from presentation_mcp.settings import settings as presentation_settings
+from testkit.v2_contract import check_reply
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "cards" / "chart_parity"
 # The fixture's index, and the folder of reply bodies it names.
@@ -93,6 +97,9 @@ _SIGNED_HOST = "storage.googleapis.com"
 # A create's write token, kept in the fixture as `_RECORDED_TOKEN`.
 _TOKEN_KEY = "write_token"
 _RECORDED_TOKEN = "cmw_recorded"
+# The paths the pinned `/v2` contract covers, whose replies are held to it as they are
+# replayed or recorded (`check_reply`).
+_CONTRACT_PATHS = ("/v2/", "/v/", "/internal/")
 # The reply headers a client reads.
 _KEPT_HEADERS = ("content-type", "location", "retry-after")
 _REAL_SEND = httpx2.AsyncHTTPTransport.handle_async_request
@@ -252,7 +259,10 @@ class Platform:
                 method=request.method, path=request.url.path, body=body, status=reply["status"]
             )
         )
-        return _response(reply)
+        response = _response(reply)
+        if request.url.path.startswith(_CONTRACT_PATHS):
+            check_reply(request.method, request.url.path, response)
+        return response
 
     def write(self) -> None:
         """Write the index, each body it names that the folder lacks, and delete any

@@ -253,7 +253,7 @@ def test_a_unit_alternative_naming_its_unit_by_ref_is_the_offered_edit() -> None
     assert unit_edit(current, {"currency": "USD", "prices": "current"}, currencies={}) == edit
 
 
-# Route 7's `role=currency` item for euros of `_DATASET`, as the conversation holds it: each
+# Route 7's `axis=currency` item for euros of `_DATASET`, as the conversation holds it: each
 # price basis with the ready edit stating it, constant prices completing an unnamed base
 # year to 2021 and an edit route 5 builds, clearing a facet the unit set leaves stale.
 _HELD_EUROS_CONSTANT = {

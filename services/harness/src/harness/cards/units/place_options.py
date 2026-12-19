@@ -7,7 +7,7 @@ role's picker, and once more when a change of places is applied, to check
 every place it names is listed and to take their labels. Nothing is read
 when a card is drawn, and nothing is stored.
 
-Route 7 (`GET /v2/datasets/{id}/options?role=`, read through
+Route 7 (`GET /v2/datasets/{id}/options?axis=`, read through
 `common.apis.client.LiveApisClient.read_place_options`) lists, for a role the dataset
 binds, the places of the same type with data over the dataset's window, each with its
 coverage and the route 5 edit that picks it. It is read for the dataset the card draws

@@ -6,7 +6,7 @@ definition is dfo-apis' own record of the dataset, read from its route 6
 (`common.materialisation.records.record_lookup.record_lookup_client`), the one other
 reads of dfo-apis by the process share. A version 1 dataset's definition is the one
 dfo-apis' import gives it (`import_definition`, route 5's `{"import": ...}`), and the
-currencies a dataset converts to are route 7's `role=currency` options
+currencies a dataset converts to are route 7's `axis=currency` options
 (`read_currency_offer`).
 """
 
@@ -177,7 +177,7 @@ class ConversionPrices(BaseModel):
 
 
 class CurrencyOption(BaseModel):
-    """A currency route 7 lists for a dataset (`role=currency`): `id`, its ISO 4217 code,
+    """A currency route 7 lists for a dataset (`axis=currency`): `id`, its ISO 4217 code,
     `label`, its plural noun, `roles`, the roles whose one bound entity has it as
     national currency, and its conversion at `current` and `constant` prices, each
     absent where none converts."""
@@ -226,7 +226,7 @@ async def read_currency_offer(dataset_id: str) -> tuple[CurrencyOption, ...] | N
 
 type HeldCurrencies = Mapping[str, Mapping[str, CurrencyOption]]
 """The currencies dfo-apis converts each dataset of a conversation to, route 7's
-`role=currency` items, by the dataset's spec_id and then by currency code in route 7's
+`axis=currency` items, by the dataset's spec_id and then by currency code in route 7's
 order (`held_currency_map`)."""
 
 NO_HELD_CURRENCIES: Final[HeldCurrencies] = MappingProxyType({})

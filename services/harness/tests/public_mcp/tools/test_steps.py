@@ -46,7 +46,7 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp.tools import ViewSupport
 from testkit.clock import until
-from testkit.v2_contract import problem_codes, route_codes
+from testkit.v2_contract import check_body, problem_codes, route_codes
 
 from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autouse fixture
     COMBINED,
@@ -1451,6 +1451,8 @@ async def test_public_steps_rank_the_version_the_caller_fetched(
         *, derive: Mapping[str, Any], deadline: CallDeadline
     ) -> version_path.DerivedDatasetRead:
         assert deadline.remaining() > 0
+        # The step bounds (`by`, `limit`, `period`) are the contract's route 5 body's.
+        check_body("DatasetCreateRequest", {"derive": derive})
         derive_calls.append(derive)
         await hold(derived, out, derived.content_version)
         facts = {

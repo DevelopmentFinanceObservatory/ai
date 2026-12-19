@@ -11350,7 +11350,7 @@ def _count_datasets() -> list[StubDataset]:
     for dataset, label in counts.items():
         (other, other_label), *_ = [(o, lab) for o, lab in counts.items() if o != dataset]
         part = described_part(dataset, "aid from France to Kenya")
-        part["names"] = [{"kind": "measure", "label": label, "node": "Aid", "role": "served"}]
+        part["names"] = [{"kind": "measure", "label": label, "node": "Aid", "origin": "served"}]
         part["alternatives"] = [
             {
                 "relation": "measure",

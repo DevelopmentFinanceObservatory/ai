@@ -71,7 +71,7 @@ class TurnDraft:
     # one Search read again (`specs`).
     identities: dict[str, dict[str, Any]] = field(default_factory=dict)
     # The currencies dfo-apis converts each dataset the turn read route 7 for to, route
-    # 7's `role=currency` items as JSON by dataset id
+    # 7's `axis=currency` items as JSON by dataset id
     # (`harness.turn.slots.keys.ORCHESTRATOR_CURRENCIES_KEY`), set by `keep_turn_records`.
     # `ConversationState.close_turn` keeps them with the turn's record as `currencies`,
     # which a later turn reads in its prior ledger, so the conversation holds one copy

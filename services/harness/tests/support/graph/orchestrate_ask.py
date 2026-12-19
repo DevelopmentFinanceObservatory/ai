@@ -66,7 +66,7 @@ _KENYA = {
     "kind": "recipient",
     "label": "Kenya",
     "node": "country/KEN",
-    "role": "asked",
+    "origin": "asked",
 }
 
 
@@ -136,7 +136,12 @@ def _offering_net(dataset: StubDataset) -> StubDataset:
         "label": "net disbursements",
         "dataset": {"id": FK_NET, "href": f"/v2/datasets/{FK_NET}"},
     }
-    gross = {"kind": "measure", "label": "gross disbursements", "node": "amount", "role": "assumed"}
+    gross = {
+        "kind": "measure",
+        "label": "gross disbursements",
+        "node": "amount",
+        "origin": "assumed",
+    }
     part = {
         **dataset.part,
         "names": [*dataset.part["names"], gross],

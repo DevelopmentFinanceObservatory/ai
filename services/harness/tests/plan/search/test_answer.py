@@ -39,23 +39,23 @@ _UK_ODA_NAMES = [
         "kind": "provider",
         "label": "United Kingdom",
         "node": "country/GBR",
-        "role": "asked",
+        "origin": "asked",
     },
-    {"kind": "measure", "label": "OECD headline ODA", "node": "amount", "role": "asked"},
-    {"kind": "source", "label": "IATI", "node": "dataset/IATI", "role": "excluded"},
-    {"about": "when:", "kind": "period", "label": "1960 to 2025", "role": "asked"},
+    {"kind": "measure", "label": "OECD headline ODA", "node": "amount", "origin": "asked"},
+    {"kind": "source", "label": "IATI", "node": "dataset/IATI", "origin": "excluded"},
+    {"about": "when:", "kind": "period", "label": "1960 to 2025", "origin": "asked"},
     {
         "about": "unit:",
         "kind": "unit",
         "label": "Current US dollars",
         "node": "CurrencyUSD",
-        "role": "asked",
+        "origin": "asked",
     },
     {
         "kind": "source",
         "label": "OECD DAC1",
         "node": "provenance/ONEOECDHeadlineODA",
-        "role": "provider_reported",
+        "origin": "provider_reported",
     },
 ]
 
@@ -346,8 +346,8 @@ def test_a_role_the_part_counts_and_its_definition_binds_none_of_is_open(
     part = {
         **answer["parts"][0],
         "names": [
-            {"kind": "measure", "label": "GDP", "node": "amount", "role": "asked"},
-            *({**name, "role": "asked"} for name in named),
+            {"kind": "measure", "label": "GDP", "node": "amount", "origin": "asked"},
+            *({**name, "origin": "asked"} for name in named),
         ],
         "entity_axes": [{"role": axis, "members": 210}],
     }

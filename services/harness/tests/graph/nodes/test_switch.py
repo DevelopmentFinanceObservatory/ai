@@ -1064,7 +1064,7 @@ def _dac_member_names(part: dict[str, Any]) -> None:
             "kind": "provider",
             "label": "DAC countries",
             "node": _DAC_GROUP,
-            "role": "asked",
+            "origin": "asked",
             "about": "origin:",
         },
         *(
@@ -1072,7 +1072,7 @@ def _dac_member_names(part: dict[str, Any]) -> None:
                 "kind": "provider",
                 "label": label,
                 "node": node,
-                "role": "asked",
+                "origin": "asked",
                 "member_of": _DAC_GROUP,
             }
             for label, node in (("Germany", "country/DEU"), ("France", "country/FRA"))
@@ -1658,14 +1658,14 @@ async def _switch_off_a_stated_source(
             "kind": "recipient",
             "label": "Kenya",
             "node": "country/KEN",
-            "role": "asked",
+            "origin": "asked",
             "about": "destination:",
         },
         {
             "kind": "source",
             "label": _INCLUSIVE_PROVENANCE["label"],
             "node": _INCLUSIVE_PROVENANCE["ref"],
-            "role": "served",
+            "origin": "served",
         },
     ]
     switched = replace(switched, part=part)
@@ -2564,7 +2564,7 @@ def _offering_count(dataset: StubDataset, count: str) -> StubDataset:
     count `count` as another measure."""
     part = copy.deepcopy(dict(dataset.part))
     part["names"].append(
-        {"kind": "measure", "label": "gross disbursements", "node": "amount", "role": "assumed"}
+        {"kind": "measure", "label": "gross disbursements", "node": "amount", "origin": "assumed"}
     )
     part["alternatives"].append(
         {
@@ -3416,7 +3416,7 @@ def _in_usd(part: Mapping[str, Any], constant_years: tuple[int, int]) -> dict[st
     dataset = part["dataset"]["id"]
     served = copy.deepcopy(dict(part))
     served["names"] = [
-        {"kind": "unit", "label": "US dollars", "node": "CurrencyUSD", "role": "asked"}
+        {"kind": "unit", "label": "US dollars", "node": "CurrencyUSD", "origin": "asked"}
     ]
     served["alternatives"] = [
         *served.get("alternatives", ()),
@@ -3495,7 +3495,7 @@ def _scope_unit_search(
     part = _in_usd(switched.part, constant_years)
     if net:
         part["names"].append(
-            {"kind": "measure", "label": "gross disbursements", "node": "Aid", "role": "served"}
+            {"kind": "measure", "label": "gross disbursements", "node": "Aid", "origin": "served"}
         )
         part["alternatives"].append(
             {

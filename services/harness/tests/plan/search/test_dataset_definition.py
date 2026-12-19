@@ -24,7 +24,7 @@ from harness.plan.search.dataset_definition import (
 )
 from jsonschema import Draft202012Validator
 from testkit import identity_v2
-from testkit.v2_contract import problem_response
+from testkit.v2_contract import check_body, problem_response
 
 _CONTRACT = json.loads(
     (Path(__file__).parents[4] / "data-mcp/tests/contract-v2/openapi.json").read_text()
@@ -48,12 +48,20 @@ _BODY: dict[str, Any] = {
 }
 
 
-# Route 7's `role=currency` item for euros, current prices alone.
+# Route 7's `axis=currency` item for euros, current prices alone.
 _EUROS: dict[str, Any] = {
+    "kind": "currency",
     "id": "EUR",
     "label": "euros",
     "current": {"coverage": {"from": 2010, "to": 2022}, "active": True},
 }
+
+
+def _option_page(*items: dict[str, Any]) -> httpx2.Response:
+    """A complete route 7 page of `items`, held to the contract's `OptionPage`."""
+    page = {"items": list(items), "partial": False}
+    check_body("OptionPage", page)
+    return httpx2.Response(200, json=page)
 
 
 def test_the_served_dataset_is_one_the_contract_takes() -> None:
@@ -149,7 +157,7 @@ async def test_a_held_definition_is_not_read_again_and_its_currencies_are(
 ) -> None:
     """`read_part_records` reads route 6 only for a dataset `held` holds no definition
     of, and route 7 for each with no currencies held."""
-    requests = served(lambda _: httpx2.Response(200, json={"items": []}))
+    requests = served(lambda _: _option_page())
     part = {"status": "definite", "dataset": {"id": _V2_ID}}
 
     records = await read_part_records([part], held=PartRecords(definitions={_V2_ID: _DEFINITION}))
@@ -177,7 +185,7 @@ async def test_route_6_and_7_reads_run_at_once_and_a_failed_route_7_read_leaves_
         if request.url.path == f"/v2/datasets/{other}/options":
             return problem_response("service_unavailable")
         if request.url.path.endswith("/options"):
-            return httpx2.Response(200, json={"items": [_EUROS]})
+            return _option_page(_EUROS)
         dataset = request.url.path.rsplit("/", 1)[-1]
         return httpx2.Response(200, json={**_BODY, "id": dataset})
 

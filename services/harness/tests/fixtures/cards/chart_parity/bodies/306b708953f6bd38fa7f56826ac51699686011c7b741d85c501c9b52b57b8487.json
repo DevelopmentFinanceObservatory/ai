@@ -15,7 +15,10 @@
     "series": 1917,
     "to": 2024
   },
-  "dataset": "spec_999860e798252a3368e08288150a61bc",
+  "dataset": {
+    "href": "/v2/datasets/spec_999860e798252a3368e08288150a61bc",
+    "id": "spec_999860e798252a3368e08288150a61bc"
+  },
   "dimensions": [
     {
       "count": 1917,
@@ -54,9 +57,7 @@
     }
   },
   "id": "cv_68c9c196d7e43cf2f61fe1fe0df78348",
-  "kept": false,
   "next_page_token": "eyJ2IjogImN2XzY4YzljMTk2ZDdlNDNjZjJmNjFmZTFmZTBkZjc4MzQ4IiwgInMiOiA1MDB9",
-  "permanent": false,
   "preview": [
     {
       "observationAbout": "Australia",
@@ -310,6 +311,7 @@
     }
   ],
   "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+  "retention": "temporary",
   "rows_sha256": "b2cecb723c9eef1c287a227f5ac6dee95cbacc0eec4ed2e7705201551560b9f4",
   "sentence": "Life Expectancy",
   "series": [

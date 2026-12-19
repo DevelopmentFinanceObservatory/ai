@@ -286,22 +286,22 @@ def _part_for(
     # dfo-apis names the recipient before the provider here, as its answer for
     # Nigeria's education and health aid does.
     part["names"] = [
-        {"kind": "measure", "label": measure, "node": "amount", "role": "asked"},
+        {"kind": "measure", "label": measure, "node": "amount", "origin": "asked"},
         {
             "kind": "recipient",
             "label": recipient,
             "node": places["destination"],
-            "role": "asked",
+            "origin": "asked",
             "about": "destination:",
         },
         {
             "kind": "provider",
             "label": provider,
             "node": places["origin"],
-            "role": "asked",
+            "origin": "asked",
             "about": "origin:",
         },
-        {"kind": "unit", "label": _unit_label(served), "node": unit, "role": "asked"},
+        {"kind": "unit", "label": _unit_label(served), "node": unit, "origin": "asked"},
     ]
     part["alternatives"] = [
         {
@@ -348,7 +348,7 @@ def in_units(part: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def usd_currency(dataset_id: str, base_years: tuple[int, int] | None = None) -> dict[str, Any]:
-    """Route 7's `role=currency` item for US dollars of `dataset_id`, served in current US
+    """Route 7's `axis=currency` item for US dollars of `dataset_id`, served in current US
     dollars: current prices active with no edit, and constant prices over `base_years`,
     by default the base years `_UNITS` spans, completing an unnamed one to the latest,
     with its edit."""

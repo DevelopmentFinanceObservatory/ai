@@ -218,7 +218,7 @@ def _grouped(block: dict[str, Any]) -> dict[str, Any]:
             "about": f"{column}:",
             "node": group["node"],
             "label": _NODE_NAMES.get(group["node"]) or group.get("label") or group["node"],
-            "role": "asked",
+            "origin": "asked",
         }
         for column, group in groups.items()
         if group["node"] not in named

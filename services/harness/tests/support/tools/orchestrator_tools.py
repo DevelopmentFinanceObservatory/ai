@@ -171,7 +171,7 @@ def described_block(block: Mapping[str, Any]) -> dict[str, Any]:
     resolved = block.get("resolved") or {}
     if label := resolved.get("measure_label"):
         part["names"].append(
-            {"kind": "measure", "label": label, "node": "amount", "role": "assumed"}
+            {"kind": "measure", "label": label, "node": "amount", "origin": "assumed"}
         )
     for offered in resolved.get("alternative_measures") or ():
         offered_id = offered["definition"]["spec_id"]
@@ -279,8 +279,14 @@ def oda_part(
     part["members"] = {"count": 1, "exact": True, "served": 1}
     label = provider.removeprefix("country/")
     part["names"] = [
-        {"about": "origin:", "kind": "provider", "label": label, "node": provider, "role": "asked"},
-        {"about": "unit:", "kind": "unit", "label": unit_ref, "node": unit_ref, "role": "asked"},
+        {
+            "about": "origin:",
+            "kind": "provider",
+            "label": label,
+            "node": provider,
+            "origin": "asked",
+        },
+        {"about": "unit:", "kind": "unit", "label": unit_ref, "node": unit_ref, "origin": "asked"},
     ]
     part["alternatives"] = _unit_rows(dataset_id, unit_ref)
     return part
@@ -338,7 +344,7 @@ def _unit_rows(dataset_id: str, unit_ref: str) -> list[dict[str, Any]]:
 def _usd_currency(
     dataset_id: str, unit_ref: str, *, years: tuple[int, int] = (2010, 2023)
 ) -> dict[str, Any]:
-    """Route 7's `role=currency` item for US dollars of `dataset_id`, served in the unit
+    """Route 7's `axis=currency` item for US dollars of `dataset_id`, served in the unit
     `unit_ref` names over `years`: the price basis in force active with no edit, the
     other with the ready route 5 edit storing the dataset in it, constant prices over
     `_BASE_YEARS`, completing an unnamed base year to `_DEFAULT_BASE_YEAR`."""

@@ -197,6 +197,7 @@ _PRE_WRITE_CODES = frozenset(
         "precondition_required",
         "authentication_required",
         "idempotency_key_reused",
+        "unsupported_media_type",
     }
 )
 # The deadline of a plan run with none set, as the public parent sets one: the call

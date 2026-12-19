@@ -144,7 +144,7 @@ _DAC1_SOURCE = {
     "kind": "source",
     "label": "OECD DAC1",
     "node": "provenance/OECDDAC1",
-    "role": "provider_reported",
+    "origin": "provider_reported",
 }
 
 
@@ -347,7 +347,7 @@ def _family(dataset: StubDataset) -> StubDataset:
         "node": "ODA_TOTAL",
         "text": "ODA_TOTAL",
         "exact": True,
-        "role": "asked",
+        "origin": "asked",
     }
     part = {
         **dataset.part,

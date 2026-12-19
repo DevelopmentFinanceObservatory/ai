@@ -70,7 +70,7 @@ def v2_block(
         "status": "definite",
         "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
         "names": [
-            {"kind": "unit", "label": served["label"], "role": "asked"}
+            {"kind": "unit", "label": served["label"], "origin": "asked"}
             | ({"node": node} if node is not None else {})
         ],
         "coverage": {"from": 2010, "to": 2022, "rows": 13},

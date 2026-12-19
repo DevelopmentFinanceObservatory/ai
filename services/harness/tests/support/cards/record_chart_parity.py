@@ -10,6 +10,12 @@ recorded reply goes to dev's dfo-apis through the proxy and its reply joins the 
 of today; without it only the requests the fixture lacks are sent.
 `CHART_PARITY_APIS_URL` records from another dfo-apis origin, such as a local dfo-apis on
 a free port.
+
+Dev serves an older `/v2` contract than the pin, so the fixture's `/v2` bodies are dev's
+replies projected onto the pinned contract, and every replayed reply is held to it. The
+fixture is recorded from the v2 environment's dfo-apis, with `--fresh` and
+`CHART_PARITY_APIS_URL` naming its proxy, once that environment serves the pinned
+contract.
 """
 
 from __future__ import annotations

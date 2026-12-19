@@ -15,7 +15,10 @@
     "series": 30,
     "to": 2025
   },
-  "dataset": "spec_24814e19149ab217a81cf55cf2c6fbc8",
+  "dataset": {
+    "href": "/v2/datasets/spec_24814e19149ab217a81cf55cf2c6fbc8",
+    "id": "spec_24814e19149ab217a81cf55cf2c6fbc8"
+  },
   "dimensions": [
     {
       "axis": "origin",
@@ -33,6 +36,7 @@
       "name": "years"
     }
   ],
+  "expires_at": "2027-01-15T08:52:23Z",
   "files": {
     "bundle": {
       "href": "/v2/datasets/spec_24814e19149ab217a81cf55cf2c6fbc8/versions/cv_254fd6cb8c4bbe09634a81b80a1ac68e/data?format=bundle"
@@ -305,6 +309,7 @@
     }
   ],
   "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+  "retention": "temporary",
   "rows_sha256": "4d7356338f494e1b4bb384e8e5d897e07ecacc81ea635e0bcdc4b2ff60ce88b2",
   "sentence": "Net disbursements for officially supported export credit",
   "series": [

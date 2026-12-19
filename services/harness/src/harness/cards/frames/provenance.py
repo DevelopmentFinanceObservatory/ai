@@ -98,17 +98,29 @@ BOTH_SIDES_VERBS: Mapping[str, BothSidesVerb] = {
 
 
 @dataclass(frozen=True, slots=True)
+class SourceName:
+    """The source a search answer named for a retrieval (`names[kind=source]`): its
+    provenance node `ref` and the `label` the answer gives it."""
+
+    ref: str
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
 class ProvenanceInput:
     """One retrieval a frame rests on: its frame key, its mint manifest, and
     the spec_id its `get_data` call asked for (`requested_spec_id`), which a
     retrieval over a `scope` is served under another spec than; `None` when
     unknown, as for a retrieval restored from a run's record or stored
-    before it was kept."""
+    before it was kept. `source_name` is the source the plan's search answer
+    named for the retrieval, which `merged_manifest` names its source by; `None`
+    for a retrieval no answer named and for a lineage stored before it was kept."""
 
     spec_id: str | None
     content_version: str | None
     manifest: dict[str, Any]
     requested_spec_id: str | None = None
+    source_name: SourceName | None = None
 
     @property
     def served_ref(self) -> dict[str, str | None]:
@@ -194,6 +206,16 @@ def lineage_json(lineage: Lineage) -> list[dict[str, Any]]:
                 if member.requested_spec_id is not None
                 else {}
             ),
+            **(
+                {
+                    "source_name": {
+                        "ref": member.source_name.ref,
+                        "label": member.source_name.label,
+                    }
+                }
+                if member.source_name is not None
+                else {}
+            ),
         }
         for member in lineage
     ]
@@ -230,11 +252,21 @@ def lineage_from_json(members: Any) -> Lineage:
                 requested
                 if isinstance(requested := member.get("requested_spec_id"), str)
                 else None,
+                _stored_source_name(member.get("source_name")),
             )
             for member in members
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise CardLineageDecodeError(f"stored lineage members do not decode: {exc!r}") from exc
+
+
+def _stored_source_name(stored: object) -> SourceName | None:
+    """The `SourceName` a stored lineage member holds, `None` for a member stored
+    without one."""
+    match stored:
+        case {"ref": str(ref), "label": str(label)} if ref and label:
+            return SourceName(ref=ref, label=label)
+    return None
 
 
 class CardLineages(Protocol):
@@ -333,6 +365,7 @@ class ProvenanceStore:
         carried: Sequence[_FrameKey] = (),
         summed_reads: Mapping[_FrameKey, int] | None = None,
         warnings: Sequence[Mapping[str, Any]] = (),
+        source_names: Mapping[_FrameKey, SourceName] | None = None,
     ) -> bool:
         """Write the lineage of the frame `(spec_id, content_version)` from the frames in `sources`.
 
@@ -348,7 +381,9 @@ class ProvenanceStore:
         StatVars (`_carried_stat_var_count`). `warnings` are the
         warnings the producing step's answer raised for the whole frame
         (`harness.pipeline.execution.outcomes.StepRecord.warnings`, such as `reporters_summed`),
-        held with the lineage and read back by `warnings`.
+        held with the lineage and read back by `warnings`. `source_names` names the source
+        the search answer gave each retrieval in `sources`, kept on its member
+        (`ProvenanceInput.source_name`).
 
         The lineage is every `sources` lineage flattened in order, with a
         retrieval that appears twice kept once. All-or-nothing: when any
@@ -366,6 +401,9 @@ class ProvenanceStore:
             )
             if lineage is None:
                 return False
+            named = (source_names or {}).get((source_spec_id, source_content_version))
+            if named is not None and len(lineage) == 1:
+                lineage = (replace(lineage[0], source_name=named),)
             for member in lineage:
                 members.setdefault((member.spec_id, member.content_version), member)
         if not members:
@@ -612,11 +650,16 @@ def merged_manifest(lineage: Lineage) -> dict[str, Any]:
     """Fold the version results of a lineage into the one dict the card's wire shapes
     read (`harness.studio.clients.summaries`), claiming only what a version states:
 
-    - `citation.sources`: each version's cited sources (`version.citation`), one per
-      name, in lineage order, each with its name as `label` and `ref` and its
-      `licence` as `license`.
-    - `citation.text`: the distinct citation texts (`Retrieved.citation_text`), in
-      lineage order, joined with "; ".
+    - `citation.sources`: each version's sources, one per ref, in lineage order. A
+      retrieval whose search answer named its source (`ProvenanceInput.source_name`),
+      and whose version was built from that one source alone (`version.trace.sources`)
+      and cites one source, names it by the answer: its node as `ref` and the answer's
+      `label`, with the citation's licence. Any other version names its cited sources
+      (`version.citation`), each with its name as `label` and `ref`. Each source's
+      `licence` is its `license`.
+    - `citation.text`: the distinct citation texts (`Retrieved.citation_text`, or the
+      answer's `label` for a source named by the answer), in lineage order, joined
+      with "; ".
     - `coverage.window.end_year`: the earliest last year a version covers, since a
       derived result cannot extend past the least-covered input. Absent when any
       version states none.
@@ -633,14 +676,26 @@ def merged_manifest(lineage: Lineage) -> dict[str, Any]:
     for member in lineage:
         retrieved = parse_retrieved(member.manifest)
         version = retrieved.version
-        if (text := retrieved.citation_text) and text not in citation_texts:
+        named = member.source_name
+        built = [one.source for one in version.trace.sources]
+        if named is not None and built == [named.ref] and len(version.citation) == 1:
+            text = named.label
+        else:
+            named, text = None, retrieved.citation_text
+        if text and text not in citation_texts:
             citation_texts.append(text)
-        for cited in version.citation:
-            if cited.source:
-                sources.setdefault(
-                    cited.source,
-                    {"ref": cited.source, "label": cited.source, "license": cited.licence},
-                )
+        if named is not None:
+            sources.setdefault(
+                named.ref,
+                {"ref": named.ref, "label": named.label, "license": version.citation[0].licence},
+            )
+        else:
+            for cited in version.citation:
+                if cited.source:
+                    sources.setdefault(
+                        cited.source,
+                        {"ref": cited.source, "label": cited.source, "license": cited.licence},
+                    )
         for warning in version.warnings:
             tagged = dict(warning)
             if len(lineage) > 1 and member.spec_id is not None:

@@ -609,7 +609,7 @@ def with_measure(part: dict[str, Any], block: Mapping[str, Any]) -> dict[str, An
         or any(name.get("kind") == "measure" for name in names)
     ):
         return part
-    part["names"] = [{"kind": "measure", "label": label, "role": "assumed"}, *names]
+    part["names"] = [{"kind": "measure", "label": label, "origin": "assumed"}, *names]
     return part
 
 
@@ -893,7 +893,7 @@ def edited_part(
         node, label = _unit_node(unit)
         edited["names"] = [
             *(name for name in edited.get("names") or () if name.get("kind") != "unit"),
-            {"kind": "unit", "node": node, "label": label, "role": "served"},
+            {"kind": "unit", "node": node, "label": label, "origin": "served"},
         ]
     return edited
 

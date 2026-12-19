@@ -301,7 +301,18 @@ async def test_a_unit_change_reads_the_new_datasets_currencies_for_the_redrawn_c
     search = Search(
         currencies=lambda dataset_id: (
             usd_currency(dataset_id),
-            {**euros, "constant": {**euros["constant"], "edit": {"base": dataset_id}}},
+            {
+                **euros,
+                "constant": {
+                    **euros["constant"],
+                    "edit": {
+                        "base": dataset_id,
+                        "set": {
+                            "unit": {"currency": "EUR", "prices": "constant", "base_year": 2023}
+                        },
+                    },
+                },
+            },
         )
     )
     executor = ScriptedExecutor(first_turn_results())
@@ -6058,7 +6069,7 @@ async def _count_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
     # The gross count's part offers the net count as another measure.
     gross = spec_part()
     gross["names"].append(
-        {"kind": "measure", "label": "gross disbursements", "node": "amount", "role": "assumed"}
+        {"kind": "measure", "label": "gross disbursements", "node": "amount", "origin": "assumed"}
     )
     gross["alternatives"].append(
         {

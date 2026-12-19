@@ -1240,7 +1240,7 @@ def _name_rows(part: dict[str, Any], block: Mapping[str, Any]) -> None:
             columns.setdefault(node, column)
     names: list[dict[str, Any]] = part["names"]
 
-    def name_of(node: str, label: str, role: str) -> dict[str, Any]:
+    def name_of(node: str, label: str, origin: str) -> dict[str, Any]:
         found = next((n for n in names if n.get("node") == node and n["kind"] != "source"), None)
         if found is None:
             column = columns.get(node)
@@ -1249,14 +1249,14 @@ def _name_rows(part: dict[str, Any], block: Mapping[str, Any]) -> None:
                 **({"about": f"{column}:{node}"} if column else {}),
                 "node": node,
                 "label": label,
-                "role": role,
+                "origin": origin,
             }
             names.append(found)
         return found
 
     for row in block.get("_bound_refs") or ():
         node, *members = row["refs"]
-        name_of(node, row["text"], "asked").update(role="asked", label=row["text"])
+        name_of(node, row["text"], "asked").update(origin="asked", label=row["text"])
         for member in members:
             name_of(member, member, "served")["member_of"] = node
     for group in groups.values():

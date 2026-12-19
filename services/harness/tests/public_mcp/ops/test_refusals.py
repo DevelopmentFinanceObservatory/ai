@@ -86,6 +86,7 @@ from harness.public_mcp.ops.refusals import (
     UNMAPPED,
     ChildRefusal,
     Row,
+    narrowed,
     public_envelope,
     row_of,
     stamped,
@@ -486,6 +487,8 @@ _DATA_SAMPLES: dict[str, Any] = {
     "value": "GBS",
     "period": "2024",
     "component_id": "cmp_01SAMPLECOMPONENT0000000000",
+    "stored_component": "comp_01SAMPLECOMPONENT000000000",
+    "url": "https://apis.example/v2/components/comp_01SAMPLECOMPONENT000000000",
     "write_token": "cmw_sampletokensampletoken",
     "end_year": 2019,
 }
@@ -717,6 +720,30 @@ def test_a_childs_wait_crosses_unless_the_row_states_another_mode(
     envelope = public_envelope(child, name="chart")
 
     assert (envelope["retry_mode"], envelope.get("retry_after_s")) == (mode, retry_after_s)
+
+
+def test_a_stored_chart_that_cannot_be_read_back_is_named_to_the_caller() -> None:
+    """A write presentation-mcp stored but could not read back names the caller's own
+    component, its id and URL, in the fix and the message, and the public read tool."""
+    component = "comp_" + "7" * 26
+    url = f"https://apis.example/v2/components/{component}"
+    child = narrowed(
+        "write_component",
+        {
+            "code": "component_stored_unread",
+            "retry_mode": "do_not_retry",
+            "message": "stored",
+            "fix": {"stored_component": component, "url": url, "tool": "describe_component"},
+        },
+        upstream_code=None,
+    )
+
+    envelope = public_envelope(child, name="chart")
+
+    assert envelope["retry_mode"] == "do_not_retry"
+    assert envelope["fix"] == {"stored_component": component, "url": url}
+    assert f"The chart is {component} at {url}." in envelope["message"]
+    assert "describe as ref" in envelope["message"]
 
 
 def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:

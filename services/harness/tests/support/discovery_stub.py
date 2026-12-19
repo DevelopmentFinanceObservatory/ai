@@ -158,14 +158,14 @@ def _part(
             "kind": _NAME_KINDS.get(entity["role"], "place"),
             "label": entity["label"],
             "node": entity["ref"],
-            "role": "asked",
+            "origin": "asked",
         }
         for entity in entities
     ]
     if unit is not None:
         names.append(
             {"about": "unit:", "kind": "unit", "label": unit["label"], "node": unit["ref"]}
-            | {"role": "assumed"}
+            | {"origin": "assumed"}
         )
     window = _WINDOW["window"]
     return {
@@ -242,7 +242,11 @@ def _congo_ambiguous(part: Mapping[str, Any]) -> dict[str, Any]:
         for ref, label in _CONGOS.items()
     ]
     names = [
-        {"kind": _NAME_KINDS.get(str(row.get("role")), "place"), "label": "Congo", "role": "asked"}
+        {
+            "kind": _NAME_KINDS.get(str(row.get("role")), "place"),
+            "label": "Congo",
+            "origin": "asked",
+        }
         for row in sent
         if _bare_congo(row)
     ]

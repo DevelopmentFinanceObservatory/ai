@@ -79,7 +79,7 @@ def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
             "about": f"{group.role}:",
             "node": group.total or node,
             "label": group.label,
-            "role": "asked",
+            "origin": "asked",
         }
         if group.total is not None:
             # The set's published total stands for it, read as the total of `node`.
@@ -99,7 +99,7 @@ def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
             "kind": _KIND.get(entity.role, "place"),
             "node": entity.ref,
             "label": entity.label or entity.ref,
-            "role": "served",
+            "origin": "served",
         }
         if (group_node := members_of.get(entity.ref)) is not None:
             name["member_of"] = group_node
@@ -111,7 +111,7 @@ def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
         ("source", read.provenance_ref, read.provenance_label),
     ):
         if ref:
-            names.append({"kind": kind, "node": ref, "label": label or ref, "role": "served"})
+            names.append({"kind": kind, "node": ref, "label": label or ref, "origin": "served"})
     window = read.coverage_window
     part: dict[str, Any] = {
         "index": 0,

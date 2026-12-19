@@ -18,6 +18,7 @@ terminal is the retrieval itself.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -26,7 +27,13 @@ from typing import Any
 
 import pytest
 from common.materialisation.frame_name import frame_ref_for
-from harness.cards.frames.provenance import ProvenanceInput, ProvenanceStore, merged_manifest
+from harness.cards.frames.provenance import (
+    ProvenanceInput,
+    ProvenanceStore,
+    lineage_from_json,
+    lineage_json,
+    merged_manifest,
+)
 from harness.graph import answer as answer_module
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
 from harness.pipeline.compilation.compile import compile_plan
@@ -148,6 +155,55 @@ async def test_a_component_from_a_planned_run_carries_its_retrievals_real_proven
     ]
     assert result["freshness"]["last_refreshed"] == "2019-05-01"
     assert result["freshness"]["last_refreshed"] != _today_utc()
+
+
+_DAC2A_REF = "provenance/ONEDAC2aBilateral"
+
+
+async def test_a_card_names_its_source_by_the_label_the_search_answer_gave_it(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    source: Callable[..., SelectedSource],
+    real_schemas: list[ToolSchema],
+) -> None:
+    """A version whose citation holds only its provenance id is named on the card, in
+    its attribution and in its sources, by the label the plan's search answer gave
+    that source, with the id as the source's ref. The name rides the stored lineage,
+    and a lineage stored without it names the citation."""
+    served = manifest(
+        citation=[{"source": _DAC2A_REF, "licence": "CC BY 4.0"}],
+        trace={"sources": [{"source": _DAC2A_REF}]},
+    )
+    scripted = ScriptedSurface(
+        schemas=real_schemas,
+        responses={"get_data": [ok(served)], "aggregate": [ok(RESULT_FRAME)]},
+    )
+    store = ProvenanceStore()
+    surface = RecordingSurface(scripted, provenance=store)
+    plan = approved_plan(source=source(provenance_ref=_DAC2A_REF, provenance_label="OECD DAC2a"))
+
+    _finished, outcome = await execute_approved_plan(plan, surface=surface)
+    assert isinstance(outcome, Accepted), outcome
+    assert plan.workflow is not None
+    link_evidence_to_terminal_frames(surface, outcome, workflow=plan.workflow)
+    frame_ref = outcome.results["totals"].model_dump()
+    component = await _assemble(store, frame_ref)
+
+    assert component is not None
+    assert component["provenance"]["sources"] == [
+        {"id": _DAC2A_REF, "name": "OECD DAC2a", "licence": "CC BY 4.0"}
+    ]
+    assert component["provenance"]["citation"] == "OECD DAC2a"
+    assert component["fact_summary"]["attribution"]["label"].startswith("OECD DAC2a")
+    lineage = store.get(conversation=current_conversation_id.get(), **frame_ref)
+    assert lineage is not None
+    stored = json.loads(json.dumps(lineage_json(lineage)))
+    assert lineage_from_json(stored) == lineage
+    (unnamed,) = lineage_from_json([{k: v for k, v in stored[0].items() if k != "source_name"}])
+    assert unnamed.source_name is None
+    assert merged_manifest((unnamed,))["citation"]["sources"] == [
+        {"ref": _DAC2A_REF, "label": _DAC2A_REF, "license": "CC BY 4.0"}
+    ]
 
 
 async def test_a_retrieval_held_under_its_own_content_version_still_carries_its_provenance(
@@ -877,6 +933,7 @@ async def test_the_linked_retrievals_follow_workflow_order_whatever_the_set_iter
             "carried_frame_refs": [_DEBT_FRAME, _GDP_FRAME],
             "summed_reads": [],
             "warnings": [],
+            "source_names": [],
         }
     ]
 

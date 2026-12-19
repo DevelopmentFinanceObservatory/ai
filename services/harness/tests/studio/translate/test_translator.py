@@ -4951,7 +4951,7 @@ def _ids_block() -> dict[str, Any]:
             "kind": "source",
             "label": "International Debt Statistics",
             "node": "dataset/IDS",
-            "role": "provider_reported",
+            "origin": "provider_reported",
         }
     ]
     return spec_block_view(part)
