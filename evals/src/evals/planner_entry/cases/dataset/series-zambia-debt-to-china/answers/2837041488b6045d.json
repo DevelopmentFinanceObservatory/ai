@@ -1,0 +1,242 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-16",
+        "guides": [
+          "debt-ids",
+          "debt-profile",
+          "debt-sustainability"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 2010,
+              "gaps_known": true,
+              "kind": "exact",
+              "places": 1,
+              "rows": 13,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2022
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_b7361ee667be12e1131c5ff3e94f2643",
+              "id": "spec_b7361ee667be12e1131c5ff3e94f2643"
+            },
+            "guides": [
+              "debt-ids",
+              "debt-profile",
+              "debt-sustainability"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+            },
+            "members": {
+              "count": 1,
+              "digest": "c995ad73fc0f8bf3ea131396fc3246c8d282da9b0d2f03921cc0c5eac03329ad",
+              "exact": false,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Zambia",
+                "node": "country/ZMB",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "outstanding external debt",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "China",
+                "node": "country/CHN",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2010 to 2022",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "served"
+              },
+              {
+                "exact": true,
+                "kind": "code",
+                "text": "DT.DOD.DECT.CD"
+              }
+            ],
+            "preview": {
+              "label": "amount outstanding",
+              "period": "2022",
+              "unit": "US Dollar",
+              "value": 5926173803.2
+            },
+            "question": "external debt stock",
+            "sentence": "Zambia's outstanding external debt owed to China, 2010 to 2022. Current US dollars \u00b7 World Bank International Debt Statistics (IDS).",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/ZMB",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Zambia"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "outstanding external debt"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " owed to "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "country/CHN",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "China"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2010 to 2022"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Bank International Debt Statistics (IDS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "retrieval_score_weak",
+                "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                "severity": "info"
+              }
+            ]
+          }
+        ],
+        "question": "external debt stock",
+        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "sentence": "Zambia's outstanding external debt owed to China, 2010 to 2022. Current US dollars \u00b7 World Bank International Debt Statistics (IDS).",
+        "status": "definite"
+      },
+      "org.one.dfo/search_skill_descriptions": {
+        "debt-ids": "Context for working with the World Bank's International Debt Statistics (IDS), the external debt of low- and middle-income countries as reported by the borrowers. Covers its sources, the debt stocks, flows, debt service, net flows and net transfers it reports and how they relate, the creditor and borrower breakdowns, the DFO's version of the data, the conversion to US dollars, projections, revisions and underreporting, how IDS differs from creditor-side data such as the CRS, and how its series codes are built. Load once IDS has been chosen for an analysis, or when working with IDS figures.",
+        "debt-profile": "Context for describing a country's external debt: how much it owes and how that has changed, who borrowed, which creditors hold the debt, its cost and terms, debt service against exports and revenue, upcoming payments, debt flows, arrears and reserves, and comparisons with peers. Covers which measure answers each part, the traps in each, and what an external-only profile leaves out. Load for questions about a country's debt situation, how much it owes and to whom, how expensive its debt is, or what it pays each year. Questions about whether the debt is sustainable or at risk need the debt-sustainability skill as well.",
+        "debt-sustainability": "Context on how the IMF and World Bank assess whether a country's public debt is sustainable, and how far public data can approximate their assessments. Covers debt sustainability analyses (DSAs), which of the two frameworks applies to a country (the joint framework for low-income countries, LIC-DSF, or the IMF's framework for market-access countries, MAC-SRDSF), risk ratings against sustainability judgements, solvency against liquidity, the indicators and thresholds each framework uses, and why indicators built from debt and macroeconomic data differ from a DSA's. Carries the IMF's list of LIC DSAs with each country's latest risk of external debt distress. Load for questions about whether a country's debt is sustainable, its risk of debt distress or sovereign stress, which countries are at high risk or in debt distress, default risk, DSA ratings, debt thresholds or the debt sustainability frameworks."
+      },
+      "org.one.dfo/search_years_asked": [
+        true
+      ]
+    },
+    "structured_content": {
+      "parts": [
+        {
+          "label": "external debt stock",
+          "specs": [
+            {
+              "label": "Zambia's outstanding external debt owed to China, 2010 to 2022. Current US dollars \u00b7 World Bank International Debt Statistics (IDS).",
+              "spec_id": "spec_b7361ee667be12e1131c5ff3e94f2643"
+            }
+          ],
+          "status": "definite"
+        }
+      ],
+      "skills": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
+      "status": "definite"
+    },
+    "text": "\"Zambia's outstanding external debt owed to China, 2010 to 2022. Current US dollars \u00b7 World Bank International Debt Statistics (IDS).\"  [spec_b7361ee667be12e1131c5ff3e94f2643]\nConfidence high\nMeasure: outstanding external debt \u00b7 Source codes: DT.DOD.DECT.CD.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- debt-ids: Context for working with the World Bank's International Debt Statistics (IDS), the external debt of low- and middle-income countries as reported by the borrowe\u2026\n- debt-profile: Context for describing a country's external debt: how much it owes and how that has changed, who borrowed, which creditors hold the debt, its cost and terms, d\u2026\n- debt-sustainability: Context on how the IMF and World Bank assess whether a country's public debt is sustainable, and how far public data can approximate their assessments. Covers\u2026"
+  },
+  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"creditor\",\"text\":\"China\"},{\"role\":\"debtor\",\"text\":\"Zambia\"}],\"time\":\"2010 to 2022\",\"variable\":\"external debt stock\"}]}"
+}

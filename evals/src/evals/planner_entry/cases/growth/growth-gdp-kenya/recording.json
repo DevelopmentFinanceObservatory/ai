@@ -77,38 +77,38 @@
                 "about": "where:",
                 "kind": "place",
                 "label": "Kenya",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "GDP",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "2015 to 2022",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "USDollar",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Development Indicators",
                 "node": "dc/base/WorldDevelopmentIndicators",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "place",
                 "label": "Kenya",
                 "node": "country/KEN",
-                "role": "asked"
+                "origin": "asked"
               }
             ],
             "preview": {
@@ -231,9 +231,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_3f0fa86833ac596f353a76baf6fb4303/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_3f0fa86833ac596f353a76baf6fb4303/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200
@@ -258,7 +259,7 @@
   "task": "growth-gdp-kenya",
   "translation": {
     "answers": [
-      "2bcd7cb0f52d62cc"
+      "80ac8e4049c8f93b"
     ],
     "resolved": {}
   }

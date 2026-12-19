@@ -1,0 +1,220 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-16",
+        "guides": [
+          "imf-weo"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_6b2f66d3a24e8bf1640f38e651da1568",
+                  "id": "spec_6b2f66d3a24e8bf1640f38e651da1568"
+                },
+                "label": "Gross domestic product growth rate",
+                "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+                "relation": "related"
+              },
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_db20f73376355d5158c8f61b70953b82",
+                  "id": "spec_db20f73376355d5158c8f61b70953b82"
+                },
+                "label": "Production-based CO2 productivity, GDP per unit of energy-related CO2 emissions",
+                "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+                "relation": "related"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 2012,
+              "gaps_known": true,
+              "kind": "exact",
+              "rows": 10,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2021
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_769736868647332ecd0d48ccc11d9ceb",
+              "id": "spec_769736868647332ecd0d48ccc11d9ceb"
+            },
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+            },
+            "members": {
+              "count": 1,
+              "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
+              "exact": false,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "place",
+                "label": "Ghana",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "GDP",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2012 to 2021",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "served"
+              },
+              {
+                "kind": "place",
+                "label": "Ghana",
+                "node": "country/GHA",
+                "origin": "asked"
+              }
+            ],
+            "preview": {
+              "label": "gross domestic production",
+              "period": "2021",
+              "unit": "US Dollar",
+              "value": 79514204730.3979
+            },
+            "question": "GDP",
+            "sentence": "Ghana's GDP, 2012 to 2021. Current US dollars \u00b7 World Development Indicators.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "place",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Ghana"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "GDP"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2012 to 2021"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Development Indicators"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ]
+          }
+        ],
+        "question": "GDP",
+        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "sentence": "Ghana's GDP, 2012 to 2021. Current US dollars \u00b7 World Development Indicators.",
+        "status": "definite"
+      },
+      "org.one.dfo/search_skill_descriptions": {
+        "imf-weo": "Context for working with the IMF World Economic Outlook (WEO) database, the IMF staff's annual macroeconomic estimates and projections for 197 economies. Covers which years are actual and which are projections, which currencies and units can be compared or summed across countries, fiscal-year reporters and level breaks, how IMF country groups are built, countries with suspended data, and how the DFO's version of the data is shaped. The DFO holds the WEO's national accounts series only. Load once WEO has been chosen for an analysis, or when working with WEO figures."
+      },
+      "org.one.dfo/search_years_asked": [
+        true
+      ]
+    },
+    "structured_content": {
+      "parts": [
+        {
+          "label": "GDP",
+          "specs": [
+            {
+              "label": "Ghana's GDP, 2012 to 2021. Current US dollars \u00b7 World Development Indicators.",
+              "spec_id": "spec_769736868647332ecd0d48ccc11d9ceb"
+            }
+          ],
+          "status": "definite"
+        }
+      ],
+      "skills": [
+        "imf-weo"
+      ],
+      "status": "definite"
+    },
+    "text": "\"Ghana's GDP, 2012 to 2021. Current US dollars \u00b7 World Development Indicators.\"  [spec_769736868647332ecd0d48ccc11d9ceb]\nConfidence high\nMeasure: GDP."
+  },
+  "call": "search {\"parts\":[{\"entities\":[{\"text\":\"Ghana\"}],\"time\":\"2012 to 2021\",\"unit\":\"current USD\",\"variable\":\"GDP\"}]}"
+}

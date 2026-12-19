@@ -1,0 +1,370 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-16",
+        "guides": [
+          "debt-ids",
+          "debt-profile",
+          "debt-sustainability"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_1f76743949599b74f2ed530d0688fba8",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_1f76743949599b74f2ed530d0688fba8",
+                  "set": {
+                    "unit": {
+                      "currency": "GHS",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Ghanaian cedis",
+                "params": {
+                  "unit": {
+                    "currency": "GHS",
+                    "noun": "Ghanaian cedis",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_1f76743949599b74f2ed530d0688fba8",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "GHS",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Ghanaian cedis",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "GHS",
+                    "noun": "Ghanaian cedis",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "origin:",
+                "code": "open_role",
+                "detail": "every creditor"
+              }
+            ],
+            "coverage": {
+              "from": 2015,
+              "gaps_known": true,
+              "held_back": [
+                "2026 to 2033 (projected)"
+              ],
+              "held_back_runs": [
+                {
+                  "end_year": 2033,
+                  "partial": false,
+                  "served": false,
+                  "source": "provenance/WorldBankInternationalDebtStatistics",
+                  "start_year": 2026
+                }
+              ],
+              "kind": "exact",
+              "places": 1,
+              "rows": 8,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2022
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_1f76743949599b74f2ed530d0688fba8",
+              "id": "spec_1f76743949599b74f2ed530d0688fba8"
+            },
+            "departures": [
+              {
+                "about": "where:",
+                "asked": "Ghana",
+                "code": "direction_inferred",
+                "detail": "You named Ghana without a direction. Only the data with Ghana as the debtor holds values, so this reads it as the debtor.",
+                "edit": {
+                  "base": "spec_1f76743949599b74f2ed530d0688fba8",
+                  "clear": [
+                    "roles.recipient"
+                  ]
+                }
+              }
+            ],
+            "guides": [
+              "debt-ids",
+              "debt-profile",
+              "debt-sustainability"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+            },
+            "members": {
+              "count": 1,
+              "digest": "b66541c53125ee32113e51b4f52a3a428043b5506e15f96277f37b89547fc1c4",
+              "exact": false,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Ghana",
+                "node": "country/GHA",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "external debt service",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "all creditors",
+                "origin": "assumed"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2015 to 2022",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "served"
+              },
+              {
+                "exact": true,
+                "kind": "code",
+                "text": "DT.TDS.DECT.CD"
+              }
+            ],
+            "preview": {
+              "label": "servicing payment",
+              "period": "2022",
+              "unit": "US Dollar",
+              "value": 5953633727.9
+            },
+            "question": "external debt service",
+            "sentence": "Ghana's external debt service owed to all creditors, 2015 to 2022. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). You named Ghana without a direction. Only the data with Ghana as the debtor holds values, so this reads it as the debtor. Assumed: every creditor.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/GHA",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Ghana"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "external debt service"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " owed to "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "all creditors"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2015 to 2022"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Bank International Debt Statistics (IDS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "departure",
+                "text": " You named Ghana without a direction. Only the data with Ghana as the debtor holds values, so this reads it as the debtor."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every creditor."
+              }
+            ]
+          }
+        ],
+        "question": "external debt service",
+        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "sentence": "Ghana's external debt service owed to all creditors, 2015 to 2022. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). You named Ghana without a direction. Only the data with Ghana as the debtor holds values, so this reads it as the debtor. Assumed: every creditor.",
+        "status": "definite"
+      },
+      "org.one.dfo/search_skill_descriptions": {
+        "debt-ids": "Context for working with the World Bank's International Debt Statistics (IDS), the external debt of low- and middle-income countries as reported by the borrowers. Covers its sources, the debt stocks, flows, debt service, net flows and net transfers it reports and how they relate, the creditor and borrower breakdowns, the DFO's version of the data, the conversion to US dollars, projections, revisions and underreporting, how IDS differs from creditor-side data such as the CRS, and how its series codes are built. Load once IDS has been chosen for an analysis, or when working with IDS figures.",
+        "debt-profile": "Context for describing a country's external debt: how much it owes and how that has changed, who borrowed, which creditors hold the debt, its cost and terms, debt service against exports and revenue, upcoming payments, debt flows, arrears and reserves, and comparisons with peers. Covers which measure answers each part, the traps in each, and what an external-only profile leaves out. Load for questions about a country's debt situation, how much it owes and to whom, how expensive its debt is, or what it pays each year. Questions about whether the debt is sustainable or at risk need the debt-sustainability skill as well.",
+        "debt-sustainability": "Context on how the IMF and World Bank assess whether a country's public debt is sustainable, and how far public data can approximate their assessments. Covers debt sustainability analyses (DSAs), which of the two frameworks applies to a country (the joint framework for low-income countries, LIC-DSF, or the IMF's framework for market-access countries, MAC-SRDSF), risk ratings against sustainability judgements, solvency against liquidity, the indicators and thresholds each framework uses, and why indicators built from debt and macroeconomic data differ from a DSA's. Carries the IMF's list of LIC DSAs with each country's latest risk of external debt distress. Load for questions about whether a country's debt is sustainable, its risk of debt distress or sovereign stress, which countries are at high risk or in debt distress, default risk, DSA ratings, debt thresholds or the debt sustainability frameworks."
+      },
+      "org.one.dfo/search_years_asked": [
+        true
+      ]
+    },
+    "structured_content": {
+      "parts": [
+        {
+          "departures": [
+            {
+              "code": "direction_inferred",
+              "text": "You named Ghana without a direction. Only the data with Ghana as the debtor holds values, so this reads it as the debtor."
+            }
+          ],
+          "label": "external debt service",
+          "specs": [
+            {
+              "label": "Ghana's external debt service owed to all creditors, 2015 to 2022. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). You named Ghana without a direction. Only the data with Ghana as the debtor holds values, so this reads it as the debtor. Assumed: every creditor.",
+              "spec_id": "spec_1f76743949599b74f2ed530d0688fba8"
+            }
+          ],
+          "status": "definite"
+        }
+      ],
+      "skills": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
+      "status": "definite"
+    },
+    "text": "\"Ghana's external debt service owed to all creditors, 2015 to 2022. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). You named Ghana without a direction. Only the data with Ghana as the debtor holds values, so this reads it as the debtor. Assumed: every creditor.\"  [spec_1f76743949599b74f2ed530d0688fba8]\nConfidence high\nMeasure: external debt service \u00b7 Source codes: DT.TDS.DECT.CD.\nAlso published, in place of Current US dollars: Constant 2024 US dollars; Current Ghanaian cedis; Constant 2024 Ghanaian cedis.\nSearch again naming an option above in `variable` to read it.\n\nYou named Ghana without a direction. Only the data with Ghana as the debtor holds values, so this reads it as the debtor.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- debt-ids: Context for working with the World Bank's International Debt Statistics (IDS), the external debt of low- and middle-income countries as reported by the borrowe\u2026\n- debt-profile: Context for describing a country's external debt: how much it owes and how that has changed, who borrowed, which creditors hold the debt, its cost and terms, d\u2026\n- debt-sustainability: Context on how the IMF and World Bank assess whether a country's public debt is sustainable, and how far public data can approximate their assessments. Covers\u2026"
+  },
+  "call": "search {\"parts\":[{\"entities\":[{\"text\":\"Ghana\"}],\"time\":\"2015 to 2022\",\"variable\":\"external debt service\"}]}"
+}

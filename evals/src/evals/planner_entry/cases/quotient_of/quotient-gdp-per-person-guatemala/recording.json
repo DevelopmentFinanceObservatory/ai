@@ -2,13 +2,13 @@
   "answers": [
     "1b41b09bf1c33bf0",
     "2aae5aa2be1d3f80",
+    "41283a96955cc162",
     "671e5e10062c0804",
-    "6ce242377f48b664",
-    "818ed7706a3af9eb",
     "82995850fc50478d",
     "835ed88c9593b098",
     "9bf2f0adc1039a0f",
     "ece1592d74929101",
+    "f8082212e16e544c",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
@@ -89,38 +89,38 @@
                 "about": "where:",
                 "kind": "place",
                 "label": "Guatemala",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "GDP",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "1960 to 2025",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "USDollar",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Development Indicators",
                 "node": "dc/base/WorldDevelopmentIndicators",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "place",
                 "label": "Guatemala",
                 "node": "country/GTM",
-                "role": "asked"
+                "origin": "asked"
               }
             ],
             "preview": {
@@ -292,31 +292,31 @@
                 "about": "where:",
                 "kind": "place",
                 "label": "Guatemala",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "total population",
                 "node": "count",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "1960 to 2025",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Development Indicators",
                 "node": "dc/base/WorldDevelopmentIndicators",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "place",
                 "label": "Guatemala",
                 "node": "country/GTM",
-                "role": "asked"
+                "origin": "asked"
               }
             ],
             "preview": {
@@ -466,44 +466,44 @@
                 "about": "where:",
                 "kind": "place",
                 "label": "Guatemala",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "GDP",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "unit",
                 "label": "per capita",
                 "node": "USDollar",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "1960 to 2025",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "USDollar",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Development Indicators",
                 "node": "dc/base/WorldDevelopmentIndicators",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "place",
                 "label": "Guatemala",
                 "node": "country/GTM",
-                "role": "asked"
+                "origin": "asked"
               }
             ],
             "preview": {
@@ -649,9 +649,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_c41877f1e9612199e570cc52ab3569bc/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_c41877f1e9612199e570cc52ab3569bc/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200
@@ -689,9 +690,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_d47be386fd4c380776aac3a377f4f332/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_d47be386fd4c380776aac3a377f4f332/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200
@@ -732,9 +734,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_ebd5b031c492efde16f81bb17009069b/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_ebd5b031c492efde16f81bb17009069b/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200

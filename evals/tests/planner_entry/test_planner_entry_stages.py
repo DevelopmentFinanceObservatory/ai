@@ -1092,9 +1092,17 @@ async def test_a_recording_answers_the_dfo_apis_exchanges_it_holds_and_makes_the
     `tools`, under `apis_key`. Recording, an exchange the recording lacks is made live and
     kept; replaying, it misses and answers as an apis that did not answer, so the planner
     retries no edit it cannot see. The client installed before the block stands after it."""
-    whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "origin"}}
-    minted = {"id": "spec_" + "b" * 32, "kind": "base", "whole": {"axis": "origin"}}
-    described = {"release": "r", "parts": []}
+    whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "donor"}}
+    minted = {
+        "id": "spec_" + "b" * 32,
+        "kind": "base",
+        "whole": {
+            "axis": "donor",
+            "kind": "sum_of_members",
+            "option": {"id": "donor:every", "label": "every donor"},
+        },
+    }
+    described = {"release": "0" * 64, "question": "the dataset", "status": "no_data", "parts": []}
     tools = {apis_key("POST", "/v2/datasets", whole): {"status": 201, "body": minted}}
     asked: list[tuple[str, str, Any]] = []
 

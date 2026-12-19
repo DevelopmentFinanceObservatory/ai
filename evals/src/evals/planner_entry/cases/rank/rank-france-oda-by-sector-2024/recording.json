@@ -13,8 +13,8 @@
     "64754655469454aa",
     "73e244652b91a7c9",
     "75abe6b9e928f332",
+    "c8daeec97d728df6",
     "e0f9785e5aa78143",
-    "f3e1cec4153a7790",
     "f780a99f25da9533",
     "fd11d8d792c5a251",
     "ff422e48e9692cdb"
@@ -326,39 +326,39 @@
                 "kind": "provider",
                 "label": "France",
                 "node": "country/FRA",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "grant equivalents",
                 "node": "grantEquivalent",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "how:dac1AidType",
                 "kind": "slot",
                 "label": "official development assistance",
                 "node": "DAC1AidType1010",
-                "role": "assumed"
+                "origin": "assumed"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "in 2025",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "CurrencyUSD",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "OECD DAC1",
                 "node": "provenance/OECDDAC1",
-                "role": "provider_reported"
+                "origin": "provider_reported"
               }
             ],
             "preview": {
@@ -518,7 +518,7 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_11e8ac9984e5a563d098073316a11ce9/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_11e8ac9984e5a563d098073316a11ce9/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
             "items": [
               {
@@ -545,6 +545,7 @@
                   }
                 },
                 "id": "AED",
+                "kind": "currency",
                 "label": "UAE dirhams"
               },
               {
@@ -587,6 +588,7 @@
                   }
                 },
                 "id": "AFN",
+                "kind": "currency",
                 "label": "Afghan afghanis"
               },
               {
@@ -629,6 +631,7 @@
                   }
                 },
                 "id": "ALL",
+                "kind": "currency",
                 "label": "Albanian leks"
               },
               {
@@ -671,6 +674,7 @@
                   }
                 },
                 "id": "AMD",
+                "kind": "currency",
                 "label": "Armenian drams"
               },
               {
@@ -713,6 +717,7 @@
                   }
                 },
                 "id": "AOA",
+                "kind": "currency",
                 "label": "Angolan kwanzas"
               },
               {
@@ -755,6 +760,7 @@
                   }
                 },
                 "id": "ARS",
+                "kind": "currency",
                 "label": "Argentine pesos"
               },
               {
@@ -797,6 +803,7 @@
                   }
                 },
                 "id": "AUD",
+                "kind": "currency",
                 "label": "Australian dollars"
               },
               {
@@ -839,6 +846,7 @@
                   }
                 },
                 "id": "AWG",
+                "kind": "currency",
                 "label": "Aruban florins"
               },
               {
@@ -865,6 +873,7 @@
                   }
                 },
                 "id": "AZN",
+                "kind": "currency",
                 "label": "Azerbaijani manats"
               },
               {
@@ -907,6 +916,7 @@
                   }
                 },
                 "id": "BAM",
+                "kind": "currency",
                 "label": "Bosnia-Herzegovina convertible marks"
               },
               {
@@ -949,6 +959,7 @@
                   }
                 },
                 "id": "BBD",
+                "kind": "currency",
                 "label": "Barbadian dollars"
               },
               {
@@ -991,6 +1002,7 @@
                   }
                 },
                 "id": "BDT",
+                "kind": "currency",
                 "label": "Bangladeshi taka"
               },
               {
@@ -1033,6 +1045,7 @@
                   }
                 },
                 "id": "BHD",
+                "kind": "currency",
                 "label": "Bahraini dinars"
               },
               {
@@ -1075,6 +1088,7 @@
                   }
                 },
                 "id": "BIF",
+                "kind": "currency",
                 "label": "Burundian francs"
               },
               {
@@ -1117,6 +1131,7 @@
                   }
                 },
                 "id": "BND",
+                "kind": "currency",
                 "label": "Brunei dollars"
               },
               {
@@ -1159,6 +1174,7 @@
                   }
                 },
                 "id": "BOB",
+                "kind": "currency",
                 "label": "Bolivian bolivianos"
               },
               {
@@ -1201,6 +1217,7 @@
                   }
                 },
                 "id": "BRL",
+                "kind": "currency",
                 "label": "Brazilian reais"
               },
               {
@@ -1243,6 +1260,7 @@
                   }
                 },
                 "id": "BSD",
+                "kind": "currency",
                 "label": "Bahamian dollars"
               },
               {
@@ -1285,6 +1303,7 @@
                   }
                 },
                 "id": "BTN",
+                "kind": "currency",
                 "label": "Bhutanese ngultrums"
               },
               {
@@ -1327,6 +1346,7 @@
                   }
                 },
                 "id": "BWP",
+                "kind": "currency",
                 "label": "Botswana pula"
               },
               {
@@ -1369,6 +1389,7 @@
                   }
                 },
                 "id": "BYN",
+                "kind": "currency",
                 "label": "Belarusian rubles"
               },
               {
@@ -1411,6 +1432,7 @@
                   }
                 },
                 "id": "BZD",
+                "kind": "currency",
                 "label": "Belize dollars"
               },
               {
@@ -1453,6 +1475,7 @@
                   }
                 },
                 "id": "CAD",
+                "kind": "currency",
                 "label": "Canadian dollars"
               },
               {
@@ -1495,6 +1518,7 @@
                   }
                 },
                 "id": "CDF",
+                "kind": "currency",
                 "label": "Congolese francs"
               },
               {
@@ -1537,6 +1561,7 @@
                   }
                 },
                 "id": "CHF",
+                "kind": "currency",
                 "label": "Swiss francs"
               },
               {
@@ -1579,6 +1604,7 @@
                   }
                 },
                 "id": "CLP",
+                "kind": "currency",
                 "label": "Chilean pesos"
               },
               {
@@ -1621,6 +1647,7 @@
                   }
                 },
                 "id": "CNY",
+                "kind": "currency",
                 "label": "Chinese yuan"
               },
               {
@@ -1663,6 +1690,7 @@
                   }
                 },
                 "id": "COP",
+                "kind": "currency",
                 "label": "Colombian pesos"
               },
               {
@@ -1705,6 +1733,7 @@
                   }
                 },
                 "id": "CRC",
+                "kind": "currency",
                 "label": "Costa Rican colones"
               },
               {
@@ -1747,6 +1776,7 @@
                   }
                 },
                 "id": "CVE",
+                "kind": "currency",
                 "label": "Cape Verdean escudos"
               },
               {
@@ -1789,6 +1819,7 @@
                   }
                 },
                 "id": "CZK",
+                "kind": "currency",
                 "label": "Czech korunas"
               },
               {
@@ -1831,6 +1862,7 @@
                   }
                 },
                 "id": "DJF",
+                "kind": "currency",
                 "label": "Djiboutian francs"
               },
               {
@@ -1873,6 +1905,7 @@
                   }
                 },
                 "id": "DKK",
+                "kind": "currency",
                 "label": "Danish kroner"
               },
               {
@@ -1915,6 +1948,7 @@
                   }
                 },
                 "id": "DOP",
+                "kind": "currency",
                 "label": "Dominican pesos"
               },
               {
@@ -1957,6 +1991,7 @@
                   }
                 },
                 "id": "DZD",
+                "kind": "currency",
                 "label": "Algerian dinars"
               },
               {
@@ -1999,6 +2034,7 @@
                   }
                 },
                 "id": "EGP",
+                "kind": "currency",
                 "label": "Egyptian pounds"
               },
               {
@@ -2025,6 +2061,7 @@
                   }
                 },
                 "id": "ERN",
+                "kind": "currency",
                 "label": "Eritrean nakfas"
               },
               {
@@ -2067,6 +2104,7 @@
                   }
                 },
                 "id": "ETB",
+                "kind": "currency",
                 "label": "Ethiopian birr"
               },
               {
@@ -2109,6 +2147,7 @@
                   }
                 },
                 "id": "EUR",
+                "kind": "currency",
                 "label": "euros",
                 "roles": [
                   "provider"
@@ -2154,6 +2193,7 @@
                   }
                 },
                 "id": "FJD",
+                "kind": "currency",
                 "label": "Fijian dollars"
               },
               {
@@ -2196,6 +2236,7 @@
                   }
                 },
                 "id": "GBP",
+                "kind": "currency",
                 "label": "British pounds"
               },
               {
@@ -2238,6 +2279,7 @@
                   }
                 },
                 "id": "GEL",
+                "kind": "currency",
                 "label": "Georgian lari"
               },
               {
@@ -2280,6 +2322,7 @@
                   }
                 },
                 "id": "GHS",
+                "kind": "currency",
                 "label": "Ghanaian cedis"
               },
               {
@@ -2322,6 +2365,7 @@
                   }
                 },
                 "id": "GMD",
+                "kind": "currency",
                 "label": "Gambian dalasis"
               },
               {
@@ -2364,6 +2408,7 @@
                   }
                 },
                 "id": "GNF",
+                "kind": "currency",
                 "label": "Guinean francs"
               },
               {
@@ -2406,6 +2451,7 @@
                   }
                 },
                 "id": "GTQ",
+                "kind": "currency",
                 "label": "Guatemalan quetzales"
               },
               {
@@ -2448,6 +2494,7 @@
                   }
                 },
                 "id": "GYD",
+                "kind": "currency",
                 "label": "Guyanese dollars"
               },
               {
@@ -2490,6 +2537,7 @@
                   }
                 },
                 "id": "HKD",
+                "kind": "currency",
                 "label": "Hong Kong dollars"
               },
               {
@@ -2532,6 +2580,7 @@
                   }
                 },
                 "id": "HNL",
+                "kind": "currency",
                 "label": "Honduran lempiras"
               },
               {
@@ -2574,6 +2623,7 @@
                   }
                 },
                 "id": "HTG",
+                "kind": "currency",
                 "label": "Haitian gourdes"
               },
               {
@@ -2616,6 +2666,7 @@
                   }
                 },
                 "id": "HUF",
+                "kind": "currency",
                 "label": "Hungarian forints"
               },
               {
@@ -2658,6 +2709,7 @@
                   }
                 },
                 "id": "IDR",
+                "kind": "currency",
                 "label": "Indonesian rupiahs"
               },
               {
@@ -2700,6 +2752,7 @@
                   }
                 },
                 "id": "ILS",
+                "kind": "currency",
                 "label": "Israeli new shekels"
               },
               {
@@ -2742,6 +2795,7 @@
                   }
                 },
                 "id": "INR",
+                "kind": "currency",
                 "label": "Indian rupees"
               },
               {
@@ -2784,6 +2838,7 @@
                   }
                 },
                 "id": "IQD",
+                "kind": "currency",
                 "label": "Iraqi dinars"
               },
               {
@@ -2826,6 +2881,7 @@
                   }
                 },
                 "id": "IRR",
+                "kind": "currency",
                 "label": "Iranian rials"
               },
               {
@@ -2868,6 +2924,7 @@
                   }
                 },
                 "id": "ISK",
+                "kind": "currency",
                 "label": "Icelandic kr\u00f3nur"
               },
               {
@@ -2910,6 +2967,7 @@
                   }
                 },
                 "id": "JMD",
+                "kind": "currency",
                 "label": "Jamaican dollars"
               },
               {
@@ -2952,6 +3010,7 @@
                   }
                 },
                 "id": "JOD",
+                "kind": "currency",
                 "label": "Jordanian dinars"
               },
               {
@@ -2994,6 +3053,7 @@
                   }
                 },
                 "id": "JPY",
+                "kind": "currency",
                 "label": "Japanese yen"
               },
               {
@@ -3036,6 +3096,7 @@
                   }
                 },
                 "id": "KES",
+                "kind": "currency",
                 "label": "Kenyan shillings"
               },
               {
@@ -3078,6 +3139,7 @@
                   }
                 },
                 "id": "KGS",
+                "kind": "currency",
                 "label": "Kyrgyz soms"
               },
               {
@@ -3120,6 +3182,7 @@
                   }
                 },
                 "id": "KHR",
+                "kind": "currency",
                 "label": "Cambodian riels"
               },
               {
@@ -3162,6 +3225,7 @@
                   }
                 },
                 "id": "KMF",
+                "kind": "currency",
                 "label": "Comorian francs"
               },
               {
@@ -3204,6 +3268,7 @@
                   }
                 },
                 "id": "KRW",
+                "kind": "currency",
                 "label": "South Korean won"
               },
               {
@@ -3230,6 +3295,7 @@
                   }
                 },
                 "id": "KWD",
+                "kind": "currency",
                 "label": "Kuwaiti dinars"
               },
               {
@@ -3256,6 +3322,7 @@
                   }
                 },
                 "id": "KZT",
+                "kind": "currency",
                 "label": "Kazakh tenge"
               },
               {
@@ -3298,6 +3365,7 @@
                   }
                 },
                 "id": "LAK",
+                "kind": "currency",
                 "label": "Lao kip"
               },
               {
@@ -3340,6 +3408,7 @@
                   }
                 },
                 "id": "LBP",
+                "kind": "currency",
                 "label": "Lebanese pounds"
               },
               {
@@ -3366,6 +3435,7 @@
                   }
                 },
                 "id": "LKR",
+                "kind": "currency",
                 "label": "Sri Lankan rupees"
               },
               {
@@ -3408,6 +3478,7 @@
                   }
                 },
                 "id": "LSL",
+                "kind": "currency",
                 "label": "Lesotho maloti"
               },
               {
@@ -3450,6 +3521,7 @@
                   }
                 },
                 "id": "LYD",
+                "kind": "currency",
                 "label": "Libyan dinars"
               },
               {
@@ -3492,6 +3564,7 @@
                   }
                 },
                 "id": "MAD",
+                "kind": "currency",
                 "label": "Moroccan dirhams"
               },
               {
@@ -3534,6 +3607,7 @@
                   }
                 },
                 "id": "MDL",
+                "kind": "currency",
                 "label": "Moldovan lei"
               },
               {
@@ -3576,6 +3650,7 @@
                   }
                 },
                 "id": "MGA",
+                "kind": "currency",
                 "label": "Malagasy ariary"
               },
               {
@@ -3618,6 +3693,7 @@
                   }
                 },
                 "id": "MKD",
+                "kind": "currency",
                 "label": "Macedonian denars"
               },
               {
@@ -3660,6 +3736,7 @@
                   }
                 },
                 "id": "MMK",
+                "kind": "currency",
                 "label": "Myanmar kyats"
               },
               {
@@ -3702,6 +3779,7 @@
                   }
                 },
                 "id": "MNT",
+                "kind": "currency",
                 "label": "Mongolian tugriks"
               },
               {
@@ -3744,6 +3822,7 @@
                   }
                 },
                 "id": "MOP",
+                "kind": "currency",
                 "label": "Macanese patacas"
               },
               {
@@ -3786,6 +3865,7 @@
                   }
                 },
                 "id": "MRU",
+                "kind": "currency",
                 "label": "Mauritanian ouguiyas"
               },
               {
@@ -3828,6 +3908,7 @@
                   }
                 },
                 "id": "MUR",
+                "kind": "currency",
                 "label": "Mauritian rupees"
               },
               {
@@ -3870,6 +3951,7 @@
                   }
                 },
                 "id": "MVR",
+                "kind": "currency",
                 "label": "Maldivian rufiyaa"
               },
               {
@@ -3912,6 +3994,7 @@
                   }
                 },
                 "id": "MWK",
+                "kind": "currency",
                 "label": "Malawian kwachas"
               },
               {
@@ -3954,6 +4037,7 @@
                   }
                 },
                 "id": "MXN",
+                "kind": "currency",
                 "label": "Mexican pesos"
               },
               {
@@ -3996,6 +4080,7 @@
                   }
                 },
                 "id": "MYR",
+                "kind": "currency",
                 "label": "Malaysian ringgits"
               },
               {
@@ -4038,6 +4123,7 @@
                   }
                 },
                 "id": "MZN",
+                "kind": "currency",
                 "label": "Mozambican meticais"
               },
               {
@@ -4080,6 +4166,7 @@
                   }
                 },
                 "id": "NAD",
+                "kind": "currency",
                 "label": "Namibian dollars"
               },
               {
@@ -4122,6 +4209,7 @@
                   }
                 },
                 "id": "NGN",
+                "kind": "currency",
                 "label": "Nigerian naira"
               },
               {
@@ -4164,6 +4252,7 @@
                   }
                 },
                 "id": "NIO",
+                "kind": "currency",
                 "label": "Nicaraguan c\u00f3rdobas"
               },
               {
@@ -4206,6 +4295,7 @@
                   }
                 },
                 "id": "NOK",
+                "kind": "currency",
                 "label": "Norwegian kroner"
               },
               {
@@ -4248,6 +4338,7 @@
                   }
                 },
                 "id": "NPR",
+                "kind": "currency",
                 "label": "Nepalese rupees"
               },
               {
@@ -4290,6 +4381,7 @@
                   }
                 },
                 "id": "NZD",
+                "kind": "currency",
                 "label": "New Zealand dollars"
               },
               {
@@ -4332,6 +4424,7 @@
                   }
                 },
                 "id": "OMR",
+                "kind": "currency",
                 "label": "Omani rials"
               },
               {
@@ -4374,6 +4467,7 @@
                   }
                 },
                 "id": "PEN",
+                "kind": "currency",
                 "label": "Peruvian soles"
               },
               {
@@ -4416,6 +4510,7 @@
                   }
                 },
                 "id": "PGK",
+                "kind": "currency",
                 "label": "Papua New Guinean kina"
               },
               {
@@ -4458,6 +4553,7 @@
                   }
                 },
                 "id": "PHP",
+                "kind": "currency",
                 "label": "Philippine pesos"
               },
               {
@@ -4500,6 +4596,7 @@
                   }
                 },
                 "id": "PKR",
+                "kind": "currency",
                 "label": "Pakistani rupees"
               },
               {
@@ -4542,6 +4639,7 @@
                   }
                 },
                 "id": "PLN",
+                "kind": "currency",
                 "label": "Polish zlotys"
               },
               {
@@ -4584,6 +4682,7 @@
                   }
                 },
                 "id": "PYG",
+                "kind": "currency",
                 "label": "Paraguayan guaran\u00eds"
               },
               {
@@ -4610,6 +4709,7 @@
                   }
                 },
                 "id": "QAR",
+                "kind": "currency",
                 "label": "Qatari riyals"
               },
               {
@@ -4652,6 +4752,7 @@
                   }
                 },
                 "id": "RON",
+                "kind": "currency",
                 "label": "Romanian lei"
               },
               {
@@ -4694,6 +4795,7 @@
                   }
                 },
                 "id": "RSD",
+                "kind": "currency",
                 "label": "Serbian dinars"
               },
               {
@@ -4720,6 +4822,7 @@
                   }
                 },
                 "id": "RUB",
+                "kind": "currency",
                 "label": "Russian rubles"
               },
               {
@@ -4762,6 +4865,7 @@
                   }
                 },
                 "id": "RWF",
+                "kind": "currency",
                 "label": "Rwandan francs"
               },
               {
@@ -4788,6 +4892,7 @@
                   }
                 },
                 "id": "SAR",
+                "kind": "currency",
                 "label": "Saudi riyals"
               },
               {
@@ -4830,6 +4935,7 @@
                   }
                 },
                 "id": "SBD",
+                "kind": "currency",
                 "label": "Solomon Islands dollars"
               },
               {
@@ -4872,6 +4978,7 @@
                   }
                 },
                 "id": "SCR",
+                "kind": "currency",
                 "label": "Seychellois rupees"
               },
               {
@@ -4914,6 +5021,7 @@
                   }
                 },
                 "id": "SDG",
+                "kind": "currency",
                 "label": "Sudanese pounds"
               },
               {
@@ -4956,6 +5064,7 @@
                   }
                 },
                 "id": "SEK",
+                "kind": "currency",
                 "label": "Swedish kronor"
               },
               {
@@ -4998,6 +5107,7 @@
                   }
                 },
                 "id": "SGD",
+                "kind": "currency",
                 "label": "Singapore dollars"
               },
               {
@@ -5040,6 +5150,7 @@
                   }
                 },
                 "id": "SLE",
+                "kind": "currency",
                 "label": "Sierra Leonean leones"
               },
               {
@@ -5082,6 +5193,7 @@
                   }
                 },
                 "id": "SRD",
+                "kind": "currency",
                 "label": "Surinamese dollars"
               },
               {
@@ -5124,6 +5236,7 @@
                   }
                 },
                 "id": "SSP",
+                "kind": "currency",
                 "label": "South Sudanese pounds"
               },
               {
@@ -5166,6 +5279,7 @@
                   }
                 },
                 "id": "STN",
+                "kind": "currency",
                 "label": "S\u00e3o Tom\u00e9 and Pr\u00edncipe dobras"
               },
               {
@@ -5192,6 +5306,7 @@
                   }
                 },
                 "id": "SYP",
+                "kind": "currency",
                 "label": "Syrian pounds"
               },
               {
@@ -5234,6 +5349,7 @@
                   }
                 },
                 "id": "SZL",
+                "kind": "currency",
                 "label": "Swazi emalangeni"
               },
               {
@@ -5260,6 +5376,7 @@
                   }
                 },
                 "id": "THB",
+                "kind": "currency",
                 "label": "Thai baht"
               },
               {
@@ -5302,6 +5419,7 @@
                   }
                 },
                 "id": "TJS",
+                "kind": "currency",
                 "label": "Tajikistani somonis"
               },
               {
@@ -5344,6 +5462,7 @@
                   }
                 },
                 "id": "TMT",
+                "kind": "currency",
                 "label": "Turkmenistani manat"
               },
               {
@@ -5386,6 +5505,7 @@
                   }
                 },
                 "id": "TND",
+                "kind": "currency",
                 "label": "Tunisian dinars"
               },
               {
@@ -5428,6 +5548,7 @@
                   }
                 },
                 "id": "TOP",
+                "kind": "currency",
                 "label": "Tongan pa\u02bbanga"
               },
               {
@@ -5470,6 +5591,7 @@
                   }
                 },
                 "id": "TRY",
+                "kind": "currency",
                 "label": "Turkish lira"
               },
               {
@@ -5512,6 +5634,7 @@
                   }
                 },
                 "id": "TTD",
+                "kind": "currency",
                 "label": "Trinidad and Tobago dollars"
               },
               {
@@ -5554,6 +5677,7 @@
                   }
                 },
                 "id": "TWD",
+                "kind": "currency",
                 "label": "New Taiwan dollars"
               },
               {
@@ -5596,6 +5720,7 @@
                   }
                 },
                 "id": "TZS",
+                "kind": "currency",
                 "label": "Tanzanian shillings"
               },
               {
@@ -5638,6 +5763,7 @@
                   }
                 },
                 "id": "UAH",
+                "kind": "currency",
                 "label": "Ukrainian hryvnias"
               },
               {
@@ -5680,6 +5806,7 @@
                   }
                 },
                 "id": "UGX",
+                "kind": "currency",
                 "label": "Ugandan shillings"
               },
               {
@@ -5722,6 +5849,7 @@
                   }
                 },
                 "id": "USD",
+                "kind": "currency",
                 "label": "US dollars"
               },
               {
@@ -5764,6 +5892,7 @@
                   }
                 },
                 "id": "UYU",
+                "kind": "currency",
                 "label": "Uruguayan pesos"
               },
               {
@@ -5806,6 +5935,7 @@
                   }
                 },
                 "id": "UZS",
+                "kind": "currency",
                 "label": "Uzbekistani soms"
               },
               {
@@ -5848,6 +5978,7 @@
                   }
                 },
                 "id": "VES",
+                "kind": "currency",
                 "label": "Venezuelan bol\u00edvares"
               },
               {
@@ -5890,6 +6021,7 @@
                   }
                 },
                 "id": "VND",
+                "kind": "currency",
                 "label": "Vietnamese dong"
               },
               {
@@ -5932,6 +6064,7 @@
                   }
                 },
                 "id": "VUV",
+                "kind": "currency",
                 "label": "Vanuatu vatu"
               },
               {
@@ -5974,6 +6107,7 @@
                   }
                 },
                 "id": "WST",
+                "kind": "currency",
                 "label": "Samoan tala"
               },
               {
@@ -6016,6 +6150,7 @@
                   }
                 },
                 "id": "XAF",
+                "kind": "currency",
                 "label": "Central African CFA francs"
               },
               {
@@ -6058,6 +6193,7 @@
                   }
                 },
                 "id": "XCD",
+                "kind": "currency",
                 "label": "East Caribbean dollars"
               },
               {
@@ -6100,6 +6236,7 @@
                   }
                 },
                 "id": "XOF",
+                "kind": "currency",
                 "label": "West African CFA francs"
               },
               {
@@ -6142,6 +6279,7 @@
                   }
                 },
                 "id": "YER",
+                "kind": "currency",
                 "label": "Yemeni rials"
               },
               {
@@ -6184,6 +6322,7 @@
                   }
                 },
                 "id": "ZAR",
+                "kind": "currency",
                 "label": "South African rand"
               },
               {
@@ -6226,9 +6365,11 @@
                   }
                 },
                 "id": "ZMW",
+                "kind": "currency",
                 "label": "Zambian kwachas"
               }
-            ]
+            ],
+            "partial": false
           },
           "location": null,
           "status": 200
@@ -6531,45 +6672,45 @@
                 "kind": "provider",
                 "label": "France",
                 "node": "country/FRA",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "gross ODA disbursements",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "recipient",
                 "label": "128 recipients and 19 unallocated amounts",
-                "role": "assumed"
+                "origin": "assumed"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "in 2024",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "CurrencyUSD",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "source:",
                 "kind": "source",
                 "label": "OECD Creditor Reporting System (CRS)",
                 "node": "provenance/OECDCreditorReportingSystem",
-                "role": "provider_reported"
+                "origin": "provider_reported"
               },
               {
                 "kind": "source",
                 "label": "CRS",
                 "node": "provenance/OECDCreditorReportingSystem",
-                "role": "asked"
+                "origin": "asked"
               }
             ],
             "open_axes": [
@@ -6889,7 +7030,7 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_cef2d255f2f875a72522d3b5b04081b7/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_cef2d255f2f875a72522d3b5b04081b7/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
             "items": [
               {
@@ -6916,6 +7057,7 @@
                   }
                 },
                 "id": "AED",
+                "kind": "currency",
                 "label": "UAE dirhams"
               },
               {
@@ -6958,6 +7100,7 @@
                   }
                 },
                 "id": "AFN",
+                "kind": "currency",
                 "label": "Afghan afghanis"
               },
               {
@@ -7000,6 +7143,7 @@
                   }
                 },
                 "id": "ALL",
+                "kind": "currency",
                 "label": "Albanian leks"
               },
               {
@@ -7042,6 +7186,7 @@
                   }
                 },
                 "id": "AMD",
+                "kind": "currency",
                 "label": "Armenian drams"
               },
               {
@@ -7084,6 +7229,7 @@
                   }
                 },
                 "id": "AOA",
+                "kind": "currency",
                 "label": "Angolan kwanzas"
               },
               {
@@ -7126,6 +7272,7 @@
                   }
                 },
                 "id": "ARS",
+                "kind": "currency",
                 "label": "Argentine pesos"
               },
               {
@@ -7168,6 +7315,7 @@
                   }
                 },
                 "id": "AUD",
+                "kind": "currency",
                 "label": "Australian dollars"
               },
               {
@@ -7210,6 +7358,7 @@
                   }
                 },
                 "id": "AWG",
+                "kind": "currency",
                 "label": "Aruban florins"
               },
               {
@@ -7236,6 +7385,7 @@
                   }
                 },
                 "id": "AZN",
+                "kind": "currency",
                 "label": "Azerbaijani manats"
               },
               {
@@ -7278,6 +7428,7 @@
                   }
                 },
                 "id": "BAM",
+                "kind": "currency",
                 "label": "Bosnia-Herzegovina convertible marks"
               },
               {
@@ -7320,6 +7471,7 @@
                   }
                 },
                 "id": "BBD",
+                "kind": "currency",
                 "label": "Barbadian dollars"
               },
               {
@@ -7362,6 +7514,7 @@
                   }
                 },
                 "id": "BDT",
+                "kind": "currency",
                 "label": "Bangladeshi taka"
               },
               {
@@ -7404,6 +7557,7 @@
                   }
                 },
                 "id": "BHD",
+                "kind": "currency",
                 "label": "Bahraini dinars"
               },
               {
@@ -7446,6 +7600,7 @@
                   }
                 },
                 "id": "BIF",
+                "kind": "currency",
                 "label": "Burundian francs"
               },
               {
@@ -7488,6 +7643,7 @@
                   }
                 },
                 "id": "BND",
+                "kind": "currency",
                 "label": "Brunei dollars"
               },
               {
@@ -7530,6 +7686,7 @@
                   }
                 },
                 "id": "BOB",
+                "kind": "currency",
                 "label": "Bolivian bolivianos"
               },
               {
@@ -7572,6 +7729,7 @@
                   }
                 },
                 "id": "BRL",
+                "kind": "currency",
                 "label": "Brazilian reais"
               },
               {
@@ -7614,6 +7772,7 @@
                   }
                 },
                 "id": "BSD",
+                "kind": "currency",
                 "label": "Bahamian dollars"
               },
               {
@@ -7656,6 +7815,7 @@
                   }
                 },
                 "id": "BTN",
+                "kind": "currency",
                 "label": "Bhutanese ngultrums"
               },
               {
@@ -7698,6 +7858,7 @@
                   }
                 },
                 "id": "BWP",
+                "kind": "currency",
                 "label": "Botswana pula"
               },
               {
@@ -7740,6 +7901,7 @@
                   }
                 },
                 "id": "BYN",
+                "kind": "currency",
                 "label": "Belarusian rubles"
               },
               {
@@ -7782,6 +7944,7 @@
                   }
                 },
                 "id": "BZD",
+                "kind": "currency",
                 "label": "Belize dollars"
               },
               {
@@ -7824,6 +7987,7 @@
                   }
                 },
                 "id": "CAD",
+                "kind": "currency",
                 "label": "Canadian dollars"
               },
               {
@@ -7866,6 +8030,7 @@
                   }
                 },
                 "id": "CDF",
+                "kind": "currency",
                 "label": "Congolese francs"
               },
               {
@@ -7908,6 +8073,7 @@
                   }
                 },
                 "id": "CHF",
+                "kind": "currency",
                 "label": "Swiss francs"
               },
               {
@@ -7950,6 +8116,7 @@
                   }
                 },
                 "id": "CLP",
+                "kind": "currency",
                 "label": "Chilean pesos"
               },
               {
@@ -7992,6 +8159,7 @@
                   }
                 },
                 "id": "CNY",
+                "kind": "currency",
                 "label": "Chinese yuan"
               },
               {
@@ -8034,6 +8202,7 @@
                   }
                 },
                 "id": "COP",
+                "kind": "currency",
                 "label": "Colombian pesos"
               },
               {
@@ -8076,6 +8245,7 @@
                   }
                 },
                 "id": "CRC",
+                "kind": "currency",
                 "label": "Costa Rican colones"
               },
               {
@@ -8118,6 +8288,7 @@
                   }
                 },
                 "id": "CVE",
+                "kind": "currency",
                 "label": "Cape Verdean escudos"
               },
               {
@@ -8160,6 +8331,7 @@
                   }
                 },
                 "id": "CZK",
+                "kind": "currency",
                 "label": "Czech korunas"
               },
               {
@@ -8202,6 +8374,7 @@
                   }
                 },
                 "id": "DJF",
+                "kind": "currency",
                 "label": "Djiboutian francs"
               },
               {
@@ -8244,6 +8417,7 @@
                   }
                 },
                 "id": "DKK",
+                "kind": "currency",
                 "label": "Danish kroner"
               },
               {
@@ -8286,6 +8460,7 @@
                   }
                 },
                 "id": "DOP",
+                "kind": "currency",
                 "label": "Dominican pesos"
               },
               {
@@ -8328,6 +8503,7 @@
                   }
                 },
                 "id": "DZD",
+                "kind": "currency",
                 "label": "Algerian dinars"
               },
               {
@@ -8370,6 +8546,7 @@
                   }
                 },
                 "id": "EGP",
+                "kind": "currency",
                 "label": "Egyptian pounds"
               },
               {
@@ -8396,6 +8573,7 @@
                   }
                 },
                 "id": "ERN",
+                "kind": "currency",
                 "label": "Eritrean nakfas"
               },
               {
@@ -8438,6 +8616,7 @@
                   }
                 },
                 "id": "ETB",
+                "kind": "currency",
                 "label": "Ethiopian birr"
               },
               {
@@ -8480,6 +8659,7 @@
                   }
                 },
                 "id": "EUR",
+                "kind": "currency",
                 "label": "euros",
                 "roles": [
                   "provider"
@@ -8525,6 +8705,7 @@
                   }
                 },
                 "id": "FJD",
+                "kind": "currency",
                 "label": "Fijian dollars"
               },
               {
@@ -8567,6 +8748,7 @@
                   }
                 },
                 "id": "GBP",
+                "kind": "currency",
                 "label": "British pounds"
               },
               {
@@ -8609,6 +8791,7 @@
                   }
                 },
                 "id": "GEL",
+                "kind": "currency",
                 "label": "Georgian lari"
               },
               {
@@ -8651,6 +8834,7 @@
                   }
                 },
                 "id": "GHS",
+                "kind": "currency",
                 "label": "Ghanaian cedis"
               },
               {
@@ -8693,6 +8877,7 @@
                   }
                 },
                 "id": "GMD",
+                "kind": "currency",
                 "label": "Gambian dalasis"
               },
               {
@@ -8735,6 +8920,7 @@
                   }
                 },
                 "id": "GNF",
+                "kind": "currency",
                 "label": "Guinean francs"
               },
               {
@@ -8777,6 +8963,7 @@
                   }
                 },
                 "id": "GTQ",
+                "kind": "currency",
                 "label": "Guatemalan quetzales"
               },
               {
@@ -8819,6 +9006,7 @@
                   }
                 },
                 "id": "GYD",
+                "kind": "currency",
                 "label": "Guyanese dollars"
               },
               {
@@ -8861,6 +9049,7 @@
                   }
                 },
                 "id": "HKD",
+                "kind": "currency",
                 "label": "Hong Kong dollars"
               },
               {
@@ -8903,6 +9092,7 @@
                   }
                 },
                 "id": "HNL",
+                "kind": "currency",
                 "label": "Honduran lempiras"
               },
               {
@@ -8945,6 +9135,7 @@
                   }
                 },
                 "id": "HTG",
+                "kind": "currency",
                 "label": "Haitian gourdes"
               },
               {
@@ -8987,6 +9178,7 @@
                   }
                 },
                 "id": "HUF",
+                "kind": "currency",
                 "label": "Hungarian forints"
               },
               {
@@ -9029,6 +9221,7 @@
                   }
                 },
                 "id": "IDR",
+                "kind": "currency",
                 "label": "Indonesian rupiahs"
               },
               {
@@ -9071,6 +9264,7 @@
                   }
                 },
                 "id": "ILS",
+                "kind": "currency",
                 "label": "Israeli new shekels"
               },
               {
@@ -9113,6 +9307,7 @@
                   }
                 },
                 "id": "INR",
+                "kind": "currency",
                 "label": "Indian rupees"
               },
               {
@@ -9155,6 +9350,7 @@
                   }
                 },
                 "id": "IQD",
+                "kind": "currency",
                 "label": "Iraqi dinars"
               },
               {
@@ -9197,6 +9393,7 @@
                   }
                 },
                 "id": "IRR",
+                "kind": "currency",
                 "label": "Iranian rials"
               },
               {
@@ -9239,6 +9436,7 @@
                   }
                 },
                 "id": "ISK",
+                "kind": "currency",
                 "label": "Icelandic kr\u00f3nur"
               },
               {
@@ -9281,6 +9479,7 @@
                   }
                 },
                 "id": "JMD",
+                "kind": "currency",
                 "label": "Jamaican dollars"
               },
               {
@@ -9323,6 +9522,7 @@
                   }
                 },
                 "id": "JOD",
+                "kind": "currency",
                 "label": "Jordanian dinars"
               },
               {
@@ -9365,6 +9565,7 @@
                   }
                 },
                 "id": "JPY",
+                "kind": "currency",
                 "label": "Japanese yen"
               },
               {
@@ -9407,6 +9608,7 @@
                   }
                 },
                 "id": "KES",
+                "kind": "currency",
                 "label": "Kenyan shillings"
               },
               {
@@ -9449,6 +9651,7 @@
                   }
                 },
                 "id": "KGS",
+                "kind": "currency",
                 "label": "Kyrgyz soms"
               },
               {
@@ -9491,6 +9694,7 @@
                   }
                 },
                 "id": "KHR",
+                "kind": "currency",
                 "label": "Cambodian riels"
               },
               {
@@ -9533,6 +9737,7 @@
                   }
                 },
                 "id": "KMF",
+                "kind": "currency",
                 "label": "Comorian francs"
               },
               {
@@ -9575,6 +9780,7 @@
                   }
                 },
                 "id": "KRW",
+                "kind": "currency",
                 "label": "South Korean won"
               },
               {
@@ -9617,6 +9823,7 @@
                   }
                 },
                 "id": "KWD",
+                "kind": "currency",
                 "label": "Kuwaiti dinars"
               },
               {
@@ -9659,6 +9866,7 @@
                   }
                 },
                 "id": "KZT",
+                "kind": "currency",
                 "label": "Kazakh tenge"
               },
               {
@@ -9701,6 +9909,7 @@
                   }
                 },
                 "id": "LAK",
+                "kind": "currency",
                 "label": "Lao kip"
               },
               {
@@ -9743,6 +9952,7 @@
                   }
                 },
                 "id": "LBP",
+                "kind": "currency",
                 "label": "Lebanese pounds"
               },
               {
@@ -9785,6 +9995,7 @@
                   }
                 },
                 "id": "LKR",
+                "kind": "currency",
                 "label": "Sri Lankan rupees"
               },
               {
@@ -9827,6 +10038,7 @@
                   }
                 },
                 "id": "LSL",
+                "kind": "currency",
                 "label": "Lesotho maloti"
               },
               {
@@ -9869,6 +10081,7 @@
                   }
                 },
                 "id": "LYD",
+                "kind": "currency",
                 "label": "Libyan dinars"
               },
               {
@@ -9911,6 +10124,7 @@
                   }
                 },
                 "id": "MAD",
+                "kind": "currency",
                 "label": "Moroccan dirhams"
               },
               {
@@ -9953,6 +10167,7 @@
                   }
                 },
                 "id": "MDL",
+                "kind": "currency",
                 "label": "Moldovan lei"
               },
               {
@@ -9995,6 +10210,7 @@
                   }
                 },
                 "id": "MGA",
+                "kind": "currency",
                 "label": "Malagasy ariary"
               },
               {
@@ -10037,6 +10253,7 @@
                   }
                 },
                 "id": "MKD",
+                "kind": "currency",
                 "label": "Macedonian denars"
               },
               {
@@ -10079,6 +10296,7 @@
                   }
                 },
                 "id": "MMK",
+                "kind": "currency",
                 "label": "Myanmar kyats"
               },
               {
@@ -10121,6 +10339,7 @@
                   }
                 },
                 "id": "MNT",
+                "kind": "currency",
                 "label": "Mongolian tugriks"
               },
               {
@@ -10163,6 +10382,7 @@
                   }
                 },
                 "id": "MOP",
+                "kind": "currency",
                 "label": "Macanese patacas"
               },
               {
@@ -10205,6 +10425,7 @@
                   }
                 },
                 "id": "MRU",
+                "kind": "currency",
                 "label": "Mauritanian ouguiyas"
               },
               {
@@ -10247,6 +10468,7 @@
                   }
                 },
                 "id": "MUR",
+                "kind": "currency",
                 "label": "Mauritian rupees"
               },
               {
@@ -10289,6 +10511,7 @@
                   }
                 },
                 "id": "MVR",
+                "kind": "currency",
                 "label": "Maldivian rufiyaa"
               },
               {
@@ -10331,6 +10554,7 @@
                   }
                 },
                 "id": "MWK",
+                "kind": "currency",
                 "label": "Malawian kwachas"
               },
               {
@@ -10373,6 +10597,7 @@
                   }
                 },
                 "id": "MXN",
+                "kind": "currency",
                 "label": "Mexican pesos"
               },
               {
@@ -10415,6 +10640,7 @@
                   }
                 },
                 "id": "MYR",
+                "kind": "currency",
                 "label": "Malaysian ringgits"
               },
               {
@@ -10457,6 +10683,7 @@
                   }
                 },
                 "id": "MZN",
+                "kind": "currency",
                 "label": "Mozambican meticais"
               },
               {
@@ -10499,6 +10726,7 @@
                   }
                 },
                 "id": "NAD",
+                "kind": "currency",
                 "label": "Namibian dollars"
               },
               {
@@ -10541,6 +10769,7 @@
                   }
                 },
                 "id": "NGN",
+                "kind": "currency",
                 "label": "Nigerian naira"
               },
               {
@@ -10583,6 +10812,7 @@
                   }
                 },
                 "id": "NIO",
+                "kind": "currency",
                 "label": "Nicaraguan c\u00f3rdobas"
               },
               {
@@ -10625,6 +10855,7 @@
                   }
                 },
                 "id": "NOK",
+                "kind": "currency",
                 "label": "Norwegian kroner"
               },
               {
@@ -10667,6 +10898,7 @@
                   }
                 },
                 "id": "NPR",
+                "kind": "currency",
                 "label": "Nepalese rupees"
               },
               {
@@ -10709,6 +10941,7 @@
                   }
                 },
                 "id": "NZD",
+                "kind": "currency",
                 "label": "New Zealand dollars"
               },
               {
@@ -10751,6 +10984,7 @@
                   }
                 },
                 "id": "OMR",
+                "kind": "currency",
                 "label": "Omani rials"
               },
               {
@@ -10793,6 +11027,7 @@
                   }
                 },
                 "id": "PEN",
+                "kind": "currency",
                 "label": "Peruvian soles"
               },
               {
@@ -10835,6 +11070,7 @@
                   }
                 },
                 "id": "PGK",
+                "kind": "currency",
                 "label": "Papua New Guinean kina"
               },
               {
@@ -10877,6 +11113,7 @@
                   }
                 },
                 "id": "PHP",
+                "kind": "currency",
                 "label": "Philippine pesos"
               },
               {
@@ -10919,6 +11156,7 @@
                   }
                 },
                 "id": "PKR",
+                "kind": "currency",
                 "label": "Pakistani rupees"
               },
               {
@@ -10961,6 +11199,7 @@
                   }
                 },
                 "id": "PLN",
+                "kind": "currency",
                 "label": "Polish zlotys"
               },
               {
@@ -11003,6 +11242,7 @@
                   }
                 },
                 "id": "PYG",
+                "kind": "currency",
                 "label": "Paraguayan guaran\u00eds"
               },
               {
@@ -11029,6 +11269,7 @@
                   }
                 },
                 "id": "QAR",
+                "kind": "currency",
                 "label": "Qatari riyals"
               },
               {
@@ -11071,6 +11312,7 @@
                   }
                 },
                 "id": "RON",
+                "kind": "currency",
                 "label": "Romanian lei"
               },
               {
@@ -11113,6 +11355,7 @@
                   }
                 },
                 "id": "RSD",
+                "kind": "currency",
                 "label": "Serbian dinars"
               },
               {
@@ -11139,6 +11382,7 @@
                   }
                 },
                 "id": "RUB",
+                "kind": "currency",
                 "label": "Russian rubles"
               },
               {
@@ -11181,6 +11425,7 @@
                   }
                 },
                 "id": "RWF",
+                "kind": "currency",
                 "label": "Rwandan francs"
               },
               {
@@ -11207,6 +11452,7 @@
                   }
                 },
                 "id": "SAR",
+                "kind": "currency",
                 "label": "Saudi riyals"
               },
               {
@@ -11249,6 +11495,7 @@
                   }
                 },
                 "id": "SBD",
+                "kind": "currency",
                 "label": "Solomon Islands dollars"
               },
               {
@@ -11291,6 +11538,7 @@
                   }
                 },
                 "id": "SCR",
+                "kind": "currency",
                 "label": "Seychellois rupees"
               },
               {
@@ -11333,6 +11581,7 @@
                   }
                 },
                 "id": "SDG",
+                "kind": "currency",
                 "label": "Sudanese pounds"
               },
               {
@@ -11375,6 +11624,7 @@
                   }
                 },
                 "id": "SEK",
+                "kind": "currency",
                 "label": "Swedish kronor"
               },
               {
@@ -11417,6 +11667,7 @@
                   }
                 },
                 "id": "SGD",
+                "kind": "currency",
                 "label": "Singapore dollars"
               },
               {
@@ -11459,6 +11710,7 @@
                   }
                 },
                 "id": "SLE",
+                "kind": "currency",
                 "label": "Sierra Leonean leones"
               },
               {
@@ -11501,6 +11753,7 @@
                   }
                 },
                 "id": "SRD",
+                "kind": "currency",
                 "label": "Surinamese dollars"
               },
               {
@@ -11543,6 +11796,7 @@
                   }
                 },
                 "id": "SSP",
+                "kind": "currency",
                 "label": "South Sudanese pounds"
               },
               {
@@ -11585,6 +11839,7 @@
                   }
                 },
                 "id": "STN",
+                "kind": "currency",
                 "label": "S\u00e3o Tom\u00e9 and Pr\u00edncipe dobras"
               },
               {
@@ -11611,6 +11866,7 @@
                   }
                 },
                 "id": "SYP",
+                "kind": "currency",
                 "label": "Syrian pounds"
               },
               {
@@ -11653,6 +11909,7 @@
                   }
                 },
                 "id": "SZL",
+                "kind": "currency",
                 "label": "Swazi emalangeni"
               },
               {
@@ -11695,6 +11952,7 @@
                   }
                 },
                 "id": "THB",
+                "kind": "currency",
                 "label": "Thai baht"
               },
               {
@@ -11737,6 +11995,7 @@
                   }
                 },
                 "id": "TJS",
+                "kind": "currency",
                 "label": "Tajikistani somonis"
               },
               {
@@ -11779,6 +12038,7 @@
                   }
                 },
                 "id": "TMT",
+                "kind": "currency",
                 "label": "Turkmenistani manat"
               },
               {
@@ -11821,6 +12081,7 @@
                   }
                 },
                 "id": "TND",
+                "kind": "currency",
                 "label": "Tunisian dinars"
               },
               {
@@ -11863,6 +12124,7 @@
                   }
                 },
                 "id": "TOP",
+                "kind": "currency",
                 "label": "Tongan pa\u02bbanga"
               },
               {
@@ -11905,6 +12167,7 @@
                   }
                 },
                 "id": "TRY",
+                "kind": "currency",
                 "label": "Turkish lira"
               },
               {
@@ -11947,6 +12210,7 @@
                   }
                 },
                 "id": "TTD",
+                "kind": "currency",
                 "label": "Trinidad and Tobago dollars"
               },
               {
@@ -11989,6 +12253,7 @@
                   }
                 },
                 "id": "TWD",
+                "kind": "currency",
                 "label": "New Taiwan dollars"
               },
               {
@@ -12031,6 +12296,7 @@
                   }
                 },
                 "id": "TZS",
+                "kind": "currency",
                 "label": "Tanzanian shillings"
               },
               {
@@ -12073,6 +12339,7 @@
                   }
                 },
                 "id": "UAH",
+                "kind": "currency",
                 "label": "Ukrainian hryvnias"
               },
               {
@@ -12115,6 +12382,7 @@
                   }
                 },
                 "id": "UGX",
+                "kind": "currency",
                 "label": "Ugandan shillings"
               },
               {
@@ -12157,6 +12425,7 @@
                   }
                 },
                 "id": "USD",
+                "kind": "currency",
                 "label": "US dollars"
               },
               {
@@ -12199,6 +12468,7 @@
                   }
                 },
                 "id": "UYU",
+                "kind": "currency",
                 "label": "Uruguayan pesos"
               },
               {
@@ -12241,6 +12511,7 @@
                   }
                 },
                 "id": "UZS",
+                "kind": "currency",
                 "label": "Uzbekistani soms"
               },
               {
@@ -12283,6 +12554,7 @@
                   }
                 },
                 "id": "VES",
+                "kind": "currency",
                 "label": "Venezuelan bol\u00edvares"
               },
               {
@@ -12325,6 +12597,7 @@
                   }
                 },
                 "id": "VND",
+                "kind": "currency",
                 "label": "Vietnamese dong"
               },
               {
@@ -12367,6 +12640,7 @@
                   }
                 },
                 "id": "VUV",
+                "kind": "currency",
                 "label": "Vanuatu vatu"
               },
               {
@@ -12409,6 +12683,7 @@
                   }
                 },
                 "id": "WST",
+                "kind": "currency",
                 "label": "Samoan tala"
               },
               {
@@ -12451,6 +12726,7 @@
                   }
                 },
                 "id": "XAF",
+                "kind": "currency",
                 "label": "Central African CFA francs"
               },
               {
@@ -12493,6 +12769,7 @@
                   }
                 },
                 "id": "XCD",
+                "kind": "currency",
                 "label": "East Caribbean dollars"
               },
               {
@@ -12535,6 +12812,7 @@
                   }
                 },
                 "id": "XOF",
+                "kind": "currency",
                 "label": "West African CFA francs"
               },
               {
@@ -12577,6 +12855,7 @@
                   }
                 },
                 "id": "YER",
+                "kind": "currency",
                 "label": "Yemeni rials"
               },
               {
@@ -12619,6 +12898,7 @@
                   }
                 },
                 "id": "ZAR",
+                "kind": "currency",
                 "label": "South African rand"
               },
               {
@@ -12661,9 +12941,11 @@
                   }
                 },
                 "id": "ZMW",
+                "kind": "currency",
                 "label": "Zambian kwachas"
               }
-            ]
+            ],
+            "partial": false
           },
           "location": null,
           "status": 200
@@ -12970,45 +13252,45 @@
                 "kind": "provider",
                 "label": "France",
                 "node": "country/FRA",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "gross ODA disbursements",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "recipient",
                 "label": "128 recipients and 19 unallocated amounts",
-                "role": "assumed"
+                "origin": "assumed"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "in 2024",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "CurrencyUSD",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "source:",
                 "kind": "source",
                 "label": "OECD Creditor Reporting System (CRS)",
                 "node": "provenance/OECDCreditorReportingSystem",
-                "role": "provider_reported"
+                "origin": "provider_reported"
               },
               {
                 "kind": "source",
                 "label": "CRS",
                 "node": "provenance/OECDCreditorReportingSystem",
-                "role": "asked"
+                "origin": "asked"
               }
             ],
             "open_axes": [

@@ -97,38 +97,38 @@
                 "kind": "recipient",
                 "label": "Zambia",
                 "node": "country/ZMB",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "outstanding external debt",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "origin:",
                 "kind": "provider",
                 "label": "all creditors",
-                "role": "assumed"
+                "origin": "assumed"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "2012 to 2020",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "CurrencyUSD",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Bank International Debt Statistics (IDS)",
                 "node": "provenance/WorldBankInternationalDebtStatistics",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "exact": true,
@@ -297,9 +297,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_c4b9f352cdf0fb9b4d7621da7d8a9475/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_c4b9f352cdf0fb9b4d7621da7d8a9475/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200
@@ -327,7 +328,7 @@
   "task": "growth-absolute-debt-zambia",
   "translation": {
     "answers": [
-      "3845fbc1342ae012"
+      "7e8456343d834077"
     ],
     "resolved": {}
   }

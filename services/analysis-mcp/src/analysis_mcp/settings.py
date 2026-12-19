@@ -47,6 +47,11 @@ class Settings(FrameServiceSettings):
     (`common.service.caller.vouched_caller_headers`). dfo-apis counts an `ip:` or
     `user:` caller. A `conversation:` caller is logged as Studio and counted
     against this service's address. Unset or blank, no caller is sent.
+
+    `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the Datasets principal proof
+    holding the `refresh` grant, the one the harness process presents to apis' refresh and
+    render routes. Every `/internal/` call carries it, the typed node read among them
+    (`common.apis.client.live_refresh_headers`). Unset or blank, such a call is refused before it is sent.
     """
 
     seed_fixture_frames: bool = False
@@ -57,10 +62,11 @@ class Settings(FrameServiceSettings):
     analysis_runner_timeout_s: float = 130.0
     derived_read_timeout_s: float = 15.0
     dfo_caller_principal: SecretStr | None = None
+    live_refresh_principal: SecretStr | None = None
 
-    _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
-        blank_is_unset
-    )
+    _blank_principal_is_unset = field_validator(
+        "dfo_caller_principal", "live_refresh_principal", mode="before"
+    )(blank_is_unset)
 
 
 # This process's `Settings`, read from the environment on the first call.

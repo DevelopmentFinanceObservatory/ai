@@ -771,8 +771,16 @@ async def test_an_entry_over_a_recorded_surface_serves_its_dfo_apis_exchanges() 
     entry.quiet_logs()
     task = _task("series-gdp-ghana")
     recording = recordings_.load_recording(task.recording_id)
-    whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "origin"}}
-    minted = {"id": "spec_" + "b" * 32, "kind": "base", "whole": {"axis": "origin"}}
+    whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "donor"}}
+    minted = {
+        "id": "spec_" + "b" * 32,
+        "kind": "base",
+        "whole": {
+            "axis": "donor",
+            "kind": "sum_of_members",
+            "option": {"id": "donor:every", "label": "every donor"},
+        },
+    }
     held = {
         **recording,
         "tools": {

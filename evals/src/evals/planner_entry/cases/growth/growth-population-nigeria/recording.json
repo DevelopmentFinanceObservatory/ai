@@ -102,31 +102,31 @@
                 "about": "where:",
                 "kind": "place",
                 "label": "Nigeria",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "total population",
                 "node": "count",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "2000 to 2023",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Development Indicators",
                 "node": "dc/base/WorldDevelopmentIndicators",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "place",
                 "label": "Nigeria",
                 "node": "country/NGA",
-                "role": "asked"
+                "origin": "asked"
               }
             ],
             "preview": {
@@ -231,9 +231,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_5655333bda1d27b2cb3b924d53091391/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_5655333bda1d27b2cb3b924d53091391/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200

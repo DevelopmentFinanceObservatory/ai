@@ -8,8 +8,10 @@ from typing import Any
 
 import httpx2
 from common.apis.auth import ApisAuthError, AuthProvider, apis_auth_provider
+from common.apis.client import live_refresh_headers
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.derived_replay import problem_json as _json
+from common.apis.errors import LiveApisNotConfigured
 from common.apis.v2_problem import read_v2_problem
 from common.materialisation.frame_ref import FrameRef
 from common.reading.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
@@ -25,10 +27,14 @@ DERIVED_PATH = "/api/datasets/derived/{spec_id}/{content_version}"
 DERIVED_FILE_PATH = f"{DERIVED_PATH}/file"
 # The derived file query that answers the frame's rows as one Parquet file.
 DERIVED_FILE_QUERY: Mapping[str, str] = {"format": "parquet", "bundle": "false"}
+# The typed node batch, a first-party read under the live-refresh principal.
+TYPED_NODES_PATH = "/internal/graph/nodes"
 
 
 class RunnerClient:
-    """One HTTP client for dfo-apis' analysis routes."""
+    """One HTTP client for dfo-apis' analysis routes. An `/internal/` call carries
+    `live_refresh_principal` (`common.apis.client.live_refresh_headers`), and is refused
+    before it is sent when that is unset."""
 
     def __init__(
         self,
@@ -38,12 +44,14 @@ class RunnerClient:
         read_timeout_s: float,
         caller_principal: str | None,
         auth: AuthProvider,
+        live_refresh_principal: str | None = None,
         v2_graph_enabled: bool = False,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self._client = httpx2.AsyncClient(base_url=base_url, timeout=timeout_s, transport=transport)
         self._read_timeout_s = read_timeout_s
         self._caller_principal = caller_principal
+        self._live_refresh_principal = live_refresh_principal
         self._auth = auth
         self.v2_graph_enabled = v2_graph_enabled
 
@@ -69,9 +77,16 @@ class RunnerClient:
         try:
             headers = {
                 **vouched_caller_headers(self._caller_principal, path=path),
+                **(
+                    live_refresh_headers(self._live_refresh_principal)
+                    if path.startswith("/internal/")
+                    else {}
+                ),
                 **(await self._auth()),
             }
             return await self._client.request(method, path, headers=headers, **request)
+        except LiveApisNotConfigured as exc:
+            detail = str(exc)
         except ApisAuthError as exc:
             detail = f"no dfo-apis credential: {exc}"
         except httpx2.TimeoutException:
@@ -96,12 +111,14 @@ def _default_client() -> RunnerClient:
     # force then, whatever `analysis_mcp.settings.settings` has cached.
     settings = Settings()
     principal = settings.dfo_caller_principal
+    live = settings.live_refresh_principal
     return RunnerClient(
         base_url=settings.dfo_apis_url,
         timeout_s=settings.analysis_runner_timeout_s,
         read_timeout_s=settings.derived_read_timeout_s,
         caller_principal=None if principal is None else principal.get_secret_value(),
         auth=apis_auth_provider(base_url=settings.dfo_apis_url),
+        live_refresh_principal=None if live is None else live.get_secret_value(),
         v2_graph_enabled=settings.v2_graph_enabled,
     )
 
@@ -149,9 +166,11 @@ def _derived_unread(answer: httpx2.Response | ToolRefusal) -> DerivedUnread:
 
 
 async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
-    """The entries `POST /api/graph/nodes` answers for one batch of `dcids`
-    (`common.reading.breakdown_labels.ReadNodes`) within `NODES_READ_TIMEOUT_S`. An
-    empty list means the graph holds none of them.
+    """The entries the node batch answers for one batch of `dcids`
+    (`common.reading.breakdown_labels.ReadNodes`) within `NODES_READ_TIMEOUT_S`: each
+    held item's `detail` from `GET /internal/graph/nodes?id=` with the v2 graph on, the
+    `nodes` of `POST /api/graph/nodes` with it off. An empty list means the graph holds
+    none of them.
 
     Raises:
         DerivedUnread: the read failed: no answer in time, a non-2xx status, or a body
@@ -162,7 +181,7 @@ async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
     runner = runner_holder.get()
     if runner.v2_graph_enabled:
         answer = await runner.get(
-            "/v2/graph/node", params={"id": dcids, "view": "typed"}, timeout_s=NODES_READ_TIMEOUT_S
+            TYPED_NODES_PATH, params={"id": dcids}, timeout_s=NODES_READ_TIMEOUT_S
         )
     else:
         answer = await runner.post(NODES_PATH, {"dcids": dcids}, timeout_s=NODES_READ_TIMEOUT_S)

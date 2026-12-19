@@ -246,7 +246,7 @@ def _served(part: Mapping[str, Any]) -> dict[str, Any]:
                 "kind": "place",
                 "label": label,
                 "node": f"country/{label[:3].upper()}",
-                "role": "asked",
+                "origin": "asked",
             }
             for label in part.get("entities", ["Kenya"])
         ],

@@ -1,0 +1,468 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-16",
+        "guides": [
+          "oda-dac2a"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_4d89942e3e35343097b50f3755491fbf",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:net",
+                "label": "net disbursements, current USD",
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_4d89942e3e35343097b50f3755491fbf",
+                  "options": [
+                    "measure_basis:gross"
+                  ]
+                },
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, current USD",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:commitments",
+                "label": "commitments, current USD",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:inclusive",
+                "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024",
+                "reason": "imputed_coverage",
+                "relation": "scope",
+                "settled_by": "asked",
+                "years": [
+                  [
+                    1975,
+                    2024
+                  ]
+                ]
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "provider",
+                "edit": {
+                  "base": "spec_4d89942e3e35343097b50f3755491fbf",
+                  "options": [
+                    "provider:bilateral"
+                  ]
+                },
+                "id": "provider:bilateral",
+                "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "provider",
+                "id": "provider:contributions",
+                "label": "total ODA, including core contributions to multilateral agencies",
+                "params": {
+                  "why": "destination_bilateral"
+                },
+                "reason": "provider_not_offered",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_838f157b570eb6e614d3126b16a9541b",
+                  "id": "spec_838f157b570eb6e614d3126b16a9541b"
+                },
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "role_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 1975,
+              "kind": "exact",
+              "places": 1,
+              "rows": 100,
+              "rows_exact": false,
+              "series": 2,
+              "to": 2024
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_4d89942e3e35343097b50f3755491fbf",
+              "id": "spec_4d89942e3e35343097b50f3755491fbf"
+            },
+            "departures": [
+              {
+                "about": "when:",
+                "asked": "1970 to 2024",
+                "code": "year_unavailable",
+                "detail": "You asked for 1970 to 2024. Imputed multilateral aid covers only 1975 to 2024, so this shows those years.",
+                "edit": {
+                  "base": "spec_4d89942e3e35343097b50f3755491fbf",
+                  "set": {
+                    "window": {
+                      "kind": "all"
+                    }
+                  }
+                },
+                "served": "1975 to 2024"
+              },
+              {
+                "code": "modelled_values",
+                "detail": "Some of these values are modelled estimates."
+              }
+            ],
+            "guides": [
+              "oda-dac2a"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 2,
+              "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+              "exact": true,
+              "served": 2
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Net disbursements including imputed multilateral ODA",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Africa (DAC)",
+                "node": "DACAfrica",
+                "origin": "asked",
+                "total_of": "africa"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "Group of Seven",
+                "node": "GroupOfSeven",
+                "origin": "asked",
+                "total_of": "GroupOfSeven"
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "label": "official development assistance",
+                "node": "DAC2aAidType206",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1975 to 2024",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/ONEDAC2aBilateralAndImputedMultilateral",
+                "origin": "provider_reported"
+              },
+              {
+                "kind": "recipient",
+                "label": "Africa (DAC)",
+                "node": "africa",
+                "origin": "asked"
+              }
+            ],
+            "preview": {
+              "label": "net disbursements including imputed multilateral ODA",
+              "period": "2024",
+              "unit": "US Dollar",
+              "value": 30013710987.0
+            },
+            "question": "net ODA including imputed multilateral aid",
+            "sentence": "Net disbursements including imputed multilateral ODA to Africa (DAC) from Group of Seven for official development assistance, 1975 to 2024. Current US dollars \u00b7 OECD DAC2a. You asked for 1970 to 2024. Imputed multilateral aid covers only 1975 to 2024, so this shows those years. Some of these values are modelled estimates.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Net disbursements including imputed multilateral ODA"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "DACAfrica",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Africa (DAC)"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "GroupOfSeven",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Group of Seven"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "node": "DAC2aAidType206",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official development assistance"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "1975 to 2024"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/ONEDAC2aBilateralAndImputedMultilateral",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD DAC2a"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "departure",
+                "text": " You asked for 1970 to 2024. Imputed multilateral aid covers only 1975 to 2024, so this shows those years. Some of these values are modelled estimates."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "sums_components",
+                "severity": "info"
+              }
+            ]
+          }
+        ],
+        "question": "net ODA including imputed multilateral aid",
+        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "sentence": "Net disbursements including imputed multilateral ODA to Africa (DAC) from Group of Seven for official development assistance, 1975 to 2024. Current US dollars \u00b7 OECD DAC2a. You asked for 1970 to 2024. Imputed multilateral aid covers only 1975 to 2024, so this shows those years. Some of these values are modelled estimates.",
+        "status": "definite"
+      },
+      "org.one.dfo/search_skill_descriptions": {
+        "oda-dac2a": "Context for working with the OECD DAC2A table, ODA disbursements by donor and recipient country or region. Covers its measures, multilateral agencies reporting as donors and appearing as recipients, how its totals reconcile with DAC1, the OECD's imputed multilateral ODA by recipient, and the double-counting traps with donor and recipient aggregates, EU aggregates and imputed figures. Load once DAC2A has been chosen for an analysis, or when working with DAC2A figures. For choosing between DAC datasets, use oda-dataset-selection."
+      },
+      "org.one.dfo/search_years_asked": [
+        true
+      ]
+    },
+    "structured_content": {
+      "parts": [
+        {
+          "departures": [
+            {
+              "code": "year_unavailable",
+              "text": "You asked for 1970 to 2024. Imputed multilateral aid covers only 1975 to 2024, so this shows those years."
+            },
+            {
+              "code": "modelled_values",
+              "text": "Some of these values are modelled estimates."
+            }
+          ],
+          "label": "net ODA including imputed multilateral aid",
+          "specs": [
+            {
+              "label": "Net disbursements including imputed multilateral ODA to Africa (DAC) from Group of Seven for official development assistance, 1975 to 2024. Current US dollars \u00b7 OECD DAC2a. You asked for 1970 to 2024. Imputed multilateral aid covers only 1975 to 2024, so this shows those years. Some of these values are modelled estimates.",
+              "spec_id": "spec_4d89942e3e35343097b50f3755491fbf"
+            }
+          ],
+          "status": "definite",
+          "warnings": [
+            {
+              "code": "sums_components",
+              "message": null
+            }
+          ]
+        }
+      ],
+      "skills": [
+        "oda-dac2a"
+      ],
+      "status": "definite"
+    },
+    "text": "\"Net disbursements including imputed multilateral ODA to Africa (DAC) from Group of Seven for official development assistance, 1975 to 2024. Current US dollars \u00b7 OECD DAC2a. You asked for 1970 to 2024. Imputed multilateral aid covers only 1975 to 2024, so this shows those years. Some of these values are modelled estimates.\"  [spec_4d89942e3e35343097b50f3755491fbf]\nConfidence high \u00b7 data for 1975 to 2024\nMeasure: Net disbursements including imputed multilateral ODA.\nAlso published, in place of Current US dollars: Constant 2024 US dollars.\nAlso published, in place of net disbursements, current USD: gross disbursements, current USD.\nAlso published, in place of net bilateral plus imputed multilateral as published, by convention, 1975 to 2024: bilateral flows to countries and regions, without core contributions to multilateral agencies.\nSearch again naming an option above in `variable` to read it.\n\nYou asked for 1970 to 2024. Imputed multilateral aid covers only 1975 to 2024, so this shows those years.\n\nSome of these values are modelled estimates.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- oda-dac2a: Context for working with the OECD DAC2A table, ODA disbursements by donor and recipient country or region. Covers its measures, multilateral agencies reporting\u2026"
+  },
+  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"donor\",\"text\":\"Group of Seven\"},{\"role\":\"recipient\",\"text\":\"Africa\"}],\"time\":\"1970 to 2024\",\"variable\":\"net ODA including imputed multilateral aid\"}]}"
+}

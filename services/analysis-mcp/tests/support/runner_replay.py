@@ -54,6 +54,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
     type_column,
 )
 from dfo_frame_grammar import Frame, canonical_frame_bytes
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
 REPLIES_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "runner_replies.json"
@@ -278,7 +279,7 @@ def replayed_runner(
             read_timeout_s=5.0,
             caller_principal=None,
             auth=_no_token,
-            transport=httpx2.MockTransport(replayed.handle),
+            transport=StubTransport(replayed.handle),
         )
 
     monkeypatch.setattr(derived, "_default_client", client)

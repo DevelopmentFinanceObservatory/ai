@@ -10,8 +10,9 @@ from typing import Any
 import httpx2
 from data_mcp.settings import Settings
 from data_mcp.upstream.client import UpstreamClient
-from data_mcp.upstream.graph_v2 import MEMBERS, NODE, Page
+from data_mcp.upstream.graph_v2 import MEMBERS, TYPED_NODES, Page
 from data_mcp.upstream.nodes import describe_nodes
+from testkit.stub_transport import StubTransport
 
 _FIXTURE = Path(__file__).with_name("graph_v2_fixture.json")
 
@@ -30,11 +31,16 @@ async def replay() -> dict[str, Any]:
             raise ValueError(f"the local Graph fixture holds no answer for {key!r}")
         return httpx2.Response(200, json=exchanges.pop(key))
 
-    dcids = [dict(query)["id"] for path, query in exchanges if path == NODE]
+    dcids = [dict(query)["id"] for path, query in exchanges if path == TYPED_NODES]
     nodes: dict[str, Any] = {}
     async with UpstreamClient(
-        settings=Settings(dfo_apis_url="https://offline.invalid", v2_graph_enabled=True),
-        transport=httpx2.MockTransport(reply),
+        settings=Settings(
+            dfo_apis_url="https://offline.invalid",
+            v2_graph_enabled=True,
+            # The typed node batch is a first-party read; the capture holds no secret.
+            live_refresh_principal="offline-replay",
+        ),
+        transport=StubTransport(reply),
     ) as client:
         for dcid in dcids:
             node = (await describe_nodes([dcid], client=client))[dcid]
