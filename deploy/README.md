@@ -480,38 +480,63 @@ Each later verb is an execution of the same job with its own arguments, for exam
 
 ### Rollback
 
-The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0006_lineage_warnings.sql` as applied by a later release and carries on. That release ignores the `warnings` column `0006` added to `conversation_card_lineage` and `turn_frame_lineage`, and its inserts take the column's default, `'[]'`, so a card it draws after the rollback states no warnings. Moving traffic back to it needs no step here. Once dfo-apis' recipe sweep has run, that release replays no migrated recipe: no gate stops the rollback, and each migrated card stays stale, its refresh refused as 422 `recipe_invalid`, until ai rolls forward ("Recipe schema version" above names the order).
+The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0007_rewrite_record_tables.sql` and `0008_conversation_last_write_xid.sql` as applied by a later release and carries on. It cannot read a conversation converted to or born on `/v2`, and its turn writes can deadlock on the triggers `0008` made, so moving back to it takes the steps under "Rolling back from `/v2`" below. Once dfo-apis' recipe sweep has run, that release replays no migrated recipe: no gate stops the rollback, and each migrated card stays stale, its refresh refused as 422 `recipe_invalid`, until ai rolls forward ("Recipe schema version" above names the order).
 
-An image refuses to start with `MigrationChecksumError` when an applied file's bytes changed, which no release does, or when the database recorded a migration file the image lacks whose name sorts at or below the image's own newest file. A recorded file that sorts above the image's newest is logged and ignored. This image also refuses with `DFA05` beside ADK's live tables (above). The image that added the conversation tables holds 0001 and 0002, the release before this one 0001 to 0005, and this image 0001 to 0006, So every rollback starts:
+An image refuses to start with `MigrationChecksumError` when an applied file's bytes changed, which no release does, or when the database recorded a migration file the image lacks whose name sorts at or below the image's own newest file. A recorded file that sorts above the image's newest is logged and ignored. This image also refuses with `DFA05` beside ADK's live tables (above). The image that added the conversation tables holds 0001 and 0002, the release before this one 0001 to 0006, and this image 0001 to 0008. So every rollback starts:
 
 | Rollback to                                    | Database              | Starts                             | Step                                                                                                 |
 | ---------------------------------------------- | --------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| The release before this one                    | 0001 to 0006 recorded | yes, logs 0006                     | none                                                                                                 |
-| An earlier revision of this image              | 0001 to 0006 recorded | yes                                | none                                                                                                 |
-| The release that added the conversation tables | 0001 to 0006 recorded | yes, logs 0003 to 0006             | unsupported: it reads ADK's tables, which 0005 archived, so `restore --apply` must run first (above) |
+| The release before this one                    | 0001 to 0008 recorded | yes, logs 0007 and 0008            | restore the converted conversations, then drop the triggers of 0008 (below)                          |
+| An earlier revision of this image              | 0001 to 0008 recorded | yes                                | none                                                                                                 |
+| The release that added the conversation tables | 0001 to 0008 recorded | yes, logs 0003 to 0008             | unsupported: it reads ADK's tables, which 0005 archived, so `restore --apply` must run first (above) |
 | The revision before the import                 | any                   | yes, it runs no harness migrations | unsupported, as above                                                                                |
 
-An image older than `0008_conversation_last_write_xid.sql` keeps that migration's triggers, since migrations only go forward, but fences a turn write with `FOR SHARE`. Each trigger updates the conversation row, so two turn writes racing on one conversation can deadlock, and Postgres aborts one of them with `deadlock_detected` (SQLSTATE 40P01) where the current image raises `CursorStale`. After a rollback to such an image, drop the triggers and their functions:
+#### Rolling back from `/v2`
 
-```sql
-DROP TRIGGER IF EXISTS turn_state_written ON conversations;
-DROP TRIGGER IF EXISTS conversation_turns_inserted ON conversation_turns;
-DROP TRIGGER IF EXISTS conversation_turns_updated ON conversation_turns;
-DROP TRIGGER IF EXISTS conversation_turns_deleted ON conversation_turns;
-DROP TRIGGER IF EXISTS conversation_components_inserted ON conversation_components;
-DROP TRIGGER IF EXISTS conversation_components_updated ON conversation_components;
-DROP TRIGGER IF EXISTS conversation_components_deleted ON conversation_components;
-DROP TRIGGER IF EXISTS turn_cursors_inserted ON turn_cursors;
-DROP TRIGGER IF EXISTS turn_cursors_updated ON turn_cursors;
-DROP TRIGGER IF EXISTS turn_cursors_deleted ON turn_cursors;
-DROP TRIGGER IF EXISTS conversation_card_lineage_inserted ON conversation_card_lineage;
-DROP TRIGGER IF EXISTS conversation_card_lineage_updated ON conversation_card_lineage;
-DROP TRIGGER IF EXISTS conversation_card_lineage_deleted ON conversation_card_lineage;
-DROP FUNCTION IF EXISTS conversation_rows_written();
-DROP FUNCTION IF EXISTS conversation_state_written();
+An image older than `0008_conversation_last_write_xid.sql` keeps that migration's triggers, since migrations only go forward, but fences a turn write with `FOR SHARE`. Each trigger updates the conversation row, so two turn writes racing on one conversation can deadlock, and Postgres aborts one of them with `deadlock_detected` (SQLSTATE 40P01) where the current image raises `CursorStale`. The triggers also set `conversations.last_write_xid`, the one record of a write made after a conversation's conversion, so they stay until the restore has run. Every command runs from the `/v2` image, named by digest, since the previous image has no `harness.db.conversion_restore`:
+
+1. Record the `/v2` image's digest ("Conversion restore" below).
+
+1. Serve the previous image, by digest. `gcloud run revisions list` under "Cutover" above prints each revision's. Where traffic is pinned to a revision, send it to the new one with `update-traffic --to-latest`:
+
+   ```
+   gcloud run services update "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
+     --image="${PREVIOUS_IMAGE:?set it to the previous revision's image, named by digest}"
+   ```
+
+1. Check that the new revision is ready and holds all traffic, then delete every `/v2` revision: each one created since the turn-on whose image digest is not `PREVIOUS_IMAGE`'s. `gcloud run revisions list` under "Cutover" above prints them with their images. Cloud Run refuses to delete the latest revision, which is the one the step above made. A revision at 0% traffic still serves a client whose session-affinity cookie routes it there, and that client's turns would keep writing on `/v2`. The jobs below run from the image, which stays in the registry. For each one:
+
+   ```
+   gcloud run revisions delete "${V2_REVISION:?set it to the revision}" --region="$REGION" --project="$PROJECT_ID" --quiet
+   ```
+
+1. Wait 15 minutes and 10 seconds from the last delete: the service's 900 second request timeout and Cloud Run's 10 second shutdown grace. A request still running on a deleted revision can write or convert a conversation until then. Before the restore, such a write leaves its conversation `written_since`, or turns a restored one back. After the drop, a conversion it makes goes unrecorded by the triggers, and no restore puts it back.
+
+1. Point the restore job at the `/v2` image, read its dry run, then restore with `--args=-m,harness.db.conversion_restore,--apply` ("Conversion restore"). Rerun it while it exits 3.
+
+1. Drop the triggers and their functions, with a dry run first:
+
+   ```
+   gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
+     --args=-m,harness.db.conversion_restore,--drop-triggers
+   gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
+     --args=-m,harness.db.conversion_restore,--drop-triggers,--apply
+   ```
+
+`--drop-triggers` refuses with exit 1 and changes nothing while any converted conversation could still be restored, and lists them in its line's `restorable`. A conversation `written_since`, `v2_born` or `no_backup` does not hold it. One the restore reports `error` does, until it is restored or, seven days after its conversion, its before-images are released (`plan_rewrite --release-backup`, "Plan rewrite job"). It refuses too when `plan_rewrite_backup` holds rows and `plan_rewrite_conversations`, or its `written_xid` column, is missing, since what could be restored cannot be read, and lists what is missing in `missing_records`. `--create-triggers` below puts a missing column back. No command puts that table back, since an empty one would let `--drop-backup` delete before-images it must keep. The `conversations.last_write_xid` column stays, and the previous image ignores it.
+
+With any of the triggers missing or disabled, `conversion_restore` refuses with exit 1, in a dry run too. The database still records `0008` as applied, so a start of the `/v2` image does not make them again. Before rolling forward, put them back, while the previous image still serves, with the same job, still on the `/v2` image:
+
+```
+gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=-m,harness.db.conversion_restore,--create-triggers
+gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=-m,harness.db.conversion_restore,--create-triggers,--apply
 ```
 
-The `conversations.last_write_xid` column stays, and the rolled-back image ignores it. With the triggers gone nothing sets it, so `conversation_restore` can no longer tell a conversation written since its conversion: restore the triggers by running `0008_conversation_last_write_xid.sql` by hand before any `conversation_restore --apply` is trusted, and rerun its dry run to read the `written_since` lines. If the image that rolled back recreates `plan_rewrite_conversations` without `written_xid` (its `--drop-backup` followed by an apply), a later conversion record insert of this release fails on the missing column instead of recording a NULL id. It runs only after the drop above, since `CREATE TRIGGER` refuses a trigger that exists.
+`--create-triggers` runs the image's own `0008_conversation_last_write_xid.sql`, which also adds `written_xid`, with its default, where the previous image made `plan_rewrite_conversations` again without it. It creates no table. With the triggers, the column and its default all in place, as on a second run, it changes nothing (`nothing_to_do`). A conversation converted while the triggers were missing reads `written_since`. So does one that could be restored when they are put back, which happens only where something other than `--drop-triggers` removed them: a write in between left no trace, so the command marks it written and lists it in its line's `marked_written`. It refuses with exit 1 on a database that does not record `0008`, since a start of the image applies it.
+
+Both commands, dry runs included, lock `conversations` and the four tables that hold its turns, components, cursors and card lineage. They wait at most 0.1 seconds for each table, then let go, pause for a second, and try again, up to 25 times in about 30 seconds. So a turn waits up to half a second while they take the locks, then for the change itself, whose statements are each stopped at 5 seconds, and they give way before PostgreSQL's deadlock check, at its default `deadlock_timeout` of 1 second, could end a live request. When no attempt gets every lock they change nothing and exit 3: run them again. Each prints one line (`event` `conversion_restore_triggers`) with its `outcome` and whether it `committed`, also when it refuses. `run_locked` (exit 1) means another of these jobs is running, and `error` (exit 1) names a database error.
 
 The harness admits the chart limits that dfo-apis' `/api/presentation/release` states once, at startup. A dfo-apis release that moves the presentation `capability_version` is therefore followed by a new revision of this image. With `PRESENTATION_RELEASE_REQUIRED` on, as every deployment runs, the harness refuses to start against a dfo-apis release whose `/api/presentation/release` lacks `limits`, which dfo-apis added in DevelopmentFinanceObservatory/apis#623. So dfo-apis must not be rolled back past that change while this image serves.
 
@@ -520,28 +545,32 @@ The harness admits the chart limits that dfo-apis' `/api/presentation/release` s
 `python -m harness.db.plan_rewrite` rewrites the plan revisions a conversation stores when a release changes the stored form of a plan, a run submission or a run record (`harness.db.plan_rewrite.Targets`), with every token, prefix, digest and key derived from them. Each conversation is one transaction, taken only while its lease is lapsed or unset; a conversation it cannot verify stays as it is and is listed in the summary's `remainder` by reason. In this release the target form is the stored form, so every mode must report `revisions_moving` 0.
 
 - `--count` reads every conversation read-only and locks no row. Like every mode it takes the tool's own advisory lock and, per conversation, the migrations' advisory lock, so it waits while a starting instance migrates.
-- With no mode it runs a dry run: every write, then `SET CONSTRAINTS ALL IMMEDIATE`, then a rollback.
-- `--apply` commits. In each conversation's transaction it records the conversation and the targets' name in `plan_rewrite_conversations`, its old-to-new revision map (empty when only shapes moved) in `plan_rewrite_maps`, and each changed row's before-image in `plan_rewrite_backup`. Before it writes a changed conversation, it checks the rows it will write. Every stored plan must hash to the revision the map gives it, every run, `run_plans` row, and spec digest must verify, and no text may name a moved revision or its prefix. A disagreement is `revision_mismatch`, and the conversation is rolled back.
-- `--drop-backup` drops `plan_rewrite_backup`, `plan_rewrite_maps` and `plan_rewrite_conversations`, one release after the apply on prod. It takes no `--conversation`, and it refuses with exit 1 while any conversation is not stamped converted to `/v2` datasets. It keeps every row of a conversation whose latest `/v2` conversion is younger than seven days (`ROLLBACK_WINDOW_DAYS`), counted from when its before-image was taken (`plan_rewrite_backup.taken_at`), and of a conversation whose conversion refused a dataset, at any age, since that before-image is the one place the refused dataset's blocks survive. When it keeps any, it deletes only the other conversations' `plan_rewrite_backup` and `plan_rewrite_maps` rows, keeps `plan_rewrite_conversations` whole, prints one line per kept conversation (`"outcome": "backup_kept"`, `reason` `rollback_window` or `conversion_refusals`, `converted_at`, `window_ends_at` (seven days after `converted_at`), `in_window`, and `droppable_at`, null for `conversion_refusals`), lists them in the summary's `remainder`, says on stderr how many it kept, how many of those were converted within seven days whatever the reason, and when the first window ends, and exits 1. It reads and writes under a SHARE ROW EXCLUSIVE lock on the three tables, so no conversion writes them while it decides; when a table's lock is not granted within 10 seconds (`DROP_LOCK_TIMEOUT_S`, per table, so up to about 30 seconds for the three), or the database ends it as a deadlock, it changes nothing and exits 3, and the runbook runs it again. No flag overrides the hold. A `rollback_window` hold ends at its `droppable_at`; rerun it then. A `conversion_refusals` hold has no end date: it lasts until an operator has exported each dataset the conversion refused from the conversation's before-image, or accepted its loss, and then releases that conversation by its row id (`PK`, the line's `conversation`) with the SQL below. The SQL deletes nothing until the conversation's latest conversion is more than seven days old, its `window_ends_at` passed, counting the conversion's before-images alone as the tool does, so a release inside the window leaves the rollback for that conversation in place. Check that the `plan_rewrite_backup` statement reports a deleted count above 0; the `plan_rewrite_maps` count is usually 0, since a conversion records no revision map. It deletes in the order the conversion's writers take the tables, maps before before-images. The release keeps the conversation's `plan_rewrite_conversations` row, so a restore names it `no_backup`.
 
-  ```sql
-  BEGIN;
-  DELETE FROM plan_rewrite_maps WHERE conversation = PK
-    AND (SELECT max(b.taken_at) FROM plan_rewrite_backup b
-         JOIN plan_rewrite_conversations c USING (rewrite_id, conversation)
-         WHERE b.conversation = PK AND b.table_name = 'conversations'
-           AND c.targets IN ('v2_conversion', 'v2_conversion_with_refusals'))
-        < now() - interval '7 days';
-  DELETE FROM plan_rewrite_backup WHERE conversation = PK
-    AND (SELECT max(b.taken_at) FROM plan_rewrite_backup b
-         JOIN plan_rewrite_conversations c USING (rewrite_id, conversation)
-         WHERE b.conversation = PK AND b.table_name = 'conversations'
-           AND c.targets IN ('v2_conversion', 'v2_conversion_with_refusals'))
-        < now() - interval '7 days';
-  COMMIT;
+- With no mode it runs a dry run: every write, then `SET CONSTRAINTS ALL IMMEDIATE`, then a rollback.
+
+- `--apply` commits. In each conversation's transaction it records the conversation and the targets' name in `plan_rewrite_conversations`, its old-to-new revision map (empty when only shapes moved) in `plan_rewrite_maps`, and each changed row's before-image in `plan_rewrite_backup`. Before it writes a changed conversation, it checks the rows it will write. Every stored plan must hash to the revision the map gives it, every run, `run_plans` row, and spec digest must verify, and no text may name a moved revision or its prefix. A disagreement is `revision_mismatch`, and the conversation is rolled back.
+
+- `--drop-backup` drops `plan_rewrite_backup`, `plan_rewrite_maps` and `plan_rewrite_conversations`, one release after the apply on prod. It takes no `--conversation`, and it refuses with exit 1 while any conversation is not stamped converted to `/v2` datasets. It keeps every row of a conversation whose latest `/v2` conversion is younger than seven days (`ROLLBACK_WINDOW_DAYS`), counted from when its before-image was taken (`plan_rewrite_backup.taken_at`), and of a conversation whose conversion refused a dataset, at any age, since that before-image is the one place the refused dataset's blocks survive. When it keeps any, it deletes only the other conversations' `plan_rewrite_backup` and `plan_rewrite_maps` rows, keeps `plan_rewrite_conversations` whole, prints one line per kept conversation (`"outcome": "backup_kept"`, `reason` `rollback_window` or `conversion_refusals`, `converted_at`, `window_ends_at` (seven days after `converted_at`), `in_window`, and `droppable_at`, null for `conversion_refusals`), lists them in the summary's `remainder`, says on stderr how many it kept, how many of those were converted within seven days whatever the reason, and when the first window ends, and exits 1. It reads and writes under a SHARE ROW EXCLUSIVE lock on the three tables, so no conversion writes them while it decides; when a table's lock is not granted within 10 seconds (`DROP_LOCK_TIMEOUT_S`, per table, so up to about 30 seconds for the three), or the database ends it as a deadlock, it changes nothing and exits 3, and the runbook runs it again. No flag overrides the hold. A `rollback_window` hold ends at its `droppable_at`; rerun it then. A `conversion_refusals` hold has no end date: it lasts until an operator has exported each dataset the conversion refused from the conversation's before-image, or accepted its loss, and then releases that conversation with `--release-backup`.
+
+- `--release-backup PK` deletes the `plan_rewrite_maps` and `plan_rewrite_backup` rows of one conversation, by its row id (the `conversation` of the line `--drop-backup` prints), in one transaction. It is a dry run, rolled back, unless `--apply` is given too. It refuses with exit 1 and changes nothing until the conversation's latest conversion is more than seven days old, its `window_ends_at` passed, counting the conversion's before-images alone as `--drop-backup` does, and when no conversion's before-image is held for that row id. Its line gives the rows deleted from each table in `deleted`; the `plan_rewrite_maps` count is usually 0, since a conversion records no revision map. It takes the locks `--drop-backup` takes and exits 3 as it does. It keeps the conversation's `plan_rewrite_conversations` row, so a restore names it `no_backup`. After a rollback from `/v2` the previous image has no such flag, so first point the job at the `/v2` image, which the conversion restore job still holds:
+
+  ```
+  V2_IMAGE=$(gcloud run jobs describe "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')
+  gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="${V2_IMAGE:?the conversion restore job names no image}" \
+    --region="$REGION" --project="$PROJECT_ID"
   ```
 
-- `--conversation PK`, repeatable, limits every other mode. A repeated PK is processed once.
+  Read the dry run, then apply:
+
+  ```
+  gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait \
+    --args=-m,harness.db.plan_rewrite,--release-backup,"${PK:?set it to the conversation}"
+  gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait \
+    --args=-m,harness.db.plan_rewrite,--release-backup,"${PK:?set it to the conversation}",--apply
+  ```
+
+- `--conversation PK`, repeatable, limits the dry run, `--count` and `--apply`. A repeated PK is processed once.
 
 The job has no restore. Fix a faulty apply forward: ship a corrected image and rerun `--apply`. `plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply wrote, and `plan_rewrite_backup` holds every row it changed as it was before, the conversation's row and each bumped cursor's included, for inspection only.
 
@@ -557,7 +586,7 @@ gcloud run jobs deploy "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$RE
 gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait
 ```
 
-Before each later run, point the job at the serving image with `gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID"`. After a rollback from `/v2`, the job runs the `/v2` image instead, as "Conversion restore" says. Each mode is an execution with its own arguments, for example `--args=-m,harness.db.plan_rewrite,--apply`. Delete the job once a release no longer carries the module.
+Before each later run, point the job at the serving image with `gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID"`. After a rollback from `/v2`, the job runs the `/v2` image instead, as `--release-backup` above shows. Each mode is an execution with its own arguments, for example `--args=-m,harness.db.plan_rewrite,--apply`. Delete the job once a release no longer carries the module.
 
 ### Legacy plan retire
 
@@ -606,21 +635,29 @@ The same job converts each conversation stored before Studio read `/v2` datasets
 
 ### Conversion restore
 
-`python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. For seven days after the `/v2` turn-on, the way back from `/v2` is to redeploy the previous image and run this job. It restores only a converted conversation that nothing has written to since its conversion, a conversion with refusals included. The previous image has no `harness.db.conversion_restore`, and its `plan_rewrite --drop-backup` drops all three record tables with no check, so run both jobs from the `/v2` image that was rolled back from, named by digest, and never run `--drop-backup` from the previous image. This is the one exception to pointing the job at the serving image. Record the digest while the `/v2` image still serves, before the rollback:
+`python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. For seven days after the `/v2` turn-on, the way back from `/v2` is to redeploy the previous image, run this job, and then drop the triggers, in the order "Rolling back from `/v2`" gives. It restores only a converted conversation that nothing has written to since its conversion, a conversion with refusals included. The previous image has no `harness.db.conversion_restore`, and its `plan_rewrite --drop-backup` drops all three record tables with no check, so run both jobs from the `/v2` image that was rolled back from, named by digest, and never run `--drop-backup` from the previous image. This is the one exception to pointing the job at the serving image. Record the digest before the rollback, while the `/v2` revision is the latest one created, whether or not it became ready:
 
 ```
 V2_IMAGE=$(gcloud run revisions describe "$(gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
-  --format='value(status.latestReadyRevisionName)')" --region="$REGION" --project="$PROJECT_ID" --format='value(status.imageDigest)')
+  --format='value(status.latestCreatedRevisionName)')" --region="$REGION" --project="$PROJECT_ID" --format='value(status.imageDigest)')
 ```
 
-Once the previous image serves, so no `/v2` turn writes meanwhile, point the job at it with `gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="${V2_IMAGE:?record it before the rollback}" --region="$REGION" --project="$PROJECT_ID"` and run `--args=-m,harness.db.conversion_restore` and then `--args=-m,harness.db.conversion_restore,--apply`.
+Infra defines the job `"$SERVICE_AI-conversion-restore"`, whose default arguments are this dry run. Once the previous image serves and the `/v2` revision's last requests have ended ("Rolling back from `/v2`" gives the wait), point the job at the `/v2` image and execute the dry run:
+
+```
+gcloud run jobs update "$SERVICE_AI-conversion-restore" --image="${V2_IMAGE:?record it before the rollback}" \
+  --region="$REGION" --project="$PROJECT_ID"
+gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait
+```
+
+Then execute it with `--args=-m,harness.db.conversion_restore,--apply`.
 
 - A conversation no conversion reached is still version 1 and is left as it is (`not_converted`). The rolled-back release reads it.
 - A conversation born on `/v2` has no before-image and is left as it is (`v2_born`). A converted conversation whose before-images `--drop-backup` dropped is left as it is too (`no_backup`): the run found no backup table, or `plan_rewrite_conversations` still records the conversion, as a `--drop-backup` that kept other conversations leaves it. The rolled-back release cannot read either until `/v2` returns.
 - A conversation written after its conversion is left as it is (`written_since`), since its before-images hold none of that write. Triggers set `conversations.last_write_xid` to the writing transaction on every write of a row the restore puts back, and the conversion's record in `plan_rewrite_conversations` holds its own transaction in `written_xid`; the two differ once anything wrote after the conversion. That includes a `/v2` turn, a `plan_rewrite`, `price_key_rewrite` or `retire_legacy_plans` run that changed the conversation, and SQL run by hand. Such a conversation needs restoring by hand. The dry run lists each one as a line with `"outcome": "written_since"` and its `conversation` and `conversation_id`, and the summary line counts them. A conversion recorded before `0008_conversation_last_write_xid.sql` holds no `written_xid` and counts as no conversion, so its conversation is `v2_born`.
 - A conversation whose restore raises is rolled back and reported `error` with the message, and the run goes on to the next.
 - After the last `--drop-backup` dropped the record tables, a rewrite job that runs later creates them again, empty, and a restore then names a converted conversation `v2_born`. That restore falls outside the rollback window the last drop waits out.
-- A restored conversation is no longer stamped, so the next `/v2` release converts it again. A rerun changes nothing. Exit status: 0 when nothing is left, 1 when a conversation errs, 3 when only busy conversations remain.
+- A restored conversation is no longer stamped, so the next `/v2` release converts it again. A rerun changes nothing. Exit status: 0 when nothing is left, 1 when a conversation errs or a trigger of `0008_conversation_last_write_xid.sql` is missing, 3 when only busy conversations remain.
 
 `plan_rewrite --drop-backup` drops the before-images. It keeps those of every conversation converted within the last seven days, and of every conversation whose conversion refused a dataset, so the rollback stays possible for each conversation for seven days after its own conversion.
 
