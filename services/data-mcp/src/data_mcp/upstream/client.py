@@ -20,6 +20,8 @@ from typing import Any, Self
 
 import httpx2
 from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.client import live_refresh_headers
+from common.apis.errors import LiveApisNotConfigured
 from common.apis.v2_problem import read_v2_problem
 from common.http import default_sleep, parse_problem_json, retry_pause_s
 from common.service.call_limit import CallDeadline
@@ -114,6 +116,8 @@ DATASETS_PREFIX = "/api/datasets"
 # apis mounts Graph once that surface lands.
 GRAPH_PREFIX = "/api/graph"
 GRAPH_V2_PREFIX = "/v2/graph"
+# apis' first-party routes, which take the live-refresh principal (`UpstreamClient.request`).
+INTERNAL_PREFIX = "/internal/"
 SKILLS_PREFIX = "/api/skills"
 
 # apis mounts these behind env flags, so an unmounted one answers
@@ -272,6 +276,11 @@ class UpstreamClient:
             if settings.dfo_caller_principal is None
             else settings.dfo_caller_principal.get_secret_value()
         )
+        self._live_refresh_principal = (
+            None
+            if settings.live_refresh_principal is None
+            else settings.live_refresh_principal.get_secret_value()
+        )
         self.v2_graph_enabled = settings.v2_graph_enabled
         self._surface_probes = {
             **GATED_PREFIXES,
@@ -396,7 +405,8 @@ class UpstreamClient:
 
         Raises:
             UpstreamError: apis returned a non-2xx response.
-            UpstreamAuthUnavailable: the auth provider could not mint a token,
+            UpstreamAuthUnavailable: the auth provider could not mint a token, or an
+                `/internal/` call has no `Settings.live_refresh_principal` to present,
                 so nothing was sent. A subclass of `UpstreamTransportError`.
             UpstreamTransportError: no response was ever received, including
                 when `deadline` passed before or during an attempt.
@@ -405,12 +415,21 @@ class UpstreamClient:
         """
         attempt_timeout = timeout if timeout is not None else self._read_timeout_s
         try:
+            proof = (
+                live_refresh_headers(self._live_refresh_principal)
+                if path.startswith(INTERNAL_PREFIX)
+                else {}
+            )
+        except LiveApisNotConfigured as exc:
+            raise UpstreamAuthUnavailable(detail=str(exc)) from exc
+        try:
             auth = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise UpstreamAuthUnavailable(detail=f"no dfo-apis ID token: {exc}") from exc
         sent_headers = {
             **(headers or {}),
             **self.caller_headers(caller_required=caller_required, path=path),
+            **proof,
             **auth,
         }
         # The budget bounds retrying, not one attempt a caller asked for.

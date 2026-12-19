@@ -45,6 +45,7 @@ from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from fastmcp.client.client import CallToolResult
 from mcp.types import TextContent
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.stub_transport import StubTransport
 
 from ..support.get_data_manifest import MOVE_FACTS
 from ..support.get_data_tool import (
@@ -174,7 +175,7 @@ def stored_version(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(
+        StubTransport(
             lambda request: (
                 httpx2.Response(200, content=version_routes._PARQUET)
                 if str(request.url) == version_routes._SIGNED_URL
@@ -256,7 +257,7 @@ async def test_a_goal_on_a_version_reaches_jev_and_appears_nowhere_in_the_result
             },
         )
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
+    client = httpx2.AsyncClient(transport=StubTransport(jev))
 
     async def shared() -> httpx2.AsyncClient:
         return client

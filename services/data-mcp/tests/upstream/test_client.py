@@ -35,6 +35,7 @@ from fastmcp.server.http import set_http_request
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from starlette.requests import Request
 from testkit.clock import FakeClock
+from testkit.stub_transport import off_contract
 from testkit.v2_contract import problem_response
 
 from ..support.upstream_client import (
@@ -283,7 +284,8 @@ async def test_a_transient_4xx_without_a_problem_body_is_retryable_for_the_calle
     """A proxy's 408, 425 or 429 carries no problem document, and the call can pass later:
     the error states it `retryable`, so a refusal built from it asks the caller to retry.
     A 4xx is not repeated by the client's own loop."""
-    calls, handler = _counting_handler(httpx2.Response(status, content=b"slow down"))
+    proxy = httpx2.Response(status, content=b"slow down")
+    calls, handler = _counting_handler(off_contract(proxy, reason="a proxy's reply, not dfo-apis'"))
 
     async with _client(handler) as client:
         with pytest.raises(UpstreamError) as exc_info:

@@ -41,6 +41,7 @@ from fastmcp import Client
 from testkit import identity_v2
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import check_body, problem, problem_response
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
@@ -110,18 +111,24 @@ def _facts(**overrides: Any) -> dict[str, Any]:
 _RESULT = {"kind": "version", "version": _CV, "href": f"{_VERSIONS}/{_CV}", "files": {}}
 
 
-def _job(status: str, **members: Any) -> dict[str, Any]:
-    """A build job of `status` on `_DATASET`, held to the contract's `Job`."""
+def _job(status: str, *, done: bool | None = None, **members: Any) -> dict[str, Any]:
+    """A build job of `status` on `_DATASET`, held to the contract's `Job`. `done` is
+    the status's own unless stated, as it must be for a status the contract does not list."""
     job = {
         "id": _JOB,
         "kind": "build",
         "status": status,
-        "done": status in ("succeeded", "failed"),
+        "done": status in ("succeeded", "failed") if done is None else done,
         "dataset": _ref(_DATASET),
         **members,
     }
     check_body("Job", job)
     return job
+
+
+# Why a test serves `dataset_unknown` where the route lists no such code: only the version
+# request's says dfo-apis holds no dataset under the id.
+_UNLISTED = "a code the route does not list, which refuses as any other code"
 
 
 def _problem(code: str, **extra: Any) -> httpx2.Response:
@@ -133,7 +140,7 @@ def _stored_file(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(
+        StubTransport(
             lambda request: (
                 httpx2.Response(200, content=_PARQUET)
                 if str(request.url) == _SIGNED_URL
@@ -257,8 +264,19 @@ async def test_the_registered_tool_reads_a_stored_version_in_two_api_calls(
     }
 
 
+@pytest.mark.parametrize(
+    ("waiting", "ended"),
+    [
+        (_job("running"), _job("succeeded", result=_RESULT)),
+        # A status the client does not list is read by `done`: waited on, then followed.
+        (_job("paused", done=False), _job("settled", done=True, result=_RESULT)),
+    ],
+    ids=["listed", "unlisted"],
+)
 async def test_a_version_built_by_a_job_is_followed_to_its_file(
     frame_store: InMemoryMaterialisationStore,
+    waiting: dict[str, Any],
+    ended: dict[str, Any],
 ) -> None:
     applied = {"Preference-Applied": "wait=20"}
     apis = _apis(
@@ -271,12 +289,8 @@ async def test_a_version_built_by_a_job_is_followed_to_its_file(
                 )
             ],
             ("GET", f"/v2/jobs/{_JOB}"): [
-                httpx2.Response(200, json=_job("running"), headers=applied),
-                httpx2.Response(
-                    200,
-                    json=_job("succeeded", result=_RESULT),
-                    headers=applied,
-                ),
+                httpx2.Response(200, json=waiting, headers=applied),
+                httpx2.Response(200, json=ended, headers=applied),
             ],
             ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=_facts())],
             **_STORED_FILE,
@@ -417,7 +431,7 @@ async def test_a_storage_read_that_trickles_past_the_deadline_refuses(
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(lambda request: httpx2.Response(200, stream=_Trickle())),
+        StubTransport(lambda request: httpx2.Response(200, stream=_Trickle())),
     )
     apis = _apis(_STORED_FILE)
 
@@ -654,14 +668,16 @@ _SUCCEEDED = httpx2.Response(
             {
                 ("POST", _VERSIONS): [_QUEUED],
                 ("GET", f"/v2/jobs/{_JOB}"): [_SUCCEEDED],
-                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("dataset_unknown")],
+                ("GET", f"{_VERSIONS}/{_CV}"): [
+                    off_contract(_problem("dataset_unknown"), reason=_UNLISTED)
+                ],
             },
             id="version_route",
         ),
         pytest.param(
             {
                 ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
-                ("GET", _ROWS): [_problem("dataset_unknown")],
+                ("GET", _ROWS): [off_contract(_problem("dataset_unknown"), reason=_UNLISTED)],
             },
             id="rows_route",
         ),
@@ -727,7 +743,11 @@ _FLOW = Frame.build(
     ],
 )
 _FLOW_PARQUET = frame_to_parquet_bytes(_FLOW)
-_ENRICHMENT = ("label", "code", "party_kind", "type", "party_class", "party_whole")
+# The CSV columns beside each role apis writes (`FrameRow`), `<role>_code_system` among
+# them, which is no enrichment column.
+_ENRICHMENT = (
+    "label", "code", "code_system", "party_kind", "type", "party_class", "party_whole"
+)  # fmt: skip
 _FLOW_HEADER = [
     *_FLOW.columns,
     *(
@@ -736,12 +756,13 @@ _FLOW_HEADER = [
         for field in _ENRICHMENT
     ),
 ]
-_KENYA = ["Kenya", "KEN", "party", "Country", "", "false"]
+_KENYA = ["Kenya", "KEN", "ISO3166-1-alpha-3", "party", "Country", "", "false"]
+# The CSV names the variable bare, `Test`, where the Parquet names it `dcid:Test`.
 _FLOW_ROWS = [
-    ["dcid:Test", "country/DEU", "country/KEN", "2023", "1.5", "", "", "", "",
-     "Germany", "DEU", "party", "Country", "official", "false", *_KENYA],
-    ["dcid:Test", "dac/DACMembersTotal", "country/KEN", "2023", "9.0", "", "", "", "",
-     "DAC members, Total", "", "total", "", "official", "true", *_KENYA],
+    ["Test", "country/DEU", "country/KEN", "2023", "1.5", "", "", "", "",
+     "Germany", "DEU", "ISO3166-1-alpha-3", "party", "Country", "official", "false", *_KENYA],
+    ["Test", "dac/DACMembersTotal", "country/KEN", "2023", "9.0", "", "", "", "",
+     "DAC members, Total", "", "", "total", "", "official", "true", *_KENYA],
 ]  # fmt: skip
 _CSV_URL = "https://storage.test/working/data.csv?ttl=300"
 
@@ -789,7 +810,7 @@ def _serve_files(monkeypatch: pytest.MonkeyPatch, csv_bytes: bytes) -> None:
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(lambda request: httpx2.Response(200, content=files[str(request.url)])),
+        StubTransport(lambda request: httpx2.Response(200, content=files[str(request.url)])),
     )
 
 
@@ -842,6 +863,8 @@ async def test_place_types_are_read_from_the_version_csv(
     assert rows["country/DEU"]["financingProvider_type"] == "Country"
     assert rows["country/DEU"]["financingRecipient_party_class"] == "untyped"
     assert "financingProvider_label" not in held[0].columns
+    assert "financingProvider_code_system" not in held[0].columns
+    assert set(held[0].table["stat_var"].to_pylist()) == {"dcid:Test"}
     # The version's canonical frame is held under its own pair, without the types.
     canonical = await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV))
     assert canonical is not None
@@ -913,7 +936,7 @@ async def test_the_csv_and_parquet_files_are_fetched_at_once(
             return httpx2.Response(503)
         return httpx2.Response(200, content=files[str(request.url)])
 
-    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage))
 
     result = await _call_get_data(
         _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
@@ -943,7 +966,7 @@ async def test_a_failing_csv_of_a_held_version_refuses_with_no_row_claim_held(
         in_flight.append(row_budget().in_flight)
         return httpx2.Response(503)
 
-    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage))
     apis = _flow_apis(csv_bytes)
 
     result = await _call_get_data(
@@ -980,7 +1003,7 @@ async def test_a_failing_parquet_file_cancels_the_csv_fetch(
         await asyncio.wait_for(csv_asked.wait(), timeout=2)
         return httpx2.Response(503)
 
-    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage))
 
     result = await _call_get_data(
         _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
@@ -1318,7 +1341,7 @@ async def test_a_second_read_of_a_held_version_requests_no_file(
         stored_gets.append(request)
         return httpx2.Response(200, content=_PARQUET)
 
-    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage))
     apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
 
     # One session: the server's lifespan closes the frame store when it ends.
@@ -1490,7 +1513,7 @@ async def test_derived_dataset_refuses_before_reading_or_saving_the_wrong_file(
     elif failure == "wrong_version":
         facts["inputs"]["data"] = _CV
     elif failure == "wrong_dataset":
-        facts["dataset"] = _OLD_ID
+        facts["dataset"] = {"id": _OLD_ID, "href": f"/v2/datasets/{_OLD_ID}"}
     apis = _apis(
         {
             ("POST", "/v2/datasets"): [

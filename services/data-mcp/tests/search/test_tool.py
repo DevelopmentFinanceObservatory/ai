@@ -32,12 +32,15 @@ CARRIED_SECTOR = {
 
 # A one-part answer of route 4, as dfo-apis serves it.
 _ANSWER = {
+    "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+    "question": "aid",
     "status": "definite",
     "parts": [
         {
+            "index": 0,
             "status": "definite",
             "question": "aid",
-            "dataset": {"id": "spec_" + "1" * 32},
+            "dataset": {"id": "spec_" + "1" * 32, "href": "/v2/datasets/spec_" + "1" * 32},
             "sentence": "Aid.",
         }
     ],

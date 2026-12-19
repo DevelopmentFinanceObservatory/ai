@@ -21,7 +21,8 @@ from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.v2_contract import problem_response
+from testkit.stub_transport import StubTransport, off_contract
+from testkit.v2_contract import problem_response, service_document
 
 from ..support.sources_tool import CRS, _catalogue, _documentation
 from ..support.upstream_client import SyncHandler, _client, _problem_body, text_of
@@ -263,12 +264,12 @@ async def test_licence_dates_are_labelled_for_what_they_hold(
     a `YYYY-MM` value."""
     monkeypatch.setattr(sources_tool, "today", lambda: today)
     licence = {
-        **_documentation()["license"],
+        **_documentation()["licence"],
         "last_update": last_update,
         "next_expected_update": next_expected_update,
     }
 
-    result = await _call_sources(_serving(_documentation(license=licence)), ref=CRS)
+    result = await _call_sources(_serving(_documentation(licence=licence)), ref=CRS)
 
     text = text_of(result)
     if line is None:
@@ -345,7 +346,13 @@ async def test_a_ref_the_deployment_does_not_hold_refuses_node_not_held() -> Non
     [
         (problem_response("not_found"), "node_not_held"),
         # The routing 404 of a dfo-apis that mounts no `/v2/graph` route.
-        (httpx2.Response(404, json={"detail": "Not Found"}), "upstream_error"),
+        (
+            off_contract(
+                httpx2.Response(404, json={"detail": "Not Found"}),
+                reason="an unmounted route group answers 404",
+            ),
+            "upstream_error",
+        ),
         (problem_response("rate_limited", retry_after=7), "upstream_error"),
     ],
     ids=["unknown-node", "route-absent", "rate-limited"],
@@ -355,9 +362,11 @@ async def test_only_a_v2_not_found_says_the_deployment_holds_no_such_source(
 ) -> None:
     def reply(request: httpx2.Request) -> httpx2.Response:
         # `/v2` is what tells a mounted group's `not_found` from an absent one's.
-        return httpx2.Response(200, json={}) if request.url.path == "/v2" else answer
+        if request.url.path == "/v2":
+            return httpx2.Response(200, json=service_document())
+        return answer
 
-    transport = httpx2.MockTransport(reply)
+    transport = StubTransport(reply)
     async with UpstreamClient(
         settings=Settings(v2_graph_enabled=True, upstream_max_attempts=1), transport=transport
     ) as upstream:

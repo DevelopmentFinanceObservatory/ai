@@ -128,6 +128,11 @@ class Settings(FrameServiceSettings):
     (`common.service.caller.vouched_caller_headers`). dfo-apis logs each caller's
     reads. A `conversation:` caller is logged as Studio and counted against this
     service's address. Unset or blank, no caller is sent.
+
+    `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the Datasets principal proof
+    holding the `refresh` grant, the one the harness process presents to apis' refresh and
+    render routes. Every `/internal/` call carries it, the typed graph reads among them
+    (`common.apis.client.live_refresh_headers`). Unset or blank, such a call is refused before it is sent.
     """
 
     dfo_apis_url: str = "http://localhost:8083"
@@ -164,10 +169,11 @@ class Settings(FrameServiceSettings):
     )
 
     dfo_caller_principal: SecretStr | None = None
+    live_refresh_principal: SecretStr | None = None
 
-    _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
-        blank_is_unset
-    )
+    _blank_principal_is_unset = field_validator(
+        "dfo_caller_principal", "live_refresh_principal", mode="before"
+    )(blank_is_unset)
 
     @field_validator("dfo_site_origin", mode="before")
     @classmethod

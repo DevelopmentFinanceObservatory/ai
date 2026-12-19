@@ -334,7 +334,7 @@ async def _version_answered(
     if response.status_code in (200, 201):
         return _answered_facts(response)
     job = json_object(response, what="version request's job")
-    if not follow_job and job.get("status") in ("queued", "running"):
+    if not follow_job and job.get("done") is False:
         job_id = job.get("id")
         if not isinstance(job_id, str):
             raise _unusable("the job names no id")
@@ -347,20 +347,32 @@ async def _version_answered(
     return await read_version_at(client, link, deadline=deadline)
 
 
-def _built_version_link(job: Mapping[str, Any], *, job_id: str) -> str:
-    """The version route of the version a succeeded `job` built: its `result.href`."""
+def _ended_job_link(job: Mapping[str, Any], *, job_id: str) -> str:
+    """The version route of the version an ended `job` built: its `result.href`.
+
+    Raises:
+        Refused: The job's own refusal when it states a `problem` and no `result`, or
+            `upstream_response_unusable` when it states neither or a result with no link.
+    """
     result = job.get("result")
-    href = result.get("href") if isinstance(result, Mapping) else None
-    if not isinstance(href, str):
-        raise _unusable(f"the succeeded job {job_id} links no version")
-    return api_path(href, what=f"succeeded job {job_id}")
+    if isinstance(result, Mapping):
+        href = result.get("href")
+        if not isinstance(href, str):
+            raise _unusable(f"the ended job {job_id} links no version")
+        return api_path(href, what=f"ended job {job_id}")
+    if job.get("problem") is None:
+        raise _unusable(f"the ended job {job_id} states no result or problem")
+    problem = v2_problem(job.get("problem"))
+    if problem is None:
+        raise _unusable(f"the ended job {job_id} states a problem that is not one")
+    raise Refused(refusal_for_v2_problem(problem, tool="get_data"))
 
 
 async def _follow_job(
     client: UpstreamClient, job: Mapping[str, Any], *, deadline: CallDeadline
 ) -> str:
-    """The version route of the version `job` built (`_built_version_link`), read
-    through the job route until it ends or `deadline` passes, when the call refuses
+    """The version route of the version `job` built (`_ended_job_link`), read through
+    the job route until its `done` is true or `deadline` passes, when the call refuses
     `operation_still_processing` naming the job. A job read that fails is read again
     while time is left, and names its failure in that refusal. One whose problem asks for a
     wait longer than `_pause_s` is not read again: the call refuses at once with that wait.
@@ -381,18 +393,15 @@ async def _follow_job(
         )
 
     while True:
-        job_id, status = job.get("id"), job.get("status")
+        job_id, status, done = job.get("id"), job.get("status"), job.get("done")
         if not isinstance(job_id, str):
             raise _unusable("the job names no id")
-        if status == "succeeded":
-            return _built_version_link(job, job_id=job_id)
-        if status == "failed":
-            problem = v2_problem(job.get("problem"))
-            if problem is None:
-                raise _unusable(f"the failed job {job_id} names no problem")
-            raise Refused(refusal_for_v2_problem(problem, tool="get_data"))
-        if status not in ("queued", "running"):
-            raise _unusable(f"the job {job_id} reports status {status!r}")
+        # A job is read by `done`, whatever its status: a status this client does not
+        # list (`cancelled`, or one added later) ends or waits as `done` says.
+        if done is True:
+            return _ended_job_link(job, job_id=job_id)
+        if done is not False:
+            raise _unusable(f"the job {job_id} states no done")
         wait = _wait_s(deadline)
         if wait < 1:
             raise still_processing(job_id, status, retry_after_s=DEADLINE_RETRY_AFTER_S)

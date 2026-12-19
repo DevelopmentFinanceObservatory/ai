@@ -25,6 +25,7 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import check_body, problem_response
 
 from ..support.upstream_client import SyncHandler, _client, _settings, text_of
@@ -269,9 +270,7 @@ async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair
         return httpx2.Response(200, json=_facts())
 
     set_record_lookup(
-        LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(served), max_attempts=1
-        )
+        LiveApisClient(base_url="http://apis.test", transport=StubTransport(served), max_attempts=1)
     )
     requests: list[httpx2.Request] = []
     try:

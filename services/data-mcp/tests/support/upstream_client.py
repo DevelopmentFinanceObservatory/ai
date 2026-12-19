@@ -11,6 +11,7 @@ from data_mcp.upstream.client import (
 )
 from fastmcp.client.client import CallToolResult
 from mcp.types import TextContent
+from testkit.stub_transport import StubTransport
 
 SyncHandler = Callable[[httpx2.Request], httpx2.Response]
 Handler = SyncHandler | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
@@ -43,7 +44,7 @@ def _client(
 ) -> UpstreamClient:
     return UpstreamClient(
         settings=settings or _settings(),
-        transport=httpx2.MockTransport(handler),
+        transport=StubTransport(handler),
         **kwargs,
     )
 
