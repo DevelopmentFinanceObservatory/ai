@@ -157,6 +157,9 @@ class Refusal:
     # points into the platform's internal normalized shape, not the intent
     # as submitted; it is passed through as received either way.
     pointer: str | None = None
+    # The query parameter or header a `/v2` problem names in place of a pointer, such as
+    # `dimension`.
+    parameter: str | None = None
     # Seconds to wait before repeating the call unchanged, on a
     # `retry_after_delay` refusal that names a wait.
     retry_after_s: float | None = None

@@ -10,7 +10,7 @@ not simulated around it.
 
 `presentation_mcp.assembler.client.PlatformAssembler` is the one class substituted per test: either
 the
-real class wired to an `httpx2.MockTransport`, or a small fake standing in
+real class wired to an `testkit.stub_transport.StubTransport`, or a small fake standing in
 for an unreachable or misbehaving platform. Tool *behaviour* once mounted
 (safety net, refusal passthrough) runs against a `StubAssembler` substituted
 the same way, since it already implements the `Assembler` Protocol.
@@ -111,8 +111,11 @@ from presentation_mcp.views.theme import (
     renderer_uri,
     theme_url,
 )
+from pydantic import SecretStr
 from starlette.applications import Starlette
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import check_body
 
 from .support.stub_assembler import StubAssembler, load_release, resolved_revision
 
@@ -130,19 +133,19 @@ CALLER = "conversation:u/c1"
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
 
-def _release_only_transport(release: dict[str, Any]) -> httpx2.MockTransport:
+def _release_only_transport(release: dict[str, Any]) -> StubTransport:
     """A platform stand-in that serves `/release` and nothing else."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/presentation/release"
         return httpx2.Response(200, json=release)
 
-    return httpx2.MockTransport(handler)
+    return StubTransport(handler)
 
 
 def _mock_platform_assembler(release: dict[str, Any]) -> Any:
     """A factory dropped in for `presentation_mcp.assembler.client.PlatformAssembler`, backed by a
-    `MockTransport`.
+    `StubTransport`.
 
     Matches `PlatformAssembler(settings=settings, auth=auth)`'s call shape; the
     real class does the rest, so this exercises the real HTTP/retry/refusal path
@@ -1001,38 +1004,52 @@ async def test_describe_native_component_draws_its_saved_revision(
     def reply(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/presentation/release":
             return httpx2.Response(200, json=RELEASE)
-        assert request.url.path == f"/v2/components/{component_id}"
+        assert request.url.path == f"/internal/presentation/components/{component_id}/drawing"
+        assert request.headers["x-dfo-principal"] == "live-refresh"
         query = dict(request.url.params)
         seen.append(query)
-        revision = 1 if query == {"view": "presentation", "revision": "1"} else 2
+        revision = 1 if query == {"revision": "1"} else 2
         payload = {
             "catalog_version": RELEASE["catalog_version"],
             "component_id": component_id,
             "revision": revision,
             "component": {"type": "line_chart"},
+            "provenance": {},
+            "schema_version": 1,
         }
-        return httpx2.Response(
-            200,
-            json={
-                "id": component_id,
-                "revision": revision,
-                "payload": {
-                    "chart": {
-                        "resolved_payload": payload,
-                        "stored_intent": {"type": "line_chart"},
-                        "fact_summary": {},
-                    }
-                },
+        drawing = {
+            "id": component_id,
+            "kind": "line",
+            "revision": revision,
+            "payload": {
+                "chart": {
+                    "catalog_version": RELEASE["catalog_version"],
+                    "resolved_payload": payload,
+                    "stored_intent": {"type": "line_chart"},
+                    "fact_summary": {},
+                    "period_mode": None,
+                    "period_start": None,
+                    "period_end": None,
+                    "period_grain": None,
+                    "latest_periods": None,
+                }
             },
-        )
+        }
+        check_body("ComponentDrawing", drawing)
+        return httpx2.Response(200, json=drawing)
 
     def wire(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
-        return PlatformAssembler(
-            settings=settings, auth=auth, transport=httpx2.MockTransport(reply)
-        )
+        return PlatformAssembler(settings=settings, auth=auth, transport=StubTransport(reply))
 
     monkeypatch.setattr(server, "PlatformAssembler", wire)
-    server.settings.set(_required().model_copy(update={"v2_components_enabled": True}))
+    server.settings.set(
+        _required().model_copy(
+            update={
+                "v2_components_enabled": True,
+                "live_refresh_principal": SecretStr("live-refresh"),
+            }
+        )
+    )
 
     async with _client() as client:
         head = await _call_result(client, "describe_component", {"component_id": component_id})
@@ -1040,7 +1057,7 @@ async def test_describe_native_component_draws_its_saved_revision(
             client, "describe_component", {"component_id": component_id, "revision": 1}
         )
 
-    assert seen == [{}, {"view": "presentation", "revision": "1"}]
+    assert seen == [{}, {"revision": "1"}]
     assert _envelope(head)["revision"] == 2
     assert _envelope(first)["revision"] == 1
 
@@ -2166,9 +2183,7 @@ def _write_refusing_platform_assembler() -> Any:
         return httpx2.Response(403, json=problem)
 
     def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
-        return PlatformAssembler(
-            settings=settings, auth=auth, transport=httpx2.MockTransport(handler)
-        )
+        return PlatformAssembler(settings=settings, auth=auth, transport=StubTransport(handler))
 
     return factory
 
@@ -2427,9 +2442,7 @@ def _frame_platform_assembler(
         return next(replies)
 
     def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
-        return PlatformAssembler(
-            settings=settings, auth=auth, transport=httpx2.MockTransport(handler)
-        )
+        return PlatformAssembler(settings=settings, auth=auth, transport=StubTransport(handler))
 
     return factory
 
@@ -2992,6 +3005,11 @@ _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]
         lambda: refusals.rendering_not_recorded("spec_1", "cv_1"),
     ),
     "safety-net": ("describe_frame", _safety_net_refusal),
+    "stored-unread": (
+        "write_component",
+        # Under the non-native schema these samples list tools with, a `cmp_` id.
+        lambda: refusals.stored_unread("cmp_1", "https://apis/v2/components/cmp_1", created=True),
+    ),
     "transport": (
         "describe_frame",
         lambda: _platform_refusal(PlatformTransportError(detail="connection reset")),

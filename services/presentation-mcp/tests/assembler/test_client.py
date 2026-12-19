@@ -1,5 +1,5 @@
 """`PlatformAssembler` tests: the wire shape of each of the five calls, the
-`WriteReply`/`Refusal` translation, and the retry loop. `httpx2.MockTransport`
+`WriteReply`/`Refusal` translation, and the retry loop. `testkit.stub_transport.StubTransport`
 throughout, so `testkit.net`'s `no_network` fixture is what proves no test
 here reaches a real socket rather than merely relying on the mock.
 """
@@ -13,6 +13,7 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable, Coroutine, Generator, Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -57,9 +58,11 @@ from presentation_mcp.assembler.errors import PlatformError, PlatformTransportEr
 from presentation_mcp.assembler.holder import set_assembler
 from presentation_mcp.assembler.refusals import PRINCIPAL_HEADER, WRITE_TOKEN_HEADER
 from presentation_mcp.settings import Settings
+from pydantic import SecretStr
 from starlette.requests import Request
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.v2_contract import problem_response
+from testkit.stub_transport import StubTransport, off_contract
+from testkit.v2_contract import check_body, problem_response, version_facts
 
 
 @pytest.fixture
@@ -199,7 +202,7 @@ def _assembler(
     sleep: Callable[[float], Awaitable[None]] | None = None,
 ) -> PlatformAssembler:
     settings = _settings() if settings is None else settings
-    transport = httpx2.MockTransport(handler)
+    transport = StubTransport(handler)
     if sleep is None:
         return PlatformAssembler(settings=settings, transport=transport)
     return PlatformAssembler(
@@ -749,29 +752,45 @@ async def test_release_returns_the_whole_document() -> None:
     assert requests[0].url.path == "/api/presentation/release"
 
 
-async def test_v2_release_reads_only_the_presentation_view() -> None:
-    requests, handler = _counting_handler(
-        httpx2.Response(200, json={"release": "graph-digest", "presentation": WRITE_BODY})
+_CATALOGUE = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "release.json").read_text(encoding="utf-8")
+)
+
+
+async def test_v2_release_reads_the_first_party_catalogue() -> None:
+    check_body("PresentationCatalogue", _CATALOGUE)
+    requests, handler = _counting_handler(httpx2.Response(200, json=_CATALOGUE))
+    settings = Settings(
+        v2_presentation_enabled=True, live_refresh_principal=SecretStr(_LIVE_PRINCIPAL)
     )
 
-    async with _assembler(handler, settings=Settings(v2_presentation_enabled=True)) as assembler:
+    async with _assembler(handler, settings=settings) as assembler:
         document = await assembler.release()
 
-    assert document == WRITE_BODY
+    assert document == _CATALOGUE
     (request,) = requests
     assert request.method == "GET"
-    assert request.url.path == "/v2"
-    assert dict(request.url.params) == {"view": "presentation"}
+    assert request.url.path == "/internal/presentation/catalogue"
+    assert not request.url.query
+    assert request.headers[PRINCIPAL_HEADER] == _LIVE_PRINCIPAL
 
 
-async def test_v2_release_fails_closed_when_the_projection_is_missing() -> None:
-    requests, handler = _counting_handler(httpx2.Response(200, json={"release": "graph-digest"}))
+async def test_v2_release_fails_closed_when_the_catalogue_is_not_an_object() -> None:
+    requests, handler = _counting_handler(
+        off_contract(
+            httpx2.Response(200, json=[_CATALOGUE]),
+            reason="a catalogue that is no object, which the client must refuse",
+        )
+    )
+    settings = Settings(
+        v2_presentation_enabled=True, live_refresh_principal=SecretStr(_LIVE_PRINCIPAL)
+    )
 
-    async with _assembler(handler, settings=Settings(v2_presentation_enabled=True)) as assembler:
+    async with _assembler(handler, settings=settings) as assembler:
         with pytest.raises(PlatformError, match="code=response_invalid"):
             await assembler.release()
 
-    assert [request.url.path for request in requests] == ["/v2"]
+    assert [request.url.path for request in requests] == ["/internal/presentation/catalogue"]
 
 
 _CHANGED = [{"field": "title", "prior": "Aid", "new": "Health aid", "disclosed": True}]
@@ -879,7 +898,7 @@ async def test_published_component_sends_the_same_workload_id_token_beside_its_s
         return {TOKEN_HEADER: "Bearer workload.email.signature"}
 
     async with PlatformAssembler(
-        settings=_settings(), auth=cloud_run_auth, transport=httpx2.MockTransport(handler)
+        settings=_settings(), auth=cloud_run_auth, transport=StubTransport(handler)
     ) as assembler:
         await assembler.create_component(intent=INTENT, caller=Caller.FIRST_PARTY)
         await assembler.get_component(component_id="cmp_1")
@@ -888,6 +907,32 @@ async def test_published_component_sends_the_same_workload_id_token_beside_its_s
     assert requests[0].headers[SERVICE_TOKEN_HEADER] == "workload.email.signature"
     assert requests[0].headers[TOKEN_HEADER] == "Bearer workload.email.signature"
     assert SERVICE_TOKEN_HEADER not in requests[1].headers
+
+
+async def test_a_first_party_read_keeps_authorization_for_the_visitor() -> None:
+    """On `/internal/` an auth hook's `Authorization` moves to the Cloud Run header, as on
+    `/v2`, so the visitor's token in `Authorization` reaches dfo-apis beside the principal
+    and the workload's service-token proof."""
+    requests, handler = _counting_handler(httpx2.Response(200, json=_CATALOGUE))
+
+    async def auth() -> Mapping[str, str]:
+        return {"Authorization": "Bearer workload.email.signature"}
+
+    async with PlatformAssembler(
+        settings=_settings(), auth=auth, transport=StubTransport(handler)
+    ) as assembler:
+        await assembler.request(
+            "GET",
+            "/internal/presentation/catalogue",
+            route="/internal/presentation/catalogue",
+            headers={"Authorization": "Bearer visitor"},
+        )
+
+    (request,) = requests
+    assert request.headers["authorization"] == "Bearer visitor"
+    assert request.headers[TOKEN_HEADER] == "Bearer workload.email.signature"
+    assert request.headers[SERVICE_TOKEN_HEADER] == "workload.email.signature"
+    assert request.headers[PRINCIPAL_HEADER] == _LIVE_PRINCIPAL
 
 
 # --- WriteReply mapping ------------------------------------------------------
@@ -1907,9 +1952,7 @@ def _lookup_answering(answer: Callable[[httpx2.Request], httpx2.Response]) -> li
         return answer(request)
 
     set_record_lookup(
-        LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(route), max_attempts=1
-        )
+        LiveApisClient(base_url="http://apis.test", transport=StubTransport(route), max_attempts=1)
     )
     return asked
 
@@ -2003,7 +2046,7 @@ _RENDERINGS_PATH = f"/api/datasets/{_DERIVED_REF.spec_id}/renderings/{_DERIVED_R
         pytest.param(
             httpx2.Response(
                 200,
-                json={"id": _ROOT_REF.content_version, "dataset": {"id": _ROOT_REF.spec_id}},
+                json=version_facts(_ROOT_REF.spec_id, _ROOT_REF.content_version),
             ),
             _ROOT_REF,
             [_V2_VERSION_PATH],
@@ -2605,7 +2648,7 @@ async def test_a_failed_token_mint_refuses_transient_unavailable_and_sends_nothi
         raise ApisAuthError("metadata server answered 500")
 
     async with PlatformAssembler(
-        settings=_settings(), auth=no_token, transport=httpx2.MockTransport(handler)
+        settings=_settings(), auth=no_token, transport=StubTransport(handler)
     ) as assembler:
         reply = await assembler.create_component(intent=INTENT, caller=Caller.EXTERNAL)
 
@@ -2747,9 +2790,7 @@ def _serving_as_v2(ref: FrameRef) -> Callable[[httpx2.Request], httpx2.Response]
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == path:
-            return httpx2.Response(
-                200, json={"id": ref.content_version, "dataset": {"id": ref.spec_id}}
-            )
+            return httpx2.Response(200, json=version_facts(ref.spec_id, ref.content_version))
         if request.url.path.startswith("/v2/"):
             return problem_response("not_found")
         return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})

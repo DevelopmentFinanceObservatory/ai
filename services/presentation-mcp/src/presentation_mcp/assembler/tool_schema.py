@@ -14,6 +14,7 @@ assembled schema, so any release document gets the same treatment.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 from common.apis.components import COMPONENT_ID_RE
@@ -95,6 +96,13 @@ _DESCRIBE_ATTACH_IMAGE_DESCRIPTION = (
 
 # Kept in step with apis' presentation path-parameter checks. `refusals.py` compiles
 # the same strings for its client-side refusals.
+# The tool argument each query parameter the tools send to dfo-apis carries, by its wire
+# name, so a problem that names a parameter names the argument a caller corrects. Every
+# parameter a call sends has a row (tests/test_component_credentials.py).
+ARGUMENT_OF_PARAMETER: Mapping[str, str] = MappingProxyType(
+    {"dimension": "dimension", "q": "query", "revision": "revision"}
+)
+
 COMPONENT_ID_REGEX = r"^cmp_[A-Za-z0-9_-]{1,64}$"
 WRITE_TOKEN_REGEX = r"^cmw_[A-Za-z0-9_-]{1,64}$"
 SPEC_ID_REGEX = r"^(?:spec|ops)_[a-z0-9]{1,64}$"
@@ -190,7 +198,16 @@ def write_component_schema(*, release: Mapping[str, Any], native: bool = False) 
                 "type": "object",
                 "properties": {
                     "kind": {
-                        "enum": ["line", "bar", "table", "key_number", "note", "source", "page"]
+                        "enum": [
+                            "line",
+                            "bar",
+                            "table",
+                            "key_number",
+                            "note",
+                            "source",
+                            "page",
+                            "citation",
+                        ]
                     },
                     "source": {"type": "object"},
                     "title": {"type": ["string", "null"], "maxLength": 120},
@@ -198,7 +215,6 @@ def write_component_schema(*, release: Mapping[str, Any], native: bool = False) 
                     "select": {"type": "object"},
                     "items": {"type": "array", "maxItems": 24},
                     "published": {"type": "boolean"},
-                    "cite": {"type": "boolean"},
                     "fix": {"const": True},
                 },
                 "additionalProperties": False,

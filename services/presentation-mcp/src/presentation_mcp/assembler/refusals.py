@@ -228,6 +228,24 @@ def sign_in_unusable() -> Refusal:
     )
 
 
+def stored_unread(component_id: str, url: str, *, created: bool) -> Refusal:
+    """The answer to a write DFO stored, the create of `component_id` or a change to it,
+    whose component could not be read back afterwards. The write stands, so the caller
+    reads the component at `url` and makes no second write; repeated, a create would
+    store a second component."""
+    stored = "stored the component" if created else "stored the change to component"
+    return Refusal(
+        error="component_stored_unread",
+        retry=RetryMode.DO_NOT_RETRY,
+        detail=(
+            f"DFO {stored} {component_id} ({url}), but it could not be read back just now. "
+            f"Read {component_id} with describe_component; do not write it again."
+        ),
+        # `stored_component`, no argument of the write: a retry merges nothing into it.
+        fix={"stored_component": component_id, "url": url, "tool": "describe_component"},
+    )
+
+
 def rebuilt_note(spec_id: str, asked: str, *, how: str, read: tuple[object, object]) -> str:
     """The sentence naming the frame a frame_ref asked for and the pair built in its
     place, `read`, when the platform named it. A replay can mint a new `ops_` id, so

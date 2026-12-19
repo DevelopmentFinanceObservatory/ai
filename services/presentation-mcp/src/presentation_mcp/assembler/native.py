@@ -38,7 +38,6 @@ _PATCH_MEMBERS = frozenset(
         "items",
         "published",
         "listed",
-        "cite",
         "fix",
         "require_snapshot",
     }

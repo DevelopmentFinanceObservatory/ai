@@ -31,12 +31,30 @@ from presentation_mcp.assembler.contract import (
     Refusal,
     WriteReply,
 )
+from presentation_mcp.assembler.errors import PlatformError
 from presentation_mcp.assembler.holder import set_assembler
 from presentation_mcp.assembler.native import _PATCH_MEMBERS
+from presentation_mcp.assembler.tool_schema import ARGUMENT_OF_PARAMETER
 from presentation_mcp.settings import Settings
-from presentation_mcp.tools import ViewSupport, _component_reply
+from presentation_mcp.tools import (
+    ViewSupport,
+    _component_reply,
+    _refusal_result,
+    accepted_arguments,
+)
 from pydantic import SecretStr
-from testkit.v2_contract import check_body, check_header, contract, problem_response, route_codes
+from testkit.stub_transport import StubTransport, off_contract
+from testkit.v2_contract import (
+    check_body,
+    check_header,
+    check_reply,
+    contract,
+    operation,
+    problem_codes,
+    problem_response,
+    route_codes,
+    version_facts,
+)
 
 _COMPONENT = "comp_" + "7" * 26
 _DATASET = "spec_" + "1" * 32
@@ -44,6 +62,10 @@ _DATASET = "spec_" + "1" * 32
 _DATASET_REF = {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"}
 _VERSION = "cv_" + "2" * 32
 _COMPONENT_PATH = f"/v2/components/{_COMPONENT}"
+# A component's ETag as the contract copy writes it.
+_ETAG = '"0a1"'
+# A build dfo-apis has queued, as a version request's 202 answers it.
+_QUEUED = {"id": "job_" + "0" * 26, "status": "queued", "done": False}
 _FRAME = {"spec_id": _DATASET, "content_version": _VERSION}
 _INTENT = {
     "type": "line_chart",
@@ -77,13 +99,35 @@ def _visitor(credential: str) -> Generator[None]:
         set_supplied_caller(None)
 
 
-def _client(handler: Any, *, enabled: bool = True) -> PlatformAssembler:
+_LIVE_PRINCIPAL = "live-refresh"
+_WORKLOAD = "cloud.run.token"
+_DRAWING_PATH = f"/internal/presentation/components/{_COMPONENT}/drawing"
+
+
+def _client(
+    handler: Any,
+    *,
+    enabled: bool = True,
+    drawings: list[httpx2.Request] | None = None,
+    live_refresh_principal: str | None = _LIVE_PRINCIPAL,
+) -> PlatformAssembler:
+    """An assembler over `handler`. A component drawing read is answered here with
+    `_drawing` at the revision it asks for, after checking that it carries the live-refresh
+    principal and the workload's service-token proof, and is kept in `drawings`."""
+
     async def workload() -> dict[str, str]:
-        return {"X-Serverless-Authorization": "Bearer cloud-run"}
+        return {"X-Serverless-Authorization": f"Bearer {_WORKLOAD}"}
 
     def checked(request: httpx2.Request) -> Any:
         if (request.method, request.url.path) == ("POST", "/v2/components"):
             _key(request)
+        if request.url.path == _DRAWING_PATH and drawings is not None:
+            drawings.append(request)
+            assert request.method == "GET"
+            assert request.headers["x-dfo-principal"] == _LIVE_PRINCIPAL
+            assert request.headers["x-dfo-service-token"] == _WORKLOAD
+            revision = int(request.url.params.get("revision", "1"))
+            return httpx2.Response(200, json=_drawing(revision=revision))
         return handler(request)
 
     return PlatformAssembler(
@@ -91,29 +135,77 @@ def _client(handler: Any, *, enabled: bool = True) -> PlatformAssembler:
             v2_components_enabled=enabled,
             dfo_caller_principal=SecretStr("relay"),
             datasets_first_party_principal="legacy-publisher",
+            live_refresh_principal=None
+            if live_refresh_principal is None
+            else SecretStr(live_refresh_principal),
         ),
         auth=workload,
-        transport=httpx2.MockTransport(checked),
+        transport=StubTransport(checked),
     )
 
 
-def _chart(*, revision: int = 1, title: str = "ODA disbursements") -> dict[str, Any]:
-    return {
+def _chart(*, revision: int = 1) -> dict[str, Any]:
+    """A chart component as a public read, a create and a revise answer it: no drawing."""
+    body = {
         "id": _COMPONENT,
         "kind": "line",
         "revision": revision,
+        "title": _INTENT["title"],
+        "source": {"dataset": _DATASET_REF, "version": _VERSION},
+        "select": {"intent": {"select": _INTENT["select"], "window": _INTENT["window"]}},
+    }
+    check_body("Component", body)
+    return body
+
+
+def _version_drawing(version: str, presentation: dict[str, Any]) -> dict[str, Any]:
+    """The drawing of `_DATASET`'s `version`: its facts with the frame view `presentation`."""
+    path = f"/v2/datasets/{_DATASET}/versions/{version}"
+    body = {
+        "id": version,
+        "dataset": _DATASET_REF,
+        "built_at": "2026-12-16T11:00:41Z",
+        "coverage": {"to": 2022, "from": 2018, "rows": 5, "places": 1, "series": 1},
+        "citation": [],
+        "rows_sha256": "c" * 64,
+        "series": [],
+        "series_total": 1,
+        "files": {"csv": {"href": f"{path}/data?format=csv"}},
+        "retention": "kept",
+        "presentation": presentation,
+    }
+    check_body("VersionDrawing", body)
+    return body
+
+
+def _drawing(*, revision: int = 1) -> dict[str, Any]:
+    """`_chart` at `revision` as its drawing serves it, with `payload.chart`."""
+    body = {
+        **_chart(revision=revision),
         "payload": {
-            "rows": [{"year": 2024, "value": 10.0}],
+            "rows": [],
             "chart": {
                 "catalog_version": "test-catalogue",
-                "stored_intent": {**_INTENT, "title": title},
-                "resolved_payload": {"component_id": _COMPONENT, "revision": revision},
+                "stored_intent": _INTENT,
+                "resolved_payload": {
+                    "component_id": _COMPONENT,
+                    "revision": revision,
+                    "component": {},
+                    "provenance": {},
+                    "catalog_version": "test-catalogue",
+                    "schema_version": 1,
+                },
                 "fact_summary": {"latest": 10.0},
                 "period_mode": "rolling",
+                "period_start": None,
+                "period_end": None,
+                "period_grain": None,
                 "latest_periods": 5,
             },
         },
     }
+    check_body("ComponentDrawing", body)
+    return body
 
 
 @pytest.fixture(autouse=True)
@@ -126,15 +218,18 @@ def _verdict(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("tier", ["user", "guest", None])
 async def test_chart_writes_keep_intent_under_the_visitor_they_serve(tier: str | None) -> None:
-    """A visitor with no sign-in at all creates a component with no owner."""
+    """A visitor with no sign-in at all creates a component with no owner. The chart comes
+    from the drawing of the revision the create made, read under the live-refresh principal
+    with the visitor's token beside it, so an owner reads an unpublished chart."""
     requests = []
+    drawings: list[httpx2.Request] = []
     credential = None if tier is None else _jwt(tier, 120)
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         return httpx2.Response(201, json=_chart())
 
-    async with _client(reply) as client:
+    async with _client(reply, drawings=drawings) as client:
         set_supplied_caller("conversation:" + "4" * 32)
         set_supplied_end_caller("ip:" + "5" * 32)
         marker = current_visitor_token.set(credential)
@@ -150,11 +245,15 @@ async def test_chart_writes_keep_intent_under_the_visitor_they_serve(tier: str |
     assert drawn.fact_summary == {"latest": 10.0}
     assert drawn.period_mode == "rolling"
     assert drawn.tokenless is (tier is None)
+    (drawing,) = drawings
+    assert dict(drawing.url.params) == {"revision": "1"}
+    assert drawing.headers.get("authorization") == (f"Bearer {credential}" if tier else None)
+    assert drawing.headers["x-serverless-authorization"] == f"Bearer {_WORKLOAD}"
     (request,) = requests
     assert request.method == "POST"
     assert request.url.path == "/v2/components"
     assert request.headers.get("authorization") == (f"Bearer {credential}" if tier else None)
-    assert request.headers["x-serverless-authorization"] == "Bearer cloud-run"
+    assert request.headers["x-serverless-authorization"] == f"Bearer {_WORKLOAD}"
     assert request.headers["x-dfo-caller-principal"] == "relay"
     assert request.headers["x-dfo-end-caller"] == "ip:" + "5" * 32
     assert "x-dfo-principal" not in request.headers
@@ -199,7 +298,7 @@ async def test_a_create_under_a_sign_in_that_cannot_be_sent_refuses_before_any_c
     assert requests == []
 
 
-@pytest.mark.parametrize("etag", ['"current"', 'W/"weak"', "", '"one", "two"'])
+@pytest.mark.parametrize("etag", ['"c0ffee"', 'W/"weak"', "", '"0a1", "0a2"'])
 async def test_edit_uses_one_strong_plain_get_validator_and_never_retries_conflicts(
     etag: str,
 ) -> None:
@@ -213,13 +312,17 @@ async def test_edit_uses_one_strong_plain_get_validator_and_never_retries_confli
         assert request.headers["accept-encoding"] == "identity"
         assert not request.url.query
         if request.method == "GET":
-            return httpx2.Response(200, json=_chart(), headers={"ETag": etag})
+            served = httpx2.Response(200, json=_chart(), headers={"ETag": etag})
+            if etag == '"c0ffee"':
+                return served
+            return off_contract(served, reason="a validator the client must refuse to edit under")
         assert request.headers["if-match"] == etag
         assert request.headers["content-type"] == "application/merge-patch+json"
         assert json.loads(request.content) == {"title": None}
         return problem_response("edit_conflict", current='"newer"')
 
-    async with _client(reply) as client:
+    drawings: list[httpx2.Request] = []
+    async with _client(reply, drawings=drawings) as client:
         set_supplied_caller("conversation:" + "4" * 32)
         marker = current_visitor_token.set(credential)
         try:
@@ -234,12 +337,17 @@ async def test_edit_uses_one_strong_plain_get_validator_and_never_retries_confli
             set_supplied_caller(None)
 
     assert isinstance(edited, Refusal)
-    if etag == '"current"':
+    if etag == '"c0ffee"':
         assert (edited.error, edited.retry) == ("edit_conflict", RetryMode.CORRECT_AND_RETRY)
         assert [r.method for r in requests] == ["GET", "PATCH"]
+        # The stored intent the patch merges into comes from the validated revision's drawing.
+        (drawing,) = drawings
+        assert dict(drawing.url.params) == {"revision": "1"}
+        assert drawing.headers["authorization"] == f"Bearer {credential}"
     else:
         assert edited.error == "response_invalid"
         assert [r.method for r in requests] == ["GET"]
+        assert drawings == []
 
 
 async def test_tokenless_public_chart_uses_the_end_caller_address() -> None:
@@ -249,7 +357,7 @@ async def test_tokenless_public_chart_uses_the_end_caller_address() -> None:
         assert "x-dfo-principal" not in request.headers
         return httpx2.Response(201, json=_chart())
 
-    async with _client(reply) as client:
+    async with _client(reply, drawings=[]) as client:
         set_supplied_caller("ip:" + "a" * 32)
         try:
             component = await client.create_component(intent=_INTENT, caller=Caller.EXTERNAL)
@@ -261,26 +369,29 @@ async def test_tokenless_public_chart_uses_the_end_caller_address() -> None:
 
 
 async def test_native_reads_use_the_saved_revision_and_the_exact_frame_projection() -> None:
+    """A component and a frame view are read from their first-party drawings, which carry
+    the live-refresh principal and its service-token proof, and a visitor's token beside
+    them on the one call that names its reader by it."""
+    visitor = _jwt("user", 120)
+    sent: list[httpx2.Request] = []
+    drawings: list[httpx2.Request] = []
+    drawing = f"/internal/presentation/datasets/{_DATASET}/versions/{_VERSION}/drawing"
+
     def reply(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == _COMPONENT_PATH:
-            assert dict(request.url.params) == {"view": "presentation", "revision": "2"}
-            return httpx2.Response(200, json=_chart(revision=2))
+        sent.append(request)
         if request.url.path == f"/v2/datasets/{_DATASET}":
             dataset = {"latest_version": {"id": _VERSION, "retention": "kept"}}
             check_body("Dataset", dataset)
             return httpx2.Response(200, json=dataset)
-        assert request.url.path == f"/v2/datasets/{_DATASET}/versions/{_VERSION}"
-        assert dict(request.url.params) == {
-            "view": "presentation",
-            "dimension": "provider",
-            "q": "Ken",
-        }
-        return httpx2.Response(
-            200, json={"id": _VERSION, "dataset": _DATASET_REF, "presentation": _FRAME}
-        )
+        assert request.url.path == drawing
+        assert dict(request.url.params) == {"dimension": "provider", "q": "Ken"}
+        assert request.headers["x-dfo-principal"] == _LIVE_PRINCIPAL
+        assert request.headers["x-dfo-service-token"] == _WORKLOAD
+        return httpx2.Response(200, json=_version_drawing(_VERSION, _FRAME))
 
-    async with _client(reply) as client:
-        read = await client.get_component(component_id=_COMPONENT, revision=2)
+    async with _client(reply, drawings=drawings) as client:
+        with _visitor(visitor):
+            read = await client.get_component(component_id=_COMPONENT, revision=2)
         frame = await client.get_frame_view(
             frame_ref={"spec_id": _DATASET}, dimension="provider", query="Ken"
         )
@@ -288,6 +399,202 @@ async def test_native_reads_use_the_saved_revision_and_the_exact_frame_projectio
     assert read["stored_intent"] == _INTENT
     assert read["revision"] == 2
     assert frame == _FRAME
+    (component,) = drawings
+    assert dict(component.url.params) == {"revision": "2"}
+    assert component.headers["authorization"] == f"Bearer {visitor}"
+    assert [request.url.path for request in sent] == [f"/v2/datasets/{_DATASET}", drawing]
+    # Every query parameter these reads send maps to the tool argument a problem naming
+    # it names (`ARGUMENT_OF_PARAMETER`).
+    parameters = {key for request in (*sent, *drawings) for key in request.url.params}
+    assert parameters == {"dimension", "q", "revision"}
+    assert parameters <= ARGUMENT_OF_PARAMETER.keys()
+
+
+_CANONICAL = "comp_" + "8" * 26
+_CANONICAL_DRAWING = f"/internal/presentation/components/{_CANONICAL}/drawing"
+_KEPT = "cv_" + "5" * 32
+
+
+def _redirect(request: httpx2.Request, location: str) -> httpx2.Response:
+    """A drawing's 308 to `location`, held to the contract."""
+    redirect = httpx2.Response(308, headers={"Location": location, "Cache-Control": "no-store"})
+    check_reply("GET", request.url.path, redirect)
+    return redirect
+
+
+@pytest.mark.parametrize(
+    ("location", "refused"),
+    [
+        (f"{_CANONICAL_DRAWING}?revision=3", None),
+        (f"https://elsewhere.example{_CANONICAL_DRAWING}", "another origin"),
+        (f"/v2/components/{_CANONICAL}", "no such drawing"),
+        (_CANONICAL_DRAWING, "a second 308"),
+    ],
+    ids=["followed", "other-origin", "other-path", "second-redirect"],
+)
+async def test_a_component_drawing_follows_one_redirect_to_its_canonical_drawing(
+    location: str, refused: str | None
+) -> None:
+    """An old alias's drawing answers 308 to its canonical component's. One 308 to a
+    component drawing of the same origin is followed with the principal, its proof and
+    the visitor's token, and the read names the component and revision the Location
+    names; any other is refused as `redirect_refused`."""
+    visitor = _jwt("user", 120)
+    sent: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        assert request.headers["x-dfo-principal"] == _LIVE_PRINCIPAL
+        assert request.headers["x-dfo-service-token"] == _WORKLOAD
+        assert request.headers["authorization"] == f"Bearer {visitor}"
+        if len(sent) == 1 or refused == "a second 308":
+            return _redirect(request, location)
+        body = {**_drawing(revision=3), "id": _CANONICAL}
+        check_body("ComponentDrawing", body)
+        return httpx2.Response(200, json=body)
+
+    async with _client(reply) as client:
+        with _visitor(visitor):
+            read = await client.get_component(component_id=_COMPONENT, revision=2)
+
+    if refused is None:
+        assert not isinstance(read, Refusal), read
+        assert (read["component_id"], read["revision"]) == (_CANONICAL, 3)
+        assert [(r.url.path, dict(r.url.params)) for r in sent] == [
+            (_DRAWING_PATH, {"revision": "2"}),
+            (_CANONICAL_DRAWING, {"revision": "3"}),
+        ]
+        return
+    assert isinstance(read, Refusal)
+    assert (read.error, read.retry) == ("redirect_refused", RetryMode.DO_NOT_RETRY)
+    assert refused in read.detail
+    assert len(sent) == (2 if refused == "a second 308" else 1)
+
+
+@pytest.mark.parametrize(
+    ("code", "retry"),
+    [
+        ("version_withdrawn", RetryMode.DO_NOT_RETRY),
+        ("version_replaced", RetryMode.CORRECT_AND_RETRY),
+        ("capacity_exhausted", RetryMode.RETRY_AFTER_DELAY),
+    ],
+)
+async def test_a_version_drawing_refusal_reaches_the_caller_as_itself(
+    code: str, retry: RetryMode
+) -> None:
+    """A version taken down (410) and a build queue that is full (503) refuse the frame
+    view as themselves, with dfo-apis's action, and never fall back to the older route."""
+    sent: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request.url.path)
+        if request.url.path == f"/v2/datasets/{_DATASET}":
+            dataset = {"latest_version": {"id": _VERSION, "retention": "kept"}}
+            return httpx2.Response(200, json=dataset)
+        return problem_response(code, retry_after=1)
+
+    async with _client(reply) as client:
+        client._max_attempts = 1
+        refused = await client.get_frame_view(frame_ref={"spec_id": _DATASET})
+
+    assert isinstance(refused, Refusal)
+    assert (refused.error, refused.retry) == (code, retry)
+    assert sent[-1].startswith("/internal/presentation/datasets/")
+    assert not any(path.startswith("/api/") for path in sent)
+
+
+@pytest.mark.parametrize("origin", ["", "https://elsewhere.example"], ids=["same", "other"])
+async def test_a_version_drawing_follows_one_redirect_to_the_kept_version(origin: str) -> None:
+    """An old version's drawing answers 308 to the kept version's, with the query kept;
+    the view is the kept version's. A 308 to another origin is refused."""
+    old = f"/internal/presentation/datasets/{_DATASET}/versions/{_VERSION}/drawing"
+    kept = f"/internal/presentation/datasets/{_DATASET}/versions/{_KEPT}/drawing"
+    sent: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        if request.url.path == f"/v2/datasets/{_DATASET}":
+            dataset = {"latest_version": {"id": _VERSION, "retention": "kept"}}
+            check_body("Dataset", dataset)
+            return httpx2.Response(200, json=dataset)
+        assert request.headers["x-dfo-principal"] == _LIVE_PRINCIPAL
+        assert request.headers["x-dfo-service-token"] == _WORKLOAD
+        if request.url.path == old:
+            return _redirect(request, f"{origin}{kept}?dimension=provider")
+        return httpx2.Response(200, json=_version_drawing(_KEPT, _FRAME))
+
+    async with _client(reply) as client:
+        frame = await client.get_frame_view(frame_ref={"spec_id": _DATASET}, dimension="provider")
+
+    if origin:
+        assert isinstance(frame, Refusal)
+        assert frame.error == "redirect_refused"
+        assert [r.url.path for r in sent] == [f"/v2/datasets/{_DATASET}", old]
+        return
+    assert frame == _FRAME
+    assert [(r.url.path, dict(r.url.params)) for r in sent] == [
+        (f"/v2/datasets/{_DATASET}", {}),
+        (old, {"dimension": "provider"}),
+        (kept, {"dimension": "provider"}),
+    ]
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        pytest.param(lambda client: client.get_component(component_id=_COMPONENT), id="component"),
+        pytest.param(lambda client: client.get_frame_view(frame_ref=_FRAME), id="version-drawing"),
+        pytest.param(lambda client: client.release(), id="catalogue"),
+    ],
+)
+async def test_a_first_party_read_with_no_live_principal_refuses_before_any_call(
+    read: Callable[[PlatformAssembler], Any],
+) -> None:
+    sent: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(500)
+
+    client = _client(reply, live_refresh_principal=None)
+    client._v2_presentation_enabled = True
+    async with client:
+        try:
+            answered = await read(client)
+        except PlatformError as exc:
+            answered = client._refusal(exc)
+
+    assert sent == []
+    assert isinstance(answered, Refusal)
+    assert (answered.error, answered.retry) == ("not_configured", RetryMode.DO_NOT_RETRY)
+    assert "LIVE_REFRESH_PRINCIPAL" in answered.detail
+
+
+@pytest.mark.parametrize(
+    ("parameter", "named"),
+    [("dimension", "dimension"), ("q", "query"), ("view", "view")],
+    ids=["same-name", "renamed", "no-row"],
+)
+async def test_a_drawing_fault_naming_a_query_parameter_names_that_argument(
+    monkeypatch: pytest.MonkeyPatch, parameter: str, named: str
+) -> None:
+    """A problem naming a query parameter names the tool argument that carries it, and
+    a parameter the table has no row for by its wire name."""
+    monkeypatch.setitem(accepted_arguments, "describe_frame", ("frame_ref", "dimension", "query"))
+    answered = problem_response("request_invalid", detail="Not readable.", parameter=parameter)
+
+    async with _client(lambda _request: answered) as client:
+        refused = await client.get_frame_view(frame_ref=_FRAME, dimension="nowhere")
+
+    assert isinstance(refused, Refusal)
+    assert (refused.error, refused.parameter, refused.pointer) == (
+        "request_invalid",
+        parameter,
+        None,
+    )
+    envelope = _refusal_result(refused, tool="describe_frame").structured_content
+    assert envelope is not None
+    assert envelope["fix"]["problems"] == [f"{named}: «Not readable.»"]
 
 
 async def test_unmapped_analysis_source_keeps_the_legacy_route() -> None:
@@ -328,6 +635,8 @@ async def test_component_text_is_fenced_and_has_structured_caller_origin() -> No
 
 
 async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
+    """A component drawing, from either client, carries the live-refresh principal, the
+    workload's service-token proof and the visitor's token on one call."""
     invoker = "gcp.header.signature"
     visitor = _jwt("user", 120)
     observed = []
@@ -338,6 +647,11 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
     def reply(request: httpx2.Request) -> httpx2.Response:
         observed.append(request.url.path)
         assert request.headers["x-serverless-authorization"] == f"Bearer {invoker}"
+        if request.url.path == _DRAWING_PATH:
+            assert request.headers["authorization"] == f"Bearer {visitor}"
+            assert request.headers["x-dfo-service-token"] == invoker
+            assert request.headers["x-dfo-principal"] == "legacy-refresh"
+            return httpx2.Response(200, json=_drawing())
         if request.url.path.startswith("/v2/"):
             assert request.headers["authorization"] == f"Bearer {visitor}"
             assert "x-dfo-service-token" not in request.headers
@@ -353,11 +667,12 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
         assert request.headers["x-dfo-principal"] == "legacy-refresh"
         return httpx2.Response(200, json={"status": "current", "frame": _FRAME})
 
-    transport = httpx2.MockTransport(reply)
+    transport = StubTransport(reply)
     config = Settings(
         v2_components_enabled=True,
         dfo_caller_principal=SecretStr("relay"),
         datasets_first_party_principal="legacy-publisher",
+        live_refresh_principal=SecretStr("legacy-refresh"),
     )
     async with (
         PlatformAssembler(settings=config, auth=auth, transport=transport) as assembler,
@@ -392,7 +707,8 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
 
     assert observed == [
         "/v2/components",
-        _COMPONENT_PATH,
+        _DRAWING_PATH,
+        _DRAWING_PATH,
         _COMPONENTS_ROUTE,
         "/api/datasets/frames/refresh",
     ]
@@ -423,7 +739,7 @@ async def _public_creates(
     limits = ChartLimits(
         line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
     )
-    async with _client(reply) as client:
+    async with _client(reply, drawings=[]) as client:
         set_assembler(client, AdmittedRelease(catalog_version=release, limits=limits))
         set_supplied_caller("ip:" + "a" * 32)
         try:
@@ -531,7 +847,7 @@ async def test_a_create_whose_reply_was_lost_is_repeated_under_its_own_key(
         return None
 
     with caplog.at_level(logging.DEBUG):
-        async with _client(reply) as client:
+        async with _client(reply, drawings=[]) as client:
             client._sleep = no_wait
             with _visitor(_jwt("user", 120)):
                 drawn = [
@@ -569,14 +885,13 @@ def _expired_until_rebuilt(
         if request.url.path == "/v2/components":
             version = json.loads(request.content)["source"]["version"]
         else:
-            version = request.url.path.rpartition("/")[2]
+            assert request.url.path.endswith("/drawing")
+            version = request.url.path.split("/")[-2]
         if version == _VERSION and not built:
             return problem_response("version_expired", next=_REBUILD_NEXT)
         if request.method == "GET":
             view = {**_FRAME, "content_version": version}
-            return httpx2.Response(
-                200, json={"id": version, "dataset": _DATASET_REF, "presentation": view}
-            )
+            return httpx2.Response(200, json=_version_drawing(version, view))
         return None
 
     return answer
@@ -586,7 +901,7 @@ def _expired_until_rebuilt(
 async def test_a_public_chart_on_an_expired_version_draws_the_version_built_again(
     version: str,
 ) -> None:
-    facts = httpx2.Response(201, json={"id": version, "dataset": _DATASET_REF})
+    facts = httpx2.Response(201, json=version_facts(_DATASET, version))
     requests, (drawn,) = await _public_creates(_INTENT, answer=_expired_until_rebuilt(facts))
 
     assert [request.url.path for request in requests] == [
@@ -607,7 +922,7 @@ async def test_a_public_chart_on_an_expired_version_draws_the_version_built_agai
 
 
 async def test_a_public_frame_view_of_an_expired_version_reads_the_one_built_again() -> None:
-    facts = httpx2.Response(200, json={"id": _REBUILT, "dataset": _DATASET_REF})
+    facts = httpx2.Response(200, json=version_facts(_DATASET, _REBUILT))
     answer = _expired_until_rebuilt(facts)
     async with _client(lambda request: answer(request) or httpx2.Response(500)) as client:
         view = await client.get_frame_view(frame_ref=_FRAME, rebuild_lost_frames=True)
@@ -624,7 +939,7 @@ async def test_a_public_frame_view_of_an_expired_version_reads_the_one_built_aga
     ("rebuild", "code", "retry"),
     [
         pytest.param(
-            httpx2.Response(202, json={"id": "job_1"}, headers={"Retry-After": "7"}),
+            httpx2.Response(202, json=_QUEUED, headers={"Retry-After": "7"}),
             "transient_unavailable",
             RetryMode.RETRY_AFTER_DELAY,
             id="building",
@@ -681,7 +996,7 @@ async def test_a_rebuild_is_held_no_longer_than_the_call_that_asks(
         if request.url.path != _VERSIONS:
             return problem_response("version_expired", next=_REBUILD_NEXT)
         held.append(request.headers["prefer"])
-        return httpx2.Response(202, json={"id": "job_1"}, headers={"Retry-After": "7"})
+        return httpx2.Response(202, json=_QUEUED, headers={"Retry-After": "7"})
 
     # The clock stands a moment short of the deadline, so each wait rounds down.
     deadline = None if left_s is None else CallDeadline(expires_at=left_s, clock=lambda: 0.1)
@@ -740,9 +1055,10 @@ _RETRY_MODES = {
 
 @pytest.mark.parametrize("code", sorted(route_codes("POST", "/v2/components")))
 async def test_every_problem_of_a_create_reaches_the_caller_with_its_action(code: str) -> None:
-    answered = problem_response(
-        code, detail="The detail.", pointer="/select", headers={"Retry-After": "9"}
-    )
+    # Only a 429 and a 503 carry Retry-After.
+    status = problem_codes()[code][0]
+    waits = {"Retry-After": "9"} if status in (429, 503) else {}
+    answered = problem_response(code, detail="The detail.", pointer="/select", headers=waits)
     async with _client(lambda _request: answered) as client:
         client._max_attempts = 1
         refused = await client.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
@@ -754,7 +1070,7 @@ async def test_every_problem_of_a_create_reaches_the_caller_with_its_action(code
     mode = RetryMode.DO_NOT_RETRY if credential else _RETRY_MODES[action]
     assert (refused.error, refused.retry) == (code, mode)
     assert (refused.detail, refused.pointer) == ("«The detail.»", "/select")
-    assert refused.retry_after_s == (9.0 if action == "retry" else None)
+    assert refused.retry_after_s == (9.0 if action == "retry" and waits else None)
 
 
 async def test_a_problems_text_reaches_a_model_capped_and_fenced() -> None:
@@ -837,9 +1153,9 @@ async def test_a_patch_is_sent_as_the_contract_takes_it(
     def reply(request: httpx2.Request) -> httpx2.Response:
         if request.method == "PATCH":
             bodies.append(json.loads(request.content))
-        return httpx2.Response(200, json=_chart(), headers={"ETag": '"one"'})
+        return httpx2.Response(200, json=_chart(), headers={"ETag": _ETAG})
 
-    async with _client(reply) as client:
+    async with _client(reply, drawings=[]) as client:
         with _visitor(_jwt("user", 120)):
             edited = await client.revise_component(
                 component_id=_COMPONENT, patch=patch, write_token="", caller=Caller.FIRST_PARTY
@@ -851,6 +1167,92 @@ async def test_a_patch_is_sent_as_the_contract_takes_it(
     assert body == sent
 
 
+# PATCH /v2/components/{id} answers 204 with an ETag and no body once the pin moves to
+# the API batch head; the contract copy at today's pin does not declare it. Drop this
+# exception at the pin move and hold the 204 doubles below to the contract (check_reply).
+_UNDECLARED_PATCH_204 = "204"
+_NEW_ETAG = '"o2.opaque-tag"'
+
+
+def _stored_unread_envelope(refused: object, *, tool: str) -> dict[str, Any]:
+    """The tool result of a write DFO stored whose component could not be read back,
+    after checking that it names the stored component and offers no second write."""
+    assert isinstance(refused, Refusal), refused
+    assert (refused.error, refused.retry) == ("component_stored_unread", RetryMode.DO_NOT_RETRY)
+    envelope = _refusal_result(refused, tool=tool).structured_content
+    assert envelope is not None
+    assert envelope["retry_mode"] == "do_not_retry"
+    fix = envelope["fix"]
+    assert (fix["stored_component"], fix["tool"]) == (_COMPONENT, "describe_component")
+    assert fix["url"].startswith("http") and fix["url"].endswith(_COMPONENT_PATH)
+    assert "write_component" not in json.dumps(envelope)
+    return envelope
+
+
+async def test_a_chart_create_whose_drawing_cannot_be_read_names_the_stored_component() -> None:
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == _DRAWING_PATH:
+            return problem_response("not_found", detail="No drawing.")
+        return httpx2.Response(201, json=_chart())
+
+    async with _client(reply) as client:
+        set_supplied_caller("ip:" + "a" * 32)
+        try:
+            created = await client.create_component(intent=_INTENT, caller=Caller.EXTERNAL)
+        finally:
+            set_supplied_caller(None)
+
+    _stored_unread_envelope(created, tool="write_component")
+
+
+@pytest.mark.parametrize("read_after", ["drawn", "unreadable"])
+async def test_a_patch_answered_204_is_a_stored_change_read_back(read_after: str) -> None:
+    assert _UNDECLARED_PATCH_204 not in route_codes_of_patch()
+    sent: list[tuple[str, str, dict[str, str]]] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append((request.method, request.url.path, dict(request.url.params)))
+        if request.url.path == _DRAWING_PATH:
+            if "revision" in request.url.params:
+                return httpx2.Response(200, json=_drawing(revision=1))
+            if read_after == "unreadable":
+                return problem_response("not_found", detail="No drawing.")
+            return httpx2.Response(200, json=_drawing(revision=2))
+        if request.method == "PATCH":
+            return off_contract(
+                httpx2.Response(204, headers={"ETag": _NEW_ETAG}),
+                reason="a PATCH 204 with its ETag, which the contract copy declares at the pin move",
+            )
+        return httpx2.Response(200, json=_chart(), headers={"ETag": _ETAG})
+
+    async with _client(reply) as client:
+        with _visitor(_jwt("user", 120)):
+            edited = await client.revise_component(
+                component_id=_COMPONENT,
+                patch={"title": "Debt"},
+                write_token="",
+                caller=Caller.FIRST_PARTY,
+            )
+
+    assert [(method, path) for method, path, _ in sent] == [
+        ("GET", _COMPONENT_PATH),
+        ("GET", _DRAWING_PATH),
+        ("PATCH", _COMPONENT_PATH),
+        ("GET", _DRAWING_PATH),
+    ]
+    assert sent[-1][2] == {}
+    if read_after == "unreadable":
+        _stored_unread_envelope(edited, tool="write_component")
+        return
+    assert isinstance(edited, WriteReply), edited
+    assert edited.revision == 2
+
+
+def route_codes_of_patch() -> frozenset[str]:
+    """The statuses the contract copy declares for a component PATCH."""
+    return frozenset(operation("PATCH", _COMPONENT_PATH)[1]["responses"])
+
+
 async def test_a_null_selection_leaves_a_note_as_it_is() -> None:
     bodies = []
     note = {"id": _COMPONENT, "kind": "note", "revision": 1, "text": "A note"}
@@ -858,7 +1260,7 @@ async def test_a_null_selection_leaves_a_note_as_it_is() -> None:
     def reply(request: httpx2.Request) -> httpx2.Response:
         if request.method == "PATCH":
             bodies.append(json.loads(request.content))
-        return httpx2.Response(200, json=note, headers={"ETag": '"one"'})
+        return httpx2.Response(200, json=note, headers={"ETag": _ETAG})
 
     async with _client(reply) as client:
         with _visitor(_jwt("user", 120)):
@@ -885,9 +1287,9 @@ async def test_a_patch_moving_the_frame_or_the_type_is_refused_unsent(
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         methods.append(request.method)
-        return httpx2.Response(200, json=_chart(), headers={"ETag": '"one"'})
+        return httpx2.Response(200, json=_chart(), headers={"ETag": _ETAG})
 
-    async with _client(reply) as client:
+    async with _client(reply, drawings=[]) as client:
         with _visitor(_jwt("user", 120)):
             refused = await client.revise_component(
                 component_id=_COMPONENT, patch=patch, write_token="", caller=Caller.FIRST_PARTY
@@ -906,7 +1308,7 @@ async def test_a_patch_moving_the_frame_or_the_type_is_refused_unsent(
         {"type": "note_narration", "text": "A note"},
         {"type": "source_card", "frame_ref": _FRAME},
         {"kind": "note", "text": "A note", "title": None},
-        {"kind": "source", "source": {"dataset": _DATASET, "version": _VERSION}, "cite": True},
+        {"kind": "citation", "source": {"dataset": _DATASET, "version": _VERSION}},
     ],
     ids=["chart", "cleared", "note", "source", "native-note", "citation"],
 )
@@ -917,7 +1319,7 @@ async def test_a_native_create_posts_a_body_the_contract_takes(intent: dict[str,
         bodies.append(json.loads(request.content))
         return httpx2.Response(201, json=_chart())
 
-    async with _client(reply) as client:
+    async with _client(reply, drawings=[]) as client:
         created = await client.create_component(intent=intent, caller=Caller.FIRST_PARTY)
 
     assert isinstance(created, WriteReply)

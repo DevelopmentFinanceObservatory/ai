@@ -28,7 +28,9 @@ class PlatformError(Exception):
     `over_ceiling` problem, naming the unit the limit counts, the limit in that
     unit and the size that went over it. All are `None` on any other problem. `action` is
     what a `/v2` problem says to do next, `None` for any other failure, and
-    `retry_after_s` the wait it names.
+    `retry_after_s` the wait it names. `pointer` is the body member a problem is about and
+    `parameter` the query parameter or header, which a `/v2` problem names in place of a
+    pointer.
     """
 
     def __init__(
@@ -39,6 +41,7 @@ class PlatformError(Exception):
         retryable: bool,
         detail: str | None = None,
         pointer: str | None = None,
+        parameter: str | None = None,
         alternatives: Sequence[Mapping[str, Any]] | None = None,
         issues: Sequence[Mapping[str, Any]] | None = None,
         constraint_id: str | None = None,
@@ -58,6 +61,7 @@ class PlatformError(Exception):
         self.retryable = retryable
         self.detail = detail
         self.pointer = pointer
+        self.parameter = parameter
         self.alternatives = alternatives
         self.issues = issues
         self.constraint_id = constraint_id
