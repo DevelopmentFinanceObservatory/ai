@@ -1,17 +1,18 @@
 # Deploy
 
 GitHub Actions in this repo builds the `ai` image (the harness plus the
-data-mcp, analysis-mcp, and presentation-mcp FastMCP servers it runs
-in process) and swaps it
-onto an existing Cloud Run service. It never creates or reconfigures a
-service. Every deploy calls `ci.yml` first and runs only once it passes.
-Dev deploys on every push to `dev`, production on every push to
+data-mcp, analysis-mcp, and presentation-mcp FastMCP servers it runs in
+process) and swaps it onto an existing Cloud Run service. It never creates or
+reconfigures a service. Every deploy calls `ci.yml` first and runs only once
+it passes. Dev deploys on every push to `dev`, production on every push to
 `main`, and the `v2` environment on every push to `v2`, when the commit the
-service serves lacks a change to a file the image or the deploy steps use. Changes only to docs, tests, evals, scripts
-and other files that never reach the image do not deploy; the list lives in
-`.github/scripts/deploy_needed.sh`. Dev and production deploy on manual dispatch. All three run the same steps from `build-deploy.yml`. The sibling
-`infra` repo owns the Cloud Run service definition (service account,
-scaling, secrets, env vars) that these workflows target.
+service serves lacks a change to a file the image or the deploy steps use.
+Changes only to docs, tests, evals, scripts and other files that never reach
+the image do not deploy; the list lives in `.github/scripts/deploy_needed.sh`.
+Dev and production also deploy on manual dispatch. All three run the same
+steps from `build-deploy.yml`. The sibling `infra` repo owns the Cloud Run service
+definition (service account, scaling, secrets, env vars) that these workflows
+target.
 
 The workspace services (harness, data-mcp, analysis-mcp,
 presentation-mcp) deploy as ONE Cloud Run service. See docs/architecture.md for the full rationale.
@@ -249,10 +250,13 @@ gcloud run services update-traffic "$SERVICE_AI" \
 ```
 
 `gcloud run revisions list --service="$SERVICE_AI"` names the revisions. A
-traffic move runs no `build-deploy.yml`, so no recipe gate runs. Traffic stays on
-that revision: later deploys create new revisions that serve nothing. To serve
-the newest one again, run the same command with `--to-latest` in place of
-`--to-revisions`.
+traffic move runs no `build-deploy.yml`, so no recipe gate runs: choose a
+revision whose image reads the recipes already stored ("Recipe schema version"
+above). Traffic stays on that revision, and later deploys create new revisions
+that serve nothing. `deploy_needed.sh` compares a push with the newest ready
+revision, whether or not it serves, so a push that changes nothing in the image
+since that revision skips its deploy. To serve the newest one again, run the
+same command with `--to-latest` in place of `--to-revisions`.
 
 ## Splitting a service out later
 
