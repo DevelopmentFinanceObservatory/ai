@@ -643,11 +643,11 @@ CLOUD_RUN_SIGKILL_AFTER_S = 10.0
 @pytest.mark.parametrize(
     ("name", "resolved"),
     [
-        ("gemini-4-hydrogen", "gemini-4-hydrogen"),
-        ("Gemini:gemini-4-hydrogen", "gemini-4-hydrogen"),
-        ("gemini:gemini-4-hydrogen", "gemini-4-hydrogen"),
-        ("models/gemini-4-hydrogen", "gemini-4-hydrogen"),
-        ("Gemini:models/gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("gemini-helium", "gemini-helium"),
+        ("Gemini:gemini-helium", "gemini-helium"),
+        ("gemini:gemini-helium", "gemini-helium"),
+        ("models/gemini-helium", "gemini-helium"),
+        ("Gemini:models/gemini-helium", "gemini-helium"),
     ],
 )
 def test_the_model_name_is_resolved_to_the_one_the_developer_api_is_sent(
@@ -659,10 +659,10 @@ def test_the_model_name_is_resolved_to_the_one_the_developer_api_is_sent(
 @pytest.mark.parametrize(
     "name",
     [
-        "projects/p/locations/l/publishers/google/models/gemini-4-hydrogen",
-        "Gemini:projects/p/locations/l/publishers/google/models/gemini-4-hydrogen",
+        "projects/p/locations/l/publishers/google/models/gemini-helium",
+        "Gemini:projects/p/locations/l/publishers/google/models/gemini-helium",
         "claude-sonnet-5-5",
-        "Other:gemini-4-hydrogen",
+        "Other:gemini-helium",
         "Gemini:",
         "Gemini:models/",
     ],
@@ -678,13 +678,13 @@ def test_create_app_gives_the_orchestrator_and_edit_card_one_resolved_model_name
     pg_database_url: str,
 ) -> None:
     app = create_app(
-        settings=Settings(database_url=pg_database_url, model_name="Gemini:gemini-4-hydrogen")
+        settings=Settings(database_url=pg_database_url, model_name="Gemini:gemini-helium")
     )
 
-    assert app.state.studio.edit_model.model_name == "gemini-4-hydrogen"
+    assert app.state.studio.edit_model.model_name == "gemini-helium"
 
 
-@pytest.mark.parametrize("name", ["models/gemini-4-hydrogen", "Gemini:models/gemini-4-hydrogen"])
+@pytest.mark.parametrize("name", ["models/gemini-helium", "Gemini:models/gemini-helium"])
 def test_create_app_runs_the_planner_and_orchestrator_on_one_resolved_model_name(
     name: str, pg_database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -704,9 +704,9 @@ def test_create_app_runs_the_planner_and_orchestrator_on_one_resolved_model_name
     app = create_app(settings=Settings(database_url=pg_database_url, model_name=name))
     graph["model"]()
 
-    assert graph["planner"]._planner._model_name == "gemini-4-hydrogen"
-    assert orchestrated == ["gemini-4-hydrogen"]
-    assert app.state.studio.edit_model.model_name == "gemini-4-hydrogen"
+    assert graph["planner"]._planner._model_name == "gemini-helium"
+    assert orchestrated == ["gemini-helium"]
+    assert app.state.studio.edit_model.model_name == "gemini-helium"
 
 
 def test_main_bounds_the_request_drain_so_the_owners_close_before_sigkill(

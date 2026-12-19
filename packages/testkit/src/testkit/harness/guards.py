@@ -302,7 +302,7 @@ def _default_model_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     code defaults, so a shell that sets either cannot change the model a test
     that pins none gets. The root conftest's `_isolate_dotenv` chdirs every test
     into an empty `tmp_path`, so no `.env` file reaches `Settings`.
-    Autouse fixtures run before the others, so `hydrogen_studio` and a test's
+    Autouse fixtures run before the others, so `helium_studio` and a test's
     own `setenv` still win.
     """
     monkeypatch.setenv("MODEL_NAME", Settings.model_fields["model_name"].default)
