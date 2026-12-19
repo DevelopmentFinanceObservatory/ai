@@ -56,6 +56,75 @@ To rotate a credential, add a new version to the secret in Secret Manager, delet
 
 `services/harness/tests/fixtures/agents/context_baseline.json` records what the planner model is handed. Regenerate it with `just context-baseline` after a deliberate change to the planner's instructions, tool surface, or history handling.
 
+## Moving the API pin
+
+Four workspace dependencies come from the dfo-apis repository at one commit: `dfo-analysis-engine`, `dfo-spec-kit`, `dfo-spec-kit-frame-grammar` and `dfo-spec-kit-client-contract`. Several fixtures are copied, projected or recorded from dfo-apis at that commit, and each names it or must match it. A pin move runs the steps below in order. `W` is this checkout, `A` a clean dfo-apis checkout detached at the new commit `NEW`, and `S` a scratch directory.
+
+1. Replace the old commit with `NEW` in the `rev` of every dfo-apis source in the six `pyproject.toml` files that name one (`packages/common`, `packages/testkit`, `services/analysis-mcp`, `services/data-mcp`, `services/harness` and `services/presentation-mcp`), then lock and sync. The lint job checks the lock with `uv lock --check`, and its "Verify the API pin" step runs `services/analysis-mcp/tests/runner_record/pins.py`, which refuses two pins, and checks that the dfo-apis target branch contains the pin.
+
+    ```sh
+    cd $W && uv lock --upgrade-package dfo-spec-kit --upgrade-package dfo-spec-kit-client-contract \
+        --upgrade-package dfo-spec-kit-frame-grammar --upgrade-package dfo-analysis-engine
+    uv sync --frozen --all-packages
+    cd $A && uv sync --frozen --extra engine --extra eval --extra datasets --extra graph
+    ```
+
+2. Copy the `/v2` contract. `testkit.v2_contract` reads it, so every double the suites hold to the contract moves with it. dfo-apis' `scripts.check_consumer_fixtures` compares the copy with the pin; no dfo-ai job does.
+
+    ```sh
+    cp $A/src/dfo_apis/v2/openapi.json $W/services/data-mcp/tests/contract-v2/openapi.json
+    ```
+
+3. Project `services/data-mcp/tests/fixtures-v2/` with dfo-apis' projector. The projector reads the v1 planner-entry recordings, which `check_consumer_fixtures` takes from dfo-ai commit `89f078c6161ee580d2c4ad91fb64f6ca0ec667d3` (`_AI_V1`), so the projection runs over a root that holds this checkout's consumer paths (`check_consumer_fixtures._PATHS["ai"]`) with those recordings laid over them. `check_consumer_fixtures` checks the result against a dfo-ai commit, and the pytest shards read it.
+
+    ```sh
+    R=$S/ai-root && mkdir -p $R
+    for p in evals packages/common/tests packages/testkit services/data-mcp/tests/fixtures \
+        services/data-mcp/tests/fixtures-v2 services/data-mcp/tests/contract-v2 services/harness/tests; do
+      mkdir -p $R/$(dirname $p) && cp -R $W/$p $R/$p
+    done
+    git -C $W archive 89f078c6161ee580d2c4ad91fb64f6ca0ec667d3 -- evals/src/evals/planner_entry/cases \
+        services/harness/tests/fixtures/cards/chart_parity_replies.json \
+        evals/tests/planner_entry/planner_entry_data/us-oda-kenya-scope.json \
+        evals/tests/planner_entry/planner_entry_data/growth-uk-oda-kenya.json | tar -x -C $R
+    ln -s $A/contract $R/contract
+    cd $A && .venv/bin/python scripts/project_consumer_fixtures.py --out $R --repo ai=$R --consumer ai
+    rsync -a --delete $R/services/data-mcp/tests/fixtures-v2/ $W/services/data-mcp/tests/fixtures-v2/
+    ```
+
+4. Record the analysis fixtures, in a copy of this checkout with its own environment, since `uv run --package` narrows the environment it runs in. `services/analysis-mcp/tests/opspec/test_fixtures.py` refuses a fixture or replies file stamped with another commit, and the lint job's "Verify the API pin" step runs `check_renderings.py` inside dfo-apis at the pin.
+
+    ```sh
+    export SEARCH_GRAPH_BASE=https://graph.offline.invalid
+    cd $A && PYTHONPATH=. uv run --no-sync python $W/services/analysis-mcp/tests/runner_record/check_renderings.py
+    PYTHONPATH=. uv run --no-sync python $W/services/analysis-mcp/tests/runner_record/bounded_summaries.py \
+        $W/services/analysis-mcp/tests/fixtures/bounded_summaries.json $NEW
+    cd $W && DIGEST_FACTS_RECORD=$S/digest_req.json uv run --package analysis_mcp \
+        pytest services/analysis-mcp/tests -q -p no:cacheprovider
+    rm services/analysis-mcp/tests/fixtures/digest_engine_facts.json
+    cd $A && PYTHONPATH=. uv run --no-sync python $W/services/analysis-mcp/tests/runner_record/engine_facts.py \
+        $S/digest_req.json $W/services/analysis-mcp/tests/fixtures/digest_engine_facts.json $NEW
+    cd $W && uv run --package analysis_mcp python services/analysis-mcp/tests/runner_record/record.py $A $S/rec-analysis
+    ```
+
+5. Capture the planner-entry graph fixture from dfo-apis' graph TestClient, as `evals/tests/planner_entry/graph_v2_capture.py` describes. `test_planner_entry_eval.py` replays it through data-mcp's typed node and members reads.
+
+    ```sh
+    cp $W/evals/tests/planner_entry/graph_v2_capture.py $A/tests/apis/v2/test_ai_graph_capture.py
+    cd $A && GRAPH_V2_FIXTURE=$W/evals/src/evals/planner_entry/graph_v2_fixture.json \
+        PYTHONPATH=. uv run --no-sync pytest tests/apis/v2/test_ai_graph_capture.py -p no:randomly -o addopts=""
+    rm $A/tests/apis/v2/test_ai_graph_capture.py
+    ```
+
+6. Record the planner-entry cases and the chart parity fixture against a deployed dfo-apis that serves the pinned contract. `just eval-planner-entry-record` records the cases (`evals/src/evals/planner_entry/README.md`), and `services/harness/tests/support/cards/record_chart_parity.py --fresh`, with `CHART_PARITY_APIS_URL` naming the deployment's proxy, records the chart parity fixture. The planner-entry cases are content-addressed, so an edit to one goes through `load_recording` and `save_recording`. The pytest shards replay both, and the chart parity replay holds every `/v2`, `/v` and `/internal` reply to the contract copy.
+
+7. Record the harness runner replies last, since they replay requests the earlier fixtures shape. A serial run takes about 80 minutes; `--workers 4` shortens it where the machine allows. Compare the new key set with the old one: a request that loses its reply passes the suite and fails only when that test next runs live. The pytest shards replay the fixture, and `test_fixtures.py` refuses one stamped with another commit.
+
+    ```sh
+    cd $W && uv run --package harness python services/analysis-mcp/tests/runner_record/record.py $A $S/rec-harness \
+        --package harness --fixture services/harness/tests/fixtures/runner_replies.json services/harness/tests
+    ```
+
 ## Definition store in deployment
 
 `data-mcp`'s definition store persists the definitions `search` mints until the first `get_data` registers them permanently. With `DEFINITION_STORE_BUCKET` unset it uses an in-memory store instead of GCS. That is fine for local development and for a single Cloud Run instance. With several instances behind one service, every other instance refuses `get_data` with `definition_not_held` for an id this instance minted, so the lifespan in `server.py` logs a warning when the bucket is unset and `K_SERVICE` (Cloud Run's service marker) is set.
