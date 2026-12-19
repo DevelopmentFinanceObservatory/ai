@@ -442,7 +442,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     },
     {
       "config": {
@@ -886,7 +886,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     }
   ],
   "first-draft": [
@@ -1332,7 +1332,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     }
   ],
   "problems-then-plan": [
@@ -1778,7 +1778,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     },
     {
       "config": {
@@ -2265,7 +2265,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     }
   ],
   "signed-thoughts": [
@@ -2711,7 +2711,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     },
     {
       "config": {
@@ -3203,7 +3203,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     }
   ],
   "skill-then-plan": [
@@ -3649,7 +3649,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     },
     {
       "config": {
@@ -4119,7 +4119,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     }
   ],
   "two-calls-in-one-response": [
@@ -4565,7 +4565,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     },
     {
       "config": {
@@ -5068,7 +5068,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     }
   ],
   "undeclared-tool": [
@@ -5514,7 +5514,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     },
     {
       "config": {
@@ -5992,7 +5992,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     }
   ],
   "words-then-plan": [
@@ -6438,7 +6438,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     },
     {
       "config": {
@@ -6898,7 +6898,7 @@
           "role": "user"
         }
       ],
-      "model": "gemini-4-hydrogen"
+      "model": "gemini-helium"
     }
   ]
 }

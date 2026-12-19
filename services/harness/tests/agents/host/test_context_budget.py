@@ -106,8 +106,8 @@ from ...support.agents.context_probe import (
 from ...support.agents.planner_host import PlannerHarness, ask_call, plan_call, served_planner
 from ...support.agents.session_events import one_answer
 
-# The budget guards the prompts that ship, which are Hydrogen's (`hydrogen_studio`).
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
+# The budget guards the prompts that ship, run on the model that ships (`helium_studio`).
+pytestmark = pytest.mark.usefixtures("helium_studio")
 
 # The root conftest.py chdirs every test into a tmp_path, so this must be absolute.
 _BASELINE_PATH = (

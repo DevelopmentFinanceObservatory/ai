@@ -5,7 +5,8 @@ Studio's agents run on one model, `STUDIO_MODEL`, and fall back to one other,
 The orchestrator's and the
 planner's instructions, the orchestrator's tool descriptions
 (`harness.agents.orchestrator.declarations`) and the wording of some tool
-results and referrals are written for it and evaluated on it.
+results and referrals were written for `gemini-4-hydrogen` and are evaluated
+on `STUDIO_MODEL`.
 `harness.server.create_app` refuses to start when `MODEL_NAME` or
 `PLANNER_MODEL_NAME` names another model, or when the `STUDIO_FALLBACK_MODEL`
 environment setting names a model other than the constant of that name
@@ -24,7 +25,7 @@ from harness.settings import Settings, StudioHistory
 
 # The model Studio's orchestrator, planner and Edit Card run on, by the name the
 # developer API takes (`resolved_model_name`).
-STUDIO_MODEL = "gemini-4-hydrogen"
+STUDIO_MODEL = "gemini-helium"
 
 # The model a late call to `STUDIO_MODEL` is resent to, by the same name.
 STUDIO_FALLBACK_MODEL = "gemini-3.8-flash"
@@ -69,7 +70,7 @@ def resolved_model_name(name: str, *, setting: str = "MODEL_NAME") -> str:
     prefix dropped (`gemini_model_name`), so the orchestrator and Edit Card
     call one model under one name.
 
-    A leading `models/` is dropped, so `models/gemini-4-hydrogen` names the
+    A leading `models/` is dropped, so `models/gemini-helium` names the
     same model as its bare name. `setting` names the variable `name` came from
     in a refusal.
 
@@ -119,7 +120,7 @@ def check_studio_models(
     for setting, name in (("MODEL_NAME", model_name), ("PLANNER_MODEL_NAME", planner_model_name)):
         if resolved_model_name(name, setting=setting) != STUDIO_MODEL:
             raise SurfaceRefusedError(
-                f"{setting} {name!r} names a model Studio's texts were not written for. "
+                f"{setting} {name!r} names a model Studio is not evaluated on. "
                 f"Studio runs {STUDIO_MODEL}."
             )
     if fallback_model_name is None:

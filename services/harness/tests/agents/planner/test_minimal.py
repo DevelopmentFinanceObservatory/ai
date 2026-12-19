@@ -98,7 +98,7 @@ from ...support.agents.planner_entry import (
     run_minimal,
 )
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
+pytestmark = pytest.mark.usefixtures("helium_studio")
 
 # One translation of a scripted run: given production's translation and the call,
 # what the entry's translation answers.

@@ -29,7 +29,7 @@ from harness.tools.build import TOOL_NAMES, build_orchestrator_tools
 
 from ...support.agents.pai_runs import RECORDED, SCENARIOS, hand_back_of, run_scenario
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
+pytestmark = pytest.mark.usefixtures("helium_studio")
 
 _WRITING = os.environ.get("ORCHESTRATOR_REQUESTS") == "write"
 
