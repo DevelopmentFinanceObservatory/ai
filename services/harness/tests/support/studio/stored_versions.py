@@ -73,7 +73,7 @@ class StoredVersions:
             }
         self.facts[spec_id] = {
             "id": cv,
-            "dataset": spec_id,
+            "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
             "built_at": "2026-12-14T10:00:00Z",
             "sentence": f"Retrieved dataset {spec_id}.",
             "rows_sha256": rows_sha256,

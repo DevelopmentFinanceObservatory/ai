@@ -323,11 +323,11 @@ def note_spec_use(use: SpecUse, spec_id: object) -> None:
 
 def stated_spec_id(body: Mapping[str, object]) -> object:
     """The spec a tool result states: at the top level for an analysis verb, and the
-    dataset of the version a `get_data` result read (`version.dataset`). `None` when
+    dataset of the version a `get_data` result read (`version.dataset.id`). `None` when
     it states none."""
     spec_id = body.get("spec_id")
     if spec_id is None and (retrieved := _version_result(body)) is not None:
-        return retrieved.version.dataset
+        return retrieved.version.dataset.id
     return spec_id
 
 

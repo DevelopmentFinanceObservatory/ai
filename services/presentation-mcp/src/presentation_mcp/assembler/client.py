@@ -39,6 +39,7 @@ from common.apis.derived_replay import (
 )
 from common.apis.errors import LiveApisError, LiveApisNotConfigured
 from common.apis.models import Current, Moved, Pending
+from common.apis.parsers import dataset_ref_id
 from common.apis.v2_problem import read_v2_problem
 from common.http import default_sleep, parse_problem_json, retry_pause_s
 from common.materialisation.frame_ref import FrameRef
@@ -791,7 +792,8 @@ class PlatformAssembler:
         the same version.
 
         The rebuild is the request a `version_expired` problem offers in `next`
-        (`POST /v2/datasets/{id}/versions?rebuild=`), held for `_rebuild_wait_s`, which keeps
+        (`POST /v2/datasets/{id}/versions` with body `{"rebuild": cv}`), held for
+        `_rebuild_wait_s`, which keeps
         `reserve_s` of the call for the work after it.
         A build still running and a retryable failure refuse retryably, and the same call
         joins that build. A version taken down meanwhile and a spent limit refuse as
@@ -804,8 +806,7 @@ class PlatformAssembler:
                 "POST",
                 path,
                 route=_VERSIONS_ROUTE,
-                json={},
-                params={"rebuild": version},
+                json={"rebuild": version},
                 headers={
                     **vouched_caller_headers(self._caller_principal, path=path),
                     "Prefer": f"wait={wait_s}",
@@ -815,7 +816,7 @@ class PlatformAssembler:
                 waiting = ReplayPending(retry_after_s=retry_after_s(response), operations=())
                 return replay_waits(dataset, version, waiting)
             facts = response_object(response)
-            built = facts.get("dataset"), facts.get("id")
+            built = dataset_ref_id(facts.get("dataset")), facts.get("id")
             match built:
                 case (str(built_dataset), str(built_version)) if DATASET_ID.fullmatch(
                     built_dataset
@@ -1020,7 +1021,7 @@ class PlatformAssembler:
         path = _DATASET_ROUTE.format(dataset_id=dataset)
         definition = response_object(await self.request("GET", path, route=_DATASET_ROUTE))
         latest = definition.get("latest_version")
-        version = latest.get("version") if isinstance(latest, dict) else None
+        version = latest.get("id") if isinstance(latest, dict) else None
         if version is None:
             raise PlatformError(
                 status=404,
@@ -1118,7 +1119,7 @@ class PlatformAssembler:
         facts = response_object(
             await self.request("GET", path, route=_VERSION_ROUTE, params=params)
         )
-        if facts.get("id") != version or facts.get("dataset") != dataset:
+        if facts.get("id") != version or dataset_ref_id(facts.get("dataset")) != dataset:
             raise invalid_response()
         return facts
 

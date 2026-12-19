@@ -7,7 +7,7 @@ frame's `role_keys` and `stat_var_count`, and `entity_labels`. Every harness rea
 retrieval reads it through `parse_retrieved`:
 
 - the columns the frame names, each with its flow axis, come from `version.dimensions`;
-- the dataset the version belongs to is `version.dataset`, which the evidence check
+- the dataset the version belongs to is `version.dataset.id`, which the evidence check
   compares with the approved dataset id;
 - the date the data was retrieved is `version.built_at`;
 - the citation is `version.citation`, and the sources behind it are `version.trace.sources`.
@@ -88,12 +88,18 @@ class RetrievedCoverage(_Read):
     held_back_runs: tuple[dict[str, Any], ...] = ()
 
 
+class RetrievedDataset(_Read):
+    """The dataset a version belongs to, as its facts name it (`DatasetRef`)."""
+
+    id: str
+
+
 class RetrievedVersion(_Read):
     """The facts of the version `get_data` read (`VersionFacts` in dfo-apis' `/v2`
     contract), as far as the harness reads them."""
 
     id: str
-    dataset: str
+    dataset: RetrievedDataset
     built_at: datetime
     sentence: str | None = None
     coverage: RetrievedCoverage = RetrievedCoverage()
@@ -120,7 +126,7 @@ class Retrieved(_Read):
         """The pair dfo-apis serves the version under: its dataset and version ids. The
         frame is held under another pair when it carries the places' types
         (`frame_ref`, `common.materialisation.frame_name.frame_ref_for`)."""
-        return FrameRef(spec_id=self.version.dataset, content_version=self.version.id)
+        return FrameRef(spec_id=self.version.dataset.id, content_version=self.version.id)
 
     @property
     def place_types(self) -> bool:

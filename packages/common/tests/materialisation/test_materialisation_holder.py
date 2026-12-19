@@ -140,7 +140,7 @@ _RECORD = MintRecord(
     ("version", "expected", "paths"),
     [
         pytest.param(
-            httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}),
+            httpx2.Response(200, json={"id": _FRAME_CV, "dataset": {"id": _SPEC}}),
             FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
             [_V2_VERSION],
             id="served",
@@ -217,7 +217,7 @@ def _unreachable(request: httpx2.Request) -> httpx2.Response:
 
 
 def _serving(request: httpx2.Request) -> httpx2.Response:
-    return httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC})
+    return httpx2.Response(200, json={"id": _FRAME_CV, "dataset": {"id": _SPEC}})
 
 
 def _naming_own_pair(request: httpx2.Request) -> httpx2.Response:
@@ -351,7 +351,7 @@ _CALLER_RECORDS = {
     ("version", "written"),
     [
         pytest.param(
-            httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}), False, id="v2"
+            httpx2.Response(200, json={"id": _FRAME_CV, "dataset": {"id": _SPEC}}), False, id="v2"
         ),
         pytest.param(problem_response("not_found"), True, id="v1"),
         pytest.param(problem_response("service_unavailable"), False, id="unread"),

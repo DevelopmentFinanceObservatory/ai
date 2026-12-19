@@ -65,7 +65,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
-from testkit import identity_v2
+from testkit import identity_v2, v2_contract
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, problem
 
 # What a `/v2` part states as settling a scope choice of each v1 provenance.
@@ -372,14 +372,15 @@ def _problem(
     cause: str | None = None,
     alternatives: list[dict[str, Any]] | None = None,
 ) -> httpx2.Response:
-    """Route 5's `/v2` problem of `status`."""
-    body: dict[str, Any] = {"code": code, "action": action, "status": status}
+    """Route 5's `/v2` problem of `status`, held to the contract's `Problem`."""
+    body: dict[str, Any] = {"type": "about:blank", "code": code, "action": action, "status": status}
     if detail:
         body["detail"] = detail
     if cause:
         body["cause"] = cause
     if alternatives:
         body["alternatives"] = alternatives
+    v2_contract.check_body("Problem", body)
     return httpx2.Response(status, json=body)
 
 

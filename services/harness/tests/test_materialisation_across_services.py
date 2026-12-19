@@ -73,7 +73,7 @@ def _version_facts() -> dict[str, Any]:
     """The facts dfo-apis serves for the stored version of `_SPEC_ID`."""
     return {
         "id": _CONTENT_VERSION,
-        "dataset": _SPEC_ID,
+        "dataset": {"id": _SPEC_ID, "href": f"/v2/datasets/{_SPEC_ID}"},
         "built_at": "2026-12-14T10:00:00Z",
         "sentence": "A test value for Kenya in 2020.",
         "rows_sha256": frame_sha256(_frame()),

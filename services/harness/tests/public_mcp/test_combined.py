@@ -643,7 +643,7 @@ _STORED_SIGNED_URLS = {
 _STORED_FORMATS = {url: file_format for file_format, url in _STORED_SIGNED_URLS.items()}
 _STORED_FACTS = {
     "id": _STORED_CV,
-    "dataset": _STORED_DATASET,
+    "dataset": {"id": _STORED_DATASET, "href": f"/v2/datasets/{_STORED_DATASET}"},
     "built_at": "2026-12-14T10:00:00Z",
     "sentence": "Aid to Kenya and Uganda in 2023.",
     "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_STORED_FILES["parquet"])),
@@ -1263,10 +1263,7 @@ async def test_an_outside_client_cannot_call_a_harness_only_tool(
 
     def route5(request: httpx2.Request) -> httpx2.Response:
         posted.append(request.url.path)
-        problem = {"code": "request_invalid", "action": "fix", "status": 400, "pointer": "/base"}
-        return httpx2.Response(
-            400, json=problem, headers={"Content-Type": "application/problem+json"}
-        )
+        return problem_response("request_invalid", pointer="/base")
 
     async with running_lifespan(app):
         client_holder.set_client(

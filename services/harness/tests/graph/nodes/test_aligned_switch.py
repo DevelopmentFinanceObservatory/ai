@@ -64,6 +64,7 @@ from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY
+from testkit import v2_contract
 from testkit.harness.scripted_genai import ScriptedGenai
 
 from ...support.agents.basis_alignment import (
@@ -137,8 +138,7 @@ class _Route5:
         self.edits.append(body)
         block = self.compile(str(body["base"]), tuple(body["options"]))
         if block is None:
-            refusal = {"code": "requested_option_unavailable", "action": "fix", "status": 422}
-            return httpx2.Response(422, json=refusal)
+            return v2_contract.problem_response("requested_option_unavailable")
         copied = json.loads(json.dumps(block))
         self.served.wholes[copied["spec_id"]] = copied
         self.served.definitions[copied["spec_id"]] = {

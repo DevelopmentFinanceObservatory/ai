@@ -301,7 +301,7 @@ async def _stored_app(
     rows = f"{stored.versions}/{cv}/data"
     facts = {
         "id": cv,
-        "dataset": spec_id,
+        "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
         "built_at": "2026-12-14T10:00:00Z",
         "sentence": "Official development assistance by donor.",
         "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(frame)),

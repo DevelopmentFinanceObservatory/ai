@@ -15,7 +15,7 @@
     "series": 1,
     "to": 2022
   },
-  "dataset": "spec_2ee84b3cac331a9c197255172106d1b8",
+  "dataset": {"href": "/v2/datasets/spec_2ee84b3cac331a9c197255172106d1b8", "id": "spec_2ee84b3cac331a9c197255172106d1b8"},
   "dimensions": [
     {
       "axis": "origin",

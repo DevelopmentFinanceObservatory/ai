@@ -359,6 +359,21 @@ async def test_a_v2_problem_states_its_code_action_cause_pointer_and_alternative
     )
 
 
+async def test_a_v2_problem_states_its_parameter_and_params() -> None:
+    stated = v2_contract.problem(
+        "request_invalid", parameter="view", params={"rows_estimated": 9, "cap": 5}
+    )
+    answer = httpx2.Response(400, json=stated, headers={"content-type": "application/problem+json"})
+
+    async with make_client(Calls(answer)) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
+
+    error = raised.value
+    assert (error.code, error.parameter, error.pointer) == ("request_invalid", "view", None)
+    assert error.params == {"rows_estimated": 9, "cap": 5}
+
+
 @pytest.mark.parametrize(
     ("call", "setting"),
     [
@@ -1614,12 +1629,14 @@ async def test_native_render_refuses_a_version_the_selected_revision_does_not_dr
         assert request.method == "GET"
         assert request.url.path == f"/v2/components/{component_id}"
         assert dict(request.url.params) == {"revision": "1"}
+        source = {"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}}
+        v2_contract.check_body("ComponentSource", source)
         return httpx2.Response(
             200,
             json={
                 "id": component_id,
                 "revision": 1,
-                "source": {"dataset": dataset},
+                "source": source,
                 "revisions": [{"version": held, "revision": 1}],
             },
         )

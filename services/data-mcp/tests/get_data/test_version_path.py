@@ -41,7 +41,7 @@ from fastmcp import Client
 from testkit import identity_v2
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.v2_contract import problem_response
+from testkit.v2_contract import check_body, problem, problem_response
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
 from ..support.upstream_client import _client, _settings, text_of
@@ -70,11 +70,17 @@ _PARQUET = frame_to_parquet_bytes(
 )
 
 
+def _ref(dataset: str) -> dict[str, str]:
+    """The `DatasetRef` version facts and jobs name `dataset` by."""
+    return {"id": dataset, "href": f"/v2/datasets/{dataset}"}
+
+
 def _facts(**overrides: Any) -> dict[str, Any]:
-    """The facts route 8 serves for the stored version of `_DATASET`."""
-    return {
+    """The facts route 8 serves for the stored version of `_DATASET`, held to the
+    contract's `VersionFacts`."""
+    facts = {
         "id": _CV,
-        "dataset": _DATASET,
+        "dataset": _ref(_DATASET),
         "built_at": "2026-12-14T10:00:00Z",
         "sentence": "Aid to Kenya and Uganda in 2023.",
         "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_PARQUET)),
@@ -85,7 +91,7 @@ def _facts(**overrides: Any) -> dict[str, Any]:
         "warnings": [
             {"code": "not_kept", "severity": "info", "detail": "This version is not kept."}
         ],
-        "trace": {"release": "r1"},
+        "trace": {"release": "e" * 64},
         "files": {
             "parquet": {
                 "href": f"{_ROWS}?format=parquet",
@@ -93,8 +99,29 @@ def _facts(**overrides: Any) -> dict[str, Any]:
                 "state": "stored",
             }
         },
+        "retention": "temporary",
+        "expires_at": "2026-12-21T10:00:00Z",
         **overrides,
     }
+    check_body("VersionFacts", facts)
+    return facts
+
+
+_RESULT = {"kind": "version", "version": _CV, "href": f"{_VERSIONS}/{_CV}", "files": {}}
+
+
+def _job(status: str, **members: Any) -> dict[str, Any]:
+    """A build job of `status` on `_DATASET`, held to the contract's `Job`."""
+    job = {
+        "id": _JOB,
+        "kind": "build",
+        "status": status,
+        "done": status in ("succeeded", "failed"),
+        "dataset": _ref(_DATASET),
+        **members,
+    }
+    check_body("Job", job)
+    return job
 
 
 def _problem(code: str, **extra: Any) -> httpx2.Response:
@@ -239,20 +266,15 @@ async def test_a_version_built_by_a_job_is_followed_to_its_file(
             ("POST", _VERSIONS): [
                 httpx2.Response(
                     202,
-                    json={"id": _JOB, "status": "queued"},
+                    json=_job("queued"),
                     headers={"Location": f"/v2/jobs/{_JOB}"},
                 )
             ],
             ("GET", f"/v2/jobs/{_JOB}"): [
-                httpx2.Response(200, json={"id": _JOB, "status": "running"}, headers=applied),
+                httpx2.Response(200, json=_job("running"), headers=applied),
                 httpx2.Response(
                     200,
-                    json={
-                        "id": _JOB,
-                        "status": "succeeded",
-                        "dataset": _DATASET,
-                        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-                    },
+                    json=_job("succeeded", result=_RESULT),
                     headers=applied,
                 ),
             ],
@@ -282,16 +304,11 @@ async def test_a_held_read_waits_past_the_hold_it_asks_for(
     timeout outlasts that hold, whatever the client's own read timeout (1 s here)."""
     apis = _apis(
         {
-            ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+            ("POST", _VERSIONS): [httpx2.Response(202, json=_job("queued"))],
             ("GET", f"/v2/jobs/{_JOB}"): [
                 httpx2.Response(
                     200,
-                    json={
-                        "id": _JOB,
-                        "status": "succeeded",
-                        "dataset": _DATASET,
-                        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-                    },
+                    json=_job("succeeded", result=_RESULT),
                     headers={"Preference-Applied": "wait=1"},
                 )
             ],
@@ -319,16 +336,12 @@ async def test_a_succeeded_job_is_read_at_the_version_its_href_links(
     apis = _apis(
         {
             ("POST", f"/v2/datasets/{_OLD_ID}/versions"): [
-                httpx2.Response(202, json={"id": _JOB, "status": "queued"})
+                httpx2.Response(202, json=_job("queued"))
             ],
             ("GET", f"/v2/jobs/{_JOB}"): [
                 httpx2.Response(
                     200,
-                    json={
-                        "id": _JOB,
-                        "status": "succeeded",
-                        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-                    },
+                    json=_job("succeeded", result=_RESULT),
                     headers={"Preference-Applied": "wait=1"},
                 )
             ],
@@ -350,7 +363,7 @@ _OTHER_CV = "cv_" + "d" * 32
     ("answers", "read"),
     [
         # The latest version of the dataset asked for, whose facts name another dataset.
-        ({("POST", _VERSIONS): [httpx2.Response(200, json=_facts(dataset=_OLD_ID))]}, None),
+        ({("POST", _VERSIONS): [httpx2.Response(200, json=_facts(dataset=_ref(_OLD_ID)))]}, None),
         # A stored version asked for by its cv, whose facts name another version.
         ({("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=_facts(id=_OTHER_CV))]}, _CV),
         # A 308 to a pinned version's kept version, whose facts name the version asked for
@@ -449,7 +462,7 @@ async def test_a_job_outlasting_the_deadline_refuses_still_processing(
         clock.now = 165.0 - 30.0
 
     apis = _apis(
-        {("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "running"})]},
+        {("POST", _VERSIONS): [httpx2.Response(202, json=_job("running"))]},
         on_call=spend_the_deadline,
     )
 
@@ -466,7 +479,7 @@ async def test_a_job_outlasting_the_deadline_refuses_still_processing(
 async def test_a_job_read_that_asks_for_a_long_wait_is_not_read_again() -> None:
     apis = _apis(
         {
-            ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "running"})],
+            ("POST", _VERSIONS): [httpx2.Response(202, json=_job("running"))],
             ("GET", f"/v2/jobs/{_JOB}"): [_problem("rate_limited", retry_after=600)],
         }
     )
@@ -480,15 +493,11 @@ async def test_a_job_read_that_asks_for_a_long_wait_is_not_read_again() -> None:
 
 
 _FAILED_JOB = {
-    ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+    ("POST", _VERSIONS): [httpx2.Response(202, json=_job("queued"))],
     ("GET", f"/v2/jobs/{_JOB}"): [
         httpx2.Response(
             200,
-            json={
-                "id": _JOB,
-                "status": "failed",
-                "problem": {"code": "build_failed", "action": "stop", "status": 500},
-            },
+            json=_job("failed", problem=problem("internal_error")),
             headers={"Preference-Applied": "wait=1"},
         )
     ],
@@ -542,7 +551,7 @@ _FAILED_JOB = {
         ),
         pytest.param(
             {
-                ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+                ("POST", _VERSIONS): [httpx2.Response(202, json=_job("queued"))],
                 ("GET", f"/v2/jobs/{_JOB}"): [_problem("not_found")],
             },
             "service_unavailable",
@@ -552,16 +561,11 @@ _FAILED_JOB = {
         ),
         pytest.param(
             {
-                ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+                ("POST", _VERSIONS): [httpx2.Response(202, json=_job("queued"))],
                 ("GET", f"/v2/jobs/{_JOB}"): [
                     httpx2.Response(
                         200,
-                        json={
-                            "id": _JOB,
-                            "status": "succeeded",
-                            "dataset": _DATASET,
-                            "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-                        },
+                        json=_job("succeeded", result=_RESULT),
                         headers={"Preference-Applied": "wait=1"},
                     )
                 ],
@@ -585,7 +589,7 @@ _FAILED_JOB = {
         pytest.param(
             _FAILED_JOB,
             "upstream_error",
-            "do_not_retry",
+            "retry_after_delay",
             {"kind": "service_failure"},
             id="failed_job",
         ),
@@ -595,15 +599,7 @@ _FAILED_JOB = {
                 ("GET", f"/v2/jobs/{_JOB}"): [
                     httpx2.Response(
                         200,
-                        json={
-                            "id": _JOB,
-                            "status": "failed",
-                            "problem": {
-                                "code": "member_not_resolvable",
-                                "action": "fix",
-                                "status": 422,
-                            },
-                        },
+                        json=_job("failed", problem=problem("member_not_resolvable")),
                         headers={"Preference-Applied": "wait=1"},
                     )
                 ],
@@ -630,15 +626,10 @@ async def test_a_problem_maps_by_its_code_onto_a_get_data_refusal(
     assert fix.items() <= refusal["fix"].items()
 
 
-_QUEUED = httpx2.Response(202, json={"id": _JOB, "status": "queued"})
+_QUEUED = httpx2.Response(202, json=_job("queued"))
 _SUCCEEDED = httpx2.Response(
     200,
-    json={
-        "id": _JOB,
-        "status": "succeeded",
-        "dataset": _DATASET,
-        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-    },
+    json=_job("succeeded", result=_RESULT),
     headers={"Preference-Applied": "wait=1"},
 )
 
@@ -652,11 +643,7 @@ _SUCCEEDED = httpx2.Response(
                 ("GET", f"/v2/jobs/{_JOB}"): [
                     httpx2.Response(
                         200,
-                        json={
-                            "id": _JOB,
-                            "status": "failed",
-                            "problem": {"code": "dataset_unknown", "action": "fix", "status": 404},
-                        },
+                        json=_job("failed", problem=problem("dataset_unknown")),
                         headers={"Preference-Applied": "wait=1"},
                     )
                 ],
@@ -1169,7 +1156,7 @@ async def test_a_call_asking_for_a_derived_dataset_refuses_before_any_request(
     ("answer", "outcome"),
     [
         (httpx2.Response(200, json=_facts()), "minted"),
-        (httpx2.Response(202, json={"id": _JOB, "status": "queued"}), "queued"),
+        (httpx2.Response(202, json=_job("queued")), "queued"),
     ],
     ids=["stored", "building"],
 )
@@ -1284,9 +1271,7 @@ async def test_a_recorded_root_whose_version_is_building_answers_pending_at_once
     apis = _apis(
         {
             ("POST", _VERSIONS): [
-                httpx2.Response(
-                    202, json={"id": _JOB, "status": "running"}, headers={"Retry-After": "7"}
-                )
+                httpx2.Response(202, json=_job("running"), headers={"Retry-After": "7"})
             ]
         }
     )
@@ -1437,13 +1422,8 @@ async def test_derived_dataset_builds_from_the_fetched_version(
     frame_store: InMemoryMaterialisationStore, queued: bool
 ) -> None:
     facts = _facts(inputs={"data": _rank()["inputs"]["data"]["version"]})
-    job = {"id": _JOB, "status": "queued"}
-    done = {
-        "id": _JOB,
-        "status": "succeeded",
-        "dataset": _DATASET,
-        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-    }
+    job = _job("queued")
+    done = _job("succeeded", result=_RESULT)
     apis = _apis(
         {
             ("POST", "/v2/datasets"): [httpx2.Response(200 if queued else 201, json=_created())],
@@ -1452,7 +1432,6 @@ async def test_derived_dataset_builds_from_the_fetched_version(
             ],
             ("GET", f"/v2/jobs/{_JOB}"): [httpx2.Response(200, json=done)],
             ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=facts)],
-            ("GET", _VERSIONS): [httpx2.Response(200, json={"items": [{"version": _CV}]})],
             **_STORED_FILE,
         }
     )

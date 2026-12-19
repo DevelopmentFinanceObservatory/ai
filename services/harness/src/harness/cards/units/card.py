@@ -975,7 +975,7 @@ def _retrieval_card(
     nouns = role_nouns(retrieved)
     if blocks is None or blocks.get(spec_id) is not None:
         return UnitCard(spec_id=spec_id, args=args, nouns=nouns)
-    served_definition = blocks.definition(retrieved.version.dataset)
+    served_definition = blocks.definition(retrieved.version.dataset.id)
     drawn = drawn_facets(fact_summary) or None
 
     def places_of(base_id: str, block: Mapping[str, Any] | None) -> dict[str, list[str]] | None:

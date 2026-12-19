@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import pyarrow as pa
+from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.mcp.meta_keys import RESULT_CAVEATS_META_KEY
@@ -171,7 +172,7 @@ async def _rank_result(
     if (
         not ref.spec_id.startswith("spec_")
         or not ref.content_version.startswith("cv_")
-        or facts.get("dataset") != ref.spec_id
+        or dataset_ref_id(facts.get("dataset")) != ref.spec_id
         or facts.get("id") != ref.content_version
         or facts.get("inputs") != {"data": source.content_version}
     ):

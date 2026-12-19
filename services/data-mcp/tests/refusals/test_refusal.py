@@ -40,7 +40,7 @@ from data_mcp.upstream.errors import (
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
-from testkit.v2_contract import problem_codes, problem_response
+from testkit.v2_contract import contract, problem_codes, problem_response
 
 from ..support.upstream_client import _client, _counting_handler, _problem_body
 
@@ -2029,6 +2029,30 @@ def test_every_v2_problem_refuses_as_its_action_says_with_the_wait_it_states(cod
         assert "will not help" not in refusal.message
     if refusal.code == "upstream_error":
         assert refusal.upstream_code == code
+
+
+@pytest.mark.parametrize("cause", contract()["x-problem-registry"]["derive_step_invalid"]["causes"])
+def test_a_refused_derive_step_refuses_under_its_cause(cause: str) -> None:
+    """The refusal of a `derive_step_invalid` names the step's reason as its upstream code,
+    which the harness's refusal tables key on."""
+    answered = problem_response("derive_step_invalid", cause=cause, pointer="/derive/steps/0")
+    exc = UpstreamClient(settings=Settings())._to_upstream_error(answered)
+
+    refusal = refusal_for_v2_error(exc, tool="run_steps")
+
+    assert (refusal.code, refusal.upstream_code) == ("upstream_error", cause)
+    assert refusal.retry_mode == RetryMode.CORRECT_AND_RETRY
+
+
+def test_a_v2_query_fault_names_its_parameter() -> None:
+    answered = problem_response("request_invalid", detail="Unknown view.", parameter="view")
+    exc = UpstreamClient(settings=Settings())._to_upstream_error(answered)
+
+    refusal = refusal_for_v2_error(exc, tool="get_data")
+
+    assert refusal.code == ToolErrorCode.REQUEST_INVALID
+    assert refusal.fix["problems"] == ["view: «Unknown view.»"]
+    assert "invalid at view:" in refusal.message
 
 
 @pytest.mark.parametrize("code", ["unit_request_unsupported", "facet_not_available"])

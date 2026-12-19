@@ -1007,7 +1007,7 @@ async def test_a_card_lineage_holds_the_version_result_of_its_stored_version() -
     assert (lineage["spec_id"], lineage["requested_spec_id"]) == (_V1, _V1)
     assert (member["spec_id"], member["content_version"]) == (_V1, _FRAME_VERSION)
     assert member["requested_spec_id"] == new_id
-    assert (retrieved.version.dataset, retrieved.version.id) == (
+    assert (retrieved.version.dataset.id, retrieved.version.id) == (
         _V1,
         stored["members"][0]["manifest"]["content_version"],
     )
@@ -1167,7 +1167,7 @@ async def test_a_converted_card_changes_the_v2_dataset_its_stored_version_was_im
 
     assert card is not None
     # The card draws the served version's dataset, which binds no other places.
-    served = parse_retrieved(lineage.lineage[0].manifest).version.dataset
+    served = parse_retrieved(lineage.lineage[0].manifest).version.dataset.id
     assert (card.spec_id, card.dataset_id, card.places) == (new_id, served, None)
 
 

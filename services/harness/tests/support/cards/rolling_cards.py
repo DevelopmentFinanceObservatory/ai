@@ -17,6 +17,7 @@ from common.service.call_limit import CallDeadline
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.get_data.version_path import RootRead
 from harness.cards.rolling.recipe_replay import Pending, Refused, Replayed
+from testkit import v2_contract
 
 from ..replay_support import REPORTERS, STAT_VAR, reporter_frame, yearly
 from .recipe_replay import Scene
@@ -75,8 +76,7 @@ def apis_definitions(
         if asked is not None:
             asked.append(request.url.path)
         if request.url.path.startswith("/v2/datasets/"):
-            problem = {"code": "dataset_unknown", "action": "fix", "detail": "no dataset"}
-            return httpx2.Response(404, json=problem)
+            return v2_contract.problem_response("dataset_unknown", detail="no dataset")
         _, _, _, spec_id, content_version, _ = request.url.path.split("/")
         if not held:
             problem = {"code": "snapshot_not_found", "retryable": False, "detail": spec_id}

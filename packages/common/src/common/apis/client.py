@@ -96,6 +96,7 @@ from common.apis.models import (
 )
 from common.apis.parsers import (
     TRANSIENT_STATUSES,
+    dataset_ref_id,
     error_from,
     frame_pair,
     invalid,
@@ -411,7 +412,7 @@ class LiveApisClient:
     ) -> dict[str, Any]:
         """The facts of the `/v2` dataset version `content_version` of `dataset_id`
         (`GET /v2/datasets/{id}/versions/{cv}`, route 10), which name the version by its
-        `id` and its `dataset`. A redirect raises with its status: a `cv_` the id map
+        `id` and its dataset by the `id` of its `dataset` reference (`dataset_ref_id`). A redirect raises with its status: a `cv_` the id map
         has as a pinned version's answers 308. The route reads the stored version alone,
         so the call starts no work on apis.
 
@@ -425,7 +426,7 @@ class LiveApisClient:
         )
         response = await self._send("GET", path)
         facts = json_object(response, "dataset version")
-        if text(facts.get("id")) is None or text(facts.get("dataset")) is None:
+        if text(facts.get("id")) is None or dataset_ref_id(facts.get("dataset")) is None:
             raise invalid(response, "dataset version")
         return facts
 

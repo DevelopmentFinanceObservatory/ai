@@ -25,7 +25,7 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.v2_contract import problem_response
+from testkit.v2_contract import check_body, problem_response
 
 from ..support.upstream_client import SyncHandler, _client, _settings, text_of
 
@@ -37,8 +37,9 @@ RENDERING = "cv_" + "3" * 32
 VERSION_PATH = f"/v2/datasets/{DATASET}/versions/{VERSION}"
 
 
-def _facts() -> dict[str, Any]:
-    """Version facts in the shape dfo-apis' route 10 answers."""
+def _facts(**overrides: Any) -> dict[str, Any]:
+    """Version facts as dfo-apis' route 10 answers them, held to the contract's
+    `VersionFacts`."""
     files: dict[str, dict[str, Any]] = {
         "csv": {"href": f"{VERSION_PATH}/data?format=csv", "bytes": 1895, "sha256": "a" * 64},
         "parquet": {
@@ -49,9 +50,9 @@ def _facts() -> dict[str, Any]:
         "xlsx": {"href": f"{VERSION_PATH}/data?format=xlsx"},
         "bundle": {"href": f"{VERSION_PATH}/data?format=bundle"},
     }
-    return {
+    facts = {
         "id": VERSION,
-        "dataset": DATASET,
+        "dataset": {"id": DATASET, "href": f"/v2/datasets/{DATASET}"},
         "built_at": "2026-12-16T11:00:41Z",
         "coverage": {"to": 2022, "from": 2018, "rows": 5, "places": 1, "series": 1},
         "citation": [
@@ -62,11 +63,17 @@ def _facts() -> dict[str, Any]:
             }
         ],
         "rows_sha256": "c" * 64,
+        "series": [],
+        "series_total": 1,
         "files": files,
+        **({} if "retention" in overrides else _RETENTION),
+        **overrides,
     }
+    check_body("VersionFacts", facts)
+    return facts
 
 
-_RETENTION = {"kept": False, "permanent": False, "expires_at": "2027-01-15T11:00:41Z"}
+_RETENTION = {"retention": "temporary", "expires_at": "2027-01-15T11:00:41Z"}
 DATA_PATH = f"{VERSION_PATH}/data"
 # Route 11's answer for a stored file: a redirect to a signed storage URL, which no
 # test serves, so a client that followed it would fail the test.
@@ -80,28 +87,20 @@ def _v2_door(
     retention: dict[str, Any] | None = None,
     file: httpx2.Response = STORED,
 ) -> SyncHandler:
-    """dfo-apis serving the `/v2` version `VERSION` on routes 9, 10 and 11, which answers
-    `version` on route 10, `retention` on route 9 and `file` on route 11 when given.
-    Every other request, the version request (route 8), the version 1 exports door and
-    a storage URL included, fails the test."""
+    """dfo-apis serving the `/v2` version `VERSION` on routes 10 and 11, which answers
+    `version` on route 10, or its facts with the `retention` members given, and `file` on
+    route 11. Every other request, the version list (route 9), the version request
+    (route 8), the version 1 exports door and a storage URL included, fails the test."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         path = request.url.path
         if (request.method, path) == ("GET", VERSION_PATH):
-            return httpx2.Response(200, json=version or _facts())
+            return httpx2.Response(
+                200, json=version or (_facts(**retention) if retention else _facts())
+            )
         if (request.method, path) == ("GET", DATA_PATH):
             return file
-        if (request.method, path) == ("GET", f"/v2/datasets/{DATASET}/versions"):
-            assert request.url.params["version"] == VERSION
-            return httpx2.Response(
-                200,
-                json={
-                    "items": [
-                        {"version": VERSION, **(retention or _RETENTION), "href": VERSION_PATH}
-                    ]
-                },
-            )
         raise AssertionError(f"unexpected {request.method} {path}")
 
     return handler
@@ -179,7 +178,6 @@ async def test_a_frame_read_from_a_version_exports_the_link_to_its_stored_file(
     probed = [("GET", DATA_PATH, key)] if size is None else []
     assert [(r.method, r.url.path, r.url.params.get("format")) for r in requests] == [
         ("GET", VERSION_PATH, None),
-        ("GET", f"/v2/datasets/{DATASET}/versions", None),
         *probed,
     ]
     url = f"{SITE}{VERSION_PATH}/data?format={key}"
@@ -223,7 +221,7 @@ async def test_a_pinned_version_1_pair_exports_the_version_it_is_kept_as(
     store: InMemoryMaterialisationStore,
 ) -> None:
     """Route 10 answers a pinned version 1 pair with 308 to the version it is stored as,
-    which the export follows and lists under that version's own dataset."""
+    which the export follows to that version's own dataset."""
     old = f"/v2/datasets/{'spec_' + '9' * 32}/versions/{'cv_' + '8' * 32}"
     requests: list[httpx2.Request] = []
     door = _v2_door(requests)
@@ -241,7 +239,6 @@ async def test_a_pinned_version_1_pair_exports_the_version_it_is_kept_as(
     assert [(r.method, r.url.path) for r in requests] == [
         ("GET", old),
         ("GET", VERSION_PATH),
-        ("GET", f"/v2/datasets/{DATASET}/versions"),
     ]
     structured = result.structured_content
     assert structured is not None
@@ -269,7 +266,7 @@ async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair
 
     def served(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == f"/v2/datasets/{DATASET}/versions/{RENDERING}"
-        return httpx2.Response(200, json={"id": VERSION, "dataset": DATASET})
+        return httpx2.Response(200, json=_facts())
 
     set_record_lookup(
         LiveApisClient(
@@ -287,7 +284,6 @@ async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair
     assert not result.is_error, text_of(result)
     assert [(r.method, r.url.path) for r in requests] == [
         ("GET", VERSION_PATH),
-        ("GET", f"/v2/datasets/{DATASET}/versions"),
     ]
     structured = result.structured_content
     assert structured is not None
@@ -337,23 +333,21 @@ async def test_a_failed_frame_read_refuses_retryably_without_a_call(
 
 
 @pytest.mark.parametrize(
-    ("retention", "said"),
+    ("retention", "stated", "said"),
     [
-        (_RETENTION, "it opens until the version expires on 2027-01-15"),
-        (
-            {"kept": True, "permanent": False, "expires_at": "2027-01-15T11:00:41Z"},
-            "it opens while DFO keeps this version",
-        ),
-        ({"kept": True, "permanent": True}, "no key needed, no expiry"),
-        ({"kept": False, "permanent": False}, "the version states no expiry date"),
+        (_RETENTION, "temporary", "it opens until the version expires on 2027-01-15"),
+        ({"retention": "kept"}, "kept", "it opens while DFO keeps this version"),
+        ({"retention": "permanent"}, "permanent", "no key needed, no expiry"),
+        ({"retention": "archived"}, "temporary", "the version states no expiry date"),
     ],
-    ids=["expires", "kept", "permanent", "unstated"],
+    ids=["expires", "kept", "permanent", "unknown"],
 )
 async def test_the_link_line_states_how_long_the_version_keeps_the_file(
-    store: InMemoryMaterialisationStore, retention: dict[str, Any], said: str
+    store: InMemoryMaterialisationStore, retention: dict[str, Any], stated: str, said: str
 ) -> None:
     """The link line says until when the version's file is served: its `expires_at`
-    date, while it is kept, or with no expiry once it is permanent."""
+    date, while it is kept, or with no expiry once it is permanent. A retention the
+    contract does not list reads as temporary with no known expiry."""
     requests: list[httpx2.Request] = []
     frame = {"spec_id": DATASET, "content_version": VERSION}
 
@@ -362,6 +356,9 @@ async def test_the_link_line_states_how_long_the_version_keeps_the_file(
     assert not result.is_error, text_of(result)
     (link_line,) = [line for line in text_of(result).splitlines() if line.startswith("Link: ")]
     assert said in link_line
+    assert result.structured_content is not None
+    assert result.structured_content["retention"] == stated
+    assert "kept" not in result.structured_content
 
 
 @pytest.mark.parametrize(
@@ -422,8 +419,8 @@ async def test_a_file_route_11_refuses_maps_its_problem() -> None:
 async def test_every_read_of_a_studio_visitors_download_carries_the_visitors_token(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """The version's facts, its retention and the check of a file written after the build
-    are `/v2` reads, so each carries the token; storage, whose redirect is unfollowed,
+    """The version's facts and the check of a file written after the build are `/v2`
+    reads, so each carries the token; storage, whose redirect is unfollowed,
     gets none."""
     claims = base64.urlsafe_b64encode(
         json.dumps({"tier": "user", "exp": int(time.time()) + 120}).encode()

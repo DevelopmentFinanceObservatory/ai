@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from common.apis.v2_problem import Action
@@ -63,7 +64,8 @@ class LiveApisError(Exception):
     `status` is the HTTP status and `code` the problem body's machine-readable
     code, `None` when the body is not a problem document. `constraint_id` names the
     cause of a 409. `detail` is apis' own text. A `/v2` problem's `cause` narrows its
-    code, its `pointer` names the request member it refuses, and a 422 `/v2` problem's
+    code, its `pointer` names the body member and its `parameter` the query parameter or
+    header it refuses, `params` holds the values it names, and a 422 `/v2` problem's
     `alternatives` are the ready requests it offers in place of the one refused, as it
     lists them. `action` is what a `/v2` problem says to do next and `retry_after_s` the
     wait it names; both are `None` for any other failure.
@@ -79,6 +81,8 @@ class LiveApisError(Exception):
         detail: str | None = None,
         cause: str | None = None,
         pointer: str | None = None,
+        parameter: str | None = None,
+        params: Mapping[str, Any] | None = None,
         alternatives: tuple[dict[str, Any], ...] = (),
         action: Action | None = None,
         retry_after_s: float | None = None,
@@ -90,6 +94,8 @@ class LiveApisError(Exception):
         self.detail = detail
         self.cause = cause
         self.pointer = pointer
+        self.parameter = parameter
+        self.params: dict[str, Any] = dict(params or {})
         self.alternatives = alternatives
         self.action = action
         self.retry_after_s = retry_after_s

@@ -904,7 +904,7 @@ async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_refu
     """A `/v2` frame the store has lost is asked of the `/v2` version route first, so it
     reaches no version 1 route. The verb refuses before the renderings lookup and any
     runner call."""
-    facts = {"id": _CV, "dataset": _SPEC}
+    facts = {"id": _CV, "dataset": {"id": _SPEC, "href": f"/v2/datasets/{_SPEC}"}}
     paths = _naming_apis(
         _apis_problem(404, "snapshot_not_found"), version=httpx2.Response(200, json=facts)
     )

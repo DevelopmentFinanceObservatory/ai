@@ -55,7 +55,7 @@ from harness.wire.units import (
 from opentelemetry import trace
 from presentation_mcp.assembler.contract import ChartLimits
 from pydantic import ValidationError
-from testkit import identity_v2
+from testkit import identity_v2, v2_contract
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.turn_driver import unconnected_store
@@ -698,7 +698,7 @@ class _Route7:
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         if request.method != "GET" or request.url.path != f"/v2/datasets/{_DATASET}/options":
-            return httpx2.Response(422, json={"code": "request_invalid", "action": "fix"})
+            return v2_contract.problem_response("request_invalid")
         role = request.url.params["role"]
 
         def item(ref: str, label: str) -> dict[str, Any]:

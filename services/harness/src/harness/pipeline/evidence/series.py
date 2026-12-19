@@ -131,7 +131,7 @@ def evidence_from_retrieved(
     with no rows leaves those unknown, and the checks that read `series` treat both the
     same as unavailable, per `series_issues`.
 
-    The dataset is `version.dataset`, which the drift check compares with the approved
+    The dataset is `version.dataset.id`, which the drift check compares with the approved
     dataset id. A `/v2` dataset id names its definition, so the result states no
     identity, and none is compared. Provenance is the version's sources
     (`version.trace.sources`), their node ids joined with `"; "`, labelled by the
@@ -140,13 +140,13 @@ def evidence_from_retrieved(
     """
     version = retrieved.version
     read = _series_units(series_stats) if series_stats is not None else _SeriesUnits()
-    _log_unreadable_units(version.dataset, read)
+    _log_unreadable_units(version.dataset.id, read)
     # The version is the record of what was retrieved, so a unit that could not
     # be read leaves the unit unknown even beside readable ones.
     unit = next(iter(read.units)) if len(read.units) == 1 and not read.unreadable else None
     return RetrievalEvidence(
         origin="manifest",
-        spec_id=version.dataset,
+        spec_id=version.dataset.id,
         has_data=version.coverage.rows > 0,
         stat_vars=_series_stat_vars(series_stats) if series_stats is not None else (),
         entities=_series_entities(series_stats) if series_stats is not None else (),

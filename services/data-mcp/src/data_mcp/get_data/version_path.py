@@ -60,7 +60,7 @@ import httpx2
 import pyarrow as pa
 import pyarrow.csv as pa_csv
 from common.apis.move_facts import MoveFacts
-from common.apis.parsers import segment
+from common.apis.parsers import dataset_ref_id, segment
 from common.apis.v2_problem import v2_problem
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
@@ -476,7 +476,9 @@ def _answered_facts(response: httpx2.Response) -> dict[str, Any]:
     asked = {"dataset": segments[0]}
     if len(segments) == 3:
         asked["id"] = segments[2]
-    answered = {key: facts.get(key) for key in asked}
+    answered = {"dataset": dataset_ref_id(facts.get("dataset"))}
+    if "id" in asked:
+        answered["id"] = facts.get("id")
     if answered != asked:
         raise _unusable(
             f"the version facts name {answered}, not the {asked} of the route that answered"
@@ -1041,7 +1043,7 @@ async def _read_frame(
         )
     try:
         ref = FrameRef.model_validate(
-            {"spec_id": facts.get("dataset"), "content_version": facts.get("id")}
+            {"spec_id": dataset_ref_id(facts.get("dataset")), "content_version": facts.get("id")}
         )
     except ValidationError as exc:
         raise _unusable(shape_mismatch_detail("version facts", exc)) from exc
@@ -1396,5 +1398,5 @@ async def read_recorded_root(
         return to_tool_result(refusal_for_v2_error(exc, tool="get_data"))
     return RootRead(
         frame=ref,
-        dataset=FrameRef(spec_id=str(facts["dataset"]), content_version=str(facts["id"])),
+        dataset=FrameRef(spec_id=str(facts["dataset"]["id"]), content_version=str(facts["id"])),
     )

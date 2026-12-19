@@ -206,7 +206,7 @@ def _out_in_a_retry_delay(request: pytest.FixtureRequest) -> _Scenario:
 
 def _drifted(request: pytest.FixtureRequest) -> _Scenario:
     drifted = request.getfixturevalue("manifest")()
-    drifted["version"]["dataset"] = "spec_" + "e" * 32
+    drifted["version"]["dataset"] = {"id": "spec_" + "e" * 32}
     return _one_step(request, get_data=[ok(drifted)])
 
 

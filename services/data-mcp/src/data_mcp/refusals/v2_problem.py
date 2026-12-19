@@ -6,6 +6,8 @@
 factory (`from_upstream_error`): a `facet_not_available` keeps its issues and remedy, a
 `too_many_rows` refuses `over_ceiling`. An unmapped code refuses `upstream_error`. The
 problem's `action` sets the retry mode of either and the wait comes with `retry` alone.
+A `derive_step_invalid` relays under its `cause`, the derive step's own reason (such as
+`quotient_of_zero_denominator`), which the refusal tables and their readers key on.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 
 from common.apis.errors import absent_route_group, route_group_absent_detail
 from common.apis.v2_problem import V2Problem, read_v2_problem
@@ -21,6 +24,9 @@ from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error
 from data_mcp.upstream.errors import UpstreamError, UpstreamTransportError, v2_upstream_error
 
 logger = logging.getLogger(__name__)
+
+# The code under which `/v2` derive refuses a step, its reason in `cause`.
+_DERIVE_STEP_INVALID = "derive_step_invalid"
 
 
 def problem_of(exc: UpstreamError) -> V2Problem | None:
@@ -38,8 +44,12 @@ def relayed(
 ) -> UpstreamError:
     """`problem`, answered by the call that failed with `exc` (`None` for a problem a
     failed job states), as the v1 `UpstreamError` of the same code (`v2_upstream_error`).
-    Its `pointer` is rebased by `pointer_of` when one is given. A trace id and a wait the
-    document leaves out are `exc`'s."""
+    A `derive_step_invalid` that names a `cause` relays under that cause as its code. Its
+    `pointer` is rebased by `pointer_of` when one is given; a `parameter` is a query
+    parameter or header and stays as stated. A trace id and a wait the document leaves out
+    are `exc`'s."""
+    if problem.code == _DERIVE_STEP_INVALID and problem.cause is not None:
+        problem = replace(problem, code=problem.cause, cause=None)
     rebased = (
         pointer_of(problem.pointer)
         if pointer_of is not None and problem.pointer is not None

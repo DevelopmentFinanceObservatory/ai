@@ -11,15 +11,17 @@ bytes or SHA-256. For a file whose facts state no bytes and SHA-256, the tool as
 rows route first without following its redirect (`_file_ready`): a `302` links the file,
 a `503 file_pending` refuses `operation_still_processing` with the route's wait, and any
 other refusal maps as `refusal_for_v2_error` maps it. No signed URL reaches its result,
-and it makes only reads: no file is pinned and no version is built. A version lives
-until its `expires_at` unless it is kept, and the result says which.
+and it makes only reads: no file is pinned and no version is built. The version's `retention` says how long it
+lives: a `temporary` one until its `expires_at`, a `kept` one while a component or a hold
+draws on it, a `permanent` one always. The result states it, a value the tool does not
+know as `temporary`.
 
 The frame is a `spec_` pair. It is a `/v2` version's frame when `holder.version_of`
 names its version: the mark on the trace the store keeps with a frame `get_data` read
 from one (`data_mcp.get_data.version_path`), or dfo-apis' version route (route 10) for a
 legacy trace or a pair the store does not hold. A pair `version_of` names no version of
-is read as a version pair. The facts are the version read (route 10), and the retention
-the version list's entry for it (route 9, `version=`).
+is read as a version pair. The facts, retention included, are the version read
+(route 10).
 
 `version_export` answers `None` for an id that is no `spec_` id and for a pair dfo-apis
 holds no `/v2` version under, which the tool refuses. A pair the store holds under a
@@ -30,9 +32,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
-from common.apis.parsers import segment
+from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import NameUnread
 from common.materialisation.stores.holder import StoreUnread, version_of
@@ -89,9 +91,9 @@ def _refusal(exc: UpstreamError, *, spec_id: str) -> ToolRefusal:
 
 
 async def _pair_facts(version: FrameRef, *, deadline: CallDeadline, stored: bool) -> dict[str, Any]:
-    """The facts of `version` (route 10) with its retention members from the version
-    list (route 9, `version=`). `stored` says the frame store names the version, so a
-    version dfo-apis does not hold refuses; otherwise it is no `/v2` version.
+    """The facts of `version` (route 10). `stored` says the frame store names the
+    version, so a version dfo-apis does not hold refuses; otherwise it is no `/v2`
+    version.
 
     Raises:
         _NotAVersion: dfo-apis holds no version under a pair the store did not name.
@@ -99,34 +101,17 @@ async def _pair_facts(version: FrameRef, *, deadline: CallDeadline, stored: bool
     """
     client = get_client()
     try:
-        facts = await version_path.read_version(
+        return await version_path.read_version(
             client, version.spec_id, version.content_version, deadline=deadline
         )
     except UpstreamError as exc:
         if not stored and _problem_code(exc) in _NOT_HELD_CODES:
             raise _NotAVersion from exc
         raise
-    # Route 10 follows a pinned version's 308 to the version it kept, whose facts name
-    # the dataset it is listed under.
-    dataset = facts.get("dataset")
-    cv = facts.get("id")
-    response = await version_path.get_following(
-        client,
-        version_path.VERSIONS_ROUTE.format(
-            id=segment(dataset if isinstance(dataset, str) else version.spec_id)
-        ),
-        route=version_path.VERSIONS_ROUTE,
-        params={"version": cv if isinstance(cv, str) else version.content_version},
-        deadline=deadline,
-    )
-    listed = version_path.json_object(response, what="version list")
-    items = listed.get("items")
-    entry = items[0] if isinstance(items, list) and items else None
-    if isinstance(entry, Mapping):
-        facts.update(
-            {key: entry[key] for key in ("kept", "permanent", "expires_at") if key in entry}
-        )
-    return facts
+
+
+# How long a version is kept, as the result states it (`_retention`).
+type Retention = Literal["temporary", "kept", "permanent"]
 
 
 def _size(n: int) -> str:
@@ -162,16 +147,31 @@ def _licences(facts: Mapping[str, Any]) -> list[dict[str, str | None]]:
     return list(licences.values())
 
 
-def _retention(facts: Mapping[str, Any]) -> str:
-    """How long the link opens, from the version's retention members: a permanent
-    version's link has no expiry, a kept version's opens while DFO keeps it, and any
-    other's until its `expires_at`."""
-    if facts.get("permanent") is True:
-        return "no key needed, no expiry"
-    if facts.get("kept") is True:
-        return "no key needed; it opens while DFO keeps this version"
+def _retention(facts: Mapping[str, Any]) -> Retention:
+    """The version's `retention`, a value the contract does not list read as `temporary`."""
+    retention = facts.get("retention")
+    return retention if retention in ("kept", "permanent") else "temporary"
+
+
+def _expires_at(facts: Mapping[str, Any]) -> str | None:
+    """When a temporary version expires, `None` for any other."""
     expires_at = facts.get("expires_at")
-    if isinstance(expires_at, str) and expires_at:
+    if _retention(facts) != "temporary" or not isinstance(expires_at, str) or not expires_at:
+        return None
+    return expires_at
+
+
+def _link_lifetime(facts: Mapping[str, Any]) -> str:
+    """How long the link opens, from the version's `retention`: a permanent version's link
+    has no expiry, a kept version's opens while DFO keeps it, and a temporary one's until
+    its `expires_at`."""
+    retention = _retention(facts)
+    if retention == "permanent":
+        return "no key needed, no expiry"
+    if retention == "kept":
+        return "no key needed; it opens while DFO keeps this version"
+    expires_at = _expires_at(facts)
+    if expires_at is not None:
         return f"no key needed; it opens until the version expires on {expires_at[:10]}"
     return "no key needed; the version states no expiry date"
 
@@ -213,7 +213,7 @@ def _digest(
         )
     lines = [
         f"File: {file_name}{f' ({shape})' if shape else ''}",
-        f"Link: {url} ({_retention(facts)})",
+        f"Link: {url} ({_link_lifetime(facts)})",
     ]
     lines.append(frame_line(spec_id=named["spec_id"], content_version=named["content_version"]))
     if dict(named) != version.model_dump():
@@ -294,7 +294,7 @@ async def _result(
     caller passed."""
     try:
         version = FrameRef.model_validate(
-            {"spec_id": facts.get("dataset"), "content_version": facts.get("id")}
+            {"spec_id": dataset_ref_id(facts.get("dataset")), "content_version": facts.get("id")}
         )
     except ValueError:
         return to_tool_result(
@@ -334,9 +334,8 @@ async def _result(
         "rows": rows,
         "sha256": sha256 if isinstance(sha256, str) else None,
         "licences": _licences(facts),
-        "kept": facts.get("kept") is True,
-        "permanent": facts.get("permanent") is True,
-        "expires_at": facts.get("expires_at") if isinstance(facts.get("expires_at"), str) else None,
+        "retention": _retention(facts),
+        "expires_at": _expires_at(facts),
         "frame_ref": frame_ref,
         "exported_frame_ref": exported,
     }

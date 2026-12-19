@@ -121,6 +121,7 @@ from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp import tools
 from presentation_mcp.assembler.contract import Caller, Ceiling, Refusal
 from pydantic import TypeAdapter, ValidationError
+from testkit import v2_contract
 from testkit.clock import FakeClock, until
 
 from ...support.cards.rolling_cards import (
@@ -2365,12 +2366,7 @@ async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
         (
             httpx2.Response(
                 503,
-                json={
-                    "code": "service_unavailable",
-                    "action": "retry",
-                    "status": 503,
-                    "detail": "busy",
-                },
+                json=v2_contract.problem("service_unavailable", detail="busy"),
                 headers={"Content-Type": "application/problem+json", "Retry-After": "1"},
             ),
             "service_unavailable",

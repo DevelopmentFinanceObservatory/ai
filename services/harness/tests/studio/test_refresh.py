@@ -1542,7 +1542,7 @@ async def test_native_refresh_reads_the_requested_live_drawing(
             json={
                 "id": component_id,
                 "revision": 1,
-                "source": {"dataset": dataset},
+                "source": {"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}},
                 "drawn_on": {"version": drawn},
                 "revisions": [{"version": saved, "revision": 1}],
                 "payload": {

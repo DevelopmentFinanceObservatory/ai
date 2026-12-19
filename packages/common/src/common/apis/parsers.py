@@ -27,6 +27,12 @@ def text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def dataset_ref_id(value: object) -> str | None:
+    """The `id` of a `/v2` `DatasetRef` (`{"id", "href"}`), the `dataset` member of a
+    version's facts, a job and a component's source; `None` for any other value."""
+    return text(value.get("id")) if isinstance(value, Mapping) else None
+
+
 # The statuses below 500 a proxy or load balancer answers, with no problem document,
 # for a call that can pass later: a request timeout, too early, and rate limited.
 TRANSIENT_STATUSES = frozenset({408, 425, 429})
@@ -72,6 +78,8 @@ def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
         detail=problem.detail,
         cause=problem.cause,
         pointer=problem.pointer,
+        parameter=problem.parameter,
+        params=problem.params,
         alternatives=problem.alternatives,
         action=problem.action,
         retry_after_s=problem.retry_after_s,

@@ -1455,7 +1455,7 @@ async def test_public_steps_rank_the_version_the_caller_fetched(
         await hold(derived, out, derived.content_version)
         facts = {
             "id": derived.content_version,
-            "dataset": derived.spec_id,
+            "dataset": {"id": derived.spec_id, "href": f"/v2/datasets/{derived.spec_id}"},
             "inputs": {
                 "data": rendered.content_version if case == "lineage" else source.content_version
             },

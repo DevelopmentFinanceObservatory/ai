@@ -2003,7 +2003,7 @@ _RENDERINGS_PATH = f"/api/datasets/{_DERIVED_REF.spec_id}/renderings/{_DERIVED_R
         pytest.param(
             httpx2.Response(
                 200,
-                json={"id": _ROOT_REF.content_version, "dataset": _ROOT_REF.spec_id},
+                json={"id": _ROOT_REF.content_version, "dataset": {"id": _ROOT_REF.spec_id}},
             ),
             _ROOT_REF,
             [_V2_VERSION_PATH],
@@ -2747,7 +2747,9 @@ def _serving_as_v2(ref: FrameRef) -> Callable[[httpx2.Request], httpx2.Response]
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == path:
-            return httpx2.Response(200, json={"id": ref.content_version, "dataset": ref.spec_id})
+            return httpx2.Response(
+                200, json={"id": ref.content_version, "dataset": {"id": ref.spec_id}}
+            )
         if request.url.path.startswith("/v2/"):
             return problem_response("not_found")
         return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})

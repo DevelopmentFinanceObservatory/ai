@@ -40,6 +40,8 @@ from testkit.v2_contract import check_body, check_header, contract, problem_resp
 
 _COMPONENT = "comp_" + "7" * 26
 _DATASET = "spec_" + "1" * 32
+# How version facts and jobs name `_DATASET` (`DatasetRef`).
+_DATASET_REF = {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"}
 _VERSION = "cv_" + "2" * 32
 _COMPONENT_PATH = f"/v2/components/{_COMPONENT}"
 _FRAME = {"spec_id": _DATASET, "content_version": _VERSION}
@@ -264,7 +266,9 @@ async def test_native_reads_use_the_saved_revision_and_the_exact_frame_projectio
             assert dict(request.url.params) == {"view": "presentation", "revision": "2"}
             return httpx2.Response(200, json=_chart(revision=2))
         if request.url.path == f"/v2/datasets/{_DATASET}":
-            return httpx2.Response(200, json={"latest_version": {"version": _VERSION}})
+            dataset = {"latest_version": {"id": _VERSION, "retention": "kept"}}
+            check_body("Dataset", dataset)
+            return httpx2.Response(200, json=dataset)
         assert request.url.path == f"/v2/datasets/{_DATASET}/versions/{_VERSION}"
         assert dict(request.url.params) == {
             "view": "presentation",
@@ -272,7 +276,7 @@ async def test_native_reads_use_the_saved_revision_and_the_exact_frame_projectio
             "q": "Ken",
         }
         return httpx2.Response(
-            200, json={"id": _VERSION, "dataset": _DATASET, "presentation": _FRAME}
+            200, json={"id": _VERSION, "dataset": _DATASET_REF, "presentation": _FRAME}
         )
 
     async with _client(reply) as client:
@@ -543,13 +547,7 @@ async def test_a_create_whose_reply_was_lost_is_repeated_under_its_own_key(
 
 _REBUILT = "cv_" + "5" * 32
 _VERSIONS = f"/v2/datasets/{_DATASET}/versions"
-_REBUILD_NEXT = [
-    {
-        "method": "POST",
-        "href": f"{_VERSIONS}?rebuild={_VERSION}",
-        "body": {},
-    }
-]
+_REBUILD_NEXT = [{"method": "POST", "href": _VERSIONS, "body": {"rebuild": _VERSION}}]
 
 
 def _expired_until_rebuilt(
@@ -562,8 +560,9 @@ def _expired_until_rebuilt(
         nonlocal built
         if request.url.path == _VERSIONS:
             assert request.method == "POST"
-            assert dict(request.url.params) == {"rebuild": _VERSION}
-            assert json.loads(request.content) == {}
+            assert dict(request.url.params) == {}
+            check_body("VersionRequest", json.loads(request.content))
+            assert json.loads(request.content) == {"rebuild": _VERSION}
             assert request.headers["prefer"].startswith("wait=")
             built = rebuilt.status_code in (200, 201)
             return rebuilt
@@ -576,7 +575,7 @@ def _expired_until_rebuilt(
         if request.method == "GET":
             view = {**_FRAME, "content_version": version}
             return httpx2.Response(
-                200, json={"id": version, "dataset": _DATASET, "presentation": view}
+                200, json={"id": version, "dataset": _DATASET_REF, "presentation": view}
             )
         return None
 
@@ -587,7 +586,7 @@ def _expired_until_rebuilt(
 async def test_a_public_chart_on_an_expired_version_draws_the_version_built_again(
     version: str,
 ) -> None:
-    facts = httpx2.Response(201, json={"id": version, "dataset": _DATASET})
+    facts = httpx2.Response(201, json={"id": version, "dataset": _DATASET_REF})
     requests, (drawn,) = await _public_creates(_INTENT, answer=_expired_until_rebuilt(facts))
 
     assert [request.url.path for request in requests] == [
@@ -608,7 +607,7 @@ async def test_a_public_chart_on_an_expired_version_draws_the_version_built_agai
 
 
 async def test_a_public_frame_view_of_an_expired_version_reads_the_one_built_again() -> None:
-    facts = httpx2.Response(200, json={"id": _REBUILT, "dataset": _DATASET})
+    facts = httpx2.Response(200, json={"id": _REBUILT, "dataset": _DATASET_REF})
     answer = _expired_until_rebuilt(facts)
     async with _client(lambda request: answer(request) or httpx2.Response(500)) as client:
         view = await client.get_frame_view(frame_ref=_FRAME, rebuild_lost_frames=True)

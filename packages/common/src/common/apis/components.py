@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from common.apis.models import FramePair
+from common.apis.parsers import dataset_ref_id
 
 COMPONENT_PATH = "/v2/components"
 COMPONENT_ID_RE = r"comp_[0-9A-HJKMNP-TV-Z]{26}"
@@ -33,8 +34,8 @@ def chart_projection(body: Mapping[str, Any]) -> dict[str, Any] | None:
 def component_frame(body: Mapping[str, Any]) -> FramePair | None:
     """The version drawn by the selected response, including a historical revision."""
     source = body.get("source")
-    dataset = source.get("dataset") if isinstance(source, Mapping) else None
-    if not isinstance(dataset, str) or not DATASET_ID.fullmatch(dataset):
+    dataset = dataset_ref_id(source.get("dataset")) if isinstance(source, Mapping) else None
+    if dataset is None or not DATASET_ID.fullmatch(dataset):
         return None
     drawn = body.get("drawn_on")
     version = drawn.get("version") if isinstance(drawn, Mapping) else None
