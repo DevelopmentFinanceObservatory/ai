@@ -188,7 +188,14 @@ from harness.plan.shapes.rules import FrameShape, RoleDimension, ShapeVerb, role
 from harness.plan.shapes.rules import rejects as shape_rejects
 from harness.plan.terms.licence import Licence, include_for, pin_block_held_back
 from harness.plan.terms.operations import Translation
-from harness.plan.terms.parties import PartyRole, across_party, party_among
+from harness.plan.terms.parties import (
+    COUNTRY,
+    BreakdownWord,
+    PartyRole,
+    across_party,
+    flow_word,
+    same_party,
+)
 from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
@@ -210,17 +217,33 @@ from harness.plan.terms.workflow import SelectedSource, Workflow
 logger = logging.getLogger(__name__)
 
 
-def roles_not_kept(plan: Plan) -> dict[int, tuple[PartyRole, ...]]:
+def _keeps_word(dimension: RoleDimension, word: BreakdownWord) -> bool:
+    """Whether an output's role `dimension` holds one row per member of the party an ask's `by` names as `word`.
+
+    A party word is kept by a dimension on its side of the flow
+    (`harness.plan.terms.parties.same_party`), and by no place, since the plan
+    cannot tell which side of a flow a place stands for. `country` is kept by
+    the places a measure is about, unless the dimension is one place named
+    alone, and by a dimension `recipient` is kept by. A breakdown's dimension
+    holds a classification's codes and keeps no word.
+    """
+    if dimension.breakdown:
+        return False
+    if word == COUNTRY and dimension.place and not dimension.single:
+        return True
+    return dimension.role is not None and same_party(flow_word(word), dimension.role)
+
+
+def roles_not_kept(plan: Plan) -> dict[int, tuple[BreakdownWord, ...]]:
     """Each ask of `plan.ask_breakdowns` whose answer drops a party it breaks down by, with those parties.
 
-    An output keeps a party when a role dimension of its shape names it, in
-    the ask's word or another on the same side of the flow
-    (`harness.plan.terms.parties.same_party`), since the frame then holds one row per
+    An output keeps a party when a role dimension of its shape does
+    (`_keeps_word`), since the frame then holds one row per
     member: a dataset requirement's `across`, or its entities named with
-    that role, carried to the output as the shape algebra carries it
+    that role, or with none for `country`, carried to the output as the
+    shape algebra carries it
     (`frame_shapes`). An output is one flow, with one party on each side,
-    so side decides. A
-    breakdown's dimension holds a classification's codes and keeps no party. The
+    so side decides. The
     parties of one ask are one result, so an answer keeps the breakdown when
     one of its outputs keeps every party at once; an output per party keeps
     none of the pairs. Otherwise the parties dropped are the ones the output
@@ -232,18 +255,15 @@ def roles_not_kept(plan: Plan) -> dict[int, tuple[PartyRole, ...]]:
         return {}
     shapes = frame_shapes(plan)
     outputs = {answer.ask: answer.outputs for answer in plan.answered}
-    dropped: dict[int, tuple[PartyRole, ...]] = {}
+    dropped: dict[int, tuple[BreakdownWord, ...]] = {}
     for breakdown in plan.ask_breakdowns:
-        kept = [
-            [
-                dimension.role
-                for dimension in shapes[output].roles
-                if dimension.role is not None and not dimension.breakdown
-            ]
-            for output in outputs.get(breakdown.ask, ())
-        ]
         lacking = [
-            tuple(role for role in breakdown.by if not party_among(role, roles)) for roles in kept
+            tuple(
+                word
+                for word in breakdown.by
+                if not any(_keeps_word(dimension, word) for dimension in shapes[output].roles)
+            )
+            for output in outputs.get(breakdown.ask, ())
         ]
         if missing := min(lacking, key=len, default=breakdown.by):
             dropped[breakdown.ask] = missing
@@ -2158,9 +2178,8 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
     (`check_population_claims_are_cited`), the dataset requirement that
     opened the role cites a decision whose `fixes` states its `across`, every
     word of it. An ask the result answers states the scope too when it
-    breaks down by that party (`AskBreakdown.by`), in the role's word or
-    another on the same side of the flow (`harness.plan.terms.parties.same_party`): it
-    asks for one figure per member. A
+    breaks down by that party (`AskBreakdown.by`), in a word the role's
+    dimension keeps (`_keeps_word`): it asks for one figure per member. A
     result that sums the role away first, through an aggregate, keeps no
     open role and passes.
 
@@ -2176,7 +2195,7 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
     decisions = {decision.slot: decision for decision in plan.decisions}
     shapes = _split_shapes(split)
     by = {breakdown.ask: breakdown.by for breakdown in plan.ask_breakdowns}
-    listed: dict[str, set[str]] = {}
+    listed: dict[str, set[BreakdownWord]] = {}
     for answer in plan.answered:
         for output in answer.outputs:
             listed.setdefault(output, set()).update(by.get(answer.ask, ()))
@@ -2199,7 +2218,7 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
             dataset = requirements_by_id[role.requirement_id]
             assert isinstance(dataset, DatasetRequirement)
             assert role.role is not None, "an open dimension is one `across` word"
-            if party_among(role.role, listed.get(output_id, ())):
+            if any(_keeps_word(role, word) for word in listed.get(output_id, ())):
                 continue
             if any(
                 (fixes := decisions[slot].fixes) is not None and same(fixes.across, dataset.across)

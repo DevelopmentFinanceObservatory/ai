@@ -65,6 +65,7 @@ from harness.agents.planner.submit.held import resolve_intent
 from harness.agents.planner.submit.pins import (
     COMBINATION_OPTIONS,
     COMBINE_OPTION,
+    _answer_pin_holding,
     _choice_not_offered,
     _combination_unasked,
     _entity_dcid_unoffered,
@@ -243,7 +244,13 @@ from harness.plan.terms.operations import (
     RetrieveOperation,
     Translation,
 )
-from harness.plan.terms.parties import PARTY_ROLES, PartyRole, flow_side, party_role
+from harness.plan.terms.parties import (
+    PARTY_ROLES,
+    BreakdownWord,
+    PartyRole,
+    flow_side,
+    party_role,
+)
 from harness.plan.terms.records import (
     MAX_ENTITIES,
     AmbiguousEntityReading,
@@ -16053,7 +16060,7 @@ type _Shown = tuple[str, Mapping[str, int | None], tuple[str, ...]]
 def _creditor_context(
     *shown: _Shown,
     asks: Sequence[str] = _CREDITOR_ASKS,
-    by: tuple[PartyRole, ...] = ("creditor",),
+    by: tuple[BreakdownWord, ...] = ("creditor",),
     **source_fields: Any,
 ) -> _FakeToolContext:
     """A planner entry under `asks`, the first broken down by `by` when it names a party,
@@ -17021,11 +17028,91 @@ _SUMMED_OVER_PARTIES = {**_EAC_SUMMED, "group_by": ["period"]}
             None,
             id="a-bare-total-whose-search-asked-for-debtors-only",
         ),
+        pytest.param(
+            ("country",),
+            {"observationAbout": 134},
+            (),
+            {"entities": [], "across": ["country"]},
+            True,
+            ["country"],
+            None,
+            id="every-place-summed-away",
+        ),
+        pytest.param(
+            ("country",),
+            {"destination": 120},
+            (),
+            {"entities": [], "across": ["debtor"]},
+            True,
+            ["country"],
+            None,
+            id="every-debtor-of-an-ask-by-country-summed-away",
+        ),
+        pytest.param(
+            ("country",),
+            {"origin": 97},
+            (),
+            {"entities": [], "across": ["creditor"]},
+            False,
+            None,
+            None,
+            id="a-source-of-creditors-holds-no-countries",
+        ),
+        pytest.param(
+            ("country",),
+            _DEBTORS_AND_CREDITORS,
+            ("debtor",),
+            {"entities": [], "across": ["creditor"]},
+            False,
+            ["country"],
+            None,
+            id="its-search-asked-for-the-debtors-a-country-ask-lists",
+        ),
+        pytest.param(
+            ("country",),
+            _DEBTORS_AND_CREDITORS,
+            ("creditor",),
+            {"entities": [], "across": ["creditor"]},
+            False,
+            None,
+            None,
+            id="its-search-asked-for-creditors-and-the-ask-for-countries",
+        ),
+        pytest.param(
+            ("country",),
+            {"observationAbout": 134},
+            (),
+            {"entities": [{"name": "Kenya"}, {"name": "Uganda"}], "across": []},
+            True,
+            [],
+            ["country"],
+            id="named-places-summed-away",
+        ),
+        pytest.param(
+            ("country",),
+            {"observationAbout": 134},
+            (),
+            {"entities": [{"name": "East Africa"}], "across": []},
+            False,
+            None,
+            None,
+            id="one-region-holds-no-countries",
+        ),
+        pytest.param(
+            ("country",),
+            {"destination": 120},
+            (),
+            {"entities": [{"name": "Germany"}], "across": ["recipient"]},
+            True,
+            ["country"],
+            None,
+            id="every-recipient-of-a-donor-named-with-no-role-summed-away",
+        ),
     ],
 )
 def test_a_breakdown_decline_counts_every_party_the_root_can_keep_on_its_pin(
     decision: DecisionFactory,
-    by: tuple[PartyRole, ...],
+    by: tuple[BreakdownWord, ...],
     columns: Mapping[str, int | None],
     asked: tuple[str, ...],
     requirement: dict[str, Any],
@@ -17064,6 +17151,44 @@ def test_a_breakdown_decline_counts_every_party_the_root_can_keep_on_its_pin(
         "operations": [UnsupportedOperation.BREAKDOWN_NOT_KEPT.value],
         **entries,
     }
+
+
+@pytest.mark.parametrize(
+    ("by", "columns", "across", "to_state"),
+    [
+        (("country",), {"observationAbout": 134}, ("country",), ()),
+        (("country",), {"destination": 120}, ("countries",), ()),
+        (("country",), {"destination": 120}, ("debtor",), ()),
+        (("country",), _DEBTORS_AND_CREDITORS, ("creditor",), (("country", None),)),
+        (("creditor", "country"), _DEBTORS_AND_CREDITORS, ("country",), (("creditor", None),)),
+        (("creditor",), {"origin": 97}, ("country",), (("creditor", "country"),)),
+    ],
+    ids=[
+        "every-place",
+        "places-read-as-debtors",
+        "debtors",
+        "creditors-alone",
+        "country-beside-an-unstated-creditor",
+        "creditors-read-as-places",
+    ],
+)
+def test_a_held_country_is_stated_only_where_no_word_covers_its_axis(
+    by: tuple[BreakdownWord, ...],
+    columns: Mapping[str, int | None],
+    across: tuple[str, ...],
+    to_state: tuple[tuple[str, str | None], ...],
+) -> None:
+    root = DatasetRequirement.model_validate(
+        {**_EAC_REQUIREMENT, "entities": [], "across": across, "decision_ids": ["measure"]}
+    )
+    ctx = _creditor_context((_EAC_SPEC, columns, ()))
+
+    holding = _answer_pin_holding(
+        {root.id: root}, [root.id], PIN_SOURCES_SLOT.read(ctx.state), by, kept=0
+    )
+
+    assert holding is not None
+    assert (holding.open, holding.to_state) == (by, to_state)
 
 
 @pytest.mark.parametrize(

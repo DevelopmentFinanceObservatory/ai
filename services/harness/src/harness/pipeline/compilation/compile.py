@@ -105,6 +105,7 @@ class Build(
         self._check_graph()
         self._check_sources()
         self._build_shapes()
+        self._check_country_breakdowns()
         self._check_operations()
         self._check_source_width()
         self._check_capabilities()

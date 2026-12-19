@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from harness.pipeline.compilation.issues import (
     MEMBERS_NOT_READ,
     CompileIssueCode,
@@ -9,6 +11,7 @@ from harness.pipeline.compilation.issues import (
 )
 from harness.pipeline.compilation.shapes import (
     BREAKDOWN_CODE_SYSTEMS,
+    ResolvedRole,
     breakdown_level,
     operation_inputs,
     shapes_for,
@@ -19,12 +22,26 @@ from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.plan.model.proof import mismatches
-from harness.plan.model.requirements import DatasetRequirement, opened_role
+from harness.plan.model.requirements import (
+    DatasetRequirement,
+    UnsupportedOperation,
+    opened_role,
+)
 from harness.plan.search.families import bound_codes, stat_var_reading
 from harness.plan.search.groups import open_side_column
-from harness.plan.terms.operations import CompareOperation, JoinOperation, RetrieveOperation
-from harness.plan.terms.records import StatVarReading
+from harness.plan.terms.operations import (
+    CompareOperation,
+    JoinOperation,
+    QuotientOfOperation,
+    RetrieveOperation,
+    ShareOfOperation,
+)
+from harness.plan.terms.parties import COUNTRY, flow_side
+from harness.plan.terms.records import DenominatorScope, StatVarReading
 from harness.plan.terms.workflow import SelectedSource
+
+if TYPE_CHECKING:
+    from harness.pipeline.compilation.compile import Build
 
 
 class CoverageChecks(BuildBase):
@@ -361,3 +378,64 @@ class CoverageChecks(BuildBase):
         for reason in reasons:
             operation_id, _, detail = reason.partition(": ")
             self._issue(CompileIssueCode.INPUT_SHAPE_UNSUPPORTED, detail, operation_id=operation_id)
+
+    def _check_country_breakdowns(self: Build) -> None:
+        """Report an ask by `country` whose answer lists only the parties giving a flow.
+
+        Which column a place word or an entity with no role lands on is known only with a
+        source. An ask passes when one of its outputs lists no givers alone or has no
+        shape to read, or when the plan declines its breakdown.
+        """
+        outputs = {answer.ask: answer.outputs for answer in self.plan.answered}
+        declined = {
+            decline.ask_ref
+            for decline in self.plan.declined
+            if decline.code is UnsupportedOperation.BREAKDOWN_NOT_KEPT
+        }
+        for breakdown in self.plan.ask_breakdowns:
+            if COUNTRY not in breakdown.by or breakdown.ask in declined:
+                continue
+            givers = [
+                self._givers_alone(self.satisfied_by.get(output, ""))
+                for output in outputs.get(breakdown.ask, ())
+            ]
+            if not givers or None in givers:
+                continue
+            role = next(role for role in givers if role is not None)
+            self._issue(
+                CompileIssueCode.COUNTRY_NOT_LISTED,
+                f"requirement {role.requirement_id!r} lists the parties giving the flow, on "
+                f"{role.column!r} of {role.spec_id}, but its ask breaks down by country: "
+                f"{self.plan.asks[breakdown.ask]!r}",
+                operation_id=self._retrieve_by_requirement[role.requirement_id],
+                requirement_id=role.requirement_id,
+            )
+
+    def _givers_alone(self: Build, op_id: str) -> ResolvedRole | None:
+        """The giving column a result lists with no other party beside it, or `None`.
+
+        A step with two sides keys both on one party, and its shape holds one side's
+        columns, so each side is read, at any step under the result. A denominator
+        paired with no member of the numerator is one figure
+        (`ShareChecks._check_whole_side`), which lists no party.
+        """
+        operation, resolved = self.operations.get(op_id), self.shapes.get(op_id)
+        if operation is None or resolved is None:
+            return None
+        inputs = operation_inputs(operation)
+        one_whole = (
+            isinstance(operation, ShareOfOperation)
+            and operation.denominator_scope is not DenominatorScope.PER_AXIS
+        ) or (isinstance(operation, QuotientOfOperation) and operation.denominator_axis is None)
+        if one_whole:
+            inputs = inputs[:1]
+        listed = [
+            role
+            for role, dimension in zip(resolved.columns, resolved.shape.roles, strict=True)
+            if not role.breakdown and not dimension.single
+        ]
+        if not listed:
+            return None
+        if all(flow_side(role.column) == "giving" for role in listed):
+            return listed[0]
+        return next((role for side in inputs if (role := self._givers_alone(side))), None)

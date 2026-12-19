@@ -78,7 +78,16 @@ from harness.plan.terms.licence import (
     pin_block_held_back,
     unlicensed_year,
 )
-from harness.plan.terms.parties import FlowSide, across_party, flow_side, party_among, party_role
+from harness.plan.terms.parties import (
+    COUNTRY,
+    BreakdownWord,
+    Party,
+    across_party,
+    flow_side,
+    flow_word,
+    party_among,
+    party_role,
+)
 from harness.plan.terms.records import AmbiguousEntityReading, EntityCandidate, EntityKey, GroupBy
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
@@ -296,8 +305,9 @@ class _PinHolding:
     `open` are the parties the source holds on an open axis and `named` the
     ones the requirement names members for, each in the ask's order.
     `to_state` lists each open party no word of the requirement's `across`
-    names (`same_party`), with the word there that covers
-    its axis and that it replaces, `None` when no word does.
+    names (`same_party`; for `country`, no word covering its axis), with the
+    word there that covers its axis and that it replaces, `None` when no word
+    does.
     """
 
     root: str
@@ -311,7 +321,7 @@ def _answer_pin_holding(
     requirements: Mapping[str, EvidenceRequirement],
     outputs: Sequence[str],
     sources: Mapping[str, PinSource],
-    by: Sequence[str],
+    by: Sequence[BreakdownWord],
     *,
     kept: int,
 ) -> _PinHolding | None:
@@ -331,6 +341,12 @@ def _answer_pin_holding(
     flow (`same_party`), and a search that asked for
     "donor" asked for the creditor of a debt flow. `by` holds one word for
     each side (`AskBreakdown`).
+
+    `country` in `by` is read for each root as the party it lands on there
+    (`_country_lands_on`), the place or the receiving party, and each rule
+    above then applies to that party, reported as `country`. A search that
+    asked for the receiving party asked for it. Places named with no role close
+    the place axis, and keep `country` unless they are one place named alone.
 
     A word of `across` covers an axis as `open_axes_for` matches them: a
     party word covers the axis on its side, and a place word the flow axis
@@ -363,28 +379,47 @@ def _answer_pin_holding(
         source = sources.get(root.source_spec_id)
         if source is None or not source.settled or source.block is None:
             continue
+        open_axes = open_entity_axes_of(source.block.get("resolved") or {})
+        sides: dict[str, Party | None] = {
+            word: _country_lands_on(root, open_axes) if word == COUNTRY else flow_side(word)
+            for word in by
+        }
         named_roles = [entity.role for entity in root.entities if entity.role is not None]
-        named = tuple(role for role in by if party_among(role, named_roles))
-        named_sides = {side for role in named_roles if (side := flow_side(role)) is not None}
-        axes = [
-            axis
-            for axis in open_entity_axes_of(source.block.get("resolved") or {})
-            if flow_side(axis.column) not in named_sides
-        ]
-        open_sides = {flow_side(axis.column) for axis in axes if axis.member_count != 1}
+        places = [entity for entity in root.entities if entity.role is None]
+        places_kept = len(places) > 1 or any(entity.members for entity in places)
+        named = tuple(
+            word
+            for word in by
+            if (
+                places_kept if sides[word] == "place" else party_among(flow_word(word), named_roles)
+            )
+        )
+        named_sides: set[Party] = {
+            side for role in named_roles if (side := flow_side(role)) is not None
+        }
+        if places and "place" in sides.values():
+            named_sides.add("place")
+        axes = [axis for axis in open_axes if _axis_party(axis) not in named_sides]
+        open_sides = {_axis_party(axis) for axis in axes if axis.member_count != 1}
         covers = _sides_covered(root.across, axes)
+        if COUNTRY in sides:
+            # A place word no axis was matched to stands for the ask's `country`.
+            covers = {
+                word: sides[COUNTRY] if side is None and across_party(word) == "place" else side
+                for word, side in covers.items()
+            }
         candidates = tuple(
-            role
-            for role in by
-            if role not in named
-            and (side := flow_side(role)) in open_sides
+            word
+            for word in by
+            if word not in named
+            and (side := sides[word]) in open_sides
             and (
                 side in covers.values()
                 or not source.asked_roles
-                or party_among(role, source.asked_roles)
+                or party_among(flow_word(word), source.asked_roles)
             )
         )
-        stated = {flow_side(role): role for role in reversed(candidates)}
+        stated = {sides[word]: word for word in reversed(candidates)}
         restated = dict.fromkeys(
             (*(stated.get(covers[word], word) for word in root.across), *candidates)
         )
@@ -400,18 +435,41 @@ def _answer_pin_holding(
             open=candidates,
             named=named,
             to_state=tuple(
-                (role, replaced.get(flow_side(role)))
-                for role in candidates
-                if not party_among(role, root.across)
+                (word, replaced.get(sides[word]))
+                for word in candidates
+                if not (
+                    sides[word] in replaced if word == COUNTRY else party_among(word, root.across)
+                )
             ),
         )
     return best
 
 
+def _country_lands_on(root: DatasetRequirement, open_axes: Sequence[OpenEntityAxis]) -> Party:
+    """The party an ask's `country` names on the source `root` pins: the place or the receiving party.
+
+    The place, where the source's place axis is open over other than one member, as
+    `open_axes_for` reads a place word. Else the receiving party, where its axis is
+    open, since an entity named with no role is then bound on another one, or where
+    `root` names no such entity.
+    """
+    held = {_axis_party(axis) for axis in open_axes if axis.member_count != 1}
+    if "place" in held:
+        return "place"
+    if "receiving" not in held and any(entity.role is None for entity in root.entities):
+        return "place"
+    return "receiving"
+
+
+def _axis_party(axis: OpenEntityAxis) -> Party:
+    """The party an open axis holds: its side of the flow, or the place a measure is about."""
+    return flow_side(axis.column) or "place"
+
+
 def _sides_covered(
     across: Sequence[str], axes: Sequence[OpenEntityAxis]
-) -> dict[str, FlowSide | None]:
-    """The side of the flow whose open axis each `across` word covers, `None` for a word covering none.
+) -> dict[str, Party | None]:
+    """The party whose open axis each `across` word covers, `None` for a word covering none.
 
     Where `across` fits `axes` as written, each word covers the side of the
     axis `open_axes_for` matches it to, so a place word standing for the one
@@ -426,7 +484,7 @@ def _sides_covered(
         return {
             word: None if (party := across_party(word)) == "place" else party for word in across
         }
-    return {word: flow_side(axis.column) for word, axis in zip(across, fit, strict=True)}
+    return {word: _axis_party(axis) for word, axis in zip(across, fit, strict=True)}
 
 
 def _nothing_to_plan(plan: Plan, view: SessionView) -> dict[str, object] | None:

@@ -60,10 +60,11 @@ from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.stated_scope import StatedOption
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import DecisionDraft, settle_decisions
-from harness.plan.model.plan import Plan
+from harness.plan.model.plan import Plan, roles_not_kept, unstated_result_scopes
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
+from harness.plan.terms.parties import BreakdownWord
 from harness.plan.terms.workflow import Workflow
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import (
@@ -1903,7 +1904,11 @@ def test_a_total_over_a_result_without_parties_keeps_no_entity() -> None:
         (Party(name="Africa", role="debtor", members=True), "country", "debtor"),
         (Party(name="Africa", role="debtor", members=True), "debtor", "debtor"),
     ],
-    ids=["place_set_by_who", "debtors_by_country", "stated_side"],
+    ids=[
+        "place_set_by_who",
+        "debtors_by_country",
+        "stated_side",
+    ],
 )
 def test_a_ranking_runs_on_the_one_side_its_reads_carry(party: Party, by: str, axis: str) -> None:
     """rank-top-gdp-2022 and rank-external-debt-african-countries."""
@@ -2208,9 +2213,9 @@ def _searched(
     return Readings.from_state(state)
 
 
-def _admitted(proposal: Any, question: str) -> Plan:
-    """The plan `proposal` states for the one ask `question` makes, its decisions
-    settled off the requirements citing them, as `propose_plan` settles them."""
+def _admitted(proposal: Any, question: str, *, by: tuple[BreakdownWord, ...] = ()) -> Plan:
+    """The plan `proposal` states for the one ask `question` makes, broken down by `by`,
+    its decisions settled off the requirements citing them, as `propose_plan` settles them."""
     requirements = [
         TypeAdapter(EvidenceRequirement).validate_python(r) for r in proposal.evidence_requirements
     ]
@@ -2220,6 +2225,7 @@ def _admitted(proposal: Any, question: str) -> Plan:
             "question": question,
             "status": "pending_approval",
             "asks": [question],
+            "ask_breakdowns": [{"ask": 0, "by": by}] if by else [],
             "evidence_requirements": list(proposal.evidence_requirements),
             "decisions": [
                 d.model_dump(mode="json", exclude_none=True)
@@ -2255,6 +2261,41 @@ def test_a_reading_of_every_place_ranks_its_countries() -> None:
     assert reading.source is not None
     covered = open_axes_for(read["across"], reading.source.open_entity_axes)
     assert [axis.column for axis in covered] == ["observationAbout"]
+
+
+@pytest.mark.parametrize("ranked", [False, True], ids=["listed", "ranked"])
+@pytest.mark.parametrize("side", ["debtor", "recipient", "country"])
+def test_an_ask_by_country_is_answered_by_the_side_its_reading_holds_open(
+    side: str, ranked: bool
+) -> None:
+    """A reading holding every debtor or recipient open lowers across that party, and one
+    over every place across `country`, through the place-level filter: each lists countries."""
+    readings = Readings(
+        question="q",
+        readings={_GDP_SPEC: _one_reading(window=(2022, 2022), parties=(), across=(side,))},
+    )
+    top = {"id": "top", "op": "top_n", "of": "gdp", "by": "country", "n": 10, "ask": [0]}
+    steps = [_GDP, top] if ranked else [{**_GDP, "ask": [0]}]
+
+    proposal = lower(Draft.model_validate({"steps": steps}), readings)
+    plan = _admitted(proposal, "q", by=("country",))
+
+    assert proposal.evidence_requirements[0]["across"] == [side]
+    assert roles_not_kept(plan) == {}
+    assert unstated_result_scopes(plan) == []
+
+
+def test_aid_per_person_answers_an_ask_by_country() -> None:
+    """A quotient's result is keyed by its numerator's side alone, here the recipients."""
+    readings = _place_readings(oda_across=("recipient",))
+    aid = dataclasses.replace(readings.readings[_ODA["spec"]], parties=())
+    readings = dataclasses.replace(readings, readings={**readings.readings, _ODA["spec"]: aid})
+    per = {"id": "per", "op": "share_of", "of": "oda", "per": "gdp", "how": "ratio", "ask": [0]}
+
+    proposal = lower(Draft.model_validate({"steps": [_ODA, _GDP, per]}), readings)
+
+    assert _requirement(proposal, "quotient_of")["axis"] == "recipient"
+    assert roles_not_kept(_admitted(proposal, "q", by=("country",))) == {}
 
 
 @pytest.mark.parametrize(
