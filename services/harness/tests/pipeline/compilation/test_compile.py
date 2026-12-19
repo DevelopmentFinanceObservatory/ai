@@ -10965,9 +10965,6 @@ def test_a_recorded_g7_share_divides_by_the_whole_its_part_compiles_to(
 # --- An ask by country ------------------------------------------------------------------
 
 _REGIONS = {"Africa": "africa", "Asia": "asia"}
-# A set of places whose refs are outside `country/`.
-_ISLANDS = ResolvedGroup(role="destination", label="Channel Islands", ref="ChannelIslands")
-_ISLAND_REFS = {"Jersey": "wikidataId/Q785", "Guernsey": "wikidataId/Q3311985"}
 _TWO_REGIONS = [Entity(name=name) for name in _REGIONS]
 
 
@@ -10978,13 +10975,11 @@ def _by_country(
     on: str,
     across: Sequence[str] = (),
     names: Sequence[Entity] = (),
-    groups: Sequence[ResolvedGroup] = (),
     open_on: str | None = None,
 ) -> tuple[DatasetRequirement, SelectedSource]:
     """A read of `names` and `across`, unpinned, and a source resolving `names` on `on`
     and leaving `open_on`, or `on` where nobody is named, open."""
-    refs = _EAST_AFRICA | _REGIONS | _ISLAND_REFS
-    bound = [name for entity in names for name in ([*_ISLAND_REFS] if groups else [entity.name])]
+    refs = _EAST_AFRICA | _REGIONS
     axis = open_on or (None if names else on)
     read = requirement(
         id="aid",
@@ -10995,8 +10990,10 @@ def _by_country(
     assert isinstance(read, DatasetRequirement)
     return read, source(
         sentence="official development assistance",
-        entities=tuple(ResolvedEntity(role=on, ref=refs[name], label=name) for name in bound),
-        groups=tuple(groups),
+        entities=tuple(
+            ResolvedEntity(role=on, ref=refs[name], label=name)
+            for name in (entity.name for entity in names)
+        ),
         open_entity_axes=(OpenEntityAxis(column=axis, member_count=50),) if axis else (),
     )
 
@@ -11008,12 +11005,13 @@ def _answered_by(
     by: Sequence[str] | None = ("country",),
     outputs: Sequence[str] = ("aid",),
     declined: Sequence[Decline] = (),
+    decisions: Sequence[Decision] = (),
 ) -> Plan:
     """A plan whose one ask breaks down by `by`, or states no breakdown, answered by `outputs`."""
     return Plan(
         question="How much aid is there by country?",
         answer_mode=AnswerMode.SERIES,
-        decisions=[decision()],
+        decisions=[decision(), *decisions],
         evidence_requirements=requirements,
         asks=["aid by country"],
         ask_breakdowns=() if by is None else [{"ask": 0, "by": by}],
@@ -11064,6 +11062,17 @@ def _answered_by(
         ),
         pytest.param(
             {
+                "on": "destination",
+                "names": [Entity(name="Kenya", role="recipient")],
+                "across": ["donor"],
+                "open_on": "origin",
+            },
+            ["country"],
+            True,
+            id="open-donors-by-flow-word-to-one-recipient",
+        ),
+        pytest.param(
+            {
                 "on": "origin",
                 "names": [Entity(name="Kenya"), Entity(name="Uganda")],
                 "across": ["recipient"],
@@ -11074,30 +11083,9 @@ def _answered_by(
             id="open-recipients-of-named-donors",
         ),
         pytest.param(
-            {"on": "observationAbout", "names": _TWO_REGIONS}, ["country"], True, id="regions"
+            {"on": "observationAbout", "names": _TWO_REGIONS}, ["country"], False, id="regions"
         ),
-        pytest.param(
-            {
-                "on": "destination",
-                "names": [Entity(name="Channel Islands", members=True)],
-                "groups": [_ISLANDS],
-            },
-            ["country"],
-            False,
-            id="a-sets-members",
-        ),
-        pytest.param(
-            {
-                "on": "destination",
-                "names": [Entity(name=name, role="recipient") for name in _REGIONS],
-            },
-            ["recipient"],
-            False,
-            id="regions-by-recipient",
-        ),
-        pytest.param(
-            {"on": "observationAbout", "names": _TWO_REGIONS}, None, False, id="no-breakdown"
-        ),
+        pytest.param({"on": "origin", "across": ["country"]}, None, False, id="no-breakdown"),
     ],
 )
 def test_an_ask_by_country_is_answered_from_a_column_of_countries(
@@ -11124,59 +11112,138 @@ def test_an_ask_by_country_is_answered_from_a_column_of_countries(
 
 
 @pytest.mark.parametrize(
-    ("kept", "joined", "refused"),
+    ("verb", "left", "right", "refused"),
     [
-        (("Kenya", "Uganda"), False, False),
-        (("Kenya", "Uganda"), True, False),
-        (("Africa", "Asia"), False, True),
-        (("Kenya", "Africa"), False, False),
+        ("join", "observationAbout", "destination", False),
+        ("join", "observationAbout", "origin", True),
+        ("join", "origin", "observationAbout", True),
+        ("quotient", "destination", "destination", False),
+        ("quotient", "destination", "origin", True),
+        ("quotient", "origin", "destination", True),
+        ("share", "destination", "origin", True),
+        ("share", "origin", "destination", True),
     ],
 )
-def test_an_ask_by_country_reads_the_names_a_filter_kept(
+def test_an_ask_by_country_reads_both_sides_of_a_pair(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
     source: SourceFactory,
-    kept: tuple[str, ...],
-    joined: bool,
+    verb: str,
+    left: str,
+    right: str,
     refused: bool,
 ) -> None:
-    """A read of two countries and two regions filtered to `kept`, the answer itself or,
-    `joined`, the left side of a join with a second read of the countries."""
-    names = [Entity(name=name) for name in ("Kenya", "Uganda", "Africa", "Asia")]
-    aid, found = _by_country(requirement, source, on="observationAbout", names=names)
-    only_req, only = _filter_over("aid", id="only", predicates=(EntityIn(names=kept),))
-    requirements: list[EvidenceRequirement] = [aid, only_req]
-    operations: list[Operation] = [_retrieve(id="fetch", requirement_id="aid"), only]
-    discovered = {"aid": found}
-    if joined:
-        other, places = _by_country(requirement, source, on="observationAbout", names=names[:2])
-        discovered["other"] = places.model_copy(update={"spec_id": SPEC_OTHER})
-        requirements += [
-            other.model_copy(update={"id": "other"}),
-            JoinRequirement(id="both", decision_ids=["measure"], left_id="only", right_id="other"),
-        ]
-        operations += [
-            _retrieve(id="other", requirement_id="other", spec_id=SPEC_OTHER),
-            JoinOperation(id="both", requirement_id="both", left="only", right="other"),
-        ]
-    output = requirements[-1].id
+    """Two reads across `country`, each open on its own column, paired country by country."""
+    aid, found = _by_country(requirement, source, on=left, across=["country"])
+    other, places = _by_country(requirement, source, on=right, across=["country"])
+    discovered = {
+        "aid": found,
+        "other": places.model_copy(update={"spec_id": SPEC_OTHER}),
+    }
+    pair: EvidenceRequirement
+    paired: Operation
+    if verb == "join":
+        pair = JoinRequirement(id="both", decision_ids=["measure"], left_id="aid", right_id="other")
+        paired = JoinOperation(id="both", requirement_id="both", left="fetch", right="other")
+    else:
+        fields: dict[str, Any] = {
+            "axis": "country",
+            **(
+                {"denominator_axis": "country"}
+                if verb == "quotient"
+                else {"denominator_scope": DenominatorScope.PER_AXIS}
+            ),
+        }
+        ratio, divided = (
+            (QuotientRequirement, QuotientOfOperation)
+            if verb == "quotient"
+            else (ShareOfRequirement, ShareOfOperation)
+        )
+        pair = ratio(
+            id="both",
+            decision_ids=["measure"],
+            numerator=RequirementSide(input_id="aid"),
+            denominator=RequirementSide(input_id="other"),
+            **fields,
+        )
+        paired = divided(
+            id="both",
+            requirement_id="both",
+            numerator=Side(input="fetch"),
+            denominator=Side(input="other"),
+            **fields,
+        )
 
     result = build(
-        _answered_by(decision, requirements, outputs=[output]),
-        _translation(*operations, terminal=[output]),
+        _answered_by(
+            decision, [aid, other.model_copy(update={"id": "other"}), pair], outputs=["both"]
+        ),
+        _translation(
+            _retrieve(id="fetch", requirement_id="aid"),
+            _retrieve(id="other", requirement_id="other", spec_id=SPEC_OTHER),
+            paired,
+            terminal=["both"],
+        ),
         discovered=discovered,
     )
 
     assert _codes(result) == ([Code.COUNTRY_NOT_LISTED] if refused else [])
 
 
+def test_an_ask_by_country_may_divide_by_one_of_the_donors_a_read_names(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+) -> None:
+    """Each recipient's aid as a share of one donor's, from a read naming two."""
+    aid, found = _by_country(requirement, source, on="destination", across=["country"])
+    donors = [Entity(name=name, role="donor") for name in ("Kenya", "Uganda")]
+    whole, givers = _by_country(requirement, source, on="origin", names=donors)
+    fields: dict[str, Any] = {"axis": "country", "denominator_scope": DenominatorScope.POOLED}
+    share = ShareOfRequirement(
+        id="share",
+        decision_ids=["measure", "pooled"],
+        numerator=RequirementSide(input_id="aid"),
+        denominator=RequirementSide(input_id="whole", entity="Kenya"),
+        **fields,
+    )
+    plan = _answered_by(
+        decision,
+        [aid, whole.model_copy(update={"id": "whole"}), share],
+        outputs=["share"],
+        decisions=[
+            decision(slot="pooled", fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED))
+        ],
+    )
+
+    result = build(
+        plan,
+        _translation(
+            _retrieve(id="fetch", requirement_id="aid"),
+            _retrieve(id="whole", requirement_id="whole", spec_id=SPEC_OTHER),
+            ShareOfOperation(
+                id="share",
+                requirement_id="share",
+                numerator=Side(input="fetch"),
+                denominator=Side(input="whole", entity="Kenya"),
+                **fields,
+            ),
+            terminal=["share"],
+        ),
+        discovered={"aid": found, "whole": givers.model_copy(update={"spec_id": SPEC_OTHER})},
+    )
+
+    assert _codes(result) == []
+
+
 @pytest.mark.parametrize(
-    ("beside", "declined", "refused"),
+    ("second_on", "declined", "refused"),
     [
-        pytest.param("countries", False, False, id="one-output-lists-countries"),
-        pytest.param("total", False, True, id="the-other-is-a-total"),
-        pytest.param("total", True, False, id="breakdown-declined"),
+        pytest.param("destination", False, False, id="one-output-lists-countries"),
+        pytest.param("origin", False, True, id="both-list-donors"),
+        pytest.param("origin", True, False, id="breakdown-declined"),
     ],
 )
 def test_an_ask_by_country_needs_one_output_that_lists_countries(
@@ -11184,44 +11251,28 @@ def test_an_ask_by_country_needs_one_output_that_lists_countries(
     decision: DecisionFactory,
     requirement: RequirementFactory,
     source: SourceFactory,
-    beside: str,
+    second_on: str,
     declined: bool,
     refused: bool,
 ) -> None:
-    """The first output lists two regions. The other lists two countries, or totals the regions."""
-    aid, found = _by_country(requirement, source, on="observationAbout", names=_TWO_REGIONS)
-    fetch = _retrieve(id="fetch", requirement_id="aid")
-    discovered = {"aid": found}
-    if beside == "countries":
-        other, places = _by_country(
-            requirement,
-            source,
-            on="observationAbout",
-            names=[Entity(name="Kenya"), Entity(name="Uganda")],
-        )
-        second: EvidenceRequirement = other.model_copy(update={"id": "countries"})
-        discovered["countries"] = places.model_copy(update={"spec_id": SPEC_OTHER})
-        step: Operation = _retrieve(id="countries", requirement_id="countries", spec_id=SPEC_OTHER)
-    else:
-        second = AggregateRequirement(
-            id="total",
-            decision_ids=["measure"],
-            input_id="aid",
-            reduction=Reduction.SUM,
-            group_by=(GroupBy.PERIOD,),
-        )
-        step = _aggregate(id="total", requirement_id="total", input="fetch")
+    """The first output lists donors, the second the parties on `second_on`."""
+    aid, found = _by_country(requirement, source, on="origin", across=["country"])
+    other, places = _by_country(requirement, source, on=second_on, across=["country"])
     decline = Decline(ask="aid by country", code=UnsupportedOperation.BREAKDOWN_NOT_KEPT, ask_ref=0)
 
     result = build(
         _answered_by(
             decision,
-            [aid, second],
-            outputs=["aid", beside],
+            [aid, other.model_copy(update={"id": "other"})],
+            outputs=["aid", "other"],
             declined=[decline] if declined else [],
         ),
-        _translation(fetch, step, terminal=["fetch", beside]),
-        discovered=discovered,
+        _translation(
+            _retrieve(id="fetch", requirement_id="aid"),
+            _retrieve(id="other", requirement_id="other", spec_id=SPEC_OTHER),
+            terminal=["fetch", "other"],
+        ),
+        discovered={"aid": found, "other": places.model_copy(update={"spec_id": SPEC_OTHER})},
     )
 
     assert _codes(result) == ([Code.COUNTRY_NOT_LISTED] if refused else [])

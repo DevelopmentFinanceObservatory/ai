@@ -12,7 +12,6 @@ from harness.pipeline.compilation.issues import (
 from harness.pipeline.compilation.shapes import (
     BREAKDOWN_CODE_SYSTEMS,
     ResolvedRole,
-    ResolvedShape,
     breakdown_level,
     operation_inputs,
     shapes_for,
@@ -21,7 +20,6 @@ from harness.pipeline.compilation.shapes import (
 )
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.check import check_evidence, errors
-from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
@@ -30,9 +28,14 @@ from harness.plan.model.requirements import (
     opened_role,
 )
 from harness.plan.search.families import bound_codes, stat_var_reading
-from harness.plan.search.groups import is_country, open_side_column
-from harness.plan.shapes.roles import place_role
-from harness.plan.terms.operations import CompareOperation, JoinOperation, RetrieveOperation
+from harness.plan.search.groups import open_side_column
+from harness.plan.terms.operations import (
+    CompareOperation,
+    JoinOperation,
+    QuotientOfOperation,
+    RetrieveOperation,
+    ShareOfOperation,
+)
 from harness.plan.terms.parties import COUNTRY, flow_side
 from harness.plan.terms.records import StatVarReading
 from harness.plan.terms.workflow import SelectedSource
@@ -377,11 +380,11 @@ class CoverageChecks(BuildBase):
             self._issue(CompileIssueCode.INPUT_SHAPE_UNSUPPORTED, detail, operation_id=operation_id)
 
     def _check_country_breakdowns(self: Build) -> None:
-        """Report an ask by `country` whose answer lists givers of a flow, or regions.
+        """Report an ask by `country` whose answer lists only the parties giving a flow.
 
-        Which column an `across` word or an entity with no role lands on is known
-        only with a source. An ask passes when one of its outputs lists countries,
-        has no shape to read, or when the plan declines its breakdown.
+        Which column a place word or an entity with no role lands on is known only with a
+        source. An ask passes when one of its outputs lists no givers alone or has no
+        shape to read, or when the plan declines its breakdown.
         """
         outputs = {answer.ask: answer.outputs for answer in self.plan.answered}
         declined = {
@@ -392,65 +395,45 @@ class CoverageChecks(BuildBase):
         for breakdown in self.plan.ask_breakdowns:
             if COUNTRY not in breakdown.by or breakdown.ask in declined:
                 continue
-            op_ids = [
-                self.satisfied_by.get(output, "") for output in outputs.get(breakdown.ask, ())
+            givers = [
+                self._givers_alone(self.satisfied_by.get(output, ""))
+                for output in outputs.get(breakdown.ask, ())
             ]
-            if any(op_id not in self.shapes for op_id in op_ids):
+            if not givers or None in givers:
                 continue
-            read = [
-                (role.requirement_id, self._not_countries(op_id, role))
-                for op_id in op_ids
-                for role in _country_columns(self.shapes[op_id])
-            ]
-            if not read or any(fault is None for _, fault in read):
-                continue
-            requirement_id, fault = read[0]
+            role = next(role for role in givers if role is not None)
             self._issue(
                 CompileIssueCode.COUNTRY_NOT_LISTED,
-                f"ask {self.plan.asks[breakdown.ask]!r} breaks down by country, but "
-                f"requirement {requirement_id!r} {fault}",
-                operation_id=self._retrieve_by_requirement[requirement_id],
-                requirement_id=requirement_id,
+                f"ask {self.plan.asks[breakdown.ask]!r} breaks down by country, but requirement "
+                f"{role.requirement_id!r} lists the parties giving the flow, on "
+                f"{role.column!r} of {role.spec_id}",
+                operation_id=self._retrieve_by_requirement[role.requirement_id],
+                requirement_id=role.requirement_id,
             )
 
-    def _not_countries(self: Build, op_id: str, role: ResolvedRole) -> str | None:
-        """Why `role`'s column of `op_id`'s result lists no countries, or `None`.
+    def _givers_alone(self: Build, op_id: str) -> ResolvedRole | None:
+        """The giving column a result lists with no other party beside it, or `None`.
 
-        A closed column fails when every name still on the result is stated
-        without `members` and resolves to no country, so a region beside the
-        countries it is compared with passes.
+        A step with two sides keys both on one party, and its shape holds one side's
+        columns, so each side is read. A denominator narrowed to one entity lists
+        no party.
         """
-        if flow_side(role.column) == "giving":
-            return f"reads the parties giving the flow, on {role.column!r} of {role.spec_id}"
-        upstream = self._role_upstream(role)
-        # The members a filter kept are not traced through a join's two sides.
-        untraced = role.narrowed and isinstance(self.operations[op_id], JoinOperation)
-        if upstream is None or untraced:
+        operation, resolved = self.operations.get(op_id), self.shapes.get(op_id)
+        if operation is None or resolved is None:
             return None
-        source, requirement = upstream
-        labels = self._retained_labels(op_id, role)
-        regions = []
-        for entity in requirement.entities:
-            kept = [
-                member.ref
-                for member in named_members(entity, source)
-                if member.role == role.column and member.label.casefold() in labels
-            ]
-            if kept and (entity.members or any(is_country(ref) for ref in kept)):
-                return None
-            if kept:
-                regions.append(entity.name)
-        return f"names {regions!r}, which {role.spec_id} holds as no country" if regions else None
-
-
-def _country_columns(resolved: ResolvedShape) -> list[ResolvedRole]:
-    """The columns a plan takes for an ask's countries: entities with no role, a place
-    word of `across`, or a receiving party. One holding a single party is left out
-    where another holds several, since the result then lists the other's."""
-    kept = [
-        (role, dimension.single)
-        for role, dimension in zip(resolved.columns, resolved.shape.roles, strict=True)
-        if not role.breakdown
-        and (role.place or place_role(role.role) or flow_side(role.role or "") == "receiving")
-    ]
-    return [role for role, single in kept if not single] or [role for role, _ in kept]
+        inputs = operation_inputs(operation)
+        if len(inputs) > 1:
+            if (
+                isinstance(operation, ShareOfOperation | QuotientOfOperation)
+                and operation.denominator.entity is not None
+            ):
+                inputs = inputs[:1]
+            return next((role for side in inputs if (role := self._givers_alone(side))), None)
+        listed = [
+            role
+            for role, dimension in zip(resolved.columns, resolved.shape.roles, strict=True)
+            if not role.breakdown and not dimension.single
+        ]
+        if listed and all(flow_side(role.column) == "giving" for role in listed):
+            return listed[0]
+        return None

@@ -7036,22 +7036,25 @@ async def test_plan_takes_an_ask_naming_the_held_side_in_another_word(parts: lis
 @pytest.mark.parametrize(
     ("held", "missing"),
     [
-        ("recipient", None),
-        ("debtor", None),
-        ("importer", None),
-        ("destination", None),
-        ("donor", "donor"),
-        ("origin", "donor/creditor/exporter"),
+        (["recipient"], []),
+        (["debtor"], []),
+        (["importer"], []),
+        (["destination"], []),
+        (["donor"], ["donor"]),
+        (["origin"], ["donor/creditor/exporter"]),
+        (["recipient", "debtor"], ["recipient", "debtor"]),
     ],
 )
 async def test_an_ask_by_country_names_a_receiving_party_the_search_held_open(
-    held: str, missing: str | None
+    held: list[str], missing: list[str]
 ):
-    tools, ctx = await _searched({"variable": "aid", "open_roles": [held]})
+    tools, ctx = await _searched({"variable": "aid", "open_roles": held[:1]})
+    for role in held[1:]:
+        await tools["search"](ctx, [{"variable": "external debt", "open_roles": [role]}])
 
     result = tools["plan"]("aid by country", [{"text": "aid by country", "by": ["country"]}], ctx)
 
-    if missing is None:
+    if not missing:
         assert result[HANDED_OFF] == "plan"
         assert pending_action(ctx.state) == PendingPlan(
             brief="aid by country",
@@ -7059,7 +7062,9 @@ async def test_an_ask_by_country_names_a_receiving_party_the_search_held_open(
             ask_breakdowns=[AskBreakdown(ask=0, by=("country",))],
         )
         return
-    assert result["invalid"] == [{"loc": "asks", "type": "breakdown_missing", "party": missing}]
+    assert result["invalid"] == [
+        {"loc": "asks", "type": "breakdown_missing", "party": party} for party in missing
+    ]
 
 
 @pytest.mark.parametrize(

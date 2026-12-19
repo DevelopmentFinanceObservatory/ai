@@ -28,7 +28,6 @@ from harness.agents.planner.draft.model import (
     threshold_value,
 )
 from harness.pipeline.results import ProblemCode
-from harness.plan.terms.parties import COUNTRY, flow_side
 
 
 @dataclass
@@ -257,23 +256,16 @@ def lower_top_n(state: Lowering, step: Step) -> None:
 def _rank_axis(state: Lowering, step_id: str, by: str) -> str:
     """The side a ranking over `step_id` runs on: `by`, or, where the reads under it
     carry no side of that name and exactly one side at all, that one, as a party
-    read member by member or a place takes no word of its own in the draft. `country`,
-    where no read carries a place side, is the one receiving side the reads hold open,
-    whether or not they carry a giving one."""
+    read member by member or a place takes no word of its own in the draft."""
     sides: set[str] = set()
-    receiving: set[str] = set()
     for read in state.reads_of(step_id):
         sides |= {party.role or "country" for party in state.parties.get(read.id, ())}
-        across = state.across.get(read.id, ())
-        sides |= set(across)
-        receiving |= {word for word in across if flow_side(word) == "receiving"}
+        sides |= set(state.across.get(read.id, ()))
         if derived_breakdown(state, read) is not None:
             sides.add(SECTOR)
-    if by in sides:
+    if by in sides or len(sides) != 1:
         return by
-    if by == COUNTRY and len(receiving) == 1:
-        return receiving.pop()
-    return sides.pop() if len(sides) == 1 else by
+    return sides.pop()
 
 
 def _rests_on_open_reads(state: Lowering, step_id: str) -> bool:

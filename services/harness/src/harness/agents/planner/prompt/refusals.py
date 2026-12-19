@@ -76,8 +76,8 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "the side in across"
     ),
     CompileIssueCode.COUNTRY_NOT_LISTED: (
-        "read across the side receiving the flow, such as recipient, or name countries in "
-        "the read's who"
+        "use a reading open on the side receiving the flow, such as recipient, or read by "
+        "measure across that side"
     ),
     CompileIssueCode.WINDOW_OUTSIDE_PERIOD: "state from and to inside the read's years",
     CompileIssueCode.PERIODS_DISJOINT: "read years both steps hold",

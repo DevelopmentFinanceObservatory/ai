@@ -1898,34 +1898,25 @@ def test_a_total_over_a_result_without_parties_keeps_no_entity() -> None:
 
 
 @pytest.mark.parametrize(
-    ("parties", "across", "by", "axis"),
+    ("party", "by", "axis"),
     [
-        ((Party(name="countries", members=True),), (), "who", "country"),
-        ((Party(name="Africa", role="debtor", members=True),), (), "country", "debtor"),
-        ((Party(name="Africa", role="debtor", members=True),), (), "debtor", "debtor"),
-        ((), ("donor", "recipient"), "country", "recipient"),
-        ((), ("donor", "recipient"), "who", "who"),
-        ((Party(name="Africa", members=True),), ("donor", "recipient"), "country", "country"),
+        (Party(name="countries", members=True), "who", "country"),
+        (Party(name="Africa", role="debtor", members=True), "country", "debtor"),
+        (Party(name="Africa", role="debtor", members=True), "debtor", "debtor"),
     ],
     ids=[
         "place_set_by_who",
         "debtors_by_country",
         "stated_side",
-        "recipients_beside_donors_by_country",
-        "two_sides_by_who",
-        "places_beside_recipients",
     ],
 )
-def test_a_ranking_runs_on_the_one_side_its_reads_carry(
-    parties: tuple[Party, ...], across: tuple[str, ...], by: str, axis: str
-) -> None:
-    """rank-top-gdp-2022 and rank-external-debt-african-countries. `country` is also the
-    one receiving side held open, where no read carries a place."""
+def test_a_ranking_runs_on_the_one_side_its_reads_carry(party: Party, by: str, axis: str) -> None:
+    """rank-top-gdp-2022 and rank-external-debt-african-countries."""
     readings = Readings(
         question="q",
         readings={
             "spec_11111111111111111111111111111111": _one_reading(
-                window=(2022, 2022), parties=parties, across=across
+                window=(2022, 2022), parties=(party,)
             )
         },
     )

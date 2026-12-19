@@ -262,8 +262,7 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
     ),
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "state the party receiving the flow, such as 'recipient', in the dataset "
-        "requirement's `across`, or pin a source that holds it; where the reason names a "
-        "region, name its countries, or set `members` on it"
+        "requirement's `across`, or pin a source that holds it"
     ),
     CompileIssueCode.WINDOW_OUTSIDE_PERIOD: (
         "move the growth window inside the requirement's period, or widen the period"

@@ -190,8 +190,8 @@ def breakdowns_missing(
     for debt needs an ask naming each. A role column, held open by a word
     naming a side alone (`harness.plan.terms.parties.open_party`), is named by any word
     on its side (`harness.plan.terms.parties.same_party`): a reading that held `origin`
-    open is answered by `by: ["creditor"]`. `country` names any receiving
-    party a reading held, in a kind word or as `destination`, and no giving one.
+    open is answered by `by: ["creditor"]`. `country` names the one receiving
+    party no ask names in its own word, and none where the readings held several.
     The refusal names the party as
     its reading does (`_held_party_repair`), under `party` in its `invalid`
     entry. The refusal counts against the turn's
@@ -206,15 +206,21 @@ def breakdowns_missing(
             text = reading.text or reading.spec_id
             for role in reading.open_roles:
                 held.setdefault(role, text)
+    unnamed = [
+        role
+        for role in held
+        if not (role in named if party_role(role) == role else party_among(role, named))
+    ]
+    receiving = [role for role in unnamed if flow_side(role) == "receiving"]
+    if COUNTRY in named and len(receiving) == 1:
+        unnamed.remove(receiving[0])
     problems = [
         (
             {"loc": "asks", "type": "breakdown_missing", "party": column_party_roles(role)},
             f"asks: this turn's search held {column_party_roles(role)} open for {text!r}, and "
             f"no ask names it; {_held_party_repair(role)}",
         )
-        for role, text in held.items()
-        if not (role in named if party_role(role) == role else party_among(role, named))
-        and not (COUNTRY in named and flow_side(role) == "receiving")
+        for role, text in ((role, held[role]) for role in unnamed)
     ]
     return invalid_arguments(call, "plan", problems) if problems else None
 
