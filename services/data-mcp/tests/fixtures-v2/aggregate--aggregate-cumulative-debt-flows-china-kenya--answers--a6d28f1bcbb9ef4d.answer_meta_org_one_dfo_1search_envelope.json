@@ -149,39 +149,39 @@
           "kind": "recipient",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "net flows on external debt",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "China",
           "node": "country/CHN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2020 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Bank International Debt Statistics (IDS)",
           "node": "provenance/WorldBankInternationalDebtStatistics",
-          "role": "served"
+          "origin": "served"
         },
         {
           "exact": true,

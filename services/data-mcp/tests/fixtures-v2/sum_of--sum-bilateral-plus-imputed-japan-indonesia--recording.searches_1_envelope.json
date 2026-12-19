@@ -157,46 +157,46 @@
           "kind": "provider",
           "label": "Japan",
           "node": "country/JPN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "gross disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Indonesia",
           "node": "country/IDN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:dac2aAidType",
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2021",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "official development assistance",

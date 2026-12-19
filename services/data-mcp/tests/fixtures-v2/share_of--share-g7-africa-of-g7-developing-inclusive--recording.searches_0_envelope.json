@@ -33,81 +33,81 @@
           "kind": "measure",
           "label": "Official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes)",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "all recipients",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "the 7 Group of Seven members",
           "node": "GroupOfSeven",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2011 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS) and ONE Imputed Multilateral Sectors",
           "node": "provenance/ONEBilateralAndImputedMultilateral",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "provider",
           "label": "Canada",
           "member_of": "GroupOfSeven",
           "node": "country/CAN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Germany",
           "member_of": "GroupOfSeven",
           "node": "country/DEU",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "France",
           "member_of": "GroupOfSeven",
           "node": "country/FRA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "United Kingdom",
           "member_of": "GroupOfSeven",
           "node": "country/GBR",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Italy",
           "member_of": "GroupOfSeven",
           "node": "country/ITA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Japan",
           "member_of": "GroupOfSeven",
           "node": "country/JPN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "United States",
           "member_of": "GroupOfSeven",
           "node": "country/USA",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid",

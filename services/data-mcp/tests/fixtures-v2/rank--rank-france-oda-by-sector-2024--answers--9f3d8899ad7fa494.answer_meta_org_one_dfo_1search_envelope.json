@@ -167,39 +167,39 @@
           "kind": "provider",
           "label": "France",
           "node": "country/FRA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "gross ODA disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "128 recipients and 19 unallocated amounts",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "in 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "open_axes": [

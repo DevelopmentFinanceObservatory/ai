@@ -130,47 +130,47 @@
           "kind": "measure",
           "label": "Net disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Ghana",
           "node": "country/GHA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "official donors (DAC)",
           "node": "DACOfficialDonors",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:dac2aAidType",
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1960 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "net official development assistance",
@@ -398,38 +398,38 @@
           "kind": "recipient",
           "label": "Ghana",
           "node": "country/GHA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "net flows on external debt",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "all creditors",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1970 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Bank International Debt Statistics (IDS)",
           "node": "provenance/WorldBankInternationalDebtStatistics",
-          "role": "served"
+          "origin": "served"
         },
         {
           "exact": true,

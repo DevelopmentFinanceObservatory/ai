@@ -262,46 +262,46 @@
           "kind": "provider",
           "label": "United States",
           "node": "country/USA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "net disbursements (bilateral flows)",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:dac2aAidType",
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/ONEDAC2aBilateral",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "bilateral ODA",
@@ -658,39 +658,39 @@
           "kind": "provider",
           "label": "United States",
           "node": "country/USA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "OECD headline ODA",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:dac1AidType",
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC1AidType1010",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC1",
           "node": "provenance/ONEOECDHeadlineODA",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "total ODA",

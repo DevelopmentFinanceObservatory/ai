@@ -140,14 +140,14 @@
           "kind": "measure",
           "label": "Net disbursements (bilateral flows)",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "developing countries (DAC)",
           "node": "DACDevelopingCountries",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACDevelopingCountries"
         },
         {
@@ -155,7 +155,7 @@
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "GroupOfSeven"
         },
         {
@@ -163,26 +163,26 @@
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1960 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/ONEDAC2aBilateral",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "spec_39ed9e4e43cac5bf1fc156ef783093f0",

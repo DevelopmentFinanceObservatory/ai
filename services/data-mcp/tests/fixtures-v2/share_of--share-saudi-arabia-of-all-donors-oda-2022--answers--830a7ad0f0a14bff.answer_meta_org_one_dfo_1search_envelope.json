@@ -138,40 +138,40 @@
           "kind": "measure",
           "label": "Grant equivalents",
           "node": "grantEquivalent",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "50 providers",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:dac1AidType",
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC1AidType1010",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "in 2022",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "spec_f2b46bedbfa1f9d423a3693b6919cdd1",

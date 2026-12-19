@@ -50,31 +50,31 @@
           "about": "where:",
           "kind": "place",
           "label": "Nigeria",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "total population",
           "node": "count",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2000 to 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Development Indicators",
           "node": "dc/base/WorldDevelopmentIndicators",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Nigeria",
           "node": "country/NGA",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "population",

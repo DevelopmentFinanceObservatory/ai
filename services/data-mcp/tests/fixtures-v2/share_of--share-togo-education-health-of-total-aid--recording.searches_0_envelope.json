@@ -382,46 +382,46 @@
           "kind": "measure",
           "label": "Gross ODA disbursements",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Togo",
           "node": "country/TGO",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "34 providers",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "how:crsPurpose",
           "kind": "slot",
           "label": "education",
           "node": "CRSPurposeCode110",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2016 to 2025",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "open_axes": [
@@ -1053,45 +1053,45 @@
           "kind": "measure",
           "label": "Gross ODA disbursements",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Togo",
           "node": "country/TGO",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "34 providers",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "how:crsPurpose",
           "kind": "slot",
           "label": "health and population policy, programme, and reproductive health",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2016 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "open_axes": [
@@ -1553,21 +1553,21 @@
           "kind": "measure",
           "label": "Net disbursements (bilateral flows)",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Togo",
           "node": "country/TGO",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "official donors (DAC)",
           "node": "DACOfficialDonors",
-          "role": "assumed",
+          "origin": "assumed",
           "total_of": "DACOfficialDonors"
         },
         {
@@ -1575,26 +1575,26 @@
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2016 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/ONEDAC2aBilateral",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "total aid",

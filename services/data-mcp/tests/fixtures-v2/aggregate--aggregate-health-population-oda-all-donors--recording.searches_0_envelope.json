@@ -121,45 +121,45 @@
           "kind": "measure",
           "label": "Gross ODA disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "167 recipients",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "67 providers",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "how:crsPurpose",
           "kind": "slot",
           "label": "population policy, programme, and reproductive health",
           "node": "CRSPurposeCode130",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "open_axes": [

@@ -36,38 +36,38 @@
           "about": "where:",
           "kind": "place",
           "label": "Ghana",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "GDP",
           "node": "valueAdded",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2010 to 2022",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Constant 2015 US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "IMF World Economic Outlook (WEO)",
           "node": "provenance/IMFWorldEconomicOutlook",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Ghana",
           "node": "country/GHA",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "GDP",

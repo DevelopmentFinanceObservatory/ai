@@ -1,7 +1,7 @@
 {
   "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
   "consumer": "ai",
-  "contract_sha256": "6c6868520b558fdcd1ec3503654352faceaaff134bdceffbea4bf5add4727a08",
+  "contract_sha256": "69c61bb50f140d2a57d059a24b2e52d5707025d0f0c708fcba513cc7b3ea5803",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
@@ -5024,7 +5024,7 @@
       "member": "ConversionCurrency.base_year_max",
       "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].base_year_max",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_years.to; role=base_year&currency=<code>: the last item",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=currency: constant.base_years.to; axis=base_year&currency=<code>: the last item",
       "v2_path": "route 7"
     },
     {
@@ -5035,7 +5035,7 @@
       "member": "ConversionCurrency.base_year_min",
       "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].base_year_min",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_years.from; role=base_year&currency=<code>: the first item",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=currency: constant.base_years.from; axis=base_year&currency=<code>: the first item",
       "v2_path": "route 7"
     },
     {
@@ -5046,7 +5046,7 @@
       "member": "ConversionCurrency.code",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].code",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: id",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=currency: id",
       "v2_path": "route 7"
     },
     {
@@ -5057,7 +5057,7 @@
       "member": "ConversionCurrency.constant_years",
       "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].constant_years",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.coverage; the constant years of a currency without base years have no home (route 7 offers that currency at current prices alone)",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=currency: constant.coverage; the constant years of a currency without base years have no home (route 7 offers that currency at current prices alone)",
       "v2_path": "route 7"
     },
     {
@@ -5068,7 +5068,7 @@
       "member": "ConversionCurrency.current_years",
       "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].current_years",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: current.coverage",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=currency: current.coverage",
       "v2_path": "route 7"
     },
     {
@@ -5079,7 +5079,7 @@
       "member": "ConversionCurrency.noun",
       "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].noun",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: label",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=currency: label",
       "v2_path": "route 7"
     },
     {
@@ -5365,7 +5365,7 @@
       "member": "EntityOptions.role",
       "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.entity_options[].role",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options: `role=`",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options: `axis=`",
       "v2_path": "route 7"
     },
     {
@@ -5387,7 +5387,7 @@
       "member": "FacetOptions.axis",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.facet_options[].axis",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options: `role=<facet>`",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options: `axis=<facet>`",
       "v2_path": "route 7"
     },
     {
@@ -5762,7 +5762,7 @@
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].no_data.options[].mentions",
       "v2_home": "refusal.alternatives[].label; the asked unit words: names (unit, asked).label",
-      "v2_path": "parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].text | parts[].names[kind=unit,role=asked].label"
+      "v2_path": "parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].text | parts[].names[kind=unit,origin=asked].label"
     },
     {
       "blocked": "",
@@ -5960,7 +5960,7 @@
       "read_by": "ai",
       "v1_paths": "parts[].restatement.sources[polarity=exclude].ref",
       "v2_home": "names (source) role `excluded`: an excluded source's node is its ref; an included source's is under ParsedSource.ref",
-      "v2_path": "parts[].names[kind=source,role=excluded].node"
+      "v2_path": "parts[].names[kind=source,origin=excluded].node"
     },
     {
       "blocked": "",
@@ -5971,7 +5971,7 @@
       "read_by": "ai",
       "v1_paths": "parts[].restatement.sources[polarity=include].ref",
       "v2_home": "names (source) role `asked`: an included source's node is its ref; an excluded source's is under ParsedSource.polarity",
-      "v2_path": "parts[].names[kind=source,role=asked].node"
+      "v2_path": "parts[].names[kind=source,origin=asked].node"
     },
     {
       "blocked": "",
@@ -5982,7 +5982,7 @@
       "read_by": "ai",
       "v1_paths": "parts[].restatement.sources[].text",
       "v2_home": "names (source) role `asked` or `excluded`: the words",
-      "v2_path": "parts[].names[kind=source,role=asked].label | parts[].names[kind=source,role=excluded].label"
+      "v2_path": "parts[].names[kind=source,origin=asked].label | parts[].names[kind=source,origin=excluded].label"
     },
     {
       "blocked": "",
@@ -5992,8 +5992,8 @@
       "member": "Part.asked",
       "read_by": "ai sdk-python sdk-typescript",
       "v1_paths": "",
-      "v2_home": "parts[].names role",
-      "v2_path": "parts[].names[].role"
+      "v2_home": "parts[].names origin",
+      "v2_path": "parts[].names[].origin"
     },
     {
       "blocked": "",
@@ -6256,7 +6256,7 @@
       "member": "PartSource.years",
       "read_by": "ai website",
       "v1_paths": "parts[].sources[].years",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=source: coverage",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=source: coverage",
       "v2_path": ""
     },
     {
@@ -6268,7 +6268,7 @@
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.trace.resolved_sources[].label",
       "v2_home": "names (source).label; a source the words excluded is left out",
-      "v2_path": "parts[].names[kind=source,role!=excluded].node"
+      "v2_path": "parts[].names[kind=source,origin!=excluded].node"
     },
     {
       "blocked": "",
@@ -6279,7 +6279,7 @@
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.trace.resolved_sources[].ref",
       "v2_home": "names (source).node; a source the words excluded is left out",
-      "v2_path": "parts[].names[kind=source,role!=excluded].node"
+      "v2_path": "parts[].names[kind=source,origin!=excluded].node"
     },
     {
       "blocked": "",
@@ -6411,7 +6411,7 @@
       "read_by": "ai website",
       "v1_paths": "parts[].spec.resolved.trace.resolved_sources",
       "v2_home": "names (source).node; a source the words excluded is left out",
-      "v2_path": "parts[].names[kind=source,role!=excluded].node"
+      "v2_path": "parts[].names[kind=source,origin!=excluded].node"
     },
     {
       "blocked": "",
@@ -6454,8 +6454,8 @@
       "member": "ResolvedFacet.account",
       "read_by": "ai",
       "v1_paths": "parts[].spec.resolved.facets{}.account",
-      "v2_home": "names (source) role or a dataset member saying the table is provider-reported",
-      "v2_path": "parts[].names[kind=source].role"
+      "v2_home": "names (source) origin or a dataset member saying the table is provider-reported",
+      "v2_path": "parts[].names[kind=source].origin"
     },
     {
       "blocked": "",
@@ -6762,7 +6762,7 @@
       "member": "ResolvedSpec.slot_options",
       "read_by": "ai",
       "v1_paths": "parts[].spec.resolved.slot_options",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=<slot property>: items (id, label)",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=<slot property>: items (id, label)",
       "v2_path": ""
     },
     {
@@ -6795,7 +6795,7 @@
       "member": "ResolvedSpec.unit_conversion",
       "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency and role=base_year&currency=<code>",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=currency and axis=base_year&currency=<code>",
       "v2_path": "route 7"
     },
     {
@@ -6927,7 +6927,7 @@
       "member": "RoleAxisFact.holds_multilaterals",
       "read_by": "ai",
       "v1_paths": "parts[].spec.resolved.role_axis_facts[].holds_multilaterals",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=provider: items, each a node whose kind route 14 GET /v2/graph/node/detail gives",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=provider: items, each a node whose kind route 14 GET /v2/graph/node/detail gives",
       "v2_path": ""
     },
     {
@@ -7565,7 +7565,7 @@
       "member": "UnitConversion.currencies",
       "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.currencies",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: items",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=currency: items",
       "v2_path": "route 7"
     },
     {
@@ -7576,7 +7576,7 @@
       "member": "UnitConversion.default_base_year",
       "read_by": "ai sdk-python website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.default_base_year",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_year (the default held to the currency's base years; a default outside them has no home)",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=currency: constant.base_year (the default held to the currency's base years; a default outside them has no home)",
       "v2_path": "route 7"
     },
     {
@@ -7587,7 +7587,7 @@
       "member": "UnitConversion.role_currencies",
       "read_by": "ai website",
       "v1_paths": "parts[].spec.resolved.unit_conversion.role_currencies",
-      "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: roles",
+      "v2_home": "route 7 GET /v2/datasets/{id}/options axis=currency: roles",
       "v2_path": "route 7"
     },
     {

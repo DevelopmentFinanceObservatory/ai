@@ -157,52 +157,52 @@
           "kind": "measure",
           "label": "Gross ODA disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "170 recipients",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "82 providers",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:crsPurpose",
           "kind": "slot",
           "label": "health",
           "node": "CRSPurposeCode120",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "source",
           "label": "OECD Creditor Reporting System",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "gross ODA disbursements for health and population policies",

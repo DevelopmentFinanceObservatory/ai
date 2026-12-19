@@ -7,12 +7,12 @@
         {
           "kind": "provider",
           "label": "Congo",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "recipient",
           "label": "Congo",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "aid",

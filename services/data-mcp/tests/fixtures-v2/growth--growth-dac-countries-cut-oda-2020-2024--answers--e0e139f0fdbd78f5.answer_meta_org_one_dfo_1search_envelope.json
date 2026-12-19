@@ -143,39 +143,39 @@
           "kind": "measure",
           "label": "Grant equivalents",
           "node": "grantEquivalent",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "51 providers",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:dac1AidType",
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC1AidType1010",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2020 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Constant 2024 US dollars, donor prices",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "spec_e0c7e0bbaad5b532eb9e4a8c2908647a",

@@ -221,14 +221,14 @@
           "kind": "measure",
           "label": "Net disbursements (bilateral flows)",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Africa (DAC)",
           "node": "DACAfrica",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACAfrica"
         },
         {
@@ -236,7 +236,7 @@
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "GroupOfSeven"
         },
         {
@@ -244,40 +244,40 @@
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1970 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/ONEDAC2aBilateral",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "recipient",
           "label": "developing countries (DAC)",
           "node": "DACDevelopingCountries",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACDevelopingCountries"
         },
         {
           "kind": "source",
           "label": "DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "net ODA",
@@ -500,14 +500,14 @@
           "kind": "measure",
           "label": "Imputed multilateral ODA",
           "node": "attributedAmount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Africa (DAC)",
           "node": "DACAfrica",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACAfrica"
         },
         {
@@ -515,47 +515,47 @@
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "GroupOfSeven"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1975 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "recipient",
           "label": "developing countries (DAC)",
           "node": "DACDevelopingCountries",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACDevelopingCountries"
         },
         {
           "kind": "method",
           "label": "modelled",
           "node": "Modelled",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "kind": "source",
           "label": "DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "imputed multilateral ODA",
@@ -862,14 +862,14 @@
           "kind": "measure",
           "label": "Net disbursements (bilateral flows)",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Africa (DAC)",
           "node": "DACAfrica",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACAfrica"
         },
         {
@@ -877,7 +877,7 @@
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "GroupOfSeven"
         },
         {
@@ -885,40 +885,40 @@
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1970 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/ONEDAC2aBilateral",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "recipient",
           "label": "developing countries (DAC)",
           "node": "DACDevelopingCountries",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACDevelopingCountries"
         },
         {
           "kind": "source",
           "label": "DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "net ODA",
@@ -1141,14 +1141,14 @@
           "kind": "measure",
           "label": "Imputed multilateral ODA",
           "node": "attributedAmount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Africa (DAC)",
           "node": "DACAfrica",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACAfrica"
         },
         {
@@ -1156,47 +1156,47 @@
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "GroupOfSeven"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1975 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "recipient",
           "label": "developing countries (DAC)",
           "node": "DACDevelopingCountries",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACDevelopingCountries"
         },
         {
           "kind": "method",
           "label": "modelled",
           "node": "Modelled",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "kind": "source",
           "label": "DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "imputed multilateral ODA",
