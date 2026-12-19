@@ -24,7 +24,7 @@ import harness
 import pytest
 from harness.db import conversion_restore, plan_rewrite, price_key_rewrite, retire_legacy_plans
 from harness.db.conversion_restore import Mode, TriggerVerb
-from harness.db.migrate import apply_pending, bound_and_lock
+from harness.db.migrate import apply_pending
 from harness.db.price_key_rewrite import (
     CONVERSION_TARGETS,
     TARGETS_NAME,
@@ -39,7 +39,7 @@ from harness.turn.conversation.store.serialize import COMPONENT_ITEM_PREFIX, TUR
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.conversation.store.writes import _delta_write, insert_card_lineage, write_delta
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from testkit.harness.data_mcp_definitions import SearchStub, serving_apis
 
 from ..support.db import seed_reader_500
@@ -423,17 +423,36 @@ async def _drop_backup(engine: AsyncEngine) -> tuple[int, list[_Json]]:
     return status, lines[1:]
 
 
-async def _converted_days_ago(engine: AsyncEngine, pk: int, days: int) -> str:
+async def _by_main(
+    engine: AsyncEngine, job: ModuleType, *arguments: str
+) -> tuple[int, list[_Json]]:
+    """`job`'s command line run on `engine`: its status and its lines after the start's."""
+    out = io.StringIO()
+    work: list[Callable[[AsyncEngine], Awaitable[int]]] = []
+
+    def run_job(_: str, given: Callable[[AsyncEngine], Awaitable[int]]) -> int:
+        work.append(given)
+        return 0
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(job, "run_job", run_job)
+        patch.setattr(job, "run", partial(job.run, out=out))
+        job.main(arguments)
+        status = await work[0](engine)
+    return status, [json.loads(line) for line in out.getvalue().splitlines()][1:]
+
+
+async def _converted_days_ago(engine: AsyncEngine, pk: int, days: float) -> str:
     """Date conversation `pk`'s before-images `days` back; the time they become
     droppable, seven days on, as `--drop-backup` prints it."""
     async with engine.begin() as conn:
         taken = await conn.scalar(
             text(
                 f"UPDATE {plan_rewrite.BACKUP_TABLE} "
-                "SET taken_at = now() - make_interval(days => :days) "
+                "SET taken_at = now() - make_interval(secs => :secs) "
                 "WHERE conversation = :pk RETURNING taken_at"
             ),
-            {"pk": pk, "days": days},
+            {"pk": pk, "secs": days * 86400},
         )
     return (taken + timedelta(days=7)).isoformat()
 
@@ -549,13 +568,12 @@ async def test_a_conversion_with_refusals_keeps_its_before_image_at_any_age(
     assert await _rows(pg_engine, refused) == before
 
 
-async def _release(
-    engine: AsyncEngine, pk: int, mode: plan_rewrite.Mode = plan_rewrite.Mode.APPLY
-) -> tuple[int, _Json]:
+async def _release(engine: AsyncEngine, pk: int, *flags: str) -> tuple[int, _Json]:
     """`--release-backup`'s status and its conversation's line."""
-    out = io.StringIO()
-    status = await plan_rewrite.run(engine, mode=mode, release=pk, out=out)
-    _, line, _ = (json.loads(one) for one in out.getvalue().splitlines())
+    status, (line, summary) = await _by_main(
+        engine, plan_rewrite, "--release-backup", str(pk), *flags
+    )
+    assert summary["event"] == "plan_rewrite_summary"
     return status, line
 
 
@@ -590,11 +608,14 @@ async def test_a_refusal_inside_its_window_is_counted_and_its_release_waits(
         None,
     )
     assert "2 converted within 7 days" in capsys.readouterr().err
-    status, line = await _release(pg_engine, pk)
+    status, line = await _release(pg_engine, pk, "--apply")
     assert (status, line["outcome"], line["window_ends_at"]) == (1, "backup_kept", window_ends_at)
+    an_hour = 1 / 24
+    await _converted_days_ago(pg_engine, pk, 7 - an_hour)
+    assert (await _release(pg_engine, pk, "--apply"))[0] == 1
     assert await _imaged(pg_engine) == {pk, other}
 
-    await _converted_days_ago(pg_engine, pk, 8)
+    await _converted_days_ago(pg_engine, pk, 7 + an_hour)
     # A later key move's fresh before-image of the conversation, which
     # `window_ends_at` leaves out and the release's age must too.
     async with pg_engine.begin() as conn:
@@ -611,13 +632,13 @@ async def test_a_refusal_inside_its_window_is_counted_and_its_release_waits(
             {"pk": pk},
         )
     deleted = {plan_rewrite.MAP_TABLE: 1, plan_rewrite.BACKUP_TABLE: images}
-    status, line = await _release(pg_engine, pk, plan_rewrite.Mode.DRY_RUN)
+    status, line = await _release(pg_engine, pk)
     assert (status, line["outcome"], line["deleted"]) == (0, "would_release", deleted)
     assert await _imaged(pg_engine) == {pk, other}
-    status, line = await _release(pg_engine, pk)
+    status, line = await _release(pg_engine, pk, "--apply")
     assert (status, line["outcome"], line["deleted"]) == (0, "backup_released", deleted)
     assert await _imaged(pg_engine) == {other}
-    status, line = await _release(pg_engine, pk)
+    status, line = await _release(pg_engine, pk, "--apply")
     assert (status, line["outcome"]) == (1, "not_held")
     _, lines = await _restore(pg_engine)
     assert {line["conversation"]: line["outcome"] for line in lines} == {
@@ -651,7 +672,7 @@ async def test_a_release_takes_the_record_tables_in_the_writers_order(
         assert await asyncio.wait_for(release, timeout=10) == 3
         await writer.commit()
     assert await _imaged(pg_engine) == {pk}
-    assert (await _release(pg_engine, pk))[0] == 1
+    assert (await _release(pg_engine, pk, "--apply"))[0] == 1
 
 
 @pytest.mark.parametrize("table", [plan_rewrite.MAP_TABLE, plan_rewrite.CONVERSATIONS_TABLE])
@@ -659,14 +680,27 @@ async def test_drop_backup_refuses_when_a_record_table_is_missing(
     pg_engine: AsyncEngine, clock: StoreClock, table: str
 ) -> None:
     """With before-images held and another record table gone, `--drop-backup` cannot
-    read the holds: it exits 1, creates nothing and keeps every before-image."""
+    read the holds: it exits 1, creates nothing and keeps every before-image. So does
+    `--release-backup`, and `--drop-triggers`, which cannot read what could be
+    restored. `--create-triggers` makes the triggers again and no table."""
     pk = await _seed(pg_engine, "conv-missing-table")
     status, _, _ = await _run(
         pg_engine, RewriteMode.APPLY, new_key=_new, convert=_refuses_a_dataset
     )
     assert status == 0
+    await _converted_days_ago(pg_engine, pk, 30)
     async with pg_engine.begin() as conn:
         await conn.execute(text(f"DROP TABLE {table}"))
+        await conn.execute(text("DROP TRIGGER turn_cursors_updated ON turn_cursors"))
+
+    status, line = await _change_triggers(pg_engine, TriggerVerb.CREATE)
+    assert (status, line["outcome"]) == (0, "created")
+    made = await _triggers(pg_engine)
+    status, line = await _change_triggers(pg_engine, TriggerVerb.DROP)
+    assert (status, line["outcome"], line["missing_records"]) == (1, "refused", [table])
+    assert await _triggers(pg_engine) == made
+    status, line = await _release(pg_engine, pk, "--apply")
+    assert (status, line["outcome"]) == (1, "not_held")
 
     status, lines = await _drop_backup(pg_engine)
 
@@ -999,10 +1033,27 @@ async def test_an_update_of_columns_a_restore_leaves_is_no_write_since(
 async def _change_triggers(
     engine: AsyncEngine, verb: TriggerVerb, mode: Mode = Mode.APPLY
 ) -> tuple[int, _Json]:
-    out = io.StringIO()
-    status = await conversion_restore.run(engine, mode=mode, triggers=verb, out=out)
-    _, line = (json.loads(one) for one in out.getvalue().splitlines())
+    """The verb's status and its one line."""
+    flags = ["--drop-triggers" if verb is TriggerVerb.DROP else "--create-triggers"]
+    if mode is Mode.APPLY:
+        flags.append("--apply")
+    status, (line,) = await _by_main(engine, conversion_restore, *flags)
+    assert (line["event"], line["verb"], line["mode"]) == (
+        "conversion_restore_triggers",
+        verb.value,
+        mode.value,
+    )
     return status, line
+
+
+async def _until_a_verb_waits_for(conn: AsyncConnection, table: str) -> None:
+    waiting = text(
+        "SELECT count(*) FROM pg_locks WHERE NOT granted "
+        "AND relation = to_regclass(:table) AND mode = 'AccessExclusiveLock'"
+    )
+    async with asyncio.timeout(10):
+        while not await conn.scalar(waiting, {"table": table}):
+            await asyncio.sleep(0.005)
 
 
 async def _triggers(engine: AsyncEngine) -> dict[str, str]:
@@ -1138,7 +1189,7 @@ async def test_drop_triggers_counts_a_conversion_that_commits_while_it_waits(
 ) -> None:
     """The drop locks the tables before it counts, so a transaction that makes a
     conversation restorable commits first and is counted. One that stays open past the
-    lock timeout is exit 3. Neither drops a trigger."""
+    last attempt is exit 3. Neither drops a trigger."""
     pk = await _seed(pg_engine, "conv-drop-racing")
     status, _, _ = await _run(
         pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
@@ -1147,9 +1198,7 @@ async def test_drop_triggers_counts_a_conversion_that_commits_while_it_waits(
     await _by_raw_sql(pg_engine, pk)
     made = await _triggers(pg_engine)
     if not commits:
-        monkeypatch.setattr(
-            conversion_restore, "bound_and_lock", partial(bound_and_lock, lock_timeout_s=0.2)
-        )
+        monkeypatch.setattr(conversion_restore, "_VERB_ATTEMPTS", 2)
 
     async with pg_engine.connect() as writer:
         await writer.execute(
@@ -1160,13 +1209,137 @@ async def test_drop_triggers_counts_a_conversion_that_commits_while_it_waits(
         )
         drop = asyncio.create_task(_change_triggers(pg_engine, TriggerVerb.DROP))
         if commits:
-            await asyncio.sleep(0.5)
-            assert not drop.done()
+            # Commits inside the verb's wait, not between two attempts.
+            await _until_a_verb_waits_for(writer, "conversations")
             await writer.commit()
         status, line = await asyncio.wait_for(drop, timeout=15)
 
     assert (status, line["outcome"]) == ((1, "refused") if commits else (3, "busy"))
     assert await _triggers(pg_engine) == made
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+async def test_a_live_transaction_in_the_other_lock_order_wins_over_a_verb(
+    pg_engine: AsyncEngine, clock: StoreClock, mode: Mode
+) -> None:
+    """A turn's read takes `turn_cursors` and then `conversations`, which the verb takes
+    the other way round. The verb lets go before the live side's deadlock check, set
+    here below the verb's own, and finishes once the live transaction has ended."""
+    await _seed(pg_engine, "conv-live-order")
+    async with pg_engine.connect() as live:
+        await live.execute(text("SET deadlock_timeout = '800ms'"))
+        await live.execute(text("SELECT id FROM turn_cursors"))
+        verb = asyncio.create_task(_change_triggers(pg_engine, TriggerVerb.DROP, mode))
+        await _until_a_verb_waits_for(live, "turn_cursors")
+        await live.execute(text("SELECT id FROM conversations"))
+        assert not verb.done()
+        await live.commit()
+        status, line = await asyncio.wait_for(verb, timeout=15)
+
+    assert (status, line["outcome"], line["committed"]) == (0, "dropped", mode is Mode.APPLY)
+
+
+@pytest.mark.parametrize("column", [True, False], ids=["column", "default"])
+async def test_create_triggers_sets_written_xid_with_the_triggers_in_place(
+    pg_engine: AsyncEngine, clock: StoreClock, column: bool
+) -> None:
+    """`--drop-triggers` refuses while before-images are held and `written_xid` is
+    missing. `--create-triggers` puts the column and its default back though every
+    trigger is in place, and marks no conversation, since every write was recorded."""
+    await _seed(pg_engine, "conv-no-column")
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
+    )
+    assert status == 0
+    made = await _triggers(pg_engine)
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text(
+                f"ALTER TABLE {plan_rewrite.CONVERSATIONS_TABLE} "
+                + ("DROP COLUMN written_xid" if column else "ALTER COLUMN written_xid DROP DEFAULT")
+            )
+        )
+    if column:
+        status, line = await _change_triggers(pg_engine, TriggerVerb.DROP)
+        assert (status, line["missing_records"]) == (1, ["written_xid"])
+
+    status, line = await _change_triggers(pg_engine, TriggerVerb.CREATE)
+
+    assert (status, line["outcome"], line["written_xid_set"]) == (0, "created", True)
+    assert (line["triggers"], line["marked_written"]) == ([], [])
+    assert await _triggers(pg_engine) == made
+    async with pg_engine.begin() as conn:
+        assert await conn.scalar(
+            text(_LATE_RECORD + " RETURNING written_xid = pg_current_xact_id()"), {"pk": 1}
+        )
+    assert (await _change_triggers(pg_engine, TriggerVerb.CREATE))[1]["outcome"] == "nothing_to_do"
+
+
+async def test_a_verb_prints_its_line_when_the_run_or_the_database_refuses(
+    pg_engine: AsyncEngine,
+) -> None:
+    async with pg_engine.connect() as other:
+        await other.execute(
+            text("SELECT pg_advisory_lock(:key)"), {"key": plan_rewrite.RUN_LOCK_KEY}
+        )
+        for verb in TriggerVerb:
+            status, line = await _change_triggers(pg_engine, verb)
+            assert (status, line["outcome"]) == (1, "run_locked")
+        await other.execute(
+            text("SELECT pg_advisory_unlock(:key)"), {"key": plan_rewrite.RUN_LOCK_KEY}
+        )
+    async with pg_engine.begin() as conn:
+        await conn.execute(text("DROP TABLE conversation_card_lineage"))
+    status, line = await _change_triggers(pg_engine, TriggerVerb.DROP)
+    assert (status, line["outcome"], line["error"]) == (1, "error", "UndefinedTableError")
+
+
+async def test_drop_triggers_runs_where_0008_was_never_applied(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    """With neither column of 0008, held before-images refuse the drop, and none leave
+    it nothing to do. Either prints its line."""
+    await _seed(pg_engine, "conv-before-0008")
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
+    )
+    assert status == 0
+    async with pg_engine.begin() as conn:
+        for name, table in conversion_restore._TRIGGERS:
+            await conn.execute(text(f"DROP TRIGGER {name} ON {table}"))
+        await conn.execute(text("ALTER TABLE conversations DROP COLUMN last_write_xid"))
+        await conn.execute(
+            text(f"ALTER TABLE {plan_rewrite.CONVERSATIONS_TABLE} DROP COLUMN written_xid")
+        )
+    status, line = await _change_triggers(pg_engine, TriggerVerb.DROP)
+    assert (status, line["outcome"]) == (1, "refused")
+    async with pg_engine.begin() as conn:
+        await conn.execute(text(f"DROP TABLE {plan_rewrite.BACKUP_TABLE}"))
+    status, line = await _change_triggers(pg_engine, TriggerVerb.DROP)
+    assert (status, line["outcome"]) == (0, "nothing_to_do")
+
+
+@pytest.mark.parametrize("table", [plan_rewrite.MAP_TABLE, plan_rewrite.CONVERSATIONS_TABLE])
+async def test_a_restore_leaves_a_held_before_image_safe_from_the_backup_drop(
+    pg_engine: AsyncEngine, clock: StoreClock, table: str
+) -> None:
+    """A restore with a record table missing never lets `--drop-backup` delete a
+    refusal's before-image: it commits no empty `plan_rewrite_conversations`, the one
+    table the holds are read from."""
+    pk = await _seed(pg_engine, "conv-restore-missing-table")
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_refuses_a_dataset
+    )
+    assert status == 0
+    await _converted_days_ago(pg_engine, pk, 30)
+    async with pg_engine.begin() as conn:
+        await conn.execute(text(f"DROP TABLE {table}"))
+
+    assert (await _restore(pg_engine))[0] == 0
+    await _stamp(pg_engine, pk)
+
+    assert (await _drop_backup(pg_engine))[0] == 1
+    assert await _imaged(pg_engine) == {pk}
 
 
 @pytest.mark.parametrize(
