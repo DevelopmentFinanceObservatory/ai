@@ -176,46 +176,46 @@
      "kind": "measure",
      "label": "Gross ODA disbursements",
      "node": "amount",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "where:",
      "kind": "recipient",
      "label": "Kenya",
      "node": "country/KEN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "origin:",
      "kind": "provider",
      "label": "86 providers",
-     "role": "assumed"
+     "origin": "assumed"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "1973 to 2024",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "Current US dollars",
      "node": "CurrencyUSD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "source:",
      "kind": "source",
      "label": "OECD Creditor Reporting System (CRS)",
      "node": "provenance/OECDCreditorReportingSystem",
-     "role": "provider_reported"
+     "origin": "provider_reported"
     },
     {
      "kind": "source",
      "label": "CRS",
      "node": "provenance/OECDCreditorReportingSystem",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "open_axes": [
@@ -611,47 +611,47 @@
      "kind": "measure",
      "label": "Net disbursements (bilateral flows)",
      "node": "amount",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "where:",
      "kind": "recipient",
      "label": "Ghana",
      "node": "country/GHA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "origin:",
      "kind": "provider",
      "label": "official donors (DAC)",
      "node": "DACOfficialDonors",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "how:dac2aAidType",
      "kind": "slot",
      "label": "official development assistance",
      "node": "DAC2aAidType206",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "1960 to 2024",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "Current US dollars",
      "node": "CurrencyUSD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "OECD DAC2a",
      "node": "provenance/ONEDAC2aBilateral",
-     "role": "provider_reported"
+     "origin": "provider_reported"
     }
    ],
    "question": "net ODA",

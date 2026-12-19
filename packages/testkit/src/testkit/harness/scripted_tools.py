@@ -60,7 +60,7 @@ def definite_envelope(
                 "kind": "place",
                 "label": "Kenya",
                 "node": "country/KEN",
-                "role": "asked",
+                "origin": "asked",
             }
         ],
         "alternatives": [],

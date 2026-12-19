@@ -38,13 +38,14 @@ from common.apis.models import (
 )
 from common.service.call_limit import CallDeadline, use_call_deadline
 from testkit import v2_contract
+from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import problem_response
 
 DATASETS_PRINCIPAL = "datasets-principal-7f3a"
 LIVE_PRINCIPAL = "live-principal-91bc"
 OPS = "ops_" + "a" * 16
 OCV = "ocv_" + "b" * 16
-SPEC = "spec_" + "c" * 16
+SPEC = "spec_" + "c" * 32
 CV = "cv_" + "d" * 16
 FRAME = FramePair(spec_id=SPEC, content_version=CV)
 RECIPE: dict[str, Any] = {
@@ -58,6 +59,8 @@ RECIPE: dict[str, Any] = {
 }
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
+# Why a test serves a body the contract refuses: the client must refuse it too.
+_REFUSED_BODY = "a body outside the contract, which the client refuses"
 
 
 class Calls:
@@ -94,7 +97,7 @@ def make_client(
         datasets_principal=datasets_principal,
         live_refresh_principal=live_refresh_principal,
         auth=auth,
-        transport=httpx2.MockTransport(handler),
+        transport=StubTransport(handler),
         max_attempts=max_attempts,
         read_timeout_s=50.0,
         sleep=sleep,
@@ -270,7 +273,7 @@ async def test_post_dataset_edit_posts_the_answers_edit_as_it_is() -> None:
 
 @pytest.mark.parametrize("answer", [{"kind": "base"}, []], ids=["no-id", "not-an-object"])
 async def test_post_dataset_edit_answer_outside_the_contract_is_invalid(answer: object) -> None:
-    async with make_client(Calls(ok(answer))) as client:
+    async with make_client(Calls(off_contract(ok(answer), reason=_REFUSED_BODY))) as client:
         with pytest.raises(LiveApisError) as raised:
             await client.post_dataset_edit(edit=V2_DATASET_EDIT)
 
@@ -312,7 +315,7 @@ async def test_post_dataset_whole_posts_the_base_and_axis_alone() -> None:
     ids=["no-id", "no-whole"],
 )
 async def test_post_dataset_whole_answer_outside_the_contract_is_invalid(answer: object) -> None:
-    async with make_client(Calls(ok(answer))) as client:
+    async with make_client(Calls(off_contract(ok(answer), reason=_REFUSED_BODY))) as client:
         with pytest.raises(LiveApisError) as raised:
             await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
 
@@ -393,7 +396,7 @@ async def test_a_v2_problem_states_its_parameter_and_params() -> None:
 async def test_a_404_from_an_unmounted_v2_route_raises_its_route_group_absent(
     call: Callable[[LiveApisClient], Awaitable[object]], setting: str, answer: httpx2.Response
 ) -> None:
-    calls = Calls(answer)
+    calls = Calls(off_contract(answer, reason="an unmounted route group answers a bare 404"))
 
     async with make_client(calls) as client:
         with pytest.raises(ApisRouteGroupAbsent) as raised:
@@ -416,23 +419,34 @@ async def test_an_unknown_base_dataset_is_no_absent_route_group() -> None:
     assert raised.value.code == "dataset_unknown"
 
 
+def _option_page(kind: str, *items: dict[str, Any], **members: Any) -> dict[str, Any]:
+    """A route 7 page of `items`, each of `kind`, held to the contract's `OptionPage`."""
+    page = {"items": [{"kind": kind, **item} for item in items], "partial": False, **members}
+    v2_contract.check_body("OptionPage", page)
+    return page
+
+
 async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page() -> None:
+    # The edit names a dataset id of the contract's form; `SPEC` is a short stand-in.
     edit = {
-        "base": SPEC,
+        "base": "spec_" + "c" * 32,
         "set": {"unit": {"currency": "EUR", "prices": "constant", "base_year": 2015}},
     }
-    first = {
-        "items": [{"id": "2015", "label": "2015", "active": False, "edit": edit}],
-        "next_page_token": "t",
-    }
-    calls = Calls(ok(first), ok({"items": [{"id": "2016", "label": "2016", "active": True}]}))
+    first = _option_page(
+        "base_year",
+        {"id": "2015", "label": "2015", "active": False, "edit": edit},
+        next_page_token="t",
+    )
+    calls = Calls(
+        ok(first), ok(_option_page("base_year", {"id": "2016", "label": "2016", "active": True}))
+    )
 
     async with make_client(calls) as client:
         items = await client.read_base_year_options(dataset_id=SPEC, currency="EUR")
 
     assert [item["id"] for item in items] == ["2015", "2016"]
     first_page, second_page = (request.url.params for request in calls.requests)
-    assert (first_page["role"], first_page["currency"], "page_token" in first_page) == (
+    assert (first_page["axis"], first_page["currency"], "page_token" in first_page) == (
         "base_year",
         "EUR",
         False,
@@ -442,7 +456,9 @@ async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page
 
 async def test_an_options_page_repeating_a_page_token_is_invalid() -> None:
     # Calls repeats its last answer, so a client reading on would never stop.
-    calls = Calls(ok({"items": [{"id": "2015", "label": "2015"}], "next_page_token": "t"}))
+    calls = Calls(
+        ok(_option_page("base_year", {"id": "2015", "label": "2015"}, next_page_token="t"))
+    )
 
     async with make_client(calls) as client:
         with pytest.raises(LiveApisError) as raised:
@@ -465,7 +481,8 @@ async def test_describe_dataset_posts_the_base_and_returns_the_answer() -> None:
 
 
 async def test_describe_dataset_answer_with_no_parts_is_invalid() -> None:
-    async with make_client(Calls(ok({"status": "complete"}))) as client:
+    answer = off_contract(ok({"status": "complete"}), reason=_REFUSED_BODY)
+    async with make_client(Calls(answer)) as client:
         with pytest.raises(LiveApisError) as raised:
             await client.describe_dataset(dataset_id=SPEC)
 
@@ -1083,14 +1100,13 @@ async def test_read_place_options_reads_route_7_for_the_role_until_its_limit(
 ) -> None:
     """Route 7 is read page by page for the role, and stops once more places than
     `limit` are listed, which it reports as truncated."""
-    first = {
-        "items": [
-            {"id": "country/KEN", "label": "Kenya", "coverage": {"from": 2000, "to": 2023}},
-            {"id": "country/UGA", "label": "Uganda"},
-        ],
-        "next_page_token": "t",
-    }
-    calls = Calls(ok(first), ok({"items": [{"id": "country/TZA", "label": "Tanzania"}]}))
+    first = _option_page(
+        "entity",
+        {"id": "country/KEN", "label": "Kenya", "coverage": {"from": 2000, "to": 2023}},
+        {"id": "country/UGA", "label": "Uganda"},
+        next_page_token="t",
+    )
+    calls = Calls(ok(first), ok(_option_page("entity", {"id": "country/TZA", "label": "Tanzania"})))
 
     async with make_client(calls) as client:
         items, more = await client.read_place_options(
@@ -1101,7 +1117,7 @@ async def test_read_place_options_reads_route_7_for_the_role_until_its_limit(
     assert len(calls.requests) == pages
     for request in calls.requests:
         assert (request.method, request.url.path) == ("GET", f"/v2/datasets/{SPEC}/options")
-        assert request.url.params["role"] == "recipient"
+        assert request.url.params["axis"] == "recipient"
     if pages == 2:
         assert calls.requests[1].url.params["page_token"] == "t"
 
@@ -1112,7 +1128,7 @@ async def test_read_place_options_reads_route_7_for_the_role_until_its_limit(
     ids=["v1-options", "items-text", "item-text"],
 )
 async def test_read_place_options_page_outside_the_contract_is_invalid(answer: object) -> None:
-    calls = Calls(ok(answer))
+    calls = Calls(off_contract(ok(answer), reason=_REFUSED_BODY))
 
     async with make_client(calls) as client:
         with pytest.raises(LiveApisError) as raised:
@@ -1593,11 +1609,11 @@ async def test_a_v2_problem_is_repeated_no_sooner_than_the_wait_it_states(
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         calls.append(request)
-        return problem_response("allowance_exhausted", headers=headers, **members)
+        return problem_response("rate_limited", headers=headers, **members)
 
     deadline = None if left_s is None else CallDeadline.after(left_s)
     async with LiveApisClient(
-        base_url="http://apis", transport=httpx2.MockTransport(reply), sleep=sleep
+        base_url="http://apis", transport=StubTransport(reply), sleep=sleep
     ) as client:
         with use_call_deadline(deadline), pytest.raises(LiveApisError) as raised:
             await client.read_dataset_definition(dataset_id=SPEC)
@@ -1618,31 +1634,40 @@ async def test_an_id_cannot_alter_the_route() -> None:
 
 
 async def test_native_render_refuses_a_version_the_selected_revision_does_not_draw() -> None:
+    """A native component is read from its first-party drawing, under the live-refresh
+    principal with the workload's service-token proof beside it."""
     component_id = "comp_" + "3" * 26
     dataset = "spec_" + "1" * 32
     held = "cv_" + "2" * 32
     current = "cv_" + "3" * 32
     calls = []
 
+    async def auth() -> dict[str, str]:
+        return {TOKEN_HEADER: "Bearer a.b.c"}
+
     def reply(request: httpx2.Request) -> httpx2.Response:
         calls.append(request)
         assert request.method == "GET"
-        assert request.url.path == f"/v2/components/{component_id}"
+        assert request.url.path == f"/internal/presentation/components/{component_id}/drawing"
         assert dict(request.url.params) == {"revision": "1"}
-        source = {"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}}
-        v2_contract.check_body("ComponentSource", source)
-        return httpx2.Response(
-            200,
-            json={
-                "id": component_id,
-                "revision": 1,
-                "source": source,
-                "revisions": [{"version": held, "revision": 1}],
-            },
-        )
+        assert request.headers[PRINCIPAL_HEADER] == LIVE_PRINCIPAL
+        assert request.headers[SERVICE_TOKEN_HEADER] == "a.b.c"
+        body = {
+            "id": component_id,
+            "kind": "line",
+            "revision": 1,
+            "source": {"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}},
+            "revisions": [{"version": held, "revision": 1}],
+        }
+        v2_contract.check_body("ComponentDrawing", body)
+        return httpx2.Response(200, json=body)
 
     async with LiveApisClient(
-        base_url="http://apis", native_components=True, transport=httpx2.MockTransport(reply)
+        base_url="http://apis",
+        native_components=True,
+        live_refresh_principal=LIVE_PRINCIPAL,
+        auth=auth,
+        transport=StubTransport(reply),
     ) as client:
         ref = await client.read_component(component_id=component_id, revision=1)
         with pytest.raises(LiveApisError) as raised:
@@ -1652,3 +1677,80 @@ async def test_native_render_refuses_a_version_the_selected_revision_does_not_dr
     assert ref.frame_ref == FramePair(dataset, held)
     assert raised.value.code == "render_target_mismatch"
     assert len(calls) == 2
+
+
+async def test_a_native_component_read_without_the_live_principal_sends_nothing() -> None:
+    calls = Calls()
+
+    async with LiveApisClient(
+        base_url="http://apis",
+        native_components=True,
+        transport=StubTransport(calls),
+    ) as client:
+        with pytest.raises(LiveApisNotConfigured, match="LIVE_REFRESH_PRINCIPAL"):
+            await client.read_component(component_id="comp_" + "3" * 26, revision=1)
+
+    assert calls.requests == []
+
+
+_ALIAS = "comp_" + "3" * 26
+_CANONICAL = "comp_" + "4" * 26
+_CANONICAL_DRAWING = f"/internal/presentation/components/{_CANONICAL}/drawing"
+
+
+@pytest.mark.parametrize(
+    ("location", "refused"),
+    [
+        (f"{_CANONICAL_DRAWING}?revision=2", None),
+        (f"https://elsewhere.example{_CANONICAL_DRAWING}", "another origin"),
+        (f"/v2/components/{_CANONICAL}", "no such drawing"),
+        (_CANONICAL_DRAWING, "a second 308"),
+    ],
+    ids=["followed", "other-origin", "other-path", "second-redirect"],
+)
+async def test_a_component_drawing_follows_one_redirect_to_its_canonical_drawing(
+    location: str, refused: str | None
+) -> None:
+    """An old alias's drawing answers 308 to its canonical component's. One 308 to a
+    component drawing of the same origin is followed under the principal, its proof and
+    the visitor's headers, and the read names the canonical component; any other is
+    refused as `redirect_refused`."""
+    calls: list[httpx2.Request] = []
+
+    async def auth() -> dict[str, str]:
+        return {TOKEN_HEADER: "Bearer a.b.c"}
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        assert request.headers[PRINCIPAL_HEADER] == LIVE_PRINCIPAL
+        assert request.headers[SERVICE_TOKEN_HEADER] == "a.b.c"
+        if len(calls) == 1 or refused == "a second 308":
+            redirect = httpx2.Response(
+                308, headers={"Location": location, "Cache-Control": "no-store"}
+            )
+            v2_contract.check_reply("GET", request.url.path, redirect)
+            return redirect
+        body = {"id": _CANONICAL, "kind": "line", "revision": 2}
+        v2_contract.check_body("ComponentDrawing", body)
+        return httpx2.Response(200, json=body)
+
+    async with LiveApisClient(
+        base_url="http://apis",
+        native_components=True,
+        live_refresh_principal=LIVE_PRINCIPAL,
+        auth=auth,
+        transport=StubTransport(reply),
+    ) as client:
+        if refused is None:
+            read = await client.read_component(component_id=_ALIAS, revision=1)
+            assert read.body["id"] == _CANONICAL
+            assert [(c.url.path, dict(c.url.params)) for c in calls] == [
+                (f"/internal/presentation/components/{_ALIAS}/drawing", {"revision": "1"}),
+                (_CANONICAL_DRAWING, {"revision": "2"}),
+            ]
+            return
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_component(component_id=_ALIAS, revision=1)
+    assert raised.value.code == "redirect_refused"
+    assert refused in (raised.value.detail or "")
+    assert len(calls) == (2 if refused == "a second 308" else 1)

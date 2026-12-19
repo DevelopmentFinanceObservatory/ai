@@ -6,6 +6,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+import httpx2
+
 from common.apis.models import FramePair
 from common.apis.parsers import dataset_ref_id
 
@@ -15,6 +17,33 @@ COMPONENT_ID = re.compile(COMPONENT_ID_RE)
 DATASET_ID = re.compile(r"spec_[0-9a-f]{32}")
 VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
 STRONG_ETAG = re.compile(r'"[\x21\x23-\x7e]*"')
+
+# The code a client refuses a first-party drawing's redirect with (`drawing_redirect`).
+REDIRECT_REFUSED = "redirect_refused"
+# The first-party drawings a 308 may send a read on to, by the ids their paths name.
+COMPONENT_DRAWING = re.compile(r"/internal/presentation/components/(?P<component>[^/]+)/drawing")
+VERSION_DRAWING = re.compile(
+    r"/internal/presentation/datasets/(?P<dataset>[^/]+)/versions/(?P<version>[^/]+)/drawing"
+)
+
+
+def drawing_redirect(base: httpx2.URL, location: str | None, *, drawing: re.Pattern[str]) -> str:
+    """The path and query a first-party drawing's 308 sends a read on to: `location`
+    resolved against `base`, kept to `base`'s origin and to a drawing of the kind
+    `drawing` matches (`COMPONENT_DRAWING`, `VERSION_DRAWING`).
+
+    Raises:
+        ValueError: The 308 names no Location, another origin, or a path that is no
+            such drawing, said in the message.
+    """
+    if not location:
+        raise ValueError("The drawing answered 308 with no Location.")
+    target = base.join(location)
+    if (target.scheme, target.host, target.port) != (base.scheme, base.host, base.port):
+        raise ValueError(f"The drawing answered 308 to another origin, {target.host}.")
+    if drawing.fullmatch(target.path) is None:
+        raise ValueError(f"The drawing answered 308 to {target.path}, which is no such drawing.")
+    return target.raw_path.decode("ascii")
 
 
 def chart_projection(body: Mapping[str, Any]) -> dict[str, Any] | None:

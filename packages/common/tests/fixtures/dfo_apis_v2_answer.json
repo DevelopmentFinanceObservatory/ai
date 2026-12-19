@@ -175,46 +175,46 @@
      "kind": "provider",
      "label": "Germany",
      "node": "country/DEU",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "measure",
      "label": "gross ODA disbursements",
      "node": "amount",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "where:",
      "kind": "recipient",
      "label": "Nigeria",
      "node": "country/NGA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "how:crsPurpose",
      "kind": "slot",
      "label": "basic health care",
      "node": "CRSPurposeCode12220",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "1995 to 2024",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "Current US dollars",
      "node": "CurrencyUSD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "OECD Creditor Reporting System (CRS)",
      "node": "provenance/OECDCreditorReportingSystem",
-     "role": "provider_reported"
+     "origin": "provider_reported"
     }
    ],
    "open_axes": [

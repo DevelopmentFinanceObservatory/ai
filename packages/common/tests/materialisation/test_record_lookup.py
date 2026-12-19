@@ -46,6 +46,7 @@ from common.materialisation.stores.holder import RecordUndecodable, frame_mint_r
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.lifecycle import LIFECYCLE
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
 _SPEC = "spec_" + "a" * 32
@@ -149,9 +150,7 @@ def store() -> Iterator[InMemoryMaterialisationStore]:
 
 def _install(apis: _Apis) -> None:
     set_record_lookup(
-        LiveApisClient(
-            base_url="https://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
-        )
+        LiveApisClient(base_url="https://apis.test", transport=StubTransport(apis), max_attempts=1)
     )
 
 
@@ -455,9 +454,7 @@ async def test_a_lookup_ends_with_the_calls_deadline(store: InMemoryMaterialisat
         return httpx2.Response(200, json=_NAME)
 
     set_record_lookup(
-        LiveApisClient(
-            base_url="https://apis.test", transport=httpx2.MockTransport(slow), max_attempts=1
-        )
+        LiveApisClient(base_url="https://apis.test", transport=StubTransport(slow), max_attempts=1)
     )
     started = time.monotonic()
 
@@ -625,9 +622,7 @@ async def test_leaving_the_call_cancels_a_read_no_reader_waits_on() -> None:
         return httpx2.Response(200, json=_NAME)
 
     set_record_lookup(
-        LiveApisClient(
-            base_url="https://apis.test", transport=httpx2.MockTransport(slow), max_attempts=1
-        )
+        LiveApisClient(base_url="https://apis.test", transport=StubTransport(slow), max_attempts=1)
     )
     set_store(InMemoryMaterialisationStore())
     try:

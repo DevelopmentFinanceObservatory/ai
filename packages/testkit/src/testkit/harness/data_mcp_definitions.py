@@ -8,7 +8,7 @@ dfo-apis client (`harness.plan.search.dataset_definition.read_dataset_definition
 `SearchStub` stands in for those routes: `POST /v2/search/resolve` with a question or a
 base, `POST /v2/datasets` with an edit (`{base, options?, set?, clear?}`), a whole
 (`{base, whole}`) or an import (`{import}`), `GET /v2/datasets/{id}`, and
-`GET /v2/datasets/{id}/options?role=currency`. `DataMcpDefinitions` runs data-mcp's
+`GET /v2/datasets/{id}/options?axis=currency`. `DataMcpDefinitions` runs data-mcp's
 tool over a stub, and `serving_apis` installs a stub as the process's dfo-apis client.
 
 The answers are dfo-apis' own, recorded in its client scenarios and copied unchanged into
@@ -41,6 +41,8 @@ from fastmcp.exceptions import ToolError
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from mcp.types import TextContent
 from pydantic import ValidationError
+
+from testkit.v2_contract import check_body
 
 _RECORDED = Path(__file__).parent / "recorded_v2"
 # dfo-apis' route 5 answer to `{"import": definition}` for every version 1 definition the
@@ -148,7 +150,7 @@ def dataset_unknown(dataset_id: str) -> dict[str, Any]:
 class StubDataset:
     """One dataset a `SearchStub` holds: the part route 4 describes it with, the definition
     route 6 stores for it, the route 5 bodies that store it (`made_by`), each as
-    posted, and the currencies route 7 lists for it (`currencies`, each a `role=currency`
+    posted, and the currencies route 7 lists for it (`currencies`, each a `axis=currency`
     option item as the contract states it)."""
 
     part: Mapping[str, Any]
@@ -187,6 +189,13 @@ def _edit_key(body: Mapping[str, Any]) -> str:
     return json.dumps(body, sort_keys=True)
 
 
+def _option_page(items: list[dict[str, Any]]) -> httpx2.Response:
+    """A complete route 7 page of `items`, held to the contract's `OptionPage`."""
+    page = {"items": items, "partial": False}
+    check_body("OptionPage", page)
+    return httpx2.Response(200, json=page)
+
+
 def _problem_response(body: Mapping[str, Any]) -> httpx2.Response:
     return httpx2.Response(
         int(body["status"]),
@@ -212,8 +221,8 @@ class SearchStub:
     there (such as a 422 `no_family`); a 422 `placement_error` where neither holds an
     answer, and a 400 `request_invalid` for a definition the identity core refuses.
     `GET /v2/datasets/{id}` answers the dataset with its `definition`, and
-    `GET /v2/datasets/{id}/options?role=currency` its `currencies`, every one on one
-    page, and `role=base_year&currency=` one item per year of that currency's constant
+    `GET /v2/datasets/{id}/options?axis=currency` its `currencies`, every one on one
+    page, and `axis=base_year&currency=` one item per year of that currency's constant
     `base_years`, each with the edit `{base, set: {unit}}` stating it; another role, or a
     currency it does not list, answers 400 `request_invalid`. An id the stub holds no dataset
     under is refused with the contract's 404 `dataset_unknown` on every route.
@@ -277,7 +286,7 @@ class SearchStub:
         if request.method == "GET" and path.endswith("/options"):
             dataset_id = path.removeprefix(f"{DATASETS_PATH}/").removesuffix("/options")
             params = request.url.params
-            return self._options(dataset_id, params.get("role"), params.get("currency"))
+            return self._options(dataset_id, params.get("axis"), params.get("currency"))
         if request.method == "GET" and path.startswith(f"{DATASETS_PATH}/"):
             return self._stored(path.removeprefix(f"{DATASETS_PATH}/"))
         assert request.method == "POST", request
@@ -325,24 +334,24 @@ class SearchStub:
             },
         )
 
-    def _options(self, dataset_id: str, role: str | None, currency: str | None) -> httpx2.Response:
-        self.options.append((dataset_id, role))
+    def _options(self, dataset_id: str, axis: str | None, currency: str | None) -> httpx2.Response:
+        self.options.append((dataset_id, axis))
         if (refused := self._refused(dataset_id)) is not None:
             return refused
         currencies = self.datasets[dataset_id].currencies
-        if role == "currency":
-            return httpx2.Response(200, json={"items": [dict(item) for item in currencies]})
-        if role == "base_year":
+        if axis == "currency":
+            return _option_page([{"kind": "currency", **item} for item in currencies])
+        if axis == "base_year":
             return self._base_years(dataset_id, currencies, currency)
         return _problem_response(
-            problem(400, "request_invalid", "fix", "The stub lists role=currency and base_year.")
+            problem(400, "request_invalid", "fix", "The stub lists axis=currency and base_year.")
         )
 
     @staticmethod
     def _base_years(
         dataset_id: str, currencies: Iterable[Mapping[str, Any]], currency: str | None
     ) -> httpx2.Response:
-        """Route 7's `role=base_year` items for `currency`: one per year of its constant
+        """Route 7's `axis=base_year` items for `currency`: one per year of its constant
         `base_years`, each with the edit stating constant prices at that year."""
         held = next((item for item in currencies if item.get("id") == currency), None)
         if held is None:
@@ -352,33 +361,31 @@ class SearchStub:
                     "request_invalid",
                     "fix",
                     f"This dataset does not convert to {currency}.",
-                    pointer="/currency",
+                    parameter="currency",
                 )
             )
         years = (held.get("constant") or {}).get("base_years") or {}
         span = range(years["from"], years["to"] + 1) if years else range(0)
-        return httpx2.Response(
-            200,
-            json={
-                "items": [
-                    {
-                        "id": str(year),
-                        "label": str(year),
-                        "active": False,
-                        "edit": {
-                            "base": dataset_id,
-                            "set": {
-                                "unit": {
-                                    "currency": currency,
-                                    "prices": "constant",
-                                    "base_year": year,
-                                }
-                            },
+        return _option_page(
+            [
+                {
+                    "kind": "base_year",
+                    "id": str(year),
+                    "label": str(year),
+                    "active": False,
+                    "edit": {
+                        "base": dataset_id,
+                        "set": {
+                            "unit": {
+                                "currency": currency,
+                                "prices": "constant",
+                                "base_year": year,
+                            }
                         },
-                    }
-                    for year in span
-                ]
-            },
+                    },
+                }
+                for year in span
+            ]
         )
 
     def _refused(self, dataset_id: str) -> httpx2.Response | None:
