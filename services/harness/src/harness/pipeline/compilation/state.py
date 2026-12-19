@@ -104,6 +104,7 @@ class BuildBase:
         discovered: Mapping[str, SelectedSource],
         capabilities: Sequence[ToolCapability],
     ) -> None:
+        self.plan = plan
         self.translation = translation
         self.schemas = schemas
         self.discovered = discovered

@@ -994,6 +994,7 @@ def test_an_uncovered_operation_refers_its_requirement_as_unsupported_before_a_r
 @pytest.mark.parametrize(
     ("code", "resolution"),
     [
+        (CompileIssueCode.COUNTRY_NOT_LISTED, IssueResolution.REPAIR),
         (CompileIssueCode.SHARE_UNITS_DIFFER, IssueResolution.REPAIR),
         (CompileIssueCode.QUOTIENT_AXIS_REQUIRED, IssueResolution.REPAIR),
         (CompileIssueCode.QUOTIENT_KEY_UNKNOWN, IssueResolution.REPAIR),
@@ -1002,11 +1003,11 @@ def test_an_uncovered_operation_refers_its_requirement_as_unsupported_before_a_r
         (CompileIssueCode.FRAME_UNITS_IRRECONCILABLE, IssueResolution.UNMEETABLE),
     ],
 )
-def test_a_two_sided_verbs_unit_and_key_codes_each_resolve_one_way(
+def test_a_compile_code_resolves_one_way(
     code: CompileIssueCode, resolution: IssueResolution
 ) -> None:
-    """A share's unit pair, a quotient's key and a pair of price bases are
-    repaired; a unit-less side no operation pairs stays unsupported; a pinned
+    """An answer listing no countries, a share's unit pair, a quotient's key and a
+    pair of price bases are repaired; a unit-less side no operation pairs stays unsupported; a pinned
     side that no unit pairs with the other goes to the user."""
     assert issue_resolution(code) is resolution
 

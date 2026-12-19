@@ -117,6 +117,9 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.MEMBERS_NOT_READ: (
         "the dataset found holds the group as one figure and none of its members"
     ),
+    CompileIssueCode.COUNTRY_NOT_LISTED: (
+        "the dataset found does not list the countries the question asks for"
+    ),
     CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT: (
         "the dataset found covers more than was asked, and the plan did not narrow it"
     ),

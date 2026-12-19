@@ -68,6 +68,19 @@ Party = Literal["giving", "receiving", "place"]
 PartyRole = Literal["donor", "recipient", "creditor", "debtor", "exporter", "importer"]
 PARTY_ROLES: tuple[PartyRole, ...] = get_args(PartyRole)
 
+# The words an ask's `by` may take: a party of a flow, or `country` for a
+# measure with no flow, whose places the `across` word `country` reads. An
+# entity's `role` and an ask's `over` take the party words alone.
+COUNTRY: Literal["country"] = "country"
+BreakdownWord = Literal[
+    "donor", "recipient", "creditor", "debtor", "exporter", "importer", "country"
+]
+BREAKDOWN_WORDS: tuple[BreakdownWord, ...] = get_args(BreakdownWord)
+
+# The party `country` names in a flow: the one receiving it, as "aid by country"
+# lists recipients.
+COUNTRY_OF_FLOW: PartyRole = "recipient"
+
 # The `PARTY_ROLES` word each lexicon word stands for.
 _PARTY_ROLE_OF: dict[str, PartyRole] = {
     **dict.fromkeys(
@@ -144,6 +157,23 @@ def words_for_one_party[Word: str](words: Iterable[Word]) -> tuple[Word, ...]:
         for word in distinct
         if party_among(word, (other for other in distinct if other != word))
     )
+
+
+def flow_word(word: BreakdownWord) -> PartyRole:
+    """The party `word` names in a flow: itself, or the receiving party for `country`."""
+    return COUNTRY_OF_FLOW if word == COUNTRY else word
+
+
+def without_repeated_country(by: Iterable[BreakdownWord]) -> tuple[BreakdownWord, ...]:
+    """`by` without `country` where a receiving word stands beside it, since both name one party.
+
+    ("recipient", "country") gives ("recipient",), and ("donor", "country"),
+    two parties, is returned as it is.
+    """
+    words = tuple(by)
+    if not party_among(COUNTRY_OF_FLOW, words):
+        return words
+    return tuple(word for word in words if word != COUNTRY)
 
 
 def across_party(word: str) -> Party | None:

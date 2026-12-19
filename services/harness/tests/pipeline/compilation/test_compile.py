@@ -61,6 +61,7 @@ from harness.plan.model.requirements import (
     AskAnswer,
     ComparisonRequirement,
     DatasetRequirement,
+    Decline,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
@@ -72,6 +73,7 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     SumOfRequirement,
     Unit,
+    UnsupportedOperation,
     WholeOf,
     with_whole_sums,
 )
@@ -10958,3 +10960,268 @@ def test_a_recorded_g7_share_divides_by_the_whole_its_part_compiles_to(
     step_of = {step.operation_id: step for step in result.workflow.steps}
     assert step_of["g7_africa_share"].bindings["denominator_frame_ref"].from_step == "g7_total_aid"
     assert result.workflow.source_of(step_of["g7_total_aid"].id).spec_id == pins["g7_total_aid"]
+
+
+# --- An ask by country ------------------------------------------------------------------
+
+_REGIONS = {"Africa": "africa", "Asia": "asia"}
+# A set of places whose refs are outside `country/`.
+_ISLANDS = ResolvedGroup(role="destination", label="Channel Islands", ref="ChannelIslands")
+_ISLAND_REFS = {"Jersey": "wikidataId/Q785", "Guernsey": "wikidataId/Q3311985"}
+_TWO_REGIONS = [Entity(name=name) for name in _REGIONS]
+
+
+def _by_country(
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    *,
+    on: str,
+    across: Sequence[str] = (),
+    names: Sequence[Entity] = (),
+    groups: Sequence[ResolvedGroup] = (),
+    open_on: str | None = None,
+) -> tuple[DatasetRequirement, SelectedSource]:
+    """A read of `names` and `across`, unpinned, and a source resolving `names` on `on`
+    and leaving `open_on`, or `on` where nobody is named, open."""
+    refs = _EAST_AFRICA | _REGIONS | _ISLAND_REFS
+    bound = [name for entity in names for name in ([*_ISLAND_REFS] if groups else [entity.name])]
+    axis = open_on or (None if names else on)
+    read = requirement(
+        id="aid",
+        measure="official development assistance",
+        entities=list(names),
+        across=tuple(across),
+    )
+    assert isinstance(read, DatasetRequirement)
+    return read, source(
+        sentence="official development assistance",
+        entities=tuple(ResolvedEntity(role=on, ref=refs[name], label=name) for name in bound),
+        groups=tuple(groups),
+        open_entity_axes=(OpenEntityAxis(column=axis, member_count=50),) if axis else (),
+    )
+
+
+def _answered_by(
+    decision: DecisionFactory,
+    requirements: Sequence[EvidenceRequirement],
+    *,
+    by: Sequence[str] | None = ("country",),
+    outputs: Sequence[str] = ("aid",),
+    declined: Sequence[Decline] = (),
+) -> Plan:
+    """A plan whose one ask breaks down by `by`, or states no breakdown, answered by `outputs`."""
+    return Plan(
+        question="How much aid is there by country?",
+        answer_mode=AnswerMode.SERIES,
+        decisions=[decision()],
+        evidence_requirements=requirements,
+        asks=["aid by country"],
+        ask_breakdowns=() if by is None else [{"ask": 0, "by": by}],
+        answered=[AskAnswer(ask=0, outputs=tuple(outputs))],
+        declined=declined,
+        status=PlanStatus.DRAFT,
+    )
+
+
+@pytest.mark.parametrize(
+    ("read", "by", "refused"),
+    [
+        pytest.param({"on": "origin", "across": ["country"]}, ["country"], True, id="open-donors"),
+        pytest.param(
+            {"on": "destination", "across": ["country"]}, ["country"], False, id="open-recipients"
+        ),
+        pytest.param(
+            {"on": "destination", "across": ["recipient"]},
+            ["country"],
+            False,
+            id="open-recipients-by-flow-word",
+        ),
+        pytest.param(
+            {"on": "observationAbout", "across": ["country"]}, ["country"], False, id="open-places"
+        ),
+        pytest.param(
+            {"on": "origin", "names": [Entity(name="Kenya"), Entity(name="Uganda")]},
+            ["country"],
+            True,
+            id="named-donors",
+        ),
+        pytest.param(
+            {"on": "destination", "names": [Entity(name="Kenya"), Entity(name="Uganda")]},
+            ["country"],
+            False,
+            id="named-countries",
+        ),
+        pytest.param(
+            {
+                "on": "destination",
+                "names": [Entity(name="Kenya", role="recipient")],
+                "across": ["country"],
+                "open_on": "origin",
+            },
+            ["country"],
+            True,
+            id="open-donors-to-one-recipient",
+        ),
+        pytest.param(
+            {
+                "on": "origin",
+                "names": [Entity(name="Kenya"), Entity(name="Uganda")],
+                "across": ["recipient"],
+                "open_on": "destination",
+            },
+            ["country"],
+            False,
+            id="open-recipients-of-named-donors",
+        ),
+        pytest.param(
+            {"on": "observationAbout", "names": _TWO_REGIONS}, ["country"], True, id="regions"
+        ),
+        pytest.param(
+            {
+                "on": "destination",
+                "names": [Entity(name="Channel Islands", members=True)],
+                "groups": [_ISLANDS],
+            },
+            ["country"],
+            False,
+            id="a-sets-members",
+        ),
+        pytest.param(
+            {
+                "on": "destination",
+                "names": [Entity(name=name, role="recipient") for name in _REGIONS],
+            },
+            ["recipient"],
+            False,
+            id="regions-by-recipient",
+        ),
+        pytest.param(
+            {"on": "observationAbout", "names": _TWO_REGIONS}, None, False, id="no-breakdown"
+        ),
+    ],
+)
+def test_an_ask_by_country_is_answered_from_a_column_of_countries(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    read: dict[str, Any],
+    by: list[str] | None,
+    refused: bool,
+) -> None:
+    aid, found = _by_country(requirement, source, **read)
+    fetch = _retrieve(id="fetch", requirement_id="aid")
+
+    result = build(
+        _answered_by(decision, [aid], by=by),
+        _translation(fetch, terminal=["fetch"]),
+        discovered={"aid": found},
+    )
+
+    assert [(issue.code, issue.requirement_id) for issue in result.issues] == (
+        [(Code.COUNTRY_NOT_LISTED, "aid")] if refused else []
+    )
+
+
+@pytest.mark.parametrize(
+    ("kept", "joined", "refused"),
+    [
+        (("Kenya", "Uganda"), False, False),
+        (("Kenya", "Uganda"), True, False),
+        (("Africa", "Asia"), False, True),
+        (("Kenya", "Africa"), False, False),
+    ],
+)
+def test_an_ask_by_country_reads_the_names_a_filter_kept(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    kept: tuple[str, ...],
+    joined: bool,
+    refused: bool,
+) -> None:
+    """A read of two countries and two regions filtered to `kept`, the answer itself or,
+    `joined`, the left side of a join with a second read of the countries."""
+    names = [Entity(name=name) for name in ("Kenya", "Uganda", "Africa", "Asia")]
+    aid, found = _by_country(requirement, source, on="observationAbout", names=names)
+    only_req, only = _filter_over("aid", id="only", predicates=(EntityIn(names=kept),))
+    requirements: list[EvidenceRequirement] = [aid, only_req]
+    operations: list[Operation] = [_retrieve(id="fetch", requirement_id="aid"), only]
+    discovered = {"aid": found}
+    if joined:
+        other, places = _by_country(requirement, source, on="observationAbout", names=names[:2])
+        discovered["other"] = places.model_copy(update={"spec_id": SPEC_OTHER})
+        requirements += [
+            other.model_copy(update={"id": "other"}),
+            JoinRequirement(id="both", decision_ids=["measure"], left_id="only", right_id="other"),
+        ]
+        operations += [
+            _retrieve(id="other", requirement_id="other", spec_id=SPEC_OTHER),
+            JoinOperation(id="both", requirement_id="both", left="only", right="other"),
+        ]
+    output = requirements[-1].id
+
+    result = build(
+        _answered_by(decision, requirements, outputs=[output]),
+        _translation(*operations, terminal=[output]),
+        discovered=discovered,
+    )
+
+    assert _codes(result) == ([Code.COUNTRY_NOT_LISTED] if refused else [])
+
+
+@pytest.mark.parametrize(
+    ("beside", "declined", "refused"),
+    [
+        pytest.param("countries", False, False, id="one-output-lists-countries"),
+        pytest.param("total", False, True, id="the-other-is-a-total"),
+        pytest.param("total", True, False, id="breakdown-declined"),
+    ],
+)
+def test_an_ask_by_country_needs_one_output_that_lists_countries(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    beside: str,
+    declined: bool,
+    refused: bool,
+) -> None:
+    """The first output lists two regions. The other lists two countries, or totals the regions."""
+    aid, found = _by_country(requirement, source, on="observationAbout", names=_TWO_REGIONS)
+    fetch = _retrieve(id="fetch", requirement_id="aid")
+    discovered = {"aid": found}
+    if beside == "countries":
+        other, places = _by_country(
+            requirement,
+            source,
+            on="observationAbout",
+            names=[Entity(name="Kenya"), Entity(name="Uganda")],
+        )
+        second: EvidenceRequirement = other.model_copy(update={"id": "countries"})
+        discovered["countries"] = places.model_copy(update={"spec_id": SPEC_OTHER})
+        step: Operation = _retrieve(id="countries", requirement_id="countries", spec_id=SPEC_OTHER)
+    else:
+        second = AggregateRequirement(
+            id="total",
+            decision_ids=["measure"],
+            input_id="aid",
+            reduction=Reduction.SUM,
+            group_by=(GroupBy.PERIOD,),
+        )
+        step = _aggregate(id="total", requirement_id="total", input="fetch")
+    decline = Decline(ask="aid by country", code=UnsupportedOperation.BREAKDOWN_NOT_KEPT, ask_ref=0)
+
+    result = build(
+        _answered_by(
+            decision,
+            [aid, second],
+            outputs=["aid", beside],
+            declined=[decline] if declined else [],
+        ),
+        _translation(fetch, step, terminal=["fetch", beside]),
+        discovered=discovered,
+    )
+
+    assert _codes(result) == ([Code.COUNTRY_NOT_LISTED] if refused else [])

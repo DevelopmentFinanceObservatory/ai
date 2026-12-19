@@ -75,6 +75,10 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "every member of a side, as World does for countries, name no party there and list "
         "the side in across"
     ),
+    CompileIssueCode.COUNTRY_NOT_LISTED: (
+        "read across the side receiving the flow, such as recipient, or name countries in "
+        "the read's who"
+    ),
     CompileIssueCode.WINDOW_OUTSIDE_PERIOD: "state from and to inside the read's years",
     CompileIssueCode.PERIODS_DISJOINT: "read years both steps hold",
 }

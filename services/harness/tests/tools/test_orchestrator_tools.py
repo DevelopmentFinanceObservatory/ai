@@ -109,7 +109,7 @@ from harness.plan.state.plan_slots import (
     current_recorded_identity,
 )
 from harness.plan.terms.licence import Licence
-from harness.plan.terms.parties import PartyRole
+from harness.plan.terms.parties import BreakdownWord, PartyRole
 from harness.plan.terms.records import EvidenceIssueCode, Period
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
@@ -120,6 +120,7 @@ from harness.studio.translate.translator import Translator
 from harness.tools import budgets
 from harness.tools import charts as charts_
 from harness.tools import texts as texts_
+from harness.tools.asks import AskedOutput
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.tools.charts import Chart
@@ -7030,6 +7031,62 @@ async def test_plan_takes_an_ask_naming_the_held_side_in_another_word(parts: lis
     )
 
     assert recorded[HANDED_OFF] == "plan"
+
+
+@pytest.mark.parametrize(
+    ("held", "missing"),
+    [
+        ("recipient", None),
+        ("debtor", None),
+        ("importer", None),
+        ("destination", None),
+        ("donor", "donor"),
+        ("origin", "donor/creditor/exporter"),
+    ],
+)
+async def test_an_ask_by_country_names_a_receiving_party_the_search_held_open(
+    held: str, missing: str | None
+):
+    tools, ctx = await _searched({"variable": "aid", "open_roles": [held]})
+
+    result = tools["plan"]("aid by country", [{"text": "aid by country", "by": ["country"]}], ctx)
+
+    if missing is None:
+        assert result[HANDED_OFF] == "plan"
+        assert pending_action(ctx.state) == PendingPlan(
+            brief="aid by country",
+            asks=["aid by country"],
+            ask_breakdowns=[AskBreakdown(ask=0, by=("country",))],
+        )
+        return
+    assert result["invalid"] == [{"loc": "asks", "type": "breakdown_missing", "party": missing}]
+
+
+@pytest.mark.parametrize(
+    ("ask", "by", "over"),
+    [
+        ({"by": ["country", "recipient"]}, ("recipient",), ()),
+        ({"by": ["country"], "over": ["donor"]}, ("country",), ("donor",)),
+        ({"by": ["country"], "over": ["recipient"]}, None, ()),
+        ({"over": ["country"]}, None, ()),
+    ],
+    ids=["beside-its-own-party", "donors-totalled", "listed-and-totalled", "totalled"],
+)
+async def test_country_is_the_receiving_party_of_an_ask_and_no_party_to_total(
+    ask: dict[str, Any], by: tuple[BreakdownWord, ...] | None, over: tuple[PartyRole, ...]
+):
+    tools, ctx = _tools()
+
+    result = tools["plan"]("aid", [{"text": "aid", **ask}], ctx)
+
+    if by is None:
+        assert [problem["loc"].startswith("asks.0") for problem in result["invalid"]] == [True]
+        assert pending_action(ctx.state) is None
+        return
+    assert AskedOutput.model_validate({"text": "aid", **ask}).by == list(by)
+    assert pending_action(ctx.state) == PendingPlan(
+        brief="aid", asks=["aid"], ask_breakdowns=[AskBreakdown(ask=0, by=by, over=over)]
+    )
 
 
 async def test_plan_refuses_asks_naming_one_of_two_parties_two_flows_held_open():

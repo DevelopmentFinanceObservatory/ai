@@ -110,7 +110,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "plan": {
         "asks": "One output the user asked for; every open side search goes in its by or over.",
         "asks.text": "The output in the user's terms, one line.",
-        "asks.by": "Parties listed one by one, e.g. ['creditor']; [] for a total; not also in over.",
+        "asks.by": "Listed one by one; 'country' where no flow; [] for a total; not in over.",
         "asks.over": "Parties totalled across, e.g. ['donor']; a share's whole totals its open side.",
         "asks.across_years": "True for one figure across years the user named; false per year.",
     },

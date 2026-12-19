@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from common.mcp.echoed_text import quoted_value
 from data_mcp.refusals.codes import ToolErrorCode
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from harness.cards.records.search import SETTLED_STATUSES
 from harness.cards.records.text import SearchReading
@@ -18,10 +18,15 @@ from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.requirements import MAX_PLAN_ASKS
 from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.terms.parties import (
+    COUNTRY,
+    BreakdownWord,
     PartyRole,
     column_party_roles,
+    flow_side,
+    flow_word,
     party_among,
     party_role,
+    without_repeated_country,
     words_for_one_party,
 )
 from harness.tools.arguments import invalid_arguments
@@ -53,11 +58,13 @@ class AskedOutput(BaseModel):
     those it totals across."""
 
     text: str = Field(description="the output in the user's terms, one short line")
-    by: list[PartyRole] = Field(
+    by: list[BreakdownWord] = Field(
         default=[],
         description=(
             "each party the output lists one by one, in the words search takes as "
-            'open_roles: ["creditor"] for "debt service by creditor"; empty for a total '
+            'open_roles: ["creditor"] for "debt service by creditor"; or "country", which is '
+            "no open_roles word, for a measure with no flow: "
+            '["country"] for "inflation by country"; empty for a total '
             "or a figure about named parties. Parties listed together are shown together "
             "in one output; an output per party is an ask per party"
         ),
@@ -89,6 +96,12 @@ class AskedOutput(BaseModel):
         """Read an ask sent as its text alone as one with no parties."""
         return {"text": value} if isinstance(value, str) else value
 
+    @field_validator("by")
+    @classmethod
+    def _country_named_once(cls, by: list[BreakdownWord]) -> list[BreakdownWord]:
+        """Drop `country` beside a receiving word, the same party (`without_repeated_country`)."""
+        return list(without_repeated_country(by))
+
     @model_validator(mode="after")
     def _one_party_a_side(self) -> AskedOutput:
         """Refuse a `by` holding two words for one side of a flow.
@@ -113,10 +126,14 @@ class AskedOutput(BaseModel):
         One ask is one output, whose flow has one party on each side, so two
         words on one side name one party (`harness.plan.terms.parties.same_party`):
         `by: ["donor"]` beside `over: ["creditor"]` lists and totals the
-        giving party.
+        giving party, and `by: ["country"]` beside `over: ["recipient"]` the
+        receiving one (`harness.plan.terms.parties.flow_word`).
         """
-        listed = [role for role in dict.fromkeys(self.by) if party_among(role, self.over)]
-        totalled = [role for role in dict.fromkeys(self.over) if party_among(role, self.by)]
+        by = [flow_word(word) for word in self.by]
+        listed = [
+            word for word in dict.fromkeys(self.by) if party_among(flow_word(word), self.over)
+        ]
+        totalled = [role for role in dict.fromkeys(self.over) if party_among(role, by)]
         if listed:
             raise ValueError(
                 f"`by` lists {', '.join(listed)} and `over` totals across "
@@ -173,7 +190,9 @@ def breakdowns_missing(
     for debt needs an ask naming each. A role column, held open by a word
     naming a side alone (`harness.plan.terms.parties.open_party`), is named by any word
     on its side (`harness.plan.terms.parties.same_party`): a reading that held `origin`
-    open is answered by `by: ["creditor"]`. The refusal names the party as
+    open is answered by `by: ["creditor"]`. `country` names any receiving
+    party a reading held, in a kind word or as `destination`, and no giving one.
+    The refusal names the party as
     its reading does (`_held_party_repair`), under `party` in its `invalid`
     entry. The refusal counts against the turn's
     invalid-call budget (`invalid_arguments`), so a model that disputes it
@@ -195,6 +214,7 @@ def breakdowns_missing(
         )
         for role, text in held.items()
         if not (role in named if party_role(role) == role else party_among(role, named))
+        and not (COUNTRY in named and flow_side(role) == "receiving")
     ]
     return invalid_arguments(call, "plan", problems) if problems else None
 
