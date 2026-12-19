@@ -1,11 +1,11 @@
 name: Build and deploy
 
-# The build and deploy steps deploy-dev.yml and deploy-prod.yml share. It
-# builds the ai image from the checked-out commit, pushes it to the target
-# environment's Artifact Registry, and points that environment's existing
-# Cloud Run service at it. Every project, region, registry, and service name
-# comes from the GitHub Environment named by `environment`, so dev and
-# production run the same steps against their own values. See
+# The build and deploy steps deploy-dev.yml, deploy-prod.yml and
+# deploy-v2.yml share. It builds the ai image from the checked-out commit,
+# pushes it to the target environment's Artifact Registry, and points that
+# environment's existing Cloud Run service at it. Every project, region,
+# registry, and service name comes from the GitHub Environment named by
+# `environment`, so each runs the same steps against its own values. See
 # deploy/README.md for the vars and secrets each environment needs.
 
 on:
