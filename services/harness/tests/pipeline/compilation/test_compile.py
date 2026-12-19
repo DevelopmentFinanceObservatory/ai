@@ -11140,6 +11140,8 @@ def test_sectors_beside_donors_answer_no_ask_by_country(
 @pytest.mark.parametrize(
     ("verb", "left", "right", "refused"),
     [
+        ("ranked quotient", "destination", "destination", False),
+        ("ranked quotient", "destination", "origin", True),
         ("join", "observationAbout", "destination", False),
         ("join", "observationAbout", "origin", True),
         ("join", "origin", "observationAbout", True),
@@ -11160,7 +11162,8 @@ def test_an_ask_by_country_reads_both_sides_of_a_pair(
     right: str,
     refused: bool,
 ) -> None:
-    """Two reads across `country`, each open on its own column, paired country by country."""
+    """Two reads across `country`, each open on its own column, paired country by country,
+    and the pair ranked."""
     aid, found = _by_country(requirement, source, on=left, across=["country"])
     other, places = _by_country(requirement, source, on=right, across=["country"])
     discovered = {
@@ -11177,13 +11180,13 @@ def test_an_ask_by_country_reads_both_sides_of_a_pair(
             "axis": "country",
             **(
                 {"denominator_axis": "country"}
-                if verb == "quotient"
+                if "quotient" in verb
                 else {"denominator_scope": DenominatorScope.PER_AXIS}
             ),
         }
         ratio, divided = (
             (QuotientRequirement, QuotientOfOperation)
-            if verb == "quotient"
+            if "quotient" in verb
             else (ShareOfRequirement, ShareOfOperation)
         )
         pair = ratio(
@@ -11201,15 +11204,42 @@ def test_an_ask_by_country_reads_both_sides_of_a_pair(
             **fields,
         )
 
+    last = "both"
+    requirements = [aid, other.model_copy(update={"id": "other"}), pair]
+    steps = [paired]
+    if verb.startswith("ranked"):
+        last = "top"
+        rank: dict[str, Any] = {
+            "direction": RankDirection.HIGHEST_FIRST,
+            "among": RankAmong.POPULATION,
+            "axis": "country",
+            "limit": 10,
+            "window_start": 2024,
+            "window_end": 2024,
+        }
+        requirements.append(
+            RankRequirement(
+                id="top", decision_ids=["measure", "every_country"], input_id="both", **rank
+            )
+        )
+        steps.append(RankOperation(id="top", requirement_id="top", input="both", **rank))
+
     result = build(
         _answered_by(
-            decision, [aid, other.model_copy(update={"id": "other"}), pair], outputs=["both"]
+            decision,
+            requirements,
+            outputs=[last],
+            decisions=[
+                decision(slot="every_country", fixes=DecisionFixes(among=RankAmong.POPULATION))
+            ]
+            if last == "top"
+            else [],
         ),
         _translation(
             _retrieve(id="fetch", requirement_id="aid"),
             _retrieve(id="other", requirement_id="other", spec_id=SPEC_OTHER),
-            paired,
-            terminal=["both"],
+            *steps,
+            terminal=[last],
         ),
         discovered=discovered,
     )
@@ -11217,27 +11247,37 @@ def test_an_ask_by_country_reads_both_sides_of_a_pair(
     assert _codes(result) == ([Code.COUNTRY_NOT_LISTED] if refused else [])
 
 
+@pytest.mark.parametrize("filtered", [False, True], ids=["by-the-side", "by-a-filter"])
 def test_an_ask_by_country_may_divide_by_one_of_the_donors_a_read_names(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
     source: SourceFactory,
+    filtered: bool,
 ) -> None:
     """Each recipient's aid as a share of one donor's, from a read naming two."""
     aid, found = _by_country(requirement, source, on="destination", across=["country"])
     donors = [Entity(name=name, role="donor") for name in ("Kenya", "Uganda")]
     whole, givers = _by_country(requirement, source, on="origin", names=donors)
     fields: dict[str, Any] = {"axis": "country", "denominator_scope": DenominatorScope.POOLED}
+    kept, kept_op = _filter_over(
+        "whole",
+        id="kept",
+        predicates=(EntityIn(names=("Kenya",), role="donor"),),
+        reads="whole",
+    )
+    one = {"entity": None if filtered else "Kenya"}
+    of = "kept" if filtered else "whole"
     share = ShareOfRequirement(
         id="share",
         decision_ids=["measure", "pooled"],
         numerator=RequirementSide(input_id="aid"),
-        denominator=RequirementSide(input_id="whole", entity="Kenya"),
+        denominator=RequirementSide(input_id=of, **one),
         **fields,
     )
     plan = _answered_by(
         decision,
-        [aid, whole.model_copy(update={"id": "whole"}), share],
+        [aid, whole.model_copy(update={"id": "whole"}), *([kept] if filtered else []), share],
         outputs=["share"],
         decisions=[
             decision(slot="pooled", fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED))
@@ -11249,11 +11289,12 @@ def test_an_ask_by_country_may_divide_by_one_of_the_donors_a_read_names(
         _translation(
             _retrieve(id="fetch", requirement_id="aid"),
             _retrieve(id="whole", requirement_id="whole", spec_id=SPEC_OTHER),
+            *([kept_op] if filtered else []),
             ShareOfOperation(
                 id="share",
                 requirement_id="share",
                 numerator=Side(input="fetch"),
-                denominator=Side(input="whole", entity="Kenya"),
+                denominator=Side(input=of, **one),
                 **fields,
             ),
             terminal=["share"],

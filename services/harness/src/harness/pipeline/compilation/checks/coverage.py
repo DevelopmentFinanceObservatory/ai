@@ -37,7 +37,7 @@ from harness.plan.terms.operations import (
     ShareOfOperation,
 )
 from harness.plan.terms.parties import COUNTRY, flow_side
-from harness.plan.terms.records import StatVarReading
+from harness.plan.terms.records import DenominatorScope, StatVarReading
 from harness.plan.terms.workflow import SelectedSource
 
 if TYPE_CHECKING:
@@ -415,25 +415,27 @@ class CoverageChecks(BuildBase):
         """The giving column a result lists with no other party beside it, or `None`.
 
         A step with two sides keys both on one party, and its shape holds one side's
-        columns, so each side is read. A denominator narrowed to one entity lists
-        no party.
+        columns, so each side is read, at any step under the result. A denominator
+        paired with no member of the numerator is one figure
+        (`ShareChecks._check_whole_side`), which lists no party.
         """
         operation, resolved = self.operations.get(op_id), self.shapes.get(op_id)
         if operation is None or resolved is None:
             return None
         inputs = operation_inputs(operation)
-        if len(inputs) > 1:
-            if (
-                isinstance(operation, ShareOfOperation | QuotientOfOperation)
-                and operation.denominator.entity is not None
-            ):
-                inputs = inputs[:1]
-            return next((role for side in inputs if (role := self._givers_alone(side))), None)
+        one_whole = (
+            isinstance(operation, ShareOfOperation)
+            and operation.denominator_scope is not DenominatorScope.PER_AXIS
+        ) or (isinstance(operation, QuotientOfOperation) and operation.denominator_axis is None)
+        if one_whole:
+            inputs = inputs[:1]
         listed = [
             role
             for role, dimension in zip(resolved.columns, resolved.shape.roles, strict=True)
             if not role.breakdown and not dimension.single
         ]
-        if listed and all(flow_side(role.column) == "giving" for role in listed):
+        if not listed:
+            return None
+        if all(flow_side(role.column) == "giving" for role in listed):
             return listed[0]
-        return None
+        return next((role for side in inputs if (role := self._givers_alone(side))), None)
