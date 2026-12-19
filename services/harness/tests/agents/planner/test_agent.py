@@ -17098,6 +17098,16 @@ _SUMMED_OVER_PARTIES = {**_EAC_SUMMED, "group_by": ["period"]}
             None,
             id="one-region-holds-no-countries",
         ),
+        pytest.param(
+            ("country",),
+            {"destination": 120},
+            (),
+            {"entities": [{"name": "Germany"}], "across": ["recipient"]},
+            True,
+            ["country"],
+            None,
+            id="every-recipient-of-a-donor-named-with-no-role-summed-away",
+        ),
     ],
 )
 def test_a_breakdown_decline_counts_every_party_the_root_can_keep_on_its_pin(

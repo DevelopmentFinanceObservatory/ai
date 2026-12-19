@@ -218,11 +218,20 @@ def breakdowns_missing(
         (
             {"loc": "asks", "type": "breakdown_missing", "party": column_party_roles(role)},
             f"asks: this turn's search held {column_party_roles(role)} open for {text!r}, and "
-            f"no ask names it; {_held_party_repair(role)}",
+            f"no ask names it; {_held_party_repair(role)}"
+            + (_NOT_THE_COUNTRY if COUNTRY in named and flow_side(role) == "giving" else ""),
         )
         for role, text in ((role, held[role]) for role in unnamed)
     ]
     return invalid_arguments(call, "plan", problems) if problems else None
+
+
+# Added where an ask by `country` leaves out the party giving the flow: adding that
+# party beside `country` would list every pair of the two.
+_NOT_THE_COUNTRY = (
+    '. "country" names the side receiving the flow, so where that ask lists each party '
+    'giving it, put the party in place of "country"'
+)
 
 
 def _held_party_repair(role: str) -> str:

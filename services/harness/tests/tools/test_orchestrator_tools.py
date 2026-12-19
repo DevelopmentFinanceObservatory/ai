@@ -7065,6 +7065,8 @@ async def test_an_ask_by_country_names_a_receiving_party_the_search_held_open(
     assert result["invalid"] == [
         {"loc": "asks", "type": "breakdown_missing", "party": party} for party in missing
     ]
+    # A giving party goes in place of "country", and a receiving one may stand beside it.
+    assert ('in place of "country"' in result["error"]) is (held in (["donor"], ["origin"]))
 
 
 @pytest.mark.parametrize(

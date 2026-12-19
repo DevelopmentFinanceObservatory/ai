@@ -448,13 +448,15 @@ def _answer_pin_holding(
 def _country_lands_on(root: DatasetRequirement, open_axes: Sequence[OpenEntityAxis]) -> Party:
     """The party an ask's `country` names on the source `root` pins: the place or the receiving party.
 
-    The place, where `root` names entities with no role or the source's place
-    axis is open over other than one member, as `open_axes_for` reads a place
-    word; else the receiving party of the flow the source holds.
+    The place, where the source's place axis is open over other than one member, as
+    `open_axes_for` reads a place word. Else the receiving party, where its axis is
+    open, since an entity named with no role is then bound on another one, or where
+    `root` names no such entity.
     """
-    if any(entity.role is None for entity in root.entities) or any(
-        _axis_party(axis) == "place" and axis.member_count != 1 for axis in open_axes
-    ):
+    held = {_axis_party(axis) for axis in open_axes if axis.member_count != 1}
+    if "place" in held:
+        return "place"
+    if "receiving" not in held and any(entity.role is None for entity in root.entities):
         return "place"
     return "receiving"
 

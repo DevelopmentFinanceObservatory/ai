@@ -404,9 +404,9 @@ class CoverageChecks(BuildBase):
             role = next(role for role in givers if role is not None)
             self._issue(
                 CompileIssueCode.COUNTRY_NOT_LISTED,
-                f"ask {self.plan.asks[breakdown.ask]!r} breaks down by country, but requirement "
-                f"{role.requirement_id!r} lists the parties giving the flow, on "
-                f"{role.column!r} of {role.spec_id}",
+                f"requirement {role.requirement_id!r} lists the parties giving the flow, on "
+                f"{role.column!r} of {role.spec_id}, but its ask breaks down by country: "
+                f"{self.plan.asks[breakdown.ask]!r}",
                 operation_id=self._retrieve_by_requirement[role.requirement_id],
                 requirement_id=role.requirement_id,
             )
