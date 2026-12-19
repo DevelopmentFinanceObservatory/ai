@@ -97,6 +97,8 @@ from harness.plan.terms.operations import (
     Translation,
 )
 from harness.plan.terms.records import (
+    Breakdown,
+    BreakdownDimension,
     DenominatorScope,
     EntityIn,
     EvidenceIssueCode,
@@ -10976,6 +10978,7 @@ def _by_country(
     across: Sequence[str] = (),
     names: Sequence[Entity] = (),
     open_on: str | None = None,
+    breakdown: Breakdown | None = None,
 ) -> tuple[DatasetRequirement, SelectedSource]:
     """A read of `names` and `across`, unpinned, and a source resolving `names` on `on`
     and leaving `open_on`, or `on` where nobody is named, open."""
@@ -10986,6 +10989,7 @@ def _by_country(
         measure="official development assistance",
         entities=list(names),
         across=tuple(across),
+        breakdown=breakdown,
     )
     assert isinstance(read, DatasetRequirement)
     return read, source(
@@ -11109,6 +11113,28 @@ def test_an_ask_by_country_is_answered_from_a_column_of_countries(
     assert [(issue.code, issue.requirement_id) for issue in result.issues] == (
         [(Code.COUNTRY_NOT_LISTED, "aid")] if refused else []
     )
+
+
+def test_sectors_beside_donors_answer_no_ask_by_country(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+) -> None:
+    """A classification's codes are no party. The source binds no sector either, which
+    is its own issue."""
+    by_sector = Breakdown(dimension=BreakdownDimension.SECTOR, level=0)
+    aid, found = _by_country(
+        requirement, source, on="origin", across=["country"], breakdown=by_sector
+    )
+
+    result = build(
+        _answered_by(decision, [aid]),
+        _translation(_retrieve(id="fetch", requirement_id="aid"), terminal=["fetch"]),
+        discovered={"aid": found},
+    )
+
+    assert Code.COUNTRY_NOT_LISTED in _codes(result)
 
 
 @pytest.mark.parametrize(
