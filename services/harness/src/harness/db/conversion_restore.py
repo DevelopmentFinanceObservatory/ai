@@ -67,7 +67,7 @@ record table:
 - `--drop-triggers` drops them and their functions, for an image older than the
   migration, whose turn writes can deadlock on them. It refuses with exit 1, changing
   nothing, while any conversation could still be restored, and names each. It refuses
-  too when `plan_rewrite_backup` holds rows and another record table, or
+  too when `plan_rewrite_backup` holds rows and `plan_rewrite_conversations`, or its
   `written_xid`, is missing, since what could be restored cannot be read.
 - `--create-triggers` runs the packaged migration file again, after dropping what is
   left of its triggers, which also puts back `written_xid` and its default where
@@ -190,11 +190,11 @@ _RECORD_XID_SET: Final = (
     "WHERE a.attrelid = to_regclass($1) AND a.attname = 'written_xid' AND NOT a.attisdropped "
     "AND pg_get_expr(d.adbin, d.adrelid) = 'pg_current_xact_id()')"
 )
-# What is missing of the record tables $1, and of `written_xid` on the first of them.
+# The record table $1, when it is missing, or `written_xid` when the table lacks it.
 _MISSING_RECORDS: Final = (
-    "SELECT name FROM unnest($1::text[]) name WHERE to_regclass(name) IS NULL "
-    "UNION ALL SELECT 'written_xid' WHERE to_regclass(($1::text[])[1]) IS NOT NULL "
-    "AND NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass(($1::text[])[1]) "
+    "SELECT $1::text AS name WHERE to_regclass($1) IS NULL "
+    "UNION ALL SELECT 'written_xid' WHERE to_regclass($1) IS NOT NULL "
+    "AND NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass($1) "
     "AND attname = 'written_xid' AND NOT attisdropped)"
 )
 # A live transaction can hold a later one of `_TRIGGER_TABLES` and wait for an earlier
@@ -405,15 +405,13 @@ async def missing_triggers(conn: Any) -> list[str]:
 
 
 async def _missing_records(conn: Any) -> list[str]:
-    """What keeps a restore's candidates from being read: each record table, or the
-    `written_xid` column, that is missing while `plan_rewrite_backup` holds rows."""
+    """What keeps a restore's candidates from being read: `plan_rewrite_conversations`,
+    or its `written_xid` column, missing while `plan_rewrite_backup` holds rows."""
     if not await _backup_held(conn) or not await conn.fetchval(
         f"SELECT EXISTS (SELECT FROM {plan_rewrite.BACKUP_TABLE})"
     ):
         return []
-    records = await conn.fetch(
-        _MISSING_RECORDS, [plan_rewrite.CONVERSATIONS_TABLE, plan_rewrite.MAP_TABLE]
-    )
+    records = await conn.fetch(_MISSING_RECORDS, plan_rewrite.CONVERSATIONS_TABLE)
     return [record["name"] for record in records]
 
 

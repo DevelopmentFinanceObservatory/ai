@@ -23,7 +23,7 @@ from typing import Any, Final
 import harness
 import pytest
 from harness.db import conversion_restore, plan_rewrite, price_key_rewrite, retire_legacy_plans
-from harness.db.conversion_restore import Mode, TriggerVerb
+from harness.db.conversion_restore import _TRIGGER_TABLES, Mode, TriggerVerb
 from harness.db.migrate import apply_pending
 from harness.db.price_key_rewrite import (
     CONVERSION_TARGETS,
@@ -682,7 +682,8 @@ async def test_drop_backup_refuses_when_a_record_table_is_missing(
     """With before-images held and another record table gone, `--drop-backup` cannot
     read the holds: it exits 1, creates nothing and keeps every before-image. So does
     `--release-backup`, and `--drop-triggers`, which cannot read what could be
-    restored. `--create-triggers` makes the triggers again and no table."""
+    restored without `plan_rewrite_conversations` and counts it without the maps.
+    `--create-triggers` makes the triggers again and no table."""
     pk = await _seed(pg_engine, "conv-missing-table")
     status, _, _ = await _run(
         pg_engine, RewriteMode.APPLY, new_key=_new, convert=_refuses_a_dataset
@@ -691,13 +692,17 @@ async def test_drop_backup_refuses_when_a_record_table_is_missing(
     await _converted_days_ago(pg_engine, pk, 30)
     async with pg_engine.begin() as conn:
         await conn.execute(text(f"DROP TABLE {table}"))
-        await conn.execute(text("DROP TRIGGER turn_cursors_updated ON turn_cursors"))
 
-    status, line = await _change_triggers(pg_engine, TriggerVerb.CREATE)
-    assert (status, line["outcome"]) == (0, "created")
     made = await _triggers(pg_engine)
     status, line = await _change_triggers(pg_engine, TriggerVerb.DROP)
-    assert (status, line["outcome"], line["missing_records"]) == (1, "refused", [table])
+    unread = table == plan_rewrite.CONVERSATIONS_TABLE
+    assert (status, line["outcome"]) == (1, "refused")
+    assert line.get("missing_records") == ([table] if unread else None)
+    assert line.get("restorable") == (None if unread else [pk])
+    async with pg_engine.begin() as conn:
+        await conn.execute(text("DROP TRIGGER turn_cursors_updated ON turn_cursors"))
+    status, line = await _change_triggers(pg_engine, TriggerVerb.CREATE)
+    assert (status, line["outcome"]) == (0, "created")
     assert await _triggers(pg_engine) == made
     status, line = await _release(pg_engine, pk, "--apply")
     assert (status, line["outcome"]) == (1, "not_held")
@@ -1224,7 +1229,9 @@ async def test_a_live_transaction_in_the_other_lock_order_wins_over_a_verb(
 ) -> None:
     """A turn's read takes `turn_cursors` and then `conversations`, which the verb takes
     the other way round. The verb lets go before the live side's deadlock check, set
-    here below the verb's own, and finishes once the live transaction has ended."""
+    here below the verb's own, and finishes once the live transaction has ended. Its
+    waits for all its tables together stay under PostgreSQL's default check, 1 s."""
+    assert len(_TRIGGER_TABLES) * conversion_restore._VERB_LOCK_TIMEOUT_S < 0.8
     await _seed(pg_engine, "conv-live-order")
     async with pg_engine.connect() as live:
         await live.execute(text("SET deadlock_timeout = '800ms'"))
