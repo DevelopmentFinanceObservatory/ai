@@ -1,0 +1,8 @@
+{
+  "event": "activity.step",
+  "seq": 4,
+  "step_id": "s3",
+  "label": "Reading your question",
+  "status": "running",
+  "expected_card": "chart"
+}

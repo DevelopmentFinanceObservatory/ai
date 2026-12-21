@@ -6116,3 +6116,27 @@ async def test_a_spec_noted_on_a_working_copy_reaches_the_live_turn_only_once_it
 
     assert state.turn.usage.account == _ACCOUNT
     assert state.turn.usage.fetched_specs == ["spec_a"]
+
+
+def test_a_turns_record_keeps_the_users_words_apart_from_the_digest() -> None:
+    """The last turns holding the user's own words are read past a card change and a
+    record stored without the field, and the digest the models read is the same with
+    the field as without it."""
+    state = ConversationState(conversation_id="c1")
+    state.turns = [{"user": "Stored before the field", "assistant": "Yes."}]
+    for line, words in [
+        ("Aid to Kenya?", "Aid to Kenya?"),
+        ("And Uganda?", "And Uganda?"),
+        ("Changed the card (get_data {}).", ""),
+        ("And Ghana?\n(then: use net)", "And Ghana?"),
+    ]:
+        state.begin_turn()
+        state.turn.user_message, state.turn.user_words = line, words
+        state.close_turn(final_text="Done.")
+
+    assert state.earlier_user_words(2) == ["And Uganda?", "And Ghana?"]
+    assert state.earlier_user_words(9) == ["Aid to Kenya?", "And Uganda?", "And Ghana?"]
+    with_words = json.dumps(state.conversation_digest_state())
+    for turn in state.turns:
+        turn.pop("user_words", None)
+    assert json.dumps(state.conversation_digest_state()) == with_words

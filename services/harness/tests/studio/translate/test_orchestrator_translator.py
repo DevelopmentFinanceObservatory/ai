@@ -17,7 +17,13 @@ from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from dfo_analysis_engine.artifact import Observation
 from evals.studio import checks
 from google.genai import types
-from harness.agents.host.events import AgentStatus, PlannerStarted, StepProgress, StepSettled
+from harness.agents.host.events import (
+    AgentStatus,
+    CardExpected,
+    PlannerStarted,
+    StepProgress,
+    StepSettled,
+)
 from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 from harness.cards.charts.binding import TopMembers
 from harness.cards.charts.reply_figures import DrawnSeries, card_holds
@@ -41,7 +47,7 @@ from harness.studio.translate.recording import (
     record_detail,
     record_label,
 )
-from harness.studio.translate.translator import _RECOVERED, Translator
+from harness.studio.translate.translator import _RECOVERED, EventRecords, Translator
 from harness.tools.arguments import validated_arguments
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
@@ -2164,6 +2170,35 @@ async def test_a_switch_to_the_fallback_model_notes_itself_on_the_running_line_u
     assert {f.step_id for f in opened + noted + answered if f.event == "activity.step"} == {
         opened[0].step_id
     }
+
+
+@pytest.mark.parametrize(
+    ("before", "shown"), [((), None), ((_SWITCHED,), MODEL_SWITCH_NOTE)], ids=["bare", "noted"]
+)
+async def test_an_expected_card_goes_out_on_the_open_line_with_the_note_it_shows(before, shown):
+    translator = _translator()
+    opened, *_ = await _frames(translator, _status("Reading your question"), *before)
+
+    (frame,) = await translated(translator, CardExpected("key_number"))
+
+    assert (frame.step_id, frame.label, frame.status) == (
+        opened.step_id,
+        "Reading your question",
+        StepStatus.RUNNING,
+    )
+    assert (frame.expected_card, frame.detail) == ("key_number", shown)
+
+
+def test_an_expected_card_is_marked_with_no_calls():
+    """It comes from Jev's answer, so the calls recorded by then go to the run's next event."""
+    marks = EventRecords(RecordingExecutor(_no_executor, store=unconnected_store()))
+    event = CardExpected("chart")
+
+    assert marks.recorded(event) == (event, None)
+
+
+async def test_an_expected_card_with_no_line_open_sends_nothing():
+    assert await translated(_translator(), CardExpected("chart")) == []
 
 
 async def test_a_switch_with_no_line_running_opens_one_that_the_answer_closes():

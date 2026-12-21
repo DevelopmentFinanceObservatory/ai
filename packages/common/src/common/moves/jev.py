@@ -8,6 +8,9 @@ malformed, or runs out of time. Either way the set of moves is the same and only
 order differs. The goal text is sent to Jev and written nowhere else, logs included.
 The logs name the two orders tier one (the fixed order) and tier two (Jev's order). Jev
 scores each move as a noul, its probability that the move answers the goal.
+
+`start_nouls` asks Jev a caller's own yes/no questions over the same client, key,
+pinned model, exchange limit and in-flight cap.
 """
 
 from __future__ import annotations
@@ -46,15 +49,18 @@ JEV_URL = "https://api.typesafe.ai/v1/systemone"
 # limit, so a cold call's new connection lands in the pool for the next call. Cancelling
 # the exchange instead closes the connection, since the answer is still owed on it.
 JEV_EXCHANGE_LIMIT_S = 5.0
-# The most Jev exchanges one process keeps outstanding; a call past it takes the fixed
-# order. Jev answers in about 0.2 s, so 16 serves some 80 lines a second, far past what
-# one instance renders, and bounds the exchanges a slow Jev leaves running for
-# `JEV_EXCHANGE_LIMIT_S` to 16 connections.
+# The most Jev exchanges one process keeps outstanding, shared by the `Next:` line and
+# the card a Studio turn is likely to draw first (`start_nouls`, asked by
+# `harness.graph.nodes.expected_card`). Past it a line takes the fixed order and a turn
+# asks nothing. Jev answers in about 0.2 s, so 16 serves some 80 exchanges a second,
+# far past what one instance asks for, and bounds the exchanges a slow Jev leaves
+# running for `JEV_EXCHANGE_LIMIT_S` to 16 connections.
 JEV_MAX_IN_FLIGHT = 16
 # How long an idle connection to Jev stays open. Public traffic can leave minutes between
 # calls, and a new connection's TCP and TLS handshakes spend much of `JEV_TIMEOUT_S`.
 JEV_KEEPALIVE_S = 120.0
-# A pinned version, so a Jev release does not change the order a line takes.
+# A pinned version, so a Jev release does not change the order a line takes or the
+# scores `start_nouls`' callers hold to a threshold.
 JEV_MODEL = "jev-1.14.0"
 _USER_AGENT = "dfo-ai-next-moves/1"
 # The clock every latency reads; a test replaces it to move time without waiting.
@@ -76,7 +82,8 @@ _DESCRIPTIONS = {
 
 
 class JevSettings(BaseSettings):
-    """The Jev key, from `DFO_JEV_API_KEY`. Unset or blank means tier one only."""
+    """The Jev key, from `DFO_JEV_API_KEY`. Unset or blank, Jev is not asked. The
+    `Next:` line is tier one and `start_nouls` starts nothing."""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
 
@@ -176,7 +183,7 @@ async def start_next_line(
                     client or await _shared_client(),
                     key=key.get_secret_value(),
                     request=jev_request(moves, question=question, body=body),
-                    verbs=[move.verb for move in moves],
+                    names=[move.verb for move in moves],
                     timeout_s=JEV_EXCHANGE_LIMIT_S,
                     connect=pending.connect,
                 )
@@ -187,6 +194,41 @@ async def start_next_line(
         except Exception as exc:
             pending.fallback, pending.error = "error", type(exc).__name__
     return pending
+
+
+def start_nouls(
+    questions: Mapping[str, Mapping[str, object]],
+    *,
+    state: Mapping[str, object],
+) -> asyncio.Task[dict[str, float]] | None:
+    """Start one Jev exchange asking `questions` about `state`, and return the task that
+    ends with each question's score, or `None`, asking nothing, without a key
+    (`jev_settings`) or while `JEV_MAX_IN_FLIGHT` exchanges are outstanding in the process.
+
+    The exchange runs on to `JEV_EXCHANGE_LIMIT_S` whether or not the caller waits.
+    Leave it running when its answer is not wanted, since a cancel closes its pooled
+    connection. The task raises whatever the exchange raised.
+
+    Args:
+        questions: Each noul question by its id, as Jev's request states it.
+        state: What the questions ask about. It is sent to Jev and logged nowhere.
+    """
+    key = jev_settings().dfo_jev_api_key
+    if key is None or len(_exchanges) >= JEV_MAX_IN_FLIGHT:
+        return None
+    secret = key.get_secret_value()
+
+    async def exchange() -> dict[str, float]:
+        return await _jev_scores(
+            await _shared_client(),
+            key=secret,
+            request={"model": JEV_MODEL, "state": state, "questions": questions},
+            names=list(questions),
+            timeout_s=JEV_EXCHANGE_LIMIT_S,
+            connect=_ConnectTimer(),
+        )
+
+    return _in_background(exchange())
 
 
 def _new_connect_timer() -> _ConnectTimer:
@@ -350,7 +392,7 @@ class _ConnectTimer:
 
 
 class _MalformedAnswerError(Exception):
-    """Jev answered without a score for every move."""
+    """Jev answered without a score for every question."""
 
 
 # Every running Jev exchange, held so none is collected mid-flight; `JEV_MAX_IN_FLIGHT` counts them.
@@ -381,7 +423,7 @@ async def _jev_scores(
     *,
     key: str,
     request: dict[str, object],
-    verbs: Sequence[str],
+    names: Sequence[str],
     timeout_s: float,
     connect: _ConnectTimer,
 ) -> dict[str, float]:
@@ -398,7 +440,7 @@ async def _jev_scores(
     response.raise_for_status()
     try:
         answers = response.json()["answers"]
-        scores = {verb: float(answers[verb]["noul"]) for verb in verbs}
+        scores = {name: float(answers[name]["noul"]) for name in names}
     except (ValueError, KeyError, TypeError) as exc:
         raise _MalformedAnswerError from exc
     if not all(math.isfinite(score) for score in scores.values()):

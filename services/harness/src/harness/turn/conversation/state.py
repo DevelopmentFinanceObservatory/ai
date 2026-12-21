@@ -608,6 +608,12 @@ class ConversationState:
             window[-1] = history_turn(newest[-1], shrink=shrink)
         return digest(window)
 
+    def earlier_user_words(self, count: int) -> list[str]:
+        """`TurnDraft.user_words` of the newest `count` recorded turns that hold
+        any, oldest first. A card change, a chip, a turn whose record is the
+        minimal one (`close_turn`) and one stored without the field hold none."""
+        return [words for turn in self.turns if (words := turn.get("user_words"))][-count:]
+
     def carried_opening(
         self, *, model_name: str, loads: Callable[[object], bool]
     ) -> tuple[str, dict[str, Any]] | None:
@@ -953,6 +959,11 @@ class ConversationState:
             "user": self.turn.user_message,
             "assistant": final_text,
         }
+        # `user` can hold text a card change or a chip wrote itself, so the
+        # user's own words go in `user_words`. Only `earlier_user_words` reads
+        # that field. No model-facing digest does.
+        if self.turn.user_words.strip():
+            record["user_words"] = self.turn.user_words
         if match_notes:
             record["match_notes"] = match_notes
         if basis_line:

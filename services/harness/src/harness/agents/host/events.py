@@ -3,7 +3,9 @@
 
 `orchestrate` emits its status line (`AgentStatus`) and the events of the
 agent's run as they happen (`harness.agents.orchestrator.run`): answer text as
-it streams, each whole model response, and each response's tool answers.
+it streams, each whole model response, and each response's tool answers. On
+a turn's first run it may emit the size of the card to expect (`CardExpected`)
+before the run's first event.
 `planner` emits `PlannerStarted` as each entry starts, then each model response
 (`PlannerResponse`) and each response's tool answers (`PlannerAnswers`) of its
 run as they happen (`harness.agents.planner.pydantic_run`). `execute` emits
@@ -19,6 +21,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
+from harness.wire.frames import ExpectedCard
 
 if TYPE_CHECKING:
     # `harness.agents.planner.pydantic_run` reaches this module through
@@ -45,6 +48,14 @@ class AgentStatus:
 
     text: str
     failure: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class CardExpected:
+    """The size of the first card the turn is likely to draw
+    (`harness.graph.nodes.expected_card`)."""
+
+    size: ExpectedCard
 
 
 @dataclass(frozen=True)
@@ -103,6 +114,7 @@ class SeedWritten:
 
 type GraphEvent = (
     AgentStatus
+    | CardExpected
     | TextDelta
     | ModelResponded
     | ToolsAnswered

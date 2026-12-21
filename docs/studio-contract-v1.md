@@ -917,6 +917,19 @@ A page can hold a place for each card a turn is about to draw, so the canvas sho
 
 Each member is left out when it has no value. `event-24-activity-step-coming-cards.json` shows a running line with `coming`, and `event-06-component-created.json` a card naming its placeholder.
 
+## The size of the first card a turn is likely to draw
+
+A turn shows nothing new on the canvas until it announces its first card. The harness guesses that card's size as the turn starts, so a page can hold a place for it sooner.
+
+- The turn's first status line, the `activity.step` "Reading your question" or the line for what the turn opens with, such as datasets from Search, may carry `expected_card`, `"chart"` or `"key_number"`. It comes on a second `running` frame of that line, with the line's `step_id` and `label`, ahead of the model's first output, at most once for each run of the node. A `/resume` that reruns the node may send it again.
+- Any `/turn` with a message the user wrote may carry it, whatever the canvas holds. A chip (`apply_choice`) does not, since the harness writes its message. A stream that carries on after a question or a plan card does not, since it brings no new question. The harness asks a small model, Jev, about the user's message and what they wrote in their last three turns, leaving out chips and card changes, beside the agent's first call (`harness.graph.nodes.expected_card`), and does not wait for it. The member is absent when Jev is unset, slow or failing, or when it expects the turn to draw nothing.
+- It is a guess at the size and names no type, title or id. The turn may draw another size, several cards, or none, and no card's `created_from` names it. Ignore any other value.
+- It outlives its line, which closes on the agent's first call. It ends with the turn's first `coming`, its first `component.created`, an opening that gets no data (next bullet), or the stream's end (`done`, a pause, `error`) or drop. No frame withdraws it, and nothing is stored.
+- A turn's opening is every `running` `activity.step` with a `tool` that comes before the first of those lines is sent again as `complete` or `failed`, matched by `step_id`. The harness sends the `running` lines of all the calls of one model response before any of them closes. When the `tool` of any line in the opening is exactly `search` or `fetch`, the agent is getting data, and a page may then move its view to the place it holds. When one of the lines closes and none was `search` or `fetch`, a page may drop the place for the rest of the turn. A line without `tool`, or one sent only as `complete` or `failed`, such as the receipt of datasets from Search, is no part of the opening and does not end it.
+- A turn's cards land in a new last row, so a place held there moves nothing. The cards of a question asked about one card land after that card's row. When rows stand below it, a page holds no place, since it would push them down.
+
+`event-25-activity-step-expected-card.json` shows the frame.
+
 ## Sample fixture values
 
 Fixture values that are samples:
@@ -924,8 +937,10 @@ Fixture values that are samples:
 - The fixtures' `interrupt_id: "approve"` literal is a sample value (see "`interrupt_id` is opaque").
 - Forward-dated catalogue versions in fixtures (e.g. `2026.10.0`) are
   sample values.
-- Fixture tool names (e.g. `datasets.get`) are samples; `tool` in
-  `activity.step` is a display string.
+- Fixture tool names (e.g. `datasets.get`) are samples. `search` and
+  `fetch` are the values of `tool` in `activity.step` a page may match on
+  (see "The size of the first card a turn is likely to draw"). Any other is
+  a display string.
 - The `component.created` fixture's `fact_summary.series[].change`
   arithmetic is a sample value.
 - The `component.created` fixture's `payload` holds only `schema_version` and the component's `type` and `title`. A served `payload` is the full resolved revision.

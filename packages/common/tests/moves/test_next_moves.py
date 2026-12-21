@@ -35,6 +35,7 @@ from common.moves.jev import (
     JevSettings,
     next_line,
     start_next_line,
+    start_nouls,
 )
 from common.moves.rules import (
     GOAL_MAX_CHARS,
@@ -1137,6 +1138,33 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
     ]
     assert in_flight == most == JEV_MAX_IN_FLIGHT
     assert fallbacks.count("in_flight_cap") == 100 - JEV_MAX_IN_FLIGHT
+
+
+async def test_start_nouls_asks_the_callers_questions_up_to_the_shared_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jev = Jev(scored({"drawn": 0.9, "trend": 0.2}))
+    client = jev.client()
+
+    async def shared() -> httpx2.AsyncClient:
+        return client
+
+    monkeypatch.setattr(jev_, "_shared_client", shared)
+    questions = {name: {"type": "noul", "instructions": f"{name}?"} for name in ("drawn", "trend")}
+    state = {"user_query": "Aid to Kenya?"}
+
+    monkeypatch.setattr(jev_, "jev_settings", lambda: NO_KEY)
+    assert start_nouls(questions, state=state) is None
+    monkeypatch.setattr(jev_, "jev_settings", lambda: KEY)
+    asked = [start_nouls(questions, state=state) for _ in range(JEV_MAX_IN_FLIGHT + 1)]
+
+    *running, past_the_cap = asked
+    assert past_the_cap is None
+    assert all(task is not None for task in running)
+    answers = await asyncio.gather(*(task for task in running if task is not None))
+    assert answers == [{"drawn": 0.9, "trend": 0.2}] * JEV_MAX_IN_FLIGHT
+    assert jev.requests[0] == {"model": JEV_MODEL, "state": state, "questions": questions}
+    assert jev.headers[0]["authorization"] == "Bearer test-key"
 
 
 @pytest.mark.parametrize(
