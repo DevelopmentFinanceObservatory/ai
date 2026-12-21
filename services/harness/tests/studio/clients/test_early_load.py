@@ -18,7 +18,7 @@ from fastmcp import FastMCP
 from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
 from harness.cards.frames.provenance import ProvenanceStore
-from harness.pipeline.surface.context import current_conversation_id
+from harness.pipeline.surface.context import current_conversation_id, current_turn_id
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     current_spec_uses,
@@ -48,6 +48,8 @@ class _Child:
         self.early = early
         self.busy = busy
         self.undescribed = undescribed
+        # What an answer states beside its spec_id's own, such as a rewritten dataset.
+        self.stated: dict[str, Any] = {}
         self.answer = asyncio.Event()
         self.calls: list[tuple[str, str | None]] = []
         self.cancelled = 0
@@ -95,6 +97,7 @@ class _Child:
                 "content_version": "v1",
                 "frame_ref": {"spec_id": spec_id, "content_version": "v1"},
                 "coverage": {"rows": 3},
+                **self.stated,
             },
         )
 
@@ -330,17 +333,40 @@ async def test_a_fault_in_the_early_fetch_is_logged_without_its_message(
     assert "Kenya" not in caplog.text
 
 
-@pytest.mark.parametrize("tool", ["get_data", "describe_frame"])
+@pytest.mark.parametrize(
+    ("tool", "stated", "served"),
+    [
+        (
+            "get_data",
+            {"definition": {"spec_id": _OTHER}, "content_version": "v0"},
+            {"served_spec_id": _OTHER, "served_content_version": "v0"},
+        ),
+        (
+            "get_data",
+            {"definition": None, "content_version": None},
+            {"served_spec_id": None, "served_content_version": None},
+        ),
+        ("describe_frame", {}, {}),
+    ],
+    ids=["get_data", "get_data-states-neither", "describe_frame"],
+)
 async def test_the_records_name_the_dataset_the_load_and_the_trace(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tool: str
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tool: str,
+    stated: dict[str, Any],
+    served: dict[str, str | None],
 ) -> None:
     """A claim names the dataset its call asks for, which can differ from the one the
-    load fetches: a part is served through a price series."""
+    load fetches (a part is served through a price series), the turn, and for a
+    `get_data` the dataset its answer states, which need not be its `frame_ref`'s."""
     caplog.set_level(logging.INFO, logger="harness.studio.clients.early_load")
     spans: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(early_load_, "record_span", lambda *span: spans.append(span))
     monkeypatch.setattr(early_load_, "current_trace_id", lambda: "t" * 32)
+    current_turn_id.set("tr_" + "a" * 16)
     child = _Child()
+    child.stated = stated
     child.answer.set()
     turn = _Turn(monkeypatch, child)
     args = {"get_data": _ARGS, "describe_frame": _FRAME}[tool]
@@ -362,9 +388,11 @@ async def test_the_records_name_the_dataset_the_load_and_the_trace(
         "waited_s": 0.0,
         "used": True,
         "refetch_after_wait": False,
+        "turn_id": "tr_" + "a" * 16,
+        **served,
     }
-    stated = " ".join(f"{name}={value}" for name, value in fields.items())
-    assert claim == f"early load claim: {stated} trace_id={'t' * 32}"
+    line = " ".join(f"{name}={value}" for name, value in fields.items())
+    assert claim == f"early load claim: {line} trace_id={'t' * 32}"
     assert spans == [("early_load.claim", fields)]
 
 

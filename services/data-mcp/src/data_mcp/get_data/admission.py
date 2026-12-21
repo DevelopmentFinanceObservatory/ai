@@ -24,6 +24,15 @@ a foreground call does: it joins an open POST of the same request, polls a queue
 operation with progress reports, reads the frame and answers with the digest. Its
 POST closes when the call is cancelled, unless another call waits on it.
 
+A `BACKGROUND_LOAD` call also sends the header on every other dfo-apis request it
+makes (`load_request_headers`, which `UpstreamClient.request` and `stream_link`
+add), since its frame may never be used and apis labels each delivery line by the
+header. Only the mint door acts on it. The header follows the call that sends a
+request: a call joining a load's open POST makes its own polls and reads without
+it, a load joining a foreground POST leaves that POST as it is, and the series
+statistics fetch several calls share (`common.service.caller.shared_work_context`)
+carries none.
+
 apis can decline a background mint, and a `BACKGROUND_ADMISSION` call leaves its
 POST open in a task that outlives the request, so only the harness may ask for
 either: a call the harness makes in process (`common.service.supplied_call`), which
@@ -92,6 +101,14 @@ def requested_admission() -> Admission:
 def admission_headers(admission: Admission) -> dict[str, str]:
     """The headers a mint POST sends for `admission`: none for a foreground mint."""
     return {} if admission is None else {MINT_ADMISSION_HEADER: _BACKGROUND_HEADER_VALUE}
+
+
+def load_request_headers() -> dict[str, str]:
+    """The headers every dfo-apis request of the current call sends for its
+    admission: a `BACKGROUND_LOAD` call's (`requested_admission`), none for any
+    other. A `BACKGROUND_ADMISSION` call marks its mint POST alone."""
+    admission = requested_admission()
+    return admission_headers(admission) if admission == BACKGROUND_LOAD else {}
 
 
 def declined_in_background(refusal: ToolRefusal, exc: UpstreamError) -> ToolRefusal:

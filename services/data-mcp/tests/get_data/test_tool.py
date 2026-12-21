@@ -594,9 +594,10 @@ async def test_a_background_call_marks_its_mint_post_and_ends_once_it_is_answere
 async def test_a_background_load_mints_under_background_admission_and_answers_as_a_foreground_call(
     exported_spans: InMemorySpanExporter,
 ) -> None:
-    """A harness call marked `background_load` sends apis the admission header on its mint
-    POST, polls the operation with the progress reports a foreground call gives, and
-    answers with the same digest and structured content, its span marked background."""
+    """A harness call marked `background_load` sends apis the admission header on every
+    request, its mint POST, operation poll and artifact link included, polls the
+    operation with the progress reports a foreground call gives, and answers with the
+    same digest and structured content, its span marked background."""
     stored = _stored_definition()
     seen: list[httpx2.Request] = []
     handler = _queued_handler(_operation_done(_manifest_response(spec_id=stored.spec_id)), seen)
@@ -622,7 +623,21 @@ async def test_a_background_load_mints_under_background_admission_and_answers_as
             assert not _marked_background(exported_spans)
             loaded, load_messages, admissions = await call(_LOAD_META)
 
-    assert admissions == ["background", None]
+        linked: list[str | None] = []
+
+        def link(request: httpx2.Request) -> httpx2.Response:
+            linked.append(request.headers.get(MINT_ADMISSION_HEADER))
+            return httpx2.Response(200)
+
+        for meta in (None, _LOAD_META):
+            with supplying_call(meta=meta, on_progress=None):
+                async with upstream.stream_link(
+                    "/links/frame", timeout_s=1.0, transport=httpx2.MockTransport(link)
+                ):
+                    pass
+
+    assert admissions == ["background", "background"]
+    assert linked == [None, "background"]
     assert loaded.content == foreground.content
     assert loaded.structured_content == foreground.structured_content
     assert _frame_ref(loaded) == {"spec_id": stored.spec_id, "content_version": "cv_1"}

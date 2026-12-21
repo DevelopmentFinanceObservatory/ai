@@ -15,6 +15,11 @@ claim on the failed call, or on one the cancel cut off, gets no answer and its c
 makes the call itself. A call that had succeeded before the cancel is handed out all
 the same. A held call is never replaced.
 
+Each claim on a held call logs an `early load claim` line and a `CLAIM_SPAN` with the
+turn's id as dfo-apis hears it (`x-dfo-turn`). A `get_data` claim that takes its
+answer adds the `served_spec_id` and `served_content_version` that answer states,
+the pair dfo-apis names on its delivery lines.
+
 Nothing here writes the provenance store or the turn's state. The early `get_data`
 mints under apis' background admission (`data_mcp.get_data.admission.BACKGROUND_LOAD`),
 and each `dfo.tool_result` a load's calls leave is marked early
@@ -47,7 +52,9 @@ from common.telemetry.tracing import (
     work_span,
 )
 
+from harness.cards.frames.provenance import served_frame_ref
 from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
     ToolCallResult,
@@ -281,7 +288,12 @@ class EarlyLoads:
             "waited_s": round(time.monotonic() - started, 3) if running else 0.0,
             "used": answer is not None,
             "refetch_after_wait": running and answer is None,
+            "turn_id": current_caller_turn().turn,
         }
+        if tool == "get_data" and answer is not None:
+            served = served_frame_ref(answer.structured_content or {})
+            claim["served_spec_id"] = served["spec_id"]
+            claim["served_content_version"] = served["content_version"]
         logger.info("early load claim: %s", _fields(claim))
         record_span(CLAIM_SPAN, claim)
         return answer
