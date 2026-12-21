@@ -148,6 +148,8 @@ from testkit.harness.scripted_genai import ScriptedGenai, call_part, reply, text
 from testkit.harness.scripted_plan import scripted_fetch_series_stats
 from testkit.harness.scripted_tools import plan_call, scripted_orchestrator
 from testkit.harness.turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import search_answer
 
 from ...support.agents.planner_entry import base_program
 from ...support.agents.planner_host import node_ctx, served_planner
@@ -1186,7 +1188,7 @@ async def test_a_switch_keeps_the_planners_basis_mark_unless_it_switches_the_bas
     ("refused_by", "code", "retryable"),
     [
         ("search", "requested_option_unavailable", False),
-        ("search", "transient_unavailable", True),
+        ("search", "upstream_unavailable", True),
         ("search", "rate_limited", True),
         ("revision", "operation_unsupported", False),
         ("revision", "discovery_unavailable", True),
@@ -1931,7 +1933,7 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
     # The mint adds the lines of the two StatVars it serves (`sums_components`).
     inclusive_part = {
         **described(inclusive),
-        "warnings": [{"code": "sums_components"}],
+        "warnings": [{"code": "sums_components", "severity": "info"}],
     }
     switched = StubDataset(
         part=inclusive_part, definition=definition_of(inclusive), made_by=(edit,)
@@ -1997,10 +1999,7 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
     monkeypatch.delenv("SEARCH_SENDS_CONVERSATION_CONTEXT", raising=False)
     ctx, inclusive = await _provider_switched(real_schemas)
     # Route 4 answers the search with the inclusive dataset the switch stored.
-    answered = {
-        "status": "definite",
-        "parts": [{**described(inclusive), "index": 0}],
-    }
+    answered = search_answer({**described(inclusive), "index": 0})
     posted: list[dict[str, Any]] = []
 
     def search_api(request: httpx2.Request) -> httpx2.Response:
@@ -2008,7 +2007,10 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
         return httpx2.Response(200, json=answered)
 
     client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(search_api))
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(search_api, apis=DataMcpSettings().dfo_apis_url),
+        )
     )
     try:
         # A session held open runs data-mcp's lifespan; the resolver calls it in process.
@@ -2171,7 +2173,9 @@ async def _serving_copies(search: _SectorSwitchedSearch) -> AsyncIterator[None]:
 
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
+            base_url="http://apis.test",
+            transport=StubTransport(apis, apis="http://apis.test"),
+            max_attempts=1,
         )
     )
     try:
@@ -3509,7 +3513,7 @@ def _scope_unit_search(
         search.search.hold(
             StubDataset(
                 part=held,
-                definition={"base": net},
+                definition=identity_v2.made(),
                 currencies=(usd_currency(net, constant_years),),
             )
         )

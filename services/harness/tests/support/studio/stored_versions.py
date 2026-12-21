@@ -24,6 +24,7 @@ from common.materialisation.frame_codec import frame_to_parquet_bytes
 from data_mcp.frames import parse
 from data_mcp.get_data import version_path
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
+from testkit.stub_transport import StubTransport
 
 _STORAGE = "https://storage.test/working"
 
@@ -74,6 +75,8 @@ class StoredVersions:
         self.facts[spec_id] = {
             "id": cv,
             "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+            "retention": "temporary",
+            "expires_at": "2027-01-15T00:00:00Z",
             "built_at": "2026-12-14T10:00:00Z",
             "sentence": f"Retrieved dataset {spec_id}.",
             "rows_sha256": rows_sha256,
@@ -121,7 +124,7 @@ def stored_versions(monkeypatch: pytest.MonkeyPatch) -> StoredVersions:
         versions.read.append(request.url.path.rsplit(".", 1)[-1])
         return httpx2.Response(200, content=data)
 
-    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
     return versions
 
 

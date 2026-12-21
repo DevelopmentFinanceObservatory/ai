@@ -150,7 +150,11 @@ def store() -> Iterator[InMemoryMaterialisationStore]:
 
 def _install(apis: _Apis) -> None:
     set_record_lookup(
-        LiveApisClient(base_url="https://apis.test", transport=StubTransport(apis), max_attempts=1)
+        LiveApisClient(
+            base_url="https://apis.test",
+            transport=StubTransport(apis, apis="https://apis.test"),
+            max_attempts=1,
+        )
     )
 
 
@@ -454,7 +458,11 @@ async def test_a_lookup_ends_with_the_calls_deadline(store: InMemoryMaterialisat
         return httpx2.Response(200, json=_NAME)
 
     set_record_lookup(
-        LiveApisClient(base_url="https://apis.test", transport=StubTransport(slow), max_attempts=1)
+        LiveApisClient(
+            base_url="https://apis.test",
+            transport=StubTransport(slow, apis="https://apis.test"),
+            max_attempts=1,
+        )
     )
     started = time.monotonic()
 
@@ -622,7 +630,11 @@ async def test_leaving_the_call_cancels_a_read_no_reader_waits_on() -> None:
         return httpx2.Response(200, json=_NAME)
 
     set_record_lookup(
-        LiveApisClient(base_url="https://apis.test", transport=StubTransport(slow), max_attempts=1)
+        LiveApisClient(
+            base_url="https://apis.test",
+            transport=StubTransport(slow, apis="https://apis.test"),
+            max_attempts=1,
+        )
     )
     set_store(InMemoryMaterialisationStore())
     try:

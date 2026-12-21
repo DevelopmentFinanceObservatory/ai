@@ -41,6 +41,7 @@ from harness.server import create_app
 from harness.settings import Settings
 from harness.studio.refresh import LiveRefresh
 from testkit.env import clean_env
+from testkit.stub_transport import StubTransport
 
 from ..support.replay_support import (
     FIRST,
@@ -302,7 +303,7 @@ async def test_a_refresh_names_the_website_on_its_root_read_and_its_verbs(
             read_timeout_s=5.0,
             caller_principal="caller-principal",
             auth=_no_token,
-            transport=httpx2.MockTransport(recording_runner),
+            transport=StubTransport(recording_runner, apis=None),
         )
 
     client_holder.set_client(data_mcp_client(recording, caller_principal="caller-principal"))

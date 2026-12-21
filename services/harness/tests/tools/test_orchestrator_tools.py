@@ -166,6 +166,7 @@ from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import serving_apis
 from testkit.harness.turn_driver import unconnected_store
+from testkit.stub_transport import StubTransport
 
 from ..support import drawn_cards
 from ..support.agents.route5_wholes import described, minted_id, stored_definition
@@ -178,6 +179,7 @@ from ..support.cards.rolling_cards import (
 from ..support.cards.turn_records import (
     top_donors_plan,
 )
+from ..support.pipeline.converted_blocks import open_axis
 from ..support.pipeline.unreachable_surface import unreachable_surface
 from ..support.replay_support import REPORTERS
 from ..support.resolved_revision import resolved_revision
@@ -282,7 +284,7 @@ FAMILY_BLOCK = _block_of(
         "dataset": {"id": SPEC_AID, "href": f"/v2/datasets/{SPEC_AID}"},
         "sentence": "Health aid to Kenya",
         "members": {"count": 2, "served": 2},
-        "open_axes": [{"axis": "crsPurposeCode", "summable": True}],
+        "open_axes": [open_axis("crsPurposeCode", summable=True)],
     }
 )
 SINGLE_BLOCK = _block_of(
@@ -2454,7 +2456,7 @@ async def test_a_table_of_breakdown_codes_names_its_series_by_their_labels(
             read_timeout_s=5.0,
             caller_principal=None,
             auth=_no_token,
-            transport=httpx2.MockTransport(graph),
+            transport=StubTransport(graph, apis=None),
         )
     )
     frame_reads: list[object] = []
@@ -2526,7 +2528,7 @@ async def test_a_table_of_places_names_its_series_by_the_place_names() -> None:
             read_timeout_s=5.0,
             caller_principal=None,
             auth=_no_token,
-            transport=httpx2.MockTransport(graph),
+            transport=StubTransport(graph, apis=None),
         )
     )
     tools, ctx = _tools(executor=executor)
@@ -9680,16 +9682,21 @@ async def test_a_trend_fetch_search_cannot_resolve_in_constant_prices_serves_cur
         "unit": {"currency": "USD", "prices": "current"},
         "source": "default_refused",
     }
-    assert served["reason"]
+    assert "requested_option_unavailable" in served["reason"]
     assert (again["same_data_as"], again["unit_served"]) == (_US_TOTAL_ID, served)
 
 
 async def test_a_trend_fetch_search_cannot_resolve_just_now_serves_the_part_for_the_turn() -> None:
     """Search cannot resolve the part in constant prices just now: the fetch
     serves the part as searched, saying so, and so does every later fetch
-    of it this turn, Search asked nothing more. The next turn asks again."""
+    of it this turn, Search asked nothing more. The next turn asks again. The reason
+    names no refusal code, as the reason of a refusal for good does."""
     search = _UnitSearch(
-        refusal={"code": "upstream_error", "retry_mode": "retry_after_delay", "message": "busy"}
+        refusal={
+            "code": "service_unavailable",
+            "retry_mode": "retry_after_delay",
+            "message": "busy",
+        }
     )
     tools, ctx, executor = await _searched_us_total(search)
 
@@ -9701,6 +9708,7 @@ async def test_a_trend_fetch_search_cannot_resolve_just_now_serves_the_part_for_
     next_turn = await tools["fetch"](_US_TOTAL_ID, later, edit=_edit(_TREND))
 
     assert (found["spec_id"], found["unit_served"]["source"]) == (_US_TOTAL_ID, "default_refused")
+    assert "service_unavailable" not in found["unit_served"]["reason"]
     assert found["frames"]
     assert again["unit_served"]["source"] == "default_refused"
     assert next_turn["unit_served"]["source"] == "default"

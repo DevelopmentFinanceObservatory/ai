@@ -21,6 +21,7 @@ from harness.plan.search.dataset_edit import (
     EditNotAppliedError,
     edited_answer,
 )
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
 _ANSWERS = Path(__file__).parents[2] / "fixtures" / "answers_v2"
@@ -64,7 +65,7 @@ async def served() -> AsyncIterator[Serve]:
         set_record_lookup(
             LiveApisClient(
                 base_url="http://apis.test",
-                transport=httpx2.MockTransport(handler),
+                transport=StubTransport(handler, apis="http://apis.test"),
                 max_attempts=1,
             )
         )

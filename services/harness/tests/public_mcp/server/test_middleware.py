@@ -33,6 +33,8 @@ from data_mcp.upstream.client import UpstreamClient
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.server.middleware import PUBLIC_SOURCES_POINTER, shape_result
 from mcp.types import TextContent
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import version_facts
 
 _REQUEST_KEYS = sorted(key for key, audience in DECLARED.items() if audience is Audience.REQUEST)
 
@@ -147,46 +149,26 @@ _EXPORT_PATH = f"{_VERSION_PATH}/data?format=csv"
 
 @pytest.fixture
 def _exports_door() -> Iterator[None]:
-    """dfo-apis serving the version `_RESOLVED` on its version facts (route 10) and its
-    version list (route 9); any other request fails the test."""
+    """dfo-apis serving the version `_RESOLVED` on its version facts (route 10); any other
+    request fails the test."""
+    csv = {"href": _EXPORT_PATH, "bytes": 100, "sha256": "f" * 64, "state": "stored"}
+    facts = version_facts(
+        _RESOLVED["spec_id"],
+        _RESOLVED["content_version"],
+        coverage={"rows": 2},
+        citation=[{"source": "OECD", "licence": "OECD Terms and Conditions"}],
+        files={"csv": csv},
+    )
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        if (request.method, request.url.path) == ("GET", _VERSION_PATH):
-            return httpx2.Response(
-                200,
-                json={
-                    "id": _RESOLVED["content_version"],
-                    "dataset": _RESOLVED["spec_id"],
-                    "coverage": {"rows": 2},
-                    "citation": [{"source": "OECD", "licence": "OECD Terms and Conditions"}],
-                    "files": {
-                        "csv": {
-                            "href": _EXPORT_PATH,
-                            "bytes": 100,
-                            "sha256": "f" * 64,
-                            "state": "stored",
-                        }
-                    },
-                },
-            )
-        assert (request.method, request.url.path) == (
-            "GET",
-            f"/v2/datasets/{_RESOLVED['spec_id']}/versions",
-        )
-        entry = {
-            "version": _RESOLVED["content_version"],
-            "kept": False,
-            "permanent": False,
-            "expires_at": "2027-01-15T11:00:41Z",
-            "href": _VERSION_PATH,
-        }
-        return httpx2.Response(200, json={"items": [entry]})
+        assert (request.method, request.url.path) == ("GET", _VERSION_PATH)
+        return httpx2.Response(200, json=facts)
 
     set_store(InMemoryMaterialisationStore())
     client_holder.set_client(
         UpstreamClient(
             settings=DataMcpSettings(dfo_site_origin=_SITE),
-            transport=httpx2.MockTransport(handler),
+            transport=StubTransport(handler, apis=DataMcpSettings().dfo_apis_url),
         )
     )
     yield

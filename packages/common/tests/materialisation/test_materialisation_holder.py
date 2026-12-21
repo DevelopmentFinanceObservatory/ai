@@ -113,7 +113,11 @@ async def test_a_frame_read_from_a_v2_version_is_never_looked_up_on_the_version_
 
     set_store(store)
     set_record_lookup(
-        LiveApisClient(base_url="http://apis.test", transport=StubTransport(lookup), max_attempts=1)
+        LiveApisClient(
+            base_url="http://apis.test",
+            transport=StubTransport(lookup, apis="http://apis.test"),
+            max_attempts=1,
+        )
     )
     try:
         read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
@@ -179,7 +183,11 @@ async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
 
     set_store(InMemoryMaterialisationStore())
     set_record_lookup(
-        LiveApisClient(base_url="http://apis.test", transport=StubTransport(lookup), max_attempts=1)
+        LiveApisClient(
+            base_url="http://apis.test",
+            transport=StubTransport(lookup, apis="http://apis.test"),
+            max_attempts=1,
+        )
     )
     try:
         read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
@@ -302,7 +310,11 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
 
     set_store(store)
     set_record_lookup(
-        LiveApisClient(base_url="http://apis.test", transport=StubTransport(route), max_attempts=1)
+        LiveApisClient(
+            base_url="http://apis.test",
+            transport=StubTransport(route, apis="http://apis.test"),
+            max_attempts=1,
+        )
     )
     try:
         read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
@@ -368,7 +380,11 @@ async def test_a_mint_record_is_written_only_over_a_dataset_pair_that_is_no_v2_v
     store = InMemoryMaterialisationStore()
     set_store(store)
     set_record_lookup(
-        LiveApisClient(base_url="http://apis.test", transport=StubTransport(route), max_attempts=1)
+        LiveApisClient(
+            base_url="http://apis.test",
+            transport=StubTransport(route, apis="http://apis.test"),
+            max_attempts=1,
+        )
     )
     try:
         took = await write_mint_record(record, logger=logging.getLogger(__name__))

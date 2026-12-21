@@ -32,6 +32,7 @@ from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import Caller, Refusal, WriteReply
 from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import SecretStr
+from testkit.stub_transport import StubTransport
 
 
 def _token(ttl: int, tier: str = "user") -> str:
@@ -133,7 +134,7 @@ async def test_only_a_request_that_sends_no_sign_in_makes_a_component_with_no_ow
             settings=PresentationSettings(
                 v2_components_enabled=True, dfo_caller_principal=SecretStr("relay")
             ),
-            transport=httpx2.MockTransport(reply),
+            transport=StubTransport(reply, apis=PresentationSettings().dfo_apis_url),
         ) as assembler:
             return await assembler.create_component(
                 intent={"kind": "note", "text": "A note"}, caller=Caller.FIRST_PARTY
@@ -186,7 +187,7 @@ async def test_studio_component_uses_address_only_for_a_visitor_with_no_sign_in(
             settings=PresentationSettings(
                 v2_components_enabled=True, dfo_caller_principal=SecretStr("relay")
             ),
-            transport=httpx2.MockTransport(reply),
+            transport=StubTransport(reply, apis=PresentationSettings().dfo_apis_url),
         ) as assembler:
             written = await assembler.create_component(
                 intent={"kind": "note", "text": "A note"}, caller=Caller.FIRST_PARTY

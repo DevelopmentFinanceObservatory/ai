@@ -180,7 +180,8 @@ def stored_version(monkeypatch: pytest.MonkeyPatch) -> None:
                 httpx2.Response(200, content=version_routes._PARQUET)
                 if str(request.url) == version_routes._SIGNED_URL
                 else httpx2.Response(404)
-            )
+            ),
+            apis=None,
         ),
     )
     set_frame_store(InMemoryMaterialisationStore())
@@ -257,7 +258,7 @@ async def test_a_goal_on_a_version_reaches_jev_and_appears_nowhere_in_the_result
             },
         )
 
-    client = httpx2.AsyncClient(transport=StubTransport(jev))
+    client = httpx2.AsyncClient(transport=StubTransport(jev, apis=None))
 
     async def shared() -> httpx2.AsyncClient:
         return client

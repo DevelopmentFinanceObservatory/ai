@@ -99,7 +99,8 @@ def _stored_file(monkeypatch: pytest.MonkeyPatch) -> None:
                 httpx2.Response(200, content=_PARQUET)
                 if str(request.url) == _SIGNED_URL
                 else httpx2.Response(404)
-            )
+            ),
+            apis=None,
         ),
     )
     set_frame_store(InMemoryMaterialisationStore())

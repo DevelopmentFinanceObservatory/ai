@@ -140,7 +140,7 @@ def _client(
             else SecretStr(live_refresh_principal),
         ),
         auth=workload,
-        transport=StubTransport(checked),
+        transport=StubTransport(checked, apis=Settings().dfo_apis_url),
     )
 
 
@@ -667,7 +667,7 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
         assert request.headers["x-dfo-principal"] == "legacy-refresh"
         return httpx2.Response(200, json={"status": "current", "frame": _FRAME})
 
-    transport = StubTransport(reply)
+    transport = StubTransport(reply, apis=Settings().dfo_apis_url)
     config = Settings(
         v2_components_enabled=True,
         dfo_caller_principal=SecretStr("relay"),

@@ -97,7 +97,7 @@ def make_client(
         datasets_principal=datasets_principal,
         live_refresh_principal=live_refresh_principal,
         auth=auth,
-        transport=StubTransport(handler),
+        transport=StubTransport(handler, apis="http://apis.test"),
         max_attempts=max_attempts,
         read_timeout_s=50.0,
         sleep=sleep,
@@ -1613,7 +1613,7 @@ async def test_a_v2_problem_is_repeated_no_sooner_than_the_wait_it_states(
 
     deadline = None if left_s is None else CallDeadline.after(left_s)
     async with LiveApisClient(
-        base_url="http://apis", transport=StubTransport(reply), sleep=sleep
+        base_url="http://apis", transport=StubTransport(reply, apis="http://apis"), sleep=sleep
     ) as client:
         with use_call_deadline(deadline), pytest.raises(LiveApisError) as raised:
             await client.read_dataset_definition(dataset_id=SPEC)
@@ -1667,7 +1667,7 @@ async def test_native_render_refuses_a_version_the_selected_revision_does_not_dr
         native_components=True,
         live_refresh_principal=LIVE_PRINCIPAL,
         auth=auth,
-        transport=StubTransport(reply),
+        transport=StubTransport(reply, apis="http://apis"),
     ) as client:
         ref = await client.read_component(component_id=component_id, revision=1)
         with pytest.raises(LiveApisError) as raised:
@@ -1685,7 +1685,7 @@ async def test_a_native_component_read_without_the_live_principal_sends_nothing(
     async with LiveApisClient(
         base_url="http://apis",
         native_components=True,
-        transport=StubTransport(calls),
+        transport=StubTransport(calls, apis="http://apis"),
     ) as client:
         with pytest.raises(LiveApisNotConfigured, match="LIVE_REFRESH_PRINCIPAL"):
             await client.read_component(component_id="comp_" + "3" * 26, revision=1)
@@ -1739,7 +1739,7 @@ async def test_a_component_drawing_follows_one_redirect_to_its_canonical_drawing
         native_components=True,
         live_refresh_principal=LIVE_PRINCIPAL,
         auth=auth,
-        transport=StubTransport(reply),
+        transport=StubTransport(reply, apis="http://apis"),
     ) as client:
         if refused is None:
             read = await client.read_component(component_id=_ALIAS, revision=1)

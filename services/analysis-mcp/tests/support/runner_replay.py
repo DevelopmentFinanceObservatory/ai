@@ -279,7 +279,7 @@ def replayed_runner(
             read_timeout_s=5.0,
             caller_principal=None,
             auth=_no_token,
-            transport=StubTransport(replayed.handle),
+            transport=StubTransport(replayed.handle, apis=RUNNER_URL),
         )
 
     monkeypatch.setattr(derived, "_default_client", client)

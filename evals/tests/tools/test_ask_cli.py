@@ -84,7 +84,8 @@ async def test_stream_segment_reads_to_the_end_before_returning_its_ending_frame
     transport = StubTransport(
         lambda request: httpx2.Response(
             200, headers={"content-type": "text/event-stream"}, stream=Body()
-        )
+        ),
+        apis=None,
     )
     async with httpx2.AsyncClient(transport=transport, base_url="http://studio.test") as client:
         ending = await ask.stream_segment(

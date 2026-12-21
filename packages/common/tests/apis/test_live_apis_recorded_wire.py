@@ -211,7 +211,7 @@ async def test_the_client_sends_the_recorded_request_and_reads_the_recorded_answ
         base_url="http://apis.test",
         datasets_principal=DATASETS_PRINCIPAL,
         live_refresh_principal=LIVE_PRINCIPAL,
-        transport=StubTransport(answer),
+        transport=StubTransport(answer, apis="http://apis.test"),
     ) as client:
         try:
             result = await CALLS[name](client)

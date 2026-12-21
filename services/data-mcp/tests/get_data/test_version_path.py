@@ -41,7 +41,7 @@ from fastmcp import Client
 from testkit import identity_v2
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.stub_transport import StubTransport, off_contract
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import check_body, problem, problem_response
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
@@ -126,11 +126,6 @@ def _job(status: str, *, done: bool | None = None, **members: Any) -> dict[str, 
     return job
 
 
-# Why a test serves `dataset_unknown` where the route lists no such code: only the version
-# request's says dfo-apis holds no dataset under the id.
-_UNLISTED = "a code the route does not list, which refuses as any other code"
-
-
 def _problem(code: str, **extra: Any) -> httpx2.Response:
     return problem_response(code, detail="because", **extra)
 
@@ -145,7 +140,8 @@ def _stored_file(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
                 httpx2.Response(200, content=_PARQUET)
                 if str(request.url) == _SIGNED_URL
                 else httpx2.Response(404)
-            )
+            ),
+            apis=None,
         ),
     )
     yield
@@ -431,7 +427,7 @@ async def test_a_storage_read_that_trickles_past_the_deadline_refuses(
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        StubTransport(lambda request: httpx2.Response(200, stream=_Trickle())),
+        StubTransport(lambda request: httpx2.Response(200, stream=_Trickle()), apis=None),
     )
     apis = _apis(_STORED_FILE)
 
@@ -575,23 +571,6 @@ _FAILED_JOB = {
         ),
         pytest.param(
             {
-                ("POST", _VERSIONS): [httpx2.Response(202, json=_job("queued"))],
-                ("GET", f"/v2/jobs/{_JOB}"): [
-                    httpx2.Response(
-                        200,
-                        json=_job("succeeded", result=_RESULT),
-                        headers={"Preference-Applied": "wait=1"},
-                    )
-                ],
-                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("not_found")],
-            },
-            "upstream_error",
-            "do_not_retry",
-            {},
-            id="version_not_found",
-        ),
-        pytest.param(
-            {
                 ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
                 ("GET", _ROWS): [_problem("version_expired")],
             },
@@ -649,7 +628,7 @@ _SUCCEEDED = httpx2.Response(
 
 
 @pytest.mark.parametrize(
-    "answers",
+    ("answers", "code"),
     [
         pytest.param(
             {
@@ -662,40 +641,41 @@ _SUCCEEDED = httpx2.Response(
                     )
                 ],
             },
+            "dataset_unknown",
             id="failed_job",
         ),
         pytest.param(
             {
                 ("POST", _VERSIONS): [_QUEUED],
                 ("GET", f"/v2/jobs/{_JOB}"): [_SUCCEEDED],
-                ("GET", f"{_VERSIONS}/{_CV}"): [
-                    off_contract(_problem("dataset_unknown"), reason=_UNLISTED)
-                ],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("not_found")],
             },
+            "not_found",
             id="version_route",
         ),
         pytest.param(
             {
                 ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
-                ("GET", _ROWS): [off_contract(_problem("dataset_unknown"), reason=_UNLISTED)],
+                ("GET", _ROWS): [_problem("not_found")],
             },
+            "not_found",
             id="rows_route",
         ),
     ],
 )
 async def test_a_not_held_code_after_the_version_request_refuses_with_its_own_code(
-    answers: dict[tuple[str, str], list[httpx2.Response]],
+    answers: dict[tuple[str, str], list[httpx2.Response]], code: str
 ) -> None:
-    """Only the version request's answer says dfo-apis holds no dataset under the id. The
-    same code from a failed job, the version route or the rows route refuses with that
-    code."""
+    """Only the version request's answer says dfo-apis holds no dataset under the id. A
+    failed job that states the same code, and the 404 of the version route or the rows
+    route, refuse with their own code."""
     result = await _call_get_data(_apis(answers), _StubStore(None), {"spec_id": _DATASET})
 
     assert result.is_error is True
     refusal = result.structured_content
     assert refusal is not None
     assert refusal["code"] == "upstream_error", refusal
-    assert refusal["upstream_code"] == "dataset_unknown"
+    assert refusal["upstream_code"] == code
 
 
 @pytest.mark.parametrize("code", ["capacity_exhausted", "service_unavailable"])
@@ -810,7 +790,9 @@ def _serve_files(monkeypatch: pytest.MonkeyPatch, csv_bytes: bytes) -> None:
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        StubTransport(lambda request: httpx2.Response(200, content=files[str(request.url)])),
+        StubTransport(
+            lambda request: httpx2.Response(200, content=files[str(request.url)]), apis=None
+        ),
     )
 
 
@@ -936,7 +918,7 @@ async def test_the_csv_and_parquet_files_are_fetched_at_once(
             return httpx2.Response(503)
         return httpx2.Response(200, content=files[str(request.url)])
 
-    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
 
     result = await _call_get_data(
         _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
@@ -966,7 +948,7 @@ async def test_a_failing_csv_of_a_held_version_refuses_with_no_row_claim_held(
         in_flight.append(row_budget().in_flight)
         return httpx2.Response(503)
 
-    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
     apis = _flow_apis(csv_bytes)
 
     result = await _call_get_data(
@@ -1003,7 +985,7 @@ async def test_a_failing_parquet_file_cancels_the_csv_fetch(
         await asyncio.wait_for(csv_asked.wait(), timeout=2)
         return httpx2.Response(503)
 
-    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
 
     result = await _call_get_data(
         _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
@@ -1341,7 +1323,7 @@ async def test_a_second_read_of_a_held_version_requests_no_file(
         stored_gets.append(request)
         return httpx2.Response(200, content=_PARQUET)
 
-    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
     apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
 
     # One session: the server's lifespan closes the frame store when it ends.

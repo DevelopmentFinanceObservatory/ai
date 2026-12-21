@@ -80,6 +80,7 @@ from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
 from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
 
+from ..pipeline.converted_blocks import open_axis
 from .basis_alignment import (
     dac1_multilateral,
     dac1_with_contributions,
@@ -92,6 +93,8 @@ from .route5_wholes import (
     Route5Edits,
     definition_of,
     described,
+    edited_id,
+    keyed,
     minted_id,
     window_copy_id,
     with_measure,
@@ -1168,7 +1171,7 @@ def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
     read = version_1.readable_source(block)
     if not part["open_axes"] and read is not None:
         part["open_axes"] = [
-            {"axis": axis.property, "summable": axis.summable} for axis in read.open_axes
+            open_axis(axis.property, summable=axis.summable) for axis in read.open_axes
         ]
     if not part["entity_axes"] and read is not None:
         part["entity_axes"] = [
@@ -1205,7 +1208,7 @@ def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
         if label is not None:
             name.update(total_of=node, label=label)
         if name["kind"] == "source" and provenance.get("account") == PROVIDER_ACCOUNT:
-            name["role"] = "provider_reported"
+            name["origin"] = "provider_reported"
     _name_rows(part, block)
     others = [
         {
@@ -1299,7 +1302,7 @@ def sent_rows(block: Mapping[str, Any], part: Mapping[str, Any]) -> list[dict[st
         return [
             {"text": name.get("label") or name["node"], "dcid": name["node"]}
             for name in part["names"]
-            if name.get("role") == "asked" and name.get("node") and name["kind"] != "source"
+            if name.get("origin") == "asked" and name.get("node") and name["kind"] != "source"
         ]
     return [
         {
@@ -1315,8 +1318,8 @@ def sent_rows(block: Mapping[str, Any], part: Mapping[str, Any]) -> list[dict[st
 def held_definition(block: Mapping[str, Any]) -> dict[str, Any]:
     """The definition route 6 stores for the dataset of `block`, a version 1 spec block
     (`definition_of`): of the identity its scope record compiles to where it states one,
-    else of its own. A block stating no identity is a dataset of its own, its definition
-    naming its spec_id."""
+    else of its own. A block stating no identity is a dataset of its own, keyed by its
+    spec_id (`keyed`)."""
     compiled = (
         ((block.get("resolved") or {}).get("scope_choices") or {}).get("compiled") or {}
     ).get("identity")
@@ -1324,7 +1327,7 @@ def held_definition(block: Mapping[str, Any]) -> dict[str, Any]:
         return definition_of({**block, "definition": {"identity": compiled}})
     definition = definition_of(block)
     if not (block.get("definition") or {}).get("identity"):
-        definition["identity"] = block["spec_id"]
+        keyed(block["spec_id"], definition, block["spec_id"])
     return definition
 
 
@@ -1336,7 +1339,7 @@ def held_copy_id(block: Mapping[str, Any], period: Period) -> str:
     window = dataset_window(period_window(period))
     if definition.get("window") == window:
         return str(block["spec_id"])
-    return minted_id({**definition, "window": window})
+    return edited_id(str(block["spec_id"]), definition, window=window)
 
 
 def show_parts(ctx: _FakeToolContext, *blocks: Mapping[str, Any]) -> None:

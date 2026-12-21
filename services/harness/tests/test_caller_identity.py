@@ -56,6 +56,7 @@ from harness.studio.clients.executor import McpExecutor
 from presentation_mcp import server
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
 from .support.pipeline.version_results import version_facts, version_result
@@ -268,7 +269,7 @@ class _Apis:
         # Each request as its turn, upstream, method, path and headers.
         self.seen: list[tuple[str, str, str, str, httpx2.Headers]] = []
 
-    def transport(self, upstream: str) -> httpx2.MockTransport:
+    def transport(self, upstream: str, *, apis: str) -> httpx2.MockTransport:
         def handle(request: httpx2.Request) -> httpx2.Response:
             path = request.url.path
             if path == "/api/presentation/release":
@@ -284,9 +285,10 @@ class _Apis:
                 # No `/v2` dataset under the bare id, so the verb sends it as a Spec
                 # (`analysis_mcp.runner.tree.bare_spec_refusal`).
                 return problem_response("not_found")
-            return httpx2.Response(200, json={})
+            unheld = path.startswith("/v2/datasets/")
+            return problem_response("dataset_unknown") if unheld else httpx2.Response(200, json={})
 
-        return httpx2.MockTransport(handle)
+        return StubTransport(handle, apis=apis)
 
     @staticmethod
     def _written(status: int, *, revision: int) -> httpx2.Response:
@@ -317,7 +319,9 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
         server,
         "PlatformAssembler",
         lambda *, settings, auth=None: PlatformAssembler(
-            settings=settings, auth=auth, transport=apis.transport("presentation")
+            settings=settings,
+            auth=auth,
+            transport=apis.transport("presentation", apis=settings.dfo_apis_url),
         ),
     )
     store = InMemoryDefinitionStore()
@@ -335,7 +339,7 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
     client_holder.set_client(
         UpstreamClient(
             settings=DataMcpSettings(dfo_caller_principal=_CALLER_PRINCIPAL),
-            transport=apis.transport("data"),
+            transport=apis.transport("data", apis=DataMcpSettings().dfo_apis_url),
         )
     )
     settings = Settings(mcp_api_token=_TOKEN)
@@ -351,7 +355,7 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
                     read_timeout_s=5.0,
                     caller_principal=_CALLER_PRINCIPAL,
                     auth=_no_token,
-                    transport=apis.transport("analysis"),
+                    transport=apis.transport("analysis", apis="http://runner.test"),
                 )
             )
             executor = McpExecutor(settings=settings)

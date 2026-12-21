@@ -1218,7 +1218,7 @@ async def test_without_the_datasets_principal_the_route_says_it_is_not_configure
     unconfigured = LiveApisClient(
         base_url="http://apis.test",
         live_refresh_principal=LIVE_PRINCIPAL,
-        transport=StubTransport(apis),
+        transport=StubTransport(apis, apis="http://apis.test"),
     )
     async with client_of(service_over(apis, Replayer(apis), apis=unconfigured)) as client:
         response = await refresh(client)
@@ -1237,7 +1237,7 @@ async def test_a_failed_token_mint_is_upstream_unavailable_and_sends_nothing(
         datasets_principal=PRINCIPAL,
         live_refresh_principal=LIVE_PRINCIPAL,
         auth=no_token,
-        transport=StubTransport(apis),
+        transport=StubTransport(apis, apis="http://apis.test"),
     )
     async with client_of(service_over(apis, Replayer(apis), apis=unauthenticated)) as client:
         response = await refresh(client)
@@ -1580,7 +1580,7 @@ async def test_native_refresh_reads_the_requested_live_drawing(
         base_url="http://apis",
         native_components=enabled,
         live_refresh_principal=NATIVE_PRINCIPAL,
-        transport=StubTransport(reply),
+        transport=StubTransport(reply, apis="http://apis"),
     ) as native:
         service = service_over(apis, Replayer(apis), apis=native, native_components=enabled)
         async with client_of(service, settings=settings) as client:
@@ -1609,7 +1609,7 @@ async def test_a_refused_native_refresh_fences_the_problems_text(apis: RecordedA
         base_url="http://apis",
         native_components=True,
         live_refresh_principal=NATIVE_PRINCIPAL,
-        transport=StubTransport(reply),
+        transport=StubTransport(reply, apis="http://apis"),
     ) as native:
         service = service_over(apis, Replayer(apis), apis=native, native_components=True)
         async with client_of(service, settings=settings) as client:

@@ -97,6 +97,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import TypeAdapter
 from testkit.clock import FakeClock
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
 from ...support.cards.recipe_replay import (
@@ -2374,7 +2375,9 @@ def _failing_apis(fault: str) -> LiveApisClient:
         raise AssertionError(fault)
 
     return LiveApisClient(
-        base_url="http://apis.test", transport=httpx2.MockTransport(answer), max_attempts=1
+        base_url="http://apis.test",
+        transport=StubTransport(answer, apis="http://apis.test"),
+        max_attempts=1,
     )
 
 
@@ -2558,7 +2561,9 @@ def _names_no_frame(asked: list[str]) -> LiveApisClient:
         return httpx2.Response(404, json=problem)
 
     return LiveApisClient(
-        base_url="http://apis.test", transport=httpx2.MockTransport(answer), max_attempts=1
+        base_url="http://apis.test",
+        transport=StubTransport(answer, apis="http://apis.test"),
+        max_attempts=1,
     )
 
 

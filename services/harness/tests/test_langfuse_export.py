@@ -38,6 +38,7 @@ from harness.langfuse_export import (
     run_export,
     window_start,
 )
+from testkit.stub_transport import StubTransport
 
 RECORDING = json.loads(
     (Path(__file__).parent / "fixtures" / "langfuse_observations_turn.json").read_text()
@@ -91,7 +92,7 @@ def recorded_langfuse(
             return httpx2.Response(200, json={"data": [], "meta": {}})
         return httpx2.Response(200, json=pages[request.url.params.get("cursor")])
 
-    return httpx2.MockTransport(handle)
+    return StubTransport(handle, apis=None)
 
 
 def reader_for(transport: httpx2.MockTransport, clock: FakeClock | None = None) -> LangfuseReader:
@@ -386,8 +387,8 @@ def test_run_replaces_each_day_partition_and_keeps_empty_days(capsys):
 def test_an_empty_window_fails_and_touches_no_partition():
     """A wrong environment or keys for another project read as empty."""
     bq = FakeBigQuery(latest=date(2026, 10, 21), held={date(2026, 10, 21): 9})
-    empty = httpx2.MockTransport(
-        lambda request: httpx2.Response(200, json={"data": [], "meta": {}})
+    empty = StubTransport(
+        lambda request: httpx2.Response(200, json={"data": [], "meta": {}}), apis=None
     )
 
     with pytest.raises(EmptyWindowError, match="2026-10-20 to 2026-10-23"):
@@ -537,7 +538,7 @@ def test_a_failure_partway_through_a_day_leaves_its_partition(capsys):
 
     with pytest.raises(LangfuseError):
         run_export(
-            reader=reader_for(httpx2.MockTransport(handle)),
+            reader=reader_for(StubTransport(handle, apis=None)),
             bq=bq,
             table_id=TABLE_ID,
             today=date(2026, 10, 21),
@@ -559,7 +560,7 @@ def overlapping_pages() -> httpx2.MockTransport:
         page = response.json()
         return httpx2.Response(200, json={**page, "data": [repeated, *page["data"]]})
 
-    return httpx2.MockTransport(handle)
+    return StubTransport(handle, apis=None)
 
 
 def test_an_observation_two_pages_hold_loads_once():
@@ -599,7 +600,7 @@ def test_the_newest_copy_of_an_observation_loads(finished_first):
     bq = FakeBigQuery(latest=date(2026, 10, 21))
 
     run_export(
-        reader=reader_for(httpx2.MockTransport(handle)),
+        reader=reader_for(StubTransport(handle, apis=None)),
         bq=bq,
         table_id=TABLE_ID,
         today=date(2026, 10, 21),
@@ -623,7 +624,7 @@ def test_check_day_counts_an_observation_two_pages_hold_once():
             return httpx2.Response(200, json={"data": [totals]})
         return pages.handle_request(request)
 
-    matched, _ = check_day(reader=reader_for(httpx2.MockTransport(handle)), day=RECORDED_DAY)
+    matched, _ = check_day(reader=reader_for(StubTransport(handle, apis=None)), day=RECORDED_DAY)
 
     assert matched
 
@@ -640,7 +641,7 @@ def counts_answering(
             return metrics
         return recorded.handle_request(request)
 
-    return httpx2.MockTransport(handle)
+    return StubTransport(handle, apis=None)
 
 
 @pytest.mark.parametrize(
@@ -735,7 +736,7 @@ def test_an_unreadable_count_answer_fails_like_a_failed_query(answer):
     ],
 )
 def test_an_unreadable_metrics_answer_raises_langfuse_error_with_its_body(read, answer):
-    reader = reader_for(httpx2.MockTransport(lambda request: answer))
+    reader = reader_for(StubTransport(lambda request: answer, apis=None))
 
     with pytest.raises(LangfuseError) as failure:
         read(reader)
@@ -753,7 +754,7 @@ def test_a_4xx_other_than_429_fails_at_once():
         return httpx2.Response(403, text="forbidden")
 
     clock = FakeClock()
-    reader = reader_for(httpx2.MockTransport(handle), clock)
+    reader = reader_for(StubTransport(handle, apis=None), clock)
 
     with pytest.raises(LangfuseError) as failure:
         reader.observations(RECORDED_DAY)
@@ -766,11 +767,12 @@ def test_a_4xx_other_than_429_fails_at_once():
 @pytest.mark.parametrize("counts_status", [503, 200])
 def test_an_empty_window_names_the_environment_whatever_the_count_query_did(counts_status):
     """A wrong environment reads empty, and the count query failing must not hide that."""
-    empty = httpx2.MockTransport(
+    empty = StubTransport(
         lambda request: httpx2.Response(
             counts_status if request.url.path == "/api/public/v2/metrics" else 200,
             json={"data": [], "meta": {}},
-        )
+        ),
+        apis=None,
     )
     bq = FakeBigQuery(latest=date(2026, 10, 21))
 
@@ -816,7 +818,7 @@ def test_pages_are_paced_and_429_waits_for_retry_after():
         httpx2.Response(200, json=RECORDING["pages"][1]["answer"]),
     ]
     clock = FakeClock()
-    reader = reader_for(httpx2.MockTransport(lambda request: answers.pop(0)), clock)
+    reader = reader_for(StubTransport(lambda request: answers.pop(0), apis=None), clock)
 
     observations = list(reader.observations(RECORDED_DAY))
 
@@ -841,7 +843,7 @@ def test_a_429_without_a_usable_retry_after_backs_off(retry_after, wait):
     headers = {} if retry_after is None else {"retry-after": retry_after}
     answers = [httpx2.Response(429, headers=headers), httpx2.Response(200, json={"data": []})]
     clock = FakeClock()
-    reader = reader_for(httpx2.MockTransport(lambda request: answers.pop(0)), clock)
+    reader = reader_for(StubTransport(lambda request: answers.pop(0), apis=None), clock)
 
     list(reader.observations(RECORDED_DAY))
 
@@ -856,7 +858,7 @@ def test_a_429_backoff_counts_consecutive_429s():
         httpx2.Response(200, json={"data": []}),
     ]
     clock = FakeClock()
-    reader = reader_for(httpx2.MockTransport(lambda request: answers.pop(0)), clock)
+    reader = reader_for(StubTransport(lambda request: answers.pop(0), apis=None), clock)
 
     list(reader.observations(RECORDED_DAY))
 
@@ -870,7 +872,7 @@ def test_a_429_waits_for_an_http_date():
         httpx2.Response(200, json={"data": []}),
     ]
     clock = FakeClock()
-    reader = reader_for(httpx2.MockTransport(lambda request: answers.pop(0)), clock)
+    reader = reader_for(StubTransport(lambda request: answers.pop(0), apis=None), clock)
 
     list(reader.observations(RECORDED_DAY))
 
@@ -893,7 +895,7 @@ def test_a_429_asking_to_wait_past_the_cap_fails_at_once(retry_after):
         return httpx2.Response(429, headers={"retry-after": retry_after})
 
     clock = FakeClock()
-    reader = reader_for(httpx2.MockTransport(handle), clock)
+    reader = reader_for(StubTransport(handle, apis=None), clock)
 
     with pytest.raises(LangfuseError) as failure:
         list(reader.observations(RECORDED_DAY))
@@ -907,7 +909,7 @@ def test_persistent_429s_back_off_and_raise_with_the_body():
     body = "rate limit exceeded; " * 50
     clock = FakeClock()
     reader = reader_for(
-        httpx2.MockTransport(lambda request: httpx2.Response(429, text=body)), clock
+        StubTransport(lambda request: httpx2.Response(429, text=body), apis=None), clock
     )
 
     with pytest.raises(LangfuseError) as failure:
@@ -919,7 +921,7 @@ def test_persistent_429s_back_off_and_raise_with_the_body():
 
 
 def test_persistent_server_errors_raise():
-    reader = reader_for(httpx2.MockTransport(lambda request: httpx2.Response(502)))
+    reader = reader_for(StubTransport(lambda request: httpx2.Response(502), apis=None))
 
     with pytest.raises(LangfuseError):
         list(reader.observations(RECORDED_DAY))
@@ -954,7 +956,7 @@ def test_check_day_compares_rows_with_metrics(totals, cached, matched):
             return httpx2.Response(200, json={"data": [totals]})
         return observations.handle_request(request)
 
-    ok, line = check_day(reader=reader_for(httpx2.MockTransport(handle)), day=RECORDED_DAY)
+    ok, line = check_day(reader=reader_for(StubTransport(handle, apis=None)), day=RECORDED_DAY)
 
     assert ok is matched
     assert "rows 4 cost 0.006941175 cached input tokens 10319" in line
@@ -972,7 +974,7 @@ def test_check_day_names_the_usage_measure_langfuse_refuses():
         return observations.handle_request(request)
 
     with pytest.raises(LangfuseError) as failure:
-        check_day(reader=reader_for(httpx2.MockTransport(handle)), day=RECORDED_DAY)
+        check_day(reader=reader_for(StubTransport(handle, apis=None)), day=RECORDED_DAY)
 
     # The refusal is wrapped in the error naming the measure.
     assert failure.value.status == 400

@@ -366,10 +366,9 @@ async def test_only_a_v2_not_found_says_the_deployment_holds_no_such_source(
             return httpx2.Response(200, json=service_document())
         return answer
 
-    transport = StubTransport(reply)
-    async with UpstreamClient(
-        settings=Settings(v2_graph_enabled=True, upstream_max_attempts=1), transport=transport
-    ) as upstream:
+    settings = Settings(v2_graph_enabled=True, upstream_max_attempts=1)
+    transport = StubTransport(reply, apis=settings.dfo_apis_url)
+    async with UpstreamClient(settings=settings, transport=transport) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             result = await client.call_tool(

@@ -19,6 +19,7 @@ from common.materialisation.trace import LEGACY_TRACE_FORMAT, MaterialisationTra
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import EXPORT_META_KEY
 from common.service.caller import current_visitor_token, set_supplied_caller
+from data_mcp.export import version_file
 from data_mcp.export.tool import download_data
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
@@ -26,7 +27,7 @@ from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import check_body, problem_response
+from testkit.v2_contract import check_body, problem_response, route_codes
 
 from ..support.upstream_client import SyncHandler, _client, _settings, text_of
 
@@ -270,7 +271,11 @@ async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair
         return httpx2.Response(200, json=_facts())
 
     set_record_lookup(
-        LiveApisClient(base_url="http://apis.test", transport=StubTransport(served), max_attempts=1)
+        LiveApisClient(
+            base_url="http://apis.test",
+            transport=StubTransport(served, apis="http://apis.test"),
+            max_attempts=1,
+        )
     )
     requests: list[httpx2.Request] = []
     try:
@@ -310,6 +315,11 @@ async def test_a_frame_whose_version_dfo_apis_no_longer_serves_refuses_frame_una
     assert result.structured_content["code"] == "frame_unavailable"
     assert result.structured_content["upstream_code"] == code
     assert [r.url.path for r in requests] == [VERSION_PATH]
+
+
+def test_a_version_is_read_as_not_held_or_gone_only_on_codes_its_route_lists() -> None:
+    codes = version_file._NOT_HELD_CODES | version_file._GONE_CODES
+    assert codes <= route_codes("GET", "/v2/datasets/{id}/versions/{cv}")
 
 
 async def test_a_failed_frame_read_refuses_retryably_without_a_call(

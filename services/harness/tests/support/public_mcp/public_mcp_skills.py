@@ -14,6 +14,7 @@ from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client
 from mcp import types as mt
 from pydantic import BaseModel, ConfigDict
+from testkit.stub_transport import StubTransport
 
 SKILL_MD = "---\nname: oda-concepts\ndescription: Core ODA concepts.\n---\n\n# ODA concepts\n"
 SKILL_MAX_AGE_S = 300
@@ -124,7 +125,10 @@ def skills_building(request: httpx2.Request) -> httpx2.Response:
 def skills_upstream(handler: Callable[[httpx2.Request], httpx2.Response]) -> Iterator[None]:
     """data-mcp's upstream client, answering through `handler`."""
     client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(handler, apis=DataMcpSettings().dfo_apis_url),
+        )
     )
     try:
         yield

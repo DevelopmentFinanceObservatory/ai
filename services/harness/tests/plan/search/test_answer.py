@@ -103,9 +103,31 @@ def test_a_definite_part_is_its_dataset_with_its_sentence_and_served_years() -> 
     assert block[ANSWER_ENTRY_KEY] == part
 
 
-def test_a_part_s_names_are_its_parties_unit_source_and_asked_sources() -> None:
+# The question's own source, listed before the one the part serves.
+_ASKED_DAC1 = {
+    "kind": "source",
+    "label": "DAC1",
+    "node": "dataset/DAC1",
+    "origin": "asked",
+}
+
+
+@pytest.mark.parametrize(
+    ("names", "asked"),
+    [
+        (_UK_ODA_NAMES, ()),
+        (
+            [_ASKED_DAC1, *_UK_ODA_NAMES],
+            (ResolvedSourceMention(text="DAC1", ref="dataset/DAC1", polarity="include"),),
+        ),
+    ],
+    ids=["served-source", "asked-source-listed-first"],
+)
+def test_a_part_s_names_are_its_parties_unit_source_and_asked_sources(
+    names: list[dict[str, Any]], asked: tuple[ResolvedSourceMention, ...]
+) -> None:
     answer = _one_part("definite")
-    part = {**answer["parts"][0], "names": _UK_ODA_NAMES}
+    part = {**answer["parts"][0], "names": names}
 
     (source,) = outcome_from_answer({**answer, "parts": [part]}).sources
 
@@ -117,9 +139,10 @@ def test_a_part_s_names_are_its_parties_unit_source_and_asked_sources() -> None:
         "provenance/ONEOECDHeadlineODA",
         "OECD DAC1",
     )
-    assert source.resolved_sources == (
+    assert set(source.resolved_sources) == {
         ResolvedSourceMention(text="IATI", ref="dataset/IATI", polarity="exclude"),
-    )
+        *asked,
+    }
 
 
 def test_a_candidates_part_is_one_source_per_candidate() -> None:

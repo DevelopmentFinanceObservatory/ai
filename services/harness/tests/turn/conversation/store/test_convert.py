@@ -76,6 +76,7 @@ from testkit.harness.data_mcp_definitions import (
     serving_apis,
     v1_id,
 )
+from testkit.v2_contract import search_answer
 
 from ....support.studio.store_clock import StoreClock
 from ....support.turn.version_1_scope import (
@@ -319,28 +320,35 @@ async def test_a_dataset_dfo_apis_refuses_becomes_a_history_stub() -> None:
 
 
 @pytest.mark.parametrize(
-    ("refusal", "refused", "transient"),
+    ("refusal", "refused", "transient", "malformed"),
     [
-        (problem(404, "dataset_unknown", "fix", "gone"), "dataset_unknown", None),
-        (
-            problem(422, "describe_not_definite", "stop", "two parts"),
-            "describe_not_definite",
-            None,
-        ),
-        (problem(503, "upstream_unavailable", "retry", "down"), None, "upstream_unavailable"),
-        (problem(429, "rate_limited", "retry", "slow down"), None, "rate_limited"),
+        (problem(404, "dataset_unknown", "fix", "gone"), "dataset_unknown", None, None),
+        (problem(503, "upstream_unavailable", "retry", "down"), None, "upstream_unavailable", None),
+        (problem(429, "rate_limited", "retry", "slow down"), None, "rate_limited", None),
         # The route group serving the describe is not mounted, so `/v2` answers its own 404.
-        (problem(404, "not_found", "stop", "no route"), None, "route_group_absent"),
-        (problem(403, "forbidden", "stop", "no grant"), None, "forbidden"),
-        # A 4xx with no problem document, as a proxy answers.
-        ({"status": 401}, None, "upstream_unavailable"),
+        (
+            problem(404, "not_found", "stop", "no route"),
+            None,
+            "route_group_absent",
+            "a dfo-apis that mounts no search routes answers its own `not_found`",
+        ),
+        (problem(403, "forbidden", "stop", "no grant"), None, "forbidden", None),
+        (
+            {"status": 401},
+            None,
+            "upstream_unavailable",
+            "a proxy in front of dfo-apis answers with no problem document",
+        ),
     ],
-    ids=["unknown", "not-definite", "5xx", "429", "route-group-absent", "403", "codeless-401"],
+    ids=["unknown", "5xx", "429", "route-group-absent", "403", "codeless-401"],
 )
 async def test_a_describe_refusal_is_history_only_when_it_holds_for_the_dataset(
-    refusal: _Json, refused: str | None, transient: str | None
+    refusal: _Json, refused: str | None, transient: str | None, malformed: str | None
 ) -> None:
-    search = SearchStub(refuse={_IMPORTED.id: refusal})
+    search = SearchStub(
+        refuse={_IMPORTED.id: refusal},
+        malformed={} if malformed is None else {_IMPORTED.id: malformed},
+    )
     async with serving_apis(search):
         conversion = await converted(_values(_record(_DAC2A)))
 
@@ -357,6 +365,16 @@ async def test_a_describe_refusal_is_history_only_when_it_holds_for_the_dataset(
     ]
     assert record["readings"] == []
     assert _V1 not in _strings_and_keys({k: v for k, v in record.items() if k != HISTORY_STUBS_KEY})
+
+
+async def test_a_dataset_described_as_two_parts_becomes_a_history_stub() -> None:
+    part = _IMPORTED.part
+    two = search_answer(part, {**part, "index": 1})
+    async with serving_apis(SearchStub(answer={_IMPORTED.id: two})):
+        conversion = await converted(_values(_record(_DAC2A)))
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    assert conversion.refused == {_V1: "describe_not_definite"}
 
 
 async def test_two_version_1_datasets_imported_to_one_name_it_once() -> None:

@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
 
-import httpx2
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import set_record_lookup
 from data_mcp.definitions.identity import canonicalize, spec_id_for
@@ -35,6 +35,7 @@ from testkit.harness.data_mcp_definitions import (
     described_part,
     problem,
 )
+from testkit.stub_transport import StubTransport
 
 from .. import drawn_cards
 from ..agents.route5_wholes import (
@@ -313,7 +314,10 @@ def _unit_rows(dataset_id: str, unit_ref: str) -> list[dict[str, Any]]:
     """The unit options route 4 lists on a US dollar series served in the unit
     `unit_ref` names, as dfo-apis' answer projection lists them: the served unit first
     and active, then current and constant 2024 US dollars, each other one with the
-    ready route 5 edit storing the dataset in it."""
+    ready route 5 edit storing the dataset in it. None where `unit_ref` names no
+    currency."""
+    if not re.fullmatch(r"Currency[A-Z]{3}|Constant[A-Z]{3}_\d{4}", unit_ref):
+        return []
     served = _ref_unit(unit_ref)
     offered = [served] + [
         unit
@@ -471,7 +475,7 @@ class _UnitSearch(Route5Edits):
         set_record_lookup(
             LiveApisClient(
                 base_url="http://apis.test",
-                transport=httpx2.MockTransport(self.search),
+                transport=StubTransport(self.search, apis="http://apis.test"),
                 max_attempts=1,
             )
         )

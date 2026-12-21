@@ -3,6 +3,7 @@ data-mcp's tests keep.
 
 `problem` builds a refusal from the contract's problem registry (`x-problem-registry`), so
 a fake states the status and action dfo-apis does and no member the contract lacks.
+`search_answer` builds a route 4 answer, held to the reply the route declares.
 `check_body` holds a posted body to a component schema, `check_header` a request's
 header to its parameter's, and `check_reply` a served reply to the operation it answers.
 """
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 from jsonschema.protocols import Validator
 
 _CONTRACT_PATH = Path(__file__).parents[4] / "services/data-mcp/tests/contract-v2/openapi.json"
@@ -55,15 +56,28 @@ def _validator(schema: str) -> Validator:
     )
 
 
+def _told(error: ValidationError) -> str:
+    """`error` with its place, read into the branch of a `oneOf` or `anyOf` the value comes
+    closest to: one whose `const` it meets, then the one it breaks in the fewest places."""
+    if error.validator not in ("oneOf", "anyOf") or not error.context:
+        return f"{error.json_path}: {error.message}"
+    branches: dict[object, list[ValidationError]] = {}
+    for inner in error.context:
+        branches.setdefault(inner.relative_schema_path[0], []).append(inner)
+    closest = min(
+        branches.values(),
+        key=lambda broken: (any(inner.validator == "const" for inner in broken), len(broken)),
+    )
+    return "; ".join(_told(inner) for inner in closest)
+
+
 def check_body(schema: str, body: object) -> None:
     """Hold `body` to the contract's component `schema`.
 
     Raises:
         AssertionError: `body` breaks the schema, naming each place.
     """
-    errors = [
-        f"{error.json_path}: {error.message}" for error in _validator(schema).iter_errors(body)
-    ]
+    errors = [_told(error) for error in _validator(schema).iter_errors(body)]
     assert errors == [], f"outside {schema}: {errors}"
 
 
@@ -166,11 +180,13 @@ def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
     operation lists, a media type the status lists and a body its schema admits, the read
     headers it declares (`Location` where the status is followed) and, on a problem, a
     `code` the route lists or every route raises with `status` equal to the HTTP status.
+    A status that declares a body is served with one. A HEAD is held to its GET's status and
+    headers, with no body.
 
     Raises:
         AssertionError: `reply` breaks the operation, naming each place.
     """
-    template, found = operation(method, path)
+    template, found = operation("GET" if method.upper() == "HEAD" else method, path)
     where = f"{method} {template} {reply.status_code}"
     responses = found["responses"]
     status = str(reply.status_code)
@@ -199,7 +215,7 @@ def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
         errors = [error.message for error in Draft202012Validator(schema).iter_errors(typed)]
         assert errors == [], f"{where}: {name} {value!r}: {errors}"
     content = response.get("content", {})
-    if not content:
+    if not content or method.upper() == "HEAD":
         try:
             body = reply.content
         except httpx2.ResponseNotRead:
@@ -210,9 +226,10 @@ def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
     assert media in content, f"{where}: media type {media!r}, the status lists {sorted(content)}"
     if not media.endswith("json"):
         return
+    assert reply.content, f"{where}: no body, where the status declares one"
     body = json.loads(reply.content)
     validator = _schema_validator(template, method.lower(), status, media)
-    errors = [f"{error.json_path}: {error.message}" for error in validator.iter_errors(body)]
+    errors = [_told(error) for error in validator.iter_errors(body)]
     errors += _removed_members(template, body)
     assert errors == [], f"{where}: {errors}"
     if reply.status_code >= 400 and isinstance(body, dict):
@@ -236,6 +253,29 @@ def check_header(parameter: str, request: httpx2.Request) -> str:
     assert len(values) == 1, f"{stated['name']} sent {len(values)} times"
     Draft202012Validator(stated["schema"]).validate(values[0])
     return values[0]
+
+
+# The release id an answer is stamped with where a test states none.
+RELEASE = "b" * 64
+
+
+def search_answer(
+    *parts: Mapping[str, Any], question: str = "dataset", release: str = RELEASE, **members: Any
+) -> dict[str, Any]:
+    """The route 4 answer of `parts`, with `members` set beside or over its own, held to the
+    reply `POST /v2/search/resolve` declares. Its status is the one its parts share, `mixed`
+    where they differ and `no_data` where it has none; its question is by default the one
+    dfo-apis states on the answer describing a dataset."""
+    statuses = {str(part.get("status")) for part in parts} or {"no_data"}
+    document = {
+        "release": release,
+        "question": question,
+        "status": statuses.pop() if len(statuses) == 1 else "mixed",
+        "parts": [dict(part) for part in parts],
+        **members,
+    }
+    check_reply("POST", "/v2/search/resolve", httpx2.Response(200, json=document))
+    return document
 
 
 def service_document(**members: Any) -> dict[str, Any]:

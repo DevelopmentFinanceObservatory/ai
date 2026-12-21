@@ -59,6 +59,7 @@ from testkit import identity_v2, v2_contract
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.turn_driver import unconnected_store
+from testkit.stub_transport import StubTransport, checked_body
 
 from ...support.pipeline.version_results import version_facts, version_result
 
@@ -565,9 +566,11 @@ class _Client:
 
     def __init__(self) -> None:
         self.items: list[dict[str, Any]] = [
-            {"id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")}
+            {"kind": "entity", "id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")}
         ]
         self.fails: BaseException | None = None
+        # Set, the reason `items` are outside the contract on purpose.
+        self.off_contract: str | None = None
         self.asked = 0
         # The dataset and role of each read, in order.
         self.asked_for: list[tuple[str, str]] = []
@@ -590,7 +593,10 @@ class _Client:
             self.reading -= 1
         if self.fails is not None:
             raise self.fails
-        return self.items[:limit], len(self.items) > limit
+        page = {"items": self.items[:limit], "partial": len(self.items) > limit}
+        path = f"/v2/datasets/{dataset_id}/options"
+        checked = checked_body("GET", path, 200, page, off_contract_reason=self.off_contract)
+        return checked["items"], checked["partial"]
 
     async def aclose(self) -> None:
         self.reading_at_close.append(self.reading)
@@ -723,7 +729,9 @@ async def test_a_roles_places_are_read_from_route_7_by_the_cards_dataset() -> No
     reader = place_options.ApisPlaceOptions(
         base_url="http://apis.test",
         client=LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
+            base_url="http://apis.test",
+            transport=StubTransport(apis, apis="http://apis.test"),
+            max_attempts=1,
         ),
     )
     try:
@@ -747,12 +755,13 @@ async def test_a_role_is_read_from_route_7_under_its_definition_noun() -> None:
     the rest stay readable."""
     client = _Client()
     client.items = [
-        {"id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")},
-        {"id": "", "label": "No node", "edit": _pick("country/X")},
-        {"id": "country/TZA", "label": 7, "edit": _pick("country/TZA")},
-        {"id": "country/BDI", "label": "Burundi"},
-        {"id": "country/RWA", "edit": _pick("country/RWA")},
+        {"kind": "entity", "id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")},
+        {"kind": "entity", "id": "", "label": "No node", "edit": _pick("country/X")},
+        {"kind": "entity", "id": "country/TZA", "label": 7, "edit": _pick("country/TZA")},
+        {"kind": "entity", "id": "country/BDI", "label": "Burundi"},
+        {"kind": "entity", "id": "country/RWA", "edit": _pick("country/RWA")},
     ]
+    client.off_contract = "a label that is no string and one that is missing"
     reader = _reader(client, [0.0])
 
     read = await _read(reader)
@@ -1282,7 +1291,7 @@ async def test_the_picker_and_a_change_of_places_read_one_dataset(
     class Apis:
         async def post_dataset_edit(self, *, edit: DatasetEdit) -> dict[str, Any]:
             posted.append(edit)
-            return {"id": _PINNED}
+            return checked_body("POST", "/v2/datasets", 201, {"id": _PINNED, "kind": "base"})
 
     monkeypatch.setattr(place_options, "record_lookup_client", Apis)
     asked: list[str] = []

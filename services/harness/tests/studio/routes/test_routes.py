@@ -210,6 +210,8 @@ from testkit.harness.studio_routes import (
     ScriptLlm,
 )
 from testkit.harness.turn_driver import CONVERSATION
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import problem_response
 
 from ...support.agents.planner_host import served_planner
 from ...support.cards.turn_records import (
@@ -11359,7 +11361,16 @@ def _count_datasets() -> list[StubDataset]:
                 "dataset": {"id": other, "href": f"/v2/datasets/{other}"},
             }
         ]
-        held.append(StubDataset(part=part, definition={"base": dataset}))
+        definition = identity_v2.made(
+            shape={
+                "measure": "amount",
+                "population_type": "FinancialFlow",
+                "slots": {"nettingBasis": label.split()[0].title()},
+            },
+            roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+            facets={"provenance": "provenance/A"},
+        )
+        held.append(StubDataset(part=part, definition=definition))
     return held
 
 
@@ -11422,7 +11433,7 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         "turn": 1,
         "spec_id": gross,
     }
-    assert search.described() == [FRANCE_KENYA_NET, gross]
+    assert search.described() == [FRANCE_KENYA_NET]
     assert search.edited() == []
     assert [(args["spec_id"], args["scope"]) for args in _fetched(executor)] == [
         (gross, {"window": _TWO_YEARS_READ}),
@@ -11502,6 +11513,36 @@ class _RefusingOne(ScriptedExecutor):
                 },
             }
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
+
+
+async def test_a_count_chip_back_to_a_count_with_no_definition_read_describes_it_again() -> None:
+    """Route 6 does not serve the gross count's definition, so the first turn's record keeps
+    no block of it: the chip back from the net count describes the gross dataset on route 4
+    and fetches it."""
+    app, executor, search = _count_chip_app(
+        plain_text_part("Net, it was less."), plain_text_part("Gross again.")
+    )
+    gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
+    copying = _CopyingApis(search)
+
+    async def apis(request: httpx2.Request) -> httpx2.Response:
+        if (request.method, request.url.path) == ("GET", f"/v2/datasets/{gross}"):
+            return problem_response("service_unavailable")
+        return await copying(request)
+
+    async with serving_apis(apis), app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
+        )
+        chip = frame_of(first, "suggestions")["items"][0]
+        applied = await stream_frames(client, "/api/studio/turn", chip_body(chip))
+        (back,) = frame_of(applied, "suggestions")["items"]
+        await stream_frames(client, "/api/studio/turn", chip_body(back))
+        turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
+
+    assert search.described() == [FRANCE_KENYA_NET, gross]
+    assert [args["spec_id"] for args in _fetched(executor)] == [gross, FRANCE_KENYA_NET, gross]
+    assert turns[2]["applied_choice"]["spec_id"] == gross
 
 
 async def test_a_count_chip_whose_fetch_is_refused_is_recorded_as_not_applied() -> None:
@@ -14468,7 +14509,9 @@ async def _in_process_dfo_apis_call() -> dict[str, str | None]:
     settings = DataMcpSettings(
         dfo_apis_url="http://apis.test", dfo_caller_principal=_CALLER_PRINCIPAL
     )
-    async with UpstreamClient(settings=settings, transport=httpx2.MockTransport(handler)) as apis:
+    async with UpstreamClient(
+        settings=settings, transport=StubTransport(handler, apis="http://apis.test")
+    ) as apis:
         await apis.request("GET", "/api/datasets/spec_1/cv_1", route="/api/datasets/{id}/{cv}")
     (request,) = [r for r in sent if r.url.path == "/api/datasets/spec_1/cv_1"]
     names = (CALLER_PRINCIPAL_HEADER, CALLER_HEADER, TURN_HEADER, END_CALLER_HEADER)

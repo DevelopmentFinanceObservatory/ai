@@ -44,6 +44,7 @@ from testkit.harness.data_mcp_definitions import (
 from testkit.harness.scripted_genai import text_part
 from testkit.harness.scripted_tools import chart, fetch_call, make_charts_call, search_call
 from testkit.harness.turn_driver import CONVERSATION
+from testkit.v2_contract import problem_response, search_answer
 
 from ..graph.orchestrate_ask import FK_DEFINITION
 from ..pipeline.version_results import version_facts, version_result
@@ -921,7 +922,7 @@ class WindowCopies:
                 or not set(body) <= {"base", "set", "clear"}
                 or not set(edit_set) <= {"roles", "facets", "window"}
             ):
-                return httpx2.Response(422, json={"code": "request_invalid"})
+                return problem_response("placement_error")
             self.posted.append(body)
             digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
             copied = "spec_" + digest[:32]
@@ -931,18 +932,21 @@ class WindowCopies:
         if request.method == "POST" and path == ANSWER_PATH:
             copied = str(json.loads(request.content).get("base"))
             if copied not in self._edits:
-                return httpx2.Response(404, json={"code": "dataset_unknown"})
+                return problem_response("dataset_unknown")
             definition = self._held(copied)
             window = definition["window"]
             years = (window.get("from") or 2010, window.get("to") or 2024)
             identity = {**SERVED_IDENTITY, **_edit_scope({"roles": definition.get("roles") or {}})}
             part = _part_for(identity, copied, years)
-            return httpx2.Response(
-                200, json={"status": "definite", "release": RELEASE, "parts": [part]}
-            )
+            described = search_answer({**part, "index": 0}, release=RELEASE)
+            return httpx2.Response(200, json=described)
         if request.method == "GET" and path.startswith("/v2/datasets/"):
-            dataset = path.removeprefix("/v2/datasets/")
-            return httpx2.Response(
-                200, json={"id": dataset, "kind": "base", "definition": self._held(dataset)}
+            # Route 7 lists US dollars for each dataset.
+            dataset = path.removeprefix("/v2/datasets/").removesuffix("/options")
+            served = (
+                {"items": [{"kind": "currency", **usd_currency(dataset)}], "partial": False}
+                if path.endswith("/options")
+                else {"id": dataset, "kind": "base", "definition": self._held(dataset)}
             )
-        return httpx2.Response(404, json={"code": "route_unknown"})
+            return httpx2.Response(200, json=served)
+        return problem_response("not_found")

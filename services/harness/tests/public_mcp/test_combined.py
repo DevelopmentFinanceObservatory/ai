@@ -138,6 +138,7 @@ from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import ChartLimits, Refusal
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
+from presentation_mcp.settings import Settings as PresentationSettings
 from presentation_mcp.views import theme
 from pydantic import BaseModel, field_validator
 from pydantic import ValidationError as PydanticValidationError
@@ -153,7 +154,8 @@ from testkit.harness.data_mcp_definitions import (
     problem,
     recorded_import,
 )
-from testkit.v2_contract import check_body, check_header, problem_response
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import check_body, check_header, problem_response, version_facts
 
 from ..support.public_mcp.public_mcp_server import (
     COMBINED,
@@ -641,17 +643,14 @@ _STORED_SIGNED_URLS = {
     for file_format in _STORED_FILES
 }
 _STORED_FORMATS = {url: file_format for file_format, url in _STORED_SIGNED_URLS.items()}
-_STORED_FACTS = {
-    "id": _STORED_CV,
-    "dataset": {"id": _STORED_DATASET, "href": f"/v2/datasets/{_STORED_DATASET}"},
-    "built_at": "2026-12-14T10:00:00Z",
-    "sentence": "Aid to Kenya and Uganda in 2023.",
-    "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_STORED_FILES["parquet"])),
-    "coverage": {"places": 2, "from": 2023, "to": 2023, "series": 1, "rows": 2},
-    "series": [],
-    "series_total": 1,
-    "citation": [{"source": "OECD DAC2a"}],
-    "files": {
+_STORED_FACTS = version_facts(
+    _STORED_DATASET,
+    _STORED_CV,
+    sentence="Aid to Kenya and Uganda in 2023.",
+    rows_sha256=frame_sha256(frame_from_verified_parquet_bytes(_STORED_FILES["parquet"])),
+    coverage={"places": 2, "from": 2023, "to": 2023, "series": 1, "rows": 2},
+    citation=[{"source": "OECD DAC2a"}],
+    files={
         file_format: {
             "href": f"{_STORED_ROWS}?format={file_format}",
             "sha256": hashlib.sha256(data).hexdigest(),
@@ -659,7 +658,7 @@ _STORED_FACTS = {
         }
         for file_format, data in _STORED_FILES.items()
     },
-}
+)
 _HELD_COMPONENT = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
 _EXPIRES = "2027-01-15T11:00:41Z"
 
@@ -740,10 +739,11 @@ async def _serving_every_tool(
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(
+        StubTransport(
             lambda request: httpx2.Response(
                 200, content=_STORED_FILES[_STORED_FORMATS[str(request.url)]]
-            )
+            ),
+            apis=None,
         ),
     )
     monkeypatch.setattr(server, "PlatformAssembler", _drawing_platform())
@@ -765,7 +765,10 @@ async def _serving_every_tool(
         )
         handles = await seed_fixture_store(get_frame_store())
         client_holder.set_client(
-            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+            UpstreamClient(
+                settings=DataMcpSettings(),
+                transport=StubTransport(handler, apis=DataMcpSettings().dfo_apis_url),
+            )
         )
         aggregate = {
             "frame_ref": handles.plain_single_unit,
@@ -1267,7 +1270,10 @@ async def test_an_outside_client_cannot_call_a_harness_only_tool(
 
     async with running_lifespan(app):
         client_holder.set_client(
-            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(route5))
+            UpstreamClient(
+                settings=DataMcpSettings(),
+                transport=StubTransport(route5, apis=DataMcpSettings().dfo_apis_url),
+            )
         )
         results = []
         try:
@@ -1351,7 +1357,10 @@ async def test_a_search_part_carrying_operations_is_refused_before_search_runs(
 
     async with running_lifespan(app):
         client_holder.set_client(
-            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+            UpstreamClient(
+                settings=DataMcpSettings(),
+                transport=StubTransport(handler, apis=DataMcpSettings().dfo_apis_url),
+            )
         )
         try:
             async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
@@ -1710,7 +1719,9 @@ def _losing_platform(
 
     def factory(*, settings: Any, auth: Any = None) -> PlatformAssembler:
         return PlatformAssembler(
-            settings=settings, auth=auth, transport=httpx2.MockTransport(handler)
+            settings=settings,
+            auth=auth,
+            transport=StubTransport(handler, apis=settings.dfo_apis_url),
         )
 
     return factory
@@ -1772,7 +1783,11 @@ def _card_unit_platform(units: _CardUnits) -> Callable[..., PlatformAssembler]:
             return view
 
     def factory(*, settings: Any, auth: Any = None) -> PlatformAssembler:
-        return _Viewing(settings=settings, auth=auth, transport=httpx2.MockTransport(units.answer))
+        return _Viewing(
+            settings=settings,
+            auth=auth,
+            transport=StubTransport(units.answer, apis=settings.dfo_apis_url),
+        )
 
     return factory
 
@@ -1818,10 +1833,17 @@ async def test_two_identical_public_charts_are_one_component_and_one_card_unit(
 
 class _NativeComponents(_CardUnits):
     """dfo-apis's `/v2/components` door: a create whose caller, `Idempotency-Key` and body
-    it holds replays the component it stored for them."""
+    it holds replays the component it stored for them, and the drawing of each component,
+    the one read that serves its chart (`drawings`, by path)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.drawings: dict[str, dict[str, Any]] = {}
 
     @override
     def answer(self, request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET" and request.url.path in self.drawings:
+            return httpx2.Response(200, json=self.drawings[request.url.path])
         if request.url.path != "/v2/components":
             return super().answer(request)
         check_body("ComponentCreateRequest", json.loads(request.content))
@@ -1831,15 +1853,23 @@ class _NativeComponents(_CardUnits):
         replayed = key in self.minted
         if not replayed:
             component_id = f"comp_{len(self.minted) + 1:026d}"
+            drawn = resolved_revision("line_chart", component_id=component_id, revision=1)
+            intent = {"select": {}}
             chart = {
-                "stored_intent": {"title": _DRAWN_CHART["title"]},
+                "catalog_version": drawn["catalog_version"],
+                "stored_intent": intent,
+                "resolved_payload": drawn,
                 "fact_summary": {},
-                "resolved_payload": resolved_revision(
-                    "line_chart", component_id=component_id, revision=1
-                ),
+                "period_mode": None,
+                "period_start": None,
+                "period_end": None,
+                "period_grain": None,
+                "latest_periods": None,
             }
-            body = {"id": component_id, "revision": 1, "payload": {"chart": chart}}
+            body = {"id": component_id, "kind": "line", "revision": 1, "select": {"intent": intent}}
             self.minted[key] = (None, body)
+            path = f"/internal/presentation/components/{component_id}/drawing"
+            self.drawings[path] = {**body, "payload": {"chart": chart}}
         return httpx2.Response(200 if replayed else 201, json=self.minted[key][1])
 
 
@@ -1855,6 +1885,7 @@ async def test_two_identical_public_charts_are_one_native_component(
     names one `comp_` id, and the public schema and answer carry no write token."""
     units = _NativeComponents()
     monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
         listed = {t.name: t for t in await client.list_tools()}
@@ -1990,7 +2021,7 @@ async def _bare_call_client(
         return handler(request)
 
     middleware._imported.clear()
-    transport = httpx2.MockTransport(answer)
+    transport = StubTransport(answer, apis=PresentationSettings().dfo_apis_url)
     monkeypatch.setattr(
         server,
         "PlatformAssembler",
@@ -2025,7 +2056,7 @@ async def _bare_call_client(
         )
         apis = LiveApisClient(
             base_url="http://apis.test",
-            transport=httpx2.MockTransport(search or SearchStub()),
+            transport=StubTransport(search or SearchStub(), apis="http://apis.test"),
             max_attempts=1,
         )
         async with record_lookup_swapped(apis):
@@ -2585,7 +2616,8 @@ _UNSTORED_SPEC = spec_id_for(canonicalize(_UNSTORED_IDENTITY))
 
 class _StalledUpstream:
     """apis holding every request until `release` is set, recording the path of each
-    request whose wait was cancelled. Once released, it answers 400. It has received
+    request whose wait was cancelled. Once released, it answers 400
+    `request_invalid`. It has received
     each request, so it reports the body written out to the request's trace extension,
     as httpcore does before it waits for a response."""
 
@@ -2604,7 +2636,7 @@ class _StalledUpstream:
         except asyncio.CancelledError:
             self.cancelled.append(request.url.path)
             raise
-        return httpx2.Response(400)
+        return problem_response("request_invalid")
 
 
 @pytest.fixture
@@ -2612,7 +2644,10 @@ def stalled_upstream() -> Iterator[_StalledUpstream]:
     """data-mcp's upstream client, answering through a `_StalledUpstream`."""
     upstream = _StalledUpstream()
     client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(upstream.handler))
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(upstream.handler, apis=DataMcpSettings().dfo_apis_url),
+        )
     )
     try:
         yield upstream
@@ -2705,7 +2740,7 @@ async def test_a_stalled_search_is_stopped_at_the_limit_on_the_combined_server_a
     assert cancelled == ["/v2/search/resolve"]
     assert still_running is True
     assert answered.structured_content is not None
-    assert answered.structured_content["code"] == "upstream_error"
+    assert answered.structured_content["code"] == "request_invalid"
 
 
 async def test_a_stalled_resource_read_is_stopped_at_the_limit(
@@ -2761,7 +2796,7 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
     limit_s = 1.5
     clock = _JumpingClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
-    job = {"id": "job_" + "0" * 26, "status": "running"}
+    job = {"id": "job_" + "0" * 26, "status": "running", "done": False}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == f"/v2/datasets/{_UNSTORED_SPEC}/versions":
@@ -2773,7 +2808,10 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
         return httpx2.Response(200, json=job)
 
     client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(handler, apis=DataMcpSettings().dfo_apis_url),
+        )
     )
     app = _limited_app(call_limit_s=limit_s)
     try:
@@ -2835,12 +2873,12 @@ async def test_an_address_caller_reaches_dfo_apis_with_its_surface_and_user_agen
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
-        return httpx2.Response(400)
+        return problem_response("request_invalid")
 
     client_holder.set_client(
         UpstreamClient(
             settings=DataMcpSettings(dfo_caller_principal="principal-secret"),
-            transport=httpx2.MockTransport(handler),
+            transport=StubTransport(handler, apis=DataMcpSettings().dfo_apis_url),
         )
     )
     app = _limited_app()

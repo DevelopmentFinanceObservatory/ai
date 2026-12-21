@@ -123,6 +123,7 @@ from presentation_mcp.assembler.contract import Caller, Ceiling, Refusal
 from pydantic import TypeAdapter, ValidationError
 from testkit import v2_contract
 from testkit.clock import FakeClock, until
+from testkit.stub_transport import StubTransport
 
 from ...support.cards.rolling_cards import (
     WindowDefinitions,
@@ -253,7 +254,10 @@ def _serving_v2_answer(
         return httpx2.Response(404, json={})
 
     client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(dfo_apis))
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(dfo_apis, apis=DataMcpSettings().dfo_apis_url),
+        )
     )
     _serve(monkeypatch, data_mcp)
     return seen
@@ -2362,7 +2366,10 @@ async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
 @pytest.mark.parametrize(
     ("answer", "outcome"),
     [
-        (httpx2.Response(202, json={"id": "job_" + "0" * 26, "status": "queued"}), "queued"),
+        (
+            httpx2.Response(202, json={"id": "job_" + "0" * 26, "status": "queued", "done": False}),
+            "queued",
+        ),
         (
             httpx2.Response(
                 503,
@@ -2388,17 +2395,21 @@ async def test_a_background_get_data_asks_for_the_version_without_waiting_once(
         prefers.append(request.headers.get("Prefer"))
         if request.method == "GET":
             # The run's own call reads the job, which ends failed.
-            failed = {"code": "not_found", "status": 404}
+            failed = v2_contract.problem("not_found")
+            job = {"id": "job_" + "0" * 26, "status": "failed", "done": True, "problem": failed}
             return httpx2.Response(
                 200,
-                json={"id": "job_" + "0" * 26, "status": "failed", "problem": failed},
+                json=job,
                 headers={"Preference-Applied": "wait"},
             )
         return answer
 
     _serve(monkeypatch, data_mcp)
     client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(apis))
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(apis, apis=DataMcpSettings().dfo_apis_url),
+        )
     )
     executor = McpExecutor(settings=Settings(), sleep=_no_sleep)
     try:

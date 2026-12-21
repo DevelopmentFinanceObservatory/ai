@@ -119,7 +119,8 @@ def _holding_back(pin: PinSource, held_back: Sequence[dict[str, Any]]) -> PinSou
     assert pin.answer is not None
     part = deepcopy(dict(pin.answer))
     runs = [
-        {key: value for key, value in run.items() if key != "kind"}
+        {"served": False}
+        | {key: value for key, value in run.items() if key != "kind"}
         | {"partial": run["kind"] == "partial"}
         for run in held_back
     ]

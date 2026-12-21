@@ -159,6 +159,9 @@ _PUBLISH_PRINCIPAL = "presentation-mcp"
 _LIVE_PRINCIPAL = "live-refresh"
 
 
+_APIS = Settings().dfo_apis_url
+
+
 def _settings(
     *,
     upstream_connect_timeout_s: float = 1.0,
@@ -202,7 +205,7 @@ def _assembler(
     sleep: Callable[[float], Awaitable[None]] | None = None,
 ) -> PlatformAssembler:
     settings = _settings() if settings is None else settings
-    transport = StubTransport(handler)
+    transport = StubTransport(handler, apis=settings.dfo_apis_url)
     if sleep is None:
         return PlatformAssembler(settings=settings, transport=transport)
     return PlatformAssembler(
@@ -898,7 +901,7 @@ async def test_published_component_sends_the_same_workload_id_token_beside_its_s
         return {TOKEN_HEADER: "Bearer workload.email.signature"}
 
     async with PlatformAssembler(
-        settings=_settings(), auth=cloud_run_auth, transport=StubTransport(handler)
+        settings=_settings(), auth=cloud_run_auth, transport=StubTransport(handler, apis=_APIS)
     ) as assembler:
         await assembler.create_component(intent=INTENT, caller=Caller.FIRST_PARTY)
         await assembler.get_component(component_id="cmp_1")
@@ -919,7 +922,7 @@ async def test_a_first_party_read_keeps_authorization_for_the_visitor() -> None:
         return {"Authorization": "Bearer workload.email.signature"}
 
     async with PlatformAssembler(
-        settings=_settings(), auth=auth, transport=StubTransport(handler)
+        settings=_settings(), auth=auth, transport=StubTransport(handler, apis=_APIS)
     ) as assembler:
         await assembler.request(
             "GET",
@@ -1952,7 +1955,11 @@ def _lookup_answering(answer: Callable[[httpx2.Request], httpx2.Response]) -> li
         return answer(request)
 
     set_record_lookup(
-        LiveApisClient(base_url="http://apis.test", transport=StubTransport(route), max_attempts=1)
+        LiveApisClient(
+            base_url="http://apis.test",
+            transport=StubTransport(route, apis="http://apis.test"),
+            max_attempts=1,
+        )
     )
     return asked
 
@@ -2648,7 +2655,7 @@ async def test_a_failed_token_mint_refuses_transient_unavailable_and_sends_nothi
         raise ApisAuthError("metadata server answered 500")
 
     async with PlatformAssembler(
-        settings=_settings(), auth=no_token, transport=StubTransport(handler)
+        settings=_settings(), auth=no_token, transport=StubTransport(handler, apis=_APIS)
     ) as assembler:
         reply = await assembler.create_component(intent=INTENT, caller=Caller.EXTERNAL)
 

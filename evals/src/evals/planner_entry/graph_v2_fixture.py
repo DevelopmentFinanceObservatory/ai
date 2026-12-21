@@ -40,7 +40,7 @@ async def replay() -> dict[str, Any]:
             # The typed node batch is a first-party read; the capture holds no secret.
             live_refresh_principal="offline-replay",
         ),
-        transport=StubTransport(reply),
+        transport=StubTransport(reply, apis="https://offline.invalid"),
     ) as client:
         for dcid in dcids:
             node = (await describe_nodes([dcid], client=client))[dcid]

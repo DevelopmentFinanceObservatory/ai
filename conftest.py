@@ -19,15 +19,21 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from analysis_mcp.runner.derived import RunnerClient
+from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import record_lookup_held, reset_record_lookup
 from common.service import auth as mcp_auth
 from common.service.lifecycle import LIFECYCLE
 from common.service.row_budget import set_row_budget
 from common.service.settings import reset_settings
+from data_mcp.upstream.client import UpstreamClient
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from presentation_mcp.assembler.client import PlatformAssembler
+from testkit.apis_clients import replies_held
+from testkit.stub_transport import taken_refusals
 
 # `pg_empty_engine`, which the harness suite and the evals build on.
 pytest_plugins = ["testkit.postgres"]
@@ -96,6 +102,26 @@ def pytest_collection_modifyitems(
             config.hook.pytest_deselected(items=dropped)
         items[:] = kept
     return result
+
+
+# Each class that sends dfo-ai's requests to dfo-apis.
+APIS_CLIENTS = (LiveApisClient, UpstreamClient, PlatformAssembler, RunnerClient)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _replies_held_to_the_contract() -> Generator[None]:
+    """Every reply a dfo-apis client receives, in any member's suite, is held to the pinned
+    contract (`testkit.apis_clients`)."""
+    with replies_held(*APIS_CLIENTS):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _no_refusal_swallowed() -> Generator[None]:
+    """A test whose reply the contract refuses fails, though the code under test caught the
+    refusal."""
+    yield
+    assert taken_refusals() == []
 
 
 @pytest.fixture

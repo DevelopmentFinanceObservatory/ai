@@ -882,7 +882,7 @@ async def test_a_unit_no_series_serves_refers_the_plan_back_naming_why(
       the French read's form."""
     conversation, requirements = await plan_of()
     conversation.translation.refused_donor = "USA"
-    conversation.translation.refusal = {"code": "definition_not_found", "message": "no series"}
+    conversation.translation.refusal = {"code": "unit_request_unsupported", "message": "no series"}
 
     answer = await conversation.propose(requirements, translated=False)
 
@@ -1193,7 +1193,7 @@ async def test_a_paired_part_with_no_series_names_its_partner_and_writes_nothing
     on the UK part, and nothing is written for it."""
     conversation = await _conversation(_US, _UK, fetches={_US_TOTAL_ID: _TREND})
     conversation.translation.refused_donor = "GBR"
-    conversation.translation.refusal = {"code": "definition_not_found", "message": "no series"}
+    conversation.translation.refusal = {"code": "unit_request_unsupported", "message": "no series"}
 
     answer = await conversation.propose(
         [_dataset(), _uk(), _sum("both", "us_oda", "uk_oda")], translated=False
@@ -1481,7 +1481,7 @@ async def test_a_later_round_of_the_entry_reuses_a_resolved_series() -> None:
     _decide(conversation.state, _UK, decided(constant_2024, source="user"))
     conversation.translation.refused_donor = "GBR"
     conversation.translation.refusal = {
-        "code": "upstream_error",
+        "code": "upstream_unavailable",
         "message": "busy",
         "retry_mode": "retry_after_delay",
     }
@@ -2087,7 +2087,10 @@ async def test_a_read_with_no_unit_links_no_reads_into_one_form(
     _decide(conversation.state, _FR, decided(_CURRENT_CHOICE, source="user"))
     if refused:
         conversation.translation.refused_donor = "USA"
-        conversation.translation.refusal = {"code": "definition_not_found", "message": "no series"}
+        conversation.translation.refusal = {
+            "code": "unit_request_unsupported",
+            "message": "no series",
+        }
 
     answer = await conversation.propose(
         [

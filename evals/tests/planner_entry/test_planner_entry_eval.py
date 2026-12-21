@@ -62,6 +62,7 @@ from harness.plan.search.answer import spec_block_view
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
 from pydantic import ValidationError
+from testkit.v2_contract import problem
 
 # Translation's discovery search answers another dataset than the one the plan pins, the
 # one the orchestrator's search settled on (aggregate-health-oda-kenya-ghana pins
@@ -512,7 +513,7 @@ async def test_a_live_proposal_records_each_call_propose_plan_makes(refused: boo
         asked.append(key := entry.apis_key(method, path, body))
         if refused:
             # Route 5 refusing the whole for now, as an apis that did not answer does.
-            return {"status": 503, "body": {"code": "upstream_unavailable", "action": "retry"}}
+            return {"status": 503, "body": problem("upstream_unavailable")}
         return recording["tools"][key]
 
     client = _LiveClient(_refused_for_now)

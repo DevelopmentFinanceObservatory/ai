@@ -16,6 +16,7 @@ from common.service.logging import configure_logging
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
+from testkit.stub_transport import StubTransport
 
 # The `DFO_CALLER_PRINCIPAL` the public chart's content-keyed creates derive their
 # write token from (`presentation_mcp.assembler.content_key`).
@@ -44,7 +45,10 @@ def apis() -> Any:
             return httpx2.Response(404, json={"code": "snapshot_not_found"})
 
         client_holder.set_client(
-            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+            UpstreamClient(
+                settings=DataMcpSettings(),
+                transport=StubTransport(handler, apis=DataMcpSettings().dfo_apis_url),
+            )
         )
         return requested
 

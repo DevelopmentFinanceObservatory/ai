@@ -75,7 +75,9 @@ async def test_typed_v2_nodes_keep_the_original_envelope(monkeypatch: pytest.Mon
         assert request.headers["x-dfo-principal"] == _PRINCIPAL
         return httpx2.Response(200, json=body)
 
-    async with UpstreamClient(settings=_TYPED, transport=StubTransport(reply)) as client:
+    async with UpstreamClient(
+        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
+    ) as client:
         monkeypatch.setattr("data_mcp.upstream.nodes.get_client", lambda: client)
         found = await describe_nodes([node_id])
     assert found[node_id].model_dump(mode="json", by_alias=True) == fixture
@@ -90,8 +92,9 @@ async def test_a_typed_read_with_no_principal_is_refused_before_it_is_sent(
         sent.append(request)
         return httpx2.Response(500)
 
+    settings = Settings(v2_graph_enabled=True)
     async with UpstreamClient(
-        settings=Settings(v2_graph_enabled=True), transport=StubTransport(reply)
+        settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
     ) as client:
         monkeypatch.setattr("data_mcp.upstream.nodes.get_client", lambda: client)
         with pytest.raises(UpstreamAuthUnavailable) as raised:
@@ -138,7 +141,9 @@ async def test_v2_names_walk_groups_and_keep_near_matches_as_hints(
             json={"items": [{"id": "country/KEN", "label": "Kenya"}], "next_page_token": "more"},
         )
 
-    async with UpstreamClient(settings=_TYPED, transport=StubTransport(reply)) as client:
+    async with UpstreamClient(
+        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
+    ) as client:
         monkeypatch.setattr("data_mcp.upstream.resolution.get_client", lambda: client)
         found = await resolve_entities({"party": ["Region", "Typo", "Later", "Kosovo"]})
 
@@ -172,7 +177,9 @@ async def test_typed_v2_preserves_the_membership_policy(monkeypatch: pytest.Monk
             }
         )
 
-    async with UpstreamClient(settings=_TYPED, transport=StubTransport(reply)) as client:
+    async with UpstreamClient(
+        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
+    ) as client:
         monkeypatch.setattr("data_mcp.upstream.resolution.get_client", lambda: client)
         found = await resolve_entities({"party": ["Polynesia"]})
 

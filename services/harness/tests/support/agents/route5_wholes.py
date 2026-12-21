@@ -67,6 +67,7 @@ from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
 from testkit import identity_v2, v2_contract
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, problem
+from testkit.stub_transport import StubTransport
 
 # What a `/v2` part states as settling a scope choice of each v1 provenance.
 SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
@@ -76,6 +77,9 @@ _PUBLIC_ROLE = {"origin": "provider", "destination": "recipient", "observationAb
 
 # Answers a dfo-apis request `Route5Wholes` does not serve itself; `None` where it holds none.
 type Fallback = Callable[[httpx2.Request], Awaitable[httpx2.Response | None]]
+
+# The dfo-apis origin the installed client calls.
+_APIS = "http://apis.test"
 
 # The release the describe of every served whole answers under.
 RELEASE = "a" * 64
@@ -107,7 +111,21 @@ class Route5Wholes:
         self.definitions: dict[str, dict[str, Any]] = {}
         self.edited: dict[str, dict[str, Any]] = {}
 
-    async def handle(self, request: httpx2.Request) -> httpx2.Response:  # noqa: PLR0911 -- one answer per route
+    async def handle(self, request: httpx2.Request) -> httpx2.Response:
+        """The answer to `request`: this double's own, held to the contract
+        (`v2_contract.check_reply`) so no test is served one outside it, else
+        `fallback`'s, else route 5's 404."""
+        answer = await self._served(request)
+        if answer is None and self.fallback is not None:
+            fallen = await self.fallback(request)
+            if fallen is not None:
+                return fallen
+        if answer is None:
+            answer = _problem("dataset_unknown")
+        v2_contract.check_reply(request.method, request.url.path, answer)
+        return answer
+
+    async def _served(self, request: httpx2.Request) -> httpx2.Response | None:  # noqa: PLR0911 -- one answer per route
         body = json.loads(request.content) if request.content else {}
         if request.url.path == "/v2/datasets" and "whole" in body:
             self.posts.append(body)
@@ -125,10 +143,10 @@ class Route5Wholes:
             return await self._edited(str(body["base"]), body["options"])
         if request.url.path == "/v2/search/resolve" and body.get("base") in self.wholes:
             block = self.wholes[body["base"]]
-            return httpx2.Response(200, json={"release": RELEASE, "parts": [described(block)]})
+            return httpx2.Response(200, json=described_answer(described(block)))
         if request.url.path == "/v2/search/resolve" and body.get("base") in self.edited:
             part = self.edited[body["base"]]
-            return httpx2.Response(200, json={"release": RELEASE, "parts": [part]})
+            return httpx2.Response(200, json=described_answer(part))
         dataset = request.url.path.removeprefix("/v2/datasets/")
         if request.method == "GET" and dataset in self.wholes:
             definition = self.definitions.get(dataset) or stored_definition(self.wholes[dataset])
@@ -140,9 +158,7 @@ class Route5Wholes:
             definition = self._definition_of(dataset)
             if definition is not None:
                 return httpx2.Response(200, json={"id": dataset, "definition": definition})
-        if self.fallback is not None and (answer := await self.fallback(request)) is not None:
-            return answer
-        return _problem(404, "dataset_unknown", "fix")
+        return None
 
     async def _edited(self, base: str, options: Sequence[str]) -> httpx2.Response:
         """Route 5's answer to the edit counting `base` on the scope `options`: the
@@ -157,13 +173,13 @@ class Route5Wholes:
             return _refused_edit(base, option, answer.structured_content or {})
         parts = ((answer.meta or {}).get(SEARCH_ANSWER_META_KEY) or {}).get("parts") or []
         if len(parts) != 1 or parts[0].get("status") != "definite":
-            return _problem(502, "upstream_error", "fix")
+            return _problem("placement_error")
         (part,) = parts
         dataset = part["dataset"]["id"]
         compiled = getattr(self.surface, "definitions", None)
         definition = compiled.get(dataset) if isinstance(compiled, Mapping) else None
         held = (
-            stored_id(definition, self._stored(), fresh=dataset)
+            stored_id(definition, self._stored(), key=key_of(dataset, definition), fresh=dataset)
             if definition is not None
             else dataset
         )
@@ -182,9 +198,11 @@ class Route5Wholes:
         block = self._block_of(base)
         stored = self._definition_of(base)
         if block is None or stored is None:
-            return _problem(404, "dataset_unknown", "fix")
+            return _problem("dataset_unknown")
         definition = {**stored, "window": dict(window)}
-        spec_id = stored_id(definition, self._stored())
+        key = key_of(base, stored)
+        spec_id = stored_id(definition, self._stored(), key=key)
+        keyed(spec_id, definition, key)
         copy = json.loads(json.dumps(block))
         copy["spec_id"] = spec_id
         copy.setdefault("definition", {}).setdefault("identity", {})
@@ -276,7 +294,7 @@ class Route5Wholes:
         part = self._part_of(base)
         definition = self._definition_of(base)
         if part is None or definition is None:
-            return _problem(404, "dataset_unknown", "fix")
+            return _problem("dataset_unknown")
         axis = whole["axis"]
         arguments: dict[str, Any] = {
             "spec_id": base,
@@ -290,13 +308,13 @@ class Route5Wholes:
         parts = ((answer.meta or {}).get(WHOLE_ANSWER_META_KEY) or {}).get("parts") or []
         if len(parts) != 1:
             # Search answering no one part says nothing of whether the part has a whole.
-            return _problem(502, "upstream_error", "fix")
+            return _problem("placement_error")
         (answered,) = parts
         spec = answered.get("spec") if answered.get("status") == "definite" else None
         scope_choices = ((spec or {}).get("resolved") or {}).get("scope_choices") or {}
         derived = scope_choices.get("derived")
         if not isinstance(spec, Mapping):
-            return _problem(502, "upstream_error", "fix")
+            return _problem("placement_error")
         if not isinstance(derived, Mapping):
             # An answer stating no derived whole, as route 5 answering with no `whole`.
             return httpx2.Response(201, json={"id": spec["spec_id"], "kind": "base"})
@@ -305,6 +323,11 @@ class Route5Wholes:
         return httpx2.Response(
             201, json={"id": spec["spec_id"], "kind": "base", "whole": minted(spec, derived)}
         )
+
+
+def described_answer(part: Mapping[str, Any]) -> dict[str, Any]:
+    """Route 4's answer describing a dataset (`{"base": id}`) with `part`, under `RELEASE`."""
+    return v2_contract.search_answer(part, release=RELEASE)
 
 
 def active_options(part: Mapping[str, Any]) -> list[str]:
@@ -321,7 +344,7 @@ def _refused(base: str, axis: str, refusal: Mapping[str, Any]) -> httpx2.Respons
     problem: retryable where data-mcp marks it so, else a fix carrying Search's code,
     cause and words, with each option it offers as a ready whole edit."""
     if refusal.get("retry_mode") == "retry_after_delay":
-        return _problem(503, "upstream_unavailable", "retry", detail=refusal.get("message"))
+        return _problem("upstream_unavailable", detail=refusal.get("message"))
     fix = refusal.get("fix") if isinstance(refusal.get("fix"), Mapping) else {}
     offered = [
         item
@@ -331,9 +354,7 @@ def _refused(base: str, axis: str, refusal: Mapping[str, Any]) -> httpx2.Respons
         and isinstance(item.get("label"), str)
     ]
     return _problem(
-        422,
-        refusal.get("upstream_code") or refusal.get("code") or "upstream_error",
-        "fix",
+        str(refusal.get("upstream_code") or refusal["code"]),
         detail=fix.get("detail"),
         cause=fix.get("cause") if isinstance(fix.get("cause"), str) else None,
         alternatives=[
@@ -352,36 +373,26 @@ def _refused_edit(base: str, option: str, refusal: Mapping[str, Any]) -> httpx2.
     as route 5's problem: retryable where data-mcp marks it so, else a fix carrying
     Search's code and cause."""
     if refusal.get("retry_mode") == "retry_after_delay":
-        return _problem(503, "upstream_unavailable", "retry", detail=refusal.get("message"))
+        return _problem("upstream_unavailable", detail=refusal.get("message"))
     fix = refusal.get("fix") if isinstance(refusal.get("fix"), Mapping) else {}
     return _problem(
-        422,
-        refusal.get("upstream_code") or refusal.get("code") or "upstream_error",
-        "fix",
+        str(refusal.get("upstream_code") or refusal["code"]),
         detail=fix.get("detail") or f"{base} is not counted on {option}",
         cause=fix.get("cause") if isinstance(fix.get("cause"), str) else None,
     )
 
 
 def _problem(
-    status: int,
     code: str,
-    action: str,
     *,
     detail: str | None = None,
     cause: str | None = None,
     alternatives: list[dict[str, Any]] | None = None,
 ) -> httpx2.Response:
-    """Route 5's `/v2` problem of `status`, held to the contract's `Problem`."""
-    body: dict[str, Any] = {"type": "about:blank", "code": code, "action": action, "status": status}
-    if detail:
-        body["detail"] = detail
-    if cause:
-        body["cause"] = cause
-    if alternatives:
-        body["alternatives"] = alternatives
-    v2_contract.check_body("Problem", body)
-    return httpx2.Response(status, json=body)
+    """The `/v2` problem dfo-apis answers for `code`, stating `detail`, `cause` and
+    `alternatives` where given."""
+    stated = {"detail": detail, "cause": cause, "alternatives": alternatives}
+    return v2_contract.problem_response(code, **{k: v for k, v in stated.items() if v})
 
 
 def _with_provider(
@@ -572,13 +583,15 @@ def compiled_answer(
     `options` active on its axis) is held in `definitions` under the id dfo-apis stores
     it by (`stored_id`): that of a dataset `definitions` holds with that definition,
     else `block`'s spec_id. `Route5Wholes` serves it."""
-    definition = definition_of(counted_on(block, options))
-    dataset = stored_id(definition, definitions, fresh=str(block["spec_id"]))
+    counted = counted_on(block, options)
+    definition, key = _definition(counted), dataset_key(counted)
+    dataset = stored_id(definition, definitions, key=key, fresh=str(block["spec_id"]))
+    keyed(dataset, definition, key)
     definitions[dataset] = definition
     part = with_measure(described({**block, "spec_id": dataset}), block)
     return ToolCallResult(
         is_error=False,
-        meta={SEARCH_ANSWER_META_KEY: {"release": RELEASE, "parts": [part]}},
+        meta={SEARCH_ANSWER_META_KEY: described_answer(part)},
     )
 
 
@@ -615,8 +628,7 @@ def with_measure(part: dict[str, Any], block: Mapping[str, Any]) -> dict[str, An
 
 # The members of a version 2 definition dfo-apis canonicalises before it mints the
 # dataset's id (`dfo_apis.stores.specs.v2.canonical_projection`, written back by
-# `public_definition`), and `identity`, this double's digest of the version 1 identity
-# members `stored_definition` does not translate.
+# `public_definition`).
 _DEFINITION_MEMBERS = (
     "identity_version",
     "shape",
@@ -627,8 +639,14 @@ _DEFINITION_MEMBERS = (
     "window",
     "unit",
     "facets",
-    "identity",
 )
+
+# This double's key of each dataset derived from a version 1 block, by dataset id and
+# canonical definition (`_held_as`): what tells apart two datasets whose definitions
+# `stored_definition` reads alike, since a version 1 identity holds members no version 2
+# definition states. Route 6 serves the definition alone; the key enters only the ids
+# this double mints (`minted_id`) and the datasets it matches (`stored_id`).
+_KEYS: dict[tuple[str, str], str] = {}
 
 
 def canonical(definition: Mapping[str, Any]) -> dict[str, Any]:
@@ -641,55 +659,106 @@ def canonical(definition: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def minted_id(definition: Mapping[str, Any]) -> str:
+def _held_as(dataset: str, definition: Mapping[str, Any]) -> tuple[str, str]:
+    return dataset, json.dumps(canonical(definition), sort_keys=True)
+
+
+def keyed(dataset: str, definition: Mapping[str, Any], key: str | None) -> None:
+    """Hold `key` as the key of `dataset` stored with `definition` (`key_of`); `None`
+    holds nothing."""
+    if key is not None:
+        _KEYS[_held_as(dataset, definition)] = key
+
+
+def key_of(dataset: str, definition: Mapping[str, Any]) -> str | None:
+    """The key this double holds for `dataset` stored with `definition`, `None` where it
+    holds none."""
+    return _KEYS.get(_held_as(dataset, definition))
+
+
+def dataset_id(block: Mapping[str, Any]) -> str:
+    """The id route 5 stores the dataset of `block` under (`minted_id`), whatever id
+    `block` states."""
+    return minted_id(_definition(block), key=dataset_key(block))
+
+
+def minted_id(definition: Mapping[str, Any], *, key: str | None = None) -> str:
     """The id route 5 stores `definition`, a version 2 definition, under where no dataset
-    has that definition yet: a digest of its canonical members (`canonical`), so one
-    definition is one dataset, as dfo-apis mints `mint_spec_id(canonicalize(...))`. No
-    harness code computes it."""
-    digest = hashlib.sha256(json.dumps(canonical(definition), sort_keys=True).encode())
+    has that definition yet: a digest of its canonical members (`canonical`), and of
+    `key` where the dataset has one (`dataset_key`), so one definition is one dataset, as
+    dfo-apis mints `mint_spec_id(canonicalize(...))`. No harness code computes it."""
+    members = {**canonical(definition), **({"key": key} if key is not None else {})}
+    digest = hashlib.sha256(json.dumps(members, sort_keys=True).encode())
     return f"spec_{digest.hexdigest()[:32]}"
+
+
+def edited_id(dataset: str, definition: Mapping[str, Any], *, window: Mapping[str, Any]) -> str:
+    """The id route 5 stores the edit setting the window of `dataset`, stored with
+    `definition`, to `window` under, where no dataset has that definition yet."""
+    return minted_id({**definition, "window": dict(window)}, key=key_of(dataset, definition))
 
 
 def stored_id(
     definition: Mapping[str, Any],
     known: Mapping[str, Mapping[str, Any]],
     *,
+    key: str | None = None,
     fresh: str | None = None,
 ) -> str:
-    """The id route 5 answers an edit or compile storing `definition` with: that of the
-    first dataset of `known` (definitions by id) whose definition is the same
-    (`canonical`), as dfo-apis' ids are content-addressed, else `fresh`, by default
-    `minted_id`'s."""
+    """The id route 5 answers an edit or compile storing `definition`, of key `key`,
+    with: that of the first dataset of `known` (definitions by id) whose definition is
+    the same (`canonical`) and whose key is `key` (`key_of`), as dfo-apis' ids are
+    content-addressed, else `fresh`, by default `minted_id`'s."""
     wanted = canonical(definition)
     return next(
-        (dataset for dataset, held in known.items() if canonical(held) == wanted),
-        fresh if fresh is not None else minted_id(definition),
+        (
+            dataset
+            for dataset, held in known.items()
+            if canonical(held) == wanted and key_of(dataset, held) == key
+        ),
+        fresh if fresh is not None else minted_id(definition, key=key),
     )
 
 
 def definition_of(block: Mapping[str, Any]) -> dict[str, Any]:
     """The definition route 6 stores for the dataset of `block`: its identity where that
-    is a version 2 definition, else `stored_definition`'s, beside a digest of the
-    version 1 identity's other members and the scope option each choice of the block
-    counts it on (`identity`), so two version 1 datasets whose identities
-    `stored_definition` reads alike stay two datasets, and a pin compiled onto the
-    options another dataset is counted on is that dataset."""
+    is a version 2 definition, else `stored_definition`'s. The dataset's key
+    (`dataset_key`) is held under `block`'s spec_id (`keyed`)."""
+    definition = _definition(block)
+    if isinstance(spec_id := block.get("spec_id"), str):
+        keyed(spec_id, definition, dataset_key(block))
+    return definition
+
+
+def _definition(block: Mapping[str, Any]) -> dict[str, Any]:
     identity = (block.get("definition") or {}).get("identity") or {}
     if identity.get("identity_version") == 2:
         return dict(identity)
+    return stored_definition(block)
+
+
+def dataset_key(block: Mapping[str, Any]) -> str | None:
+    """The key of the dataset of `block`, a spec block whose identity is version 1: a
+    digest of that identity's members beside its window and of the scope option each
+    choice of the block counts it on, so two version 1 datasets whose identities
+    `stored_definition` reads alike stay two datasets, and a pin compiled onto the
+    options another dataset is counted on is that dataset. A version 2 identity states
+    the whole definition, so its dataset has no key."""
+    identity = (block.get("definition") or {}).get("identity") or {}
+    if identity.get("identity_version") == 2:
+        return None
     unwindowed = {key: value for key, value in identity.items() if key != "requested_window"}
     choices = ((block.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
     counted = sorted(str(choice.get("active")) for choice in choices if choice.get("active"))
-    keyed = {"identity": unwindowed, "counted_on": counted} if counted else unwindowed
-    digest = hashlib.sha256(json.dumps(keyed, sort_keys=True).encode()).hexdigest()
-    return {**stored_definition(block), "identity": digest[:32]}
+    keyed_on = {"identity": unwindowed, "counted_on": counted} if counted else unwindowed
+    return hashlib.sha256(json.dumps(keyed_on, sort_keys=True).encode()).hexdigest()[:32]
 
 
 def window_copy_id(block: Mapping[str, Any], window: Mapping[str, Any]) -> str:
     """The id route 5 answers the edit setting the window of the dataset of `block` to
     `window`, a version 2 window, with, where no dataset this double knows already is
     that definition."""
-    return minted_id({**definition_of(block), "window": dict(window)})
+    return minted_id({**_definition(block), "window": dict(window)}, key=dataset_key(block))
 
 
 def block_open_axes(resolved: Mapping[str, Any]) -> tuple[OpenEntityAxis, ...]:
@@ -718,8 +787,9 @@ def block_open_axes(resolved: Mapping[str, Any]) -> tuple[OpenEntityAxis, ...]:
 def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
     """The definition route 6 stores for the dataset of `block`, a spec block, as
     identity version 2: its shape with the slots it binds (`definition_slots`), the
-    parties its identity binds on each role, the roles it leaves open, and its window.
-    A version 1 identity keys its roles by role column; the definition states each by
+    parties its identity binds on each role, the roles it leaves open, its window, the
+    unit it requests and the provenance or measurement method it binds. A version 1
+    identity keys its roles by role column; the definition states each by
     its public role (`_PUBLIC_ROLE`)."""
     identity = (block.get("definition") or {}).get("identity") or {}
     shape = identity.get("shape") or {}
@@ -752,6 +822,21 @@ def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
     )
     if open_roles:
         definition["open_roles"] = open_roles
+    facets = identity.get("facets") or {}
+    # A version 1 identity requesting its unit (`facets.unit.request`) is the dataset in
+    # that unit, which a version 2 definition states as its `unit`.
+    request = (facets.get("unit") or {}).get("request")
+    if isinstance(request, Mapping):
+        definition["unit"] = dict(request)
+    bound = {
+        facet: public
+        for facet in ("provenance", "measurement_method")
+        if isinstance(binding := facets.get(facet), Mapping)
+        and isinstance(public := _public_binding(binding), str | dict)
+        and not (isinstance(public, dict) and "set" not in public)
+    }
+    if bound:
+        definition["facets"] = bound
     return definition
 
 
@@ -838,8 +923,8 @@ async def route5_wholes(
         return
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test",
-            transport=httpx2.MockTransport(served.handle),
+            base_url=_APIS,
+            transport=StubTransport(served.handle, apis=_APIS),
             max_attempts=1,
         )
     )
@@ -940,9 +1025,13 @@ class Route5Edits:
         if not edit_set or not set(edit_set) <= {"window", "unit"}:
             return None
         definition = edited_definition(base.definition, edit_set)
+        key = key_of(base.id, base.definition)
         dataset = stored_id(
-            definition, {held.id: held.definition for held in self.search.datasets.values()}
+            definition,
+            {held.id: held.definition for held in self.search.datasets.values()},
+            key=key,
         )
+        keyed(dataset, definition, key)
         held = self.search.datasets.get(dataset)
         if held is not None:
             return replace(held, made_by=(*held.made_by, dict(body)))

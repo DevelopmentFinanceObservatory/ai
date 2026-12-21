@@ -21,6 +21,7 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.slots.searches import store_search
 from harness.turn.slots.units import held_currency_offers, held_part_records
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
@@ -33,23 +34,30 @@ from ..support.tools.orchestrator_tools import FakeExecutor
 
 # A currency noun no other text of the fixtures holds, so its every copy can be counted.
 _NOUN = "zorkmids of the held offer"
-_ZORKMIDS: dict[str, Any] = {
-    "id": "ZMK",
-    "label": _NOUN,
-    "current": {
-        "coverage": {"from": 2010, "to": 2022},
-        "edit": {"base": "spec_a", "set": {"unit": {"currency": "ZMK", "prices": "current"}}},
-    },
-    "constant": {
-        "coverage": {"from": 2010, "to": 2022},
-        "base_years": {"from": 2015, "to": 2022},
-        "base_year": 2022,
-        "edit": {
-            "base": "spec_a",
-            "set": {"unit": {"currency": "ZMK", "prices": "constant", "base_year": 2022}},
+
+
+def _zorkmids(dataset: str) -> dict[str, Any]:
+    """Route 7's currency item converting `dataset` to zorkmids."""
+
+    def edit(**unit: Any) -> dict[str, Any]:
+        return {"base": dataset, "set": {"unit": {"currency": "ZMK", **unit}}}
+
+    return {
+        "id": "ZMK",
+        "label": _NOUN,
+        "current": {
+            "coverage": {"from": 2010, "to": 2022},
+            "edit": edit(prices="current"),
+            "active": False,
         },
-    },
-}
+        "constant": {
+            "coverage": {"from": 2010, "to": 2022},
+            "base_years": {"from": 2015, "to": 2022},
+            "base_year": 2022,
+            "edit": edit(prices="constant", base_year=2022),
+            "active": False,
+        },
+    }
 
 
 def _searched(
@@ -59,7 +67,7 @@ def _searched(
     dataset, `spec_a`, converts to zorkmids on route 7, and the parts the model reads."""
     part = v2_block()[ANSWER_ENTRY_KEY]
     digest = answer_digest(
-        {"parts": [part]}, skill_descriptions={}, currencies={"spec_a": [_ZORKMIDS]}
+        {"parts": [part]}, skill_descriptions={}, currencies={"spec_a": [_zorkmids("spec_a")]}
     )
     state = {} if state is None else state
     return state, store_search(state, digest)
@@ -110,9 +118,10 @@ def test_a_turn_record_keeps_one_copy_that_the_next_turn_reads() -> None:
 async def test_a_second_search_of_a_held_dataset_reads_no_route_7() -> None:
     """The conversation holds the dataset's currencies after the first search, so the
     second search's digest reads route 7 for no dataset, where the first read it once."""
-    part = described_part("spec_a", "aid")
+    dataset = "spec_" + "a" * 32
+    part = described_part(dataset, "aid")
     apis = SearchStub(
-        [StubDataset(part=part, definition={"base": "spec_a"}, currencies=(_ZORKMIDS,))]
+        [StubDataset(part=part, definition=identity_v2.made(), currencies=(_zorkmids(dataset),))]
     )
 
     async def resolver(
@@ -128,8 +137,8 @@ async def test_a_second_search_of_a_held_dataset_reads_no_route_7() -> None:
 
     async with serving_apis(apis):
         await tools["search"](ctx, [{"variable": "aid"}])
-        assert apis.options == [("spec_a", "currency")]
+        assert apis.options == [(dataset, "currency")]
         await tools["search"](ctx, [{"variable": "aid"}])
 
-    assert apis.options == [("spec_a", "currency")]
-    assert list(held_part_records(ctx.state).currencies) == ["spec_a"]
+    assert apis.options == [(dataset, "currency")]
+    assert list(held_part_records(ctx.state).currencies) == [dataset]

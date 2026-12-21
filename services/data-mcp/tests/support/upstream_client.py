@@ -42,9 +42,10 @@ def _recording_sleep() -> tuple[list[float], Callable[[float], Awaitable[None]]]
 def _client(
     handler: Handler, *, settings: Settings | None = None, **kwargs: object
 ) -> UpstreamClient:
+    settings = settings or _settings()
     return UpstreamClient(
-        settings=settings or _settings(),
-        transport=StubTransport(handler),
+        settings=settings,
+        transport=StubTransport(handler, apis=settings.dfo_apis_url),
         **kwargs,
     )
 

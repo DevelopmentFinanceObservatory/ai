@@ -476,7 +476,7 @@ class RecordedSurface:
         return record_lookup_swapped(
             LiveApisClient(
                 base_url="http://apis.recorded",
-                transport=StubTransport(self.apis_exchange),
+                transport=StubTransport(self.apis_exchange, apis="http://apis.recorded"),
                 max_attempts=1,
             )
         )

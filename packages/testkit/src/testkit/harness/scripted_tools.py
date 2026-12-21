@@ -30,6 +30,7 @@ from harness.turn.executor import Executor
 
 from testkit.harness.scripted import SCRIPTED_SPEC
 from testkit.harness.scripted_genai import call_part
+from testkit.v2_contract import search_answer
 
 
 async def no_resolver(**kwargs: Any) -> dict[str, Any]:
@@ -66,7 +67,7 @@ def definite_envelope(
         "alternatives": [],
         "warnings": [],
     }
-    return {"status": "definite", "release": "b" * 64, "parts": [part]}
+    return search_answer(part)
 
 
 async def canned_digest(

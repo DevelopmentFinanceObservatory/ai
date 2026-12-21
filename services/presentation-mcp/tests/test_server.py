@@ -140,7 +140,7 @@ def _release_only_transport(release: dict[str, Any]) -> StubTransport:
         assert request.url.path == "/api/presentation/release"
         return httpx2.Response(200, json=release)
 
-    return StubTransport(handler)
+    return StubTransport(handler, apis=Settings().dfo_apis_url)
 
 
 def _mock_platform_assembler(release: dict[str, Any]) -> Any:
@@ -1039,7 +1039,9 @@ async def test_describe_native_component_draws_its_saved_revision(
         return httpx2.Response(200, json=drawing)
 
     def wire(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
-        return PlatformAssembler(settings=settings, auth=auth, transport=StubTransport(reply))
+        return PlatformAssembler(
+            settings=settings, auth=auth, transport=StubTransport(reply, apis=settings.dfo_apis_url)
+        )
 
     monkeypatch.setattr(server, "PlatformAssembler", wire)
     server.settings.set(
@@ -2183,7 +2185,11 @@ def _write_refusing_platform_assembler() -> Any:
         return httpx2.Response(403, json=problem)
 
     def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
-        return PlatformAssembler(settings=settings, auth=auth, transport=StubTransport(handler))
+        return PlatformAssembler(
+            settings=settings,
+            auth=auth,
+            transport=StubTransport(handler, apis=settings.dfo_apis_url),
+        )
 
     return factory
 
@@ -2442,7 +2448,11 @@ def _frame_platform_assembler(
         return next(replies)
 
     def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
-        return PlatformAssembler(settings=settings, auth=auth, transport=StubTransport(handler))
+        return PlatformAssembler(
+            settings=settings,
+            auth=auth,
+            transport=StubTransport(handler, apis=settings.dfo_apis_url),
+        )
 
     return factory
 
