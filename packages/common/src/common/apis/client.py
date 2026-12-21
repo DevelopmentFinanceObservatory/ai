@@ -427,9 +427,9 @@ class LiveApisClient:
         so the call starts no work on apis.
 
         Raises:
-            LiveApisError: apis refused the call, `not_found` or `dataset_unknown` for a
-                pair it holds no version under included, answered a redirect, or answered
-                a body outside the contract (`response_invalid`).
+            LiveApisError: apis refused the call, `not_found` for a pair it holds no
+                version under included, answered a redirect, or answered a body outside
+                the contract (`response_invalid`).
         """
         path = _DATASET_VERSION_PATH.format(
             dataset_id=segment(dataset_id), content_version=segment(content_version)

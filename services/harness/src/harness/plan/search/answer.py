@@ -307,15 +307,27 @@ def _role_fits(role: str | None, kind: str) -> bool:
     return side is not None and side == flow_side(kind)
 
 
+# A name's origin ranks it among the names of one kind: what the part reads before what
+# the question asked, since a part lists the asked source beside the one it serves.
+_ORIGIN_RANK = {"served": 0, "provider_reported": 0, "asked": 2}
+
+
 def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
-    """The `ref` and `label` of the first name of `kind` in `part` that names a node
-    the part was not asked to leave out."""
-    for name in sequence(part.get("names")):
-        if name.get("origin") == "excluded":
-            continue
-        if name.get("kind") == kind and (node := text(name.get("node"))):
-            return {"ref": node, "label": text(name.get("label")) or node}
-    return None
+    """The `ref` and `label` of the name of `kind` in `part` that names a node the part
+    was not asked to leave out: the first the part serves, or reports from the provider,
+    else the first of any other origin, and the first the question asked only when no
+    other is named."""
+    named = [
+        (name, node)
+        for name in sequence(part.get("names"))
+        if name.get("origin") != "excluded"
+        and name.get("kind") == kind
+        and (node := text(name.get("node"))) is not None
+    ]
+    if not named:
+        return None
+    first, node = min(named, key=lambda row: _ORIGIN_RANK.get(str(row[0].get("origin")), 1))
+    return {"ref": node, "label": text(first.get("label")) or node}
 
 
 def source_of_answer(

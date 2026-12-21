@@ -65,8 +65,9 @@ _MEDIA_TYPES = {
 }
 _FORMAT_NAMES = {"csv": "CSV", "xlsx": "Excel (xlsx)", "parquet": "Parquet"}
 
-# The problem codes that say dfo-apis holds no dataset or version under the id or pair.
-_NOT_HELD_CODES = frozenset({"not_found", "dataset_unknown", "dataset_not_carried_over"})
+# The problem codes the version route (route 10) says it holds no version under the pair
+# with.
+_NOT_HELD_CODES = frozenset({"not_found", "dataset_not_carried_over"})
 # The problem codes of a version dfo-apis held and no longer serves.
 _GONE_CODES = frozenset({"version_expired", "version_replaced", "version_withdrawn"})
 

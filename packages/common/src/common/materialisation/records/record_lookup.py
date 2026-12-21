@@ -280,7 +280,7 @@ async def served_version(ref: FrameRef, *, logger: logging.Logger) -> FrameRef |
     """The `/v2` dataset version dfo-apis serves under the `spec_` pair `ref`, read from
     the version route (`LiveApisClient.read_dataset_version`) before any version 1 route
     is asked of a pair the store does not hold, or `None` for a pair that is no `/v2`
-    version: a `not_found` or `dataset_unknown`, a 308 for a pinned version 1 `cv_`, any
+    version: a `not_found`, a 308 for a pinned version 1 `cv_`, any
     other refusal of the pair, and a lookup that answers no pair (none installed, an
     answer outside the contract, a fault in this code, each logged). `NameUnread` for a
     read a retry may mend, as `named_record` reads one: a failed or timed-out call, a
