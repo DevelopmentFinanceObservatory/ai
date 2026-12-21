@@ -27,6 +27,8 @@ from harness.settings import (
     PRESENTATION_MCP_MOUNT_PATH,
     Settings,
 )
+from harness.studio.clients.early_load import EarlyLoadSurface, start_early_load
+from harness.studio.clients.executor import McpExecutor
 from harness.studio.stream.stream import SHUTDOWN_WAIT_S
 from harness.studio.translate.recording import RecordingSurface
 from harness.wire.frames import TURN_INDEX_HEADER
@@ -291,6 +293,35 @@ def test_the_server_says_at_startup_that_early_mints_are_on(
 
     assert app.state.studio.early_mints is not None
     assert any(line.startswith("early mints: on") for line in infos)
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_early_load_decides_whether_a_search_can_start_one(
+    monkeypatch: pytest.MonkeyPatch, pg_database_url: str, on: bool
+) -> None:
+    """On, the early fetch and the model's go through the two sides of one kept answer.
+    Off, the tools get nothing to start a load with and the bare definition surface."""
+    captured: dict[str, Any] = {}
+    real_build = server_module.build_orchestrator_tools
+
+    def _spy(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return real_build(**kwargs)
+
+    monkeypatch.setattr(server_module, "build_orchestrator_tools", _spy)
+
+    create_app(settings=Settings(database_url=pg_database_url, early_load=on))
+
+    early, definitions = captured["early"], captured["definition_surface"]
+    if not on:
+        assert early is None
+        assert definitions is captured["dfo_faq_surface"]
+        return
+    bare = captured["dfo_faq_surface"]
+    assert early.start is start_early_load
+    assert early.executor.__func__ is McpExecutor.early
+    assert early.definition_surface == EarlyLoadSurface(bare=bare, early=True)
+    assert definitions == EarlyLoadSurface(bare=bare, early=False)
 
 
 def test_the_execute_node_runs_against_the_recorded_surface(

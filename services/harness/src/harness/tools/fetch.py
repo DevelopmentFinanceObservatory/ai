@@ -26,7 +26,7 @@ from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import default_reading, is_family
 from harness.plan.state.plan_slots import earlier_block, recorded_identity, scope_unread
-from harness.plan.state.slot import Slot, view_of_dict
+from harness.plan.state.slot import SessionState, Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
 from harness.tools.budgets import (
@@ -70,6 +70,17 @@ class FetchScope(GetDataScope):
     """How a fetch narrows or widens the searched data. Each member given,
     `entities`, `window` or `facets`, replaces that whole member of the
     searched definition; a member left out stays as searched."""
+
+
+def fetched_spec_ids(state: SessionState) -> set[str]:
+    """Every spec_id whose data this turn's fetches hold, those of its earlier
+    segments included: each one the model fetched, and each one `get_data` was
+    called with for a frame the turn holds, such as the series a part was served
+    through. A fetch that was refused counts only where its answer is kept, as an
+    empty one is."""
+    asked = {entry["spec_id"] for entry in _FETCHES_SLOT.read(state).values()}
+    frames = ORCHESTRATOR_FRAMES_SLOT.read(state).values()
+    return asked | {frame["fetch_args"]["spec_id"] for frame in frames if "fetch_args" in frame}
 
 
 def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | None:

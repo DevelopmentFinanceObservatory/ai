@@ -64,6 +64,7 @@ from data_mcp.frames.series_statistics import (
 )
 from data_mcp.frames.stat_var_list import without_long_stat_var_list
 from data_mcp.get_data.admission import (
+    BACKGROUND_ADMISSION,
     BACKGROUND_DECLINED,
     CONSTRAINT_ID_KEY,
     Admission,
@@ -251,15 +252,16 @@ def _open_post_for(request_key: str, *, joins_outside: bool) -> _OpenPost | None
     """The open POST of `request_key` a call joins, or `None`.
 
     `joins_outside` is true for an outside call, one under a budget that does not wait
-    out apis' synchronous mint (`CallBudget.waits_out_sync_mint`), and for a background
-    harness call (`get_data_in_background`). Such a call joins an outside POST, else a
-    harness POST. An outside call's own deadline bounds its wait on either, and a
-    background call answers `joined` at once, since the open POST mints the frame and
-    the foreground call that follows mints it again if that POST failed. A foreground
-    harness call joins only a harness POST and otherwise sends its own: an outside POST
-    can end in a 503 or 504 under the outside deadline, while within one apis instance
-    the harness POST waits on the build the outside POST started and charges it to
-    Studio (apis `RebuildFlights.turn`), so the request is still built once there.
+    out apis' synchronous mint (`CallBudget.waits_out_sync_mint`), and for a
+    `BACKGROUND_ADMISSION` harness call (`data_mcp.get_data.admission`). Such a call
+    joins an outside POST, else a harness POST. An outside call's own deadline bounds its
+    wait on either, and a `BACKGROUND_ADMISSION` call answers `joined` at once, since the
+    open POST mints the frame and the foreground call that follows mints it again if that
+    POST failed. Any other harness call, foreground or `BACKGROUND_LOAD`, joins only a
+    harness POST and otherwise sends its own: an outside POST can end in a 503 or 504
+    under the outside deadline, while within one apis instance the harness POST waits on
+    the build the outside POST started and charges it to Studio (apis
+    `RebuildFlights.turn`), so the request is still built once there.
     """
     for post_outside in (True, False) if joins_outside else (False,):
         open_post = _open_mint_posts.get((post_outside, request_key))
@@ -951,14 +953,16 @@ async def _post_mint(
     Within one apis instance, two identical mints in flight share one build (apis
     `RebuildFlights`), but each still holds an apis work seat while it waits, and two
     instances build it twice, so no call posts while a POST of the same request is
-    open. A foreground harness call is the exception (`_open_post_for`). A background call answers
-    at once with `background_result` outcome `"joined"`, sending nothing: the open
-    POST mints the frame. A foreground call joins the open POST (`_joined_outcome`)
-    and takes how it ends as its own: apis' response, the POST's refusal, or the
-    `UpstreamError` it raised, which is raised here. An outside call that joins counts
-    among the calls waiting for a mint slot (`MintLedger.joining`), since it holds one of
-    the combined server's in-flight slots as they do, and refuses
-    `mint_rejoinable` at once when `settings.external_mint_waiters` calls wait. When that POST was never
+    open. The exception is a harness call that waits for its frame while an outside POST
+    is open (`_open_post_for`). A `BACKGROUND_ADMISSION` call answers at once with
+    `background_result` outcome `"joined"`, sending nothing: the open POST mints the
+    frame. Any other call, a `BACKGROUND_LOAD` one included, joins the open POST
+    (`_joined_outcome`) and takes how it ends as its own: apis' response, the POST's
+    refusal, or the `UpstreamError` it raised, which is raised here. An outside call
+    that joins counts among the calls waiting for a mint slot (`MintLedger.joining`),
+    since it holds one of the combined server's in-flight slots as they do, and refuses
+    `mint_rejoinable` at once when `settings.external_mint_waiters` calls wait. When
+    that POST was never
     written out (`on_sent`), or apis declined it as a background mint, apis started
     nothing, and the call posts its own. The harness posts a card's mints
     in the background before the user approves it (`harness.pipeline.early_mint`), and the run
@@ -996,7 +1000,8 @@ async def _post_mint(
     """
     request_key = json.dumps(request_body, sort_keys=True)
     outside = not current_call_budget().waits_out_sync_mint
-    joins_outside = outside or admission is not None
+    starts_only = admission == BACKGROUND_ADMISSION
+    joins_outside = outside or starts_only
     # One slot wait for the whole call, so a re-admission after a joined POST that
     # was never sent waits only what is left of it.
     slot_wait_ends = deadline.clock() + _MINT_SLOT_WAIT_S
@@ -1007,7 +1012,7 @@ async def _post_mint(
         while LIFECYCLE.admitting and (
             (open_post := _open_post_for(request_key, joins_outside=joins_outside)) is not None
         ):
-            if admission is not None:
+            if starts_only:
                 return background_result(spec_id=spec_id, outcome="joined")
             seat = (
                 _mint_ledger.joining(max_waiting=settings.external_mint_waiters)
@@ -1114,7 +1119,7 @@ def _post_ended(
 async def _joined_outcome(
     open_post: _OpenPost, *, spec_id: str, deadline: CallDeadline
 ) -> _MintOutcome | None:
-    """How `open_post` ended, for a foreground call that joined it, or `None` when
+    """How `open_post` ended, for a call that joined it and waits, or `None` when
     apis started nothing for it, which leaves the call to post its own: the POST was
     never written out (too little of its own deadline, no ID token, a connection that
     failed first), or apis declined it as a background mint. A POST is registered only
@@ -1248,7 +1253,7 @@ async def _send_mint(
     count. `written` learns when the request body has been written out
     (`UpstreamClient.request`'s `on_sent`).
 
-    A `"background"` `admission` sends `MINT_ADMISSION_HEADER` on the POST
+    A background `admission`, either value, sends `MINT_ADMISSION_HEADER` on the POST
     (`data_mcp.get_data.admission`), so apis admits the mint only while it has room.
 
     The current `CallBudget` sizes it. With less than `min_mint_timeout_s` left of
@@ -1357,11 +1362,13 @@ async def attempt_mint(
 ) -> ToolResult:
     """POST the `spec_id` mint and turn the result into this tool's response.
 
-    A background `admission` goes to the mint POST alone (`_post_mint`), and the
-    mint ends on apis' answer to it, with `background_result`, with no poll and
-    no frame read, or at once, outcome `"joined"`, when a POST of the same request
-    is already open. A background mint apis declines refuses with the decline named in its
-    `fix` (`data_mcp.get_data.admission.declined_in_background`). `on_sent` hears each
+    `admission` reaches apis on the mint POST alone (`_post_mint`). Under
+    `BACKGROUND_ADMISSION` the mint ends on apis' answer to that POST, with
+    `background_result`, with no poll and no frame read, or at once, outcome `"joined"`,
+    when a POST of the same request is already open. Under `BACKGROUND_LOAD` it goes on
+    to the frame as a foreground mint does. A background mint apis declines, under either,
+    refuses with the decline named in its `fix`
+    (`data_mcp.get_data.admission.declined_in_background`). `on_sent` hears each
     mint POST written out.
 
     `identity` is the stored definition's, sent in the `definition` sidecar, or `None` on
@@ -1457,8 +1464,8 @@ async def attempt_mint(
         )
         if isinstance(posted, ToolResult):
             return posted
-        if admission is not None:
-            # A background caller needs only the mint started, so it neither polls nor reads a frame.
+        if admission == BACKGROUND_ADMISSION:
+            # This caller needs only the mint started, so it neither polls nor reads a frame.
             outcome = "queued" if posted.status_code == HTTPStatus.ACCEPTED else "minted"
             return background_result(spec_id=spec_id, outcome=outcome)
         resolved = await _mint_payload_or_refusal(

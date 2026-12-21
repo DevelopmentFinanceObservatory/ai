@@ -46,6 +46,7 @@ from harness.db.engine import DatabaseHandle, build_database
 from harness.db.migrate import MigrationChecksumError, apply_pending
 from harness.graph.workflow import studio_graph
 from harness.pipeline.early_mint import EarlyMints
+from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.public_mcp.combined import build_combined_mcp
 from harness.public_mcp.server.parent import children_start_once, public_http_app
 from harness.settings import (
@@ -54,6 +55,7 @@ from harness.settings import (
     HistorySettings,
     Settings,
 )
+from harness.studio.clients.early_load import EarlyLoadSurface, start_early_load
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.resolver import McpResolver
 from harness.studio.edit.generative import GeminiEdit
@@ -62,6 +64,7 @@ from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import StudioRunner
 from harness.studio.stream.stream import SHUTDOWN_WAIT_S
 from harness.tools.build import build_orchestrator_tools
+from harness.tools.early import EarlyFetch
 from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.store.live import (
     make_canvas_cards,
@@ -540,6 +543,18 @@ def create_app(
     # of schemas, read once, rather than each fetching its own copy.
     # Opens no connection at construction.
     tool_surface = build_studio_surface(settings=resolved_settings)
+    # With early loads on, the orchestrator's `fetch` resolves a definition through a
+    # surface that takes the answer an early fetch kept.
+    early: EarlyFetch | None = None
+    fetch_definitions: ToolSurface = tool_surface
+    if resolved_settings.early_load:
+        early = EarlyFetch(
+            start=start_early_load,
+            executor=executor.early,
+            definition_surface=EarlyLoadSurface(bare=tool_surface, early=True),
+        )
+        fetch_definitions = EarlyLoadSurface(bare=tool_surface, early=False)
+    logger.info("early loads: %s", "on" if early is not None else "off")
     # One for the process, since it holds a connection pool `_lifespan` closes.
     stated_scope = build_stated_scope_reader(resolved_settings)
     app.state.stated_scope = stated_scope
@@ -576,12 +591,13 @@ def create_app(
             executor=recorder,
             surface=surface_recorder,
             dfo_faq_surface=tool_surface,
-            definition_surface=tool_surface,
+            definition_surface=fetch_definitions,
             recall_part=make_recall_part(store),
             canvas_series=make_canvas_series(store),
             canvas_cards=make_canvas_cards(store),
             remove_cards=make_remove_cards(store),
             stated_scope=stated_scope,
+            early=early,
         )
         return studio_graph(
             # A planner that cannot plan hands its reason back to the agent

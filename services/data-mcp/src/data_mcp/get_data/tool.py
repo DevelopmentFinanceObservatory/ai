@@ -32,7 +32,11 @@ from fastmcp.tools import ToolResult
 from opentelemetry import trace
 from pydantic import Field
 
-from data_mcp.get_data.admission import BACKGROUND_MINT_SPAN_ATTRIBUTE, requested_admission
+from data_mcp.get_data.admission import (
+    BACKGROUND_ADMISSION,
+    BACKGROUND_MINT_SPAN_ATTRIBUTE,
+    requested_admission,
+)
 from data_mcp.get_data.mint import (
     StatVarsReading,
     attempt_mint,
@@ -489,8 +493,11 @@ async def get_data(
     config = settings()
     admission = requested_admission()
     if admission is not None:
-        # So a count of a turn's retrievals can leave out the mints no run asked for.
+        # Marks a retrieval code started early. An early load's is marked whether or not
+        # the model went on to use it, so a count of the retrievals a model asked for reads
+        # the harness's unmarked `dfo.tool_result` observations.
         trace.get_current_span().set_attribute(BACKGROUND_MINT_SPAN_ATTRIBUTE, True)
+    starts_only = admission == BACKGROUND_ADMISSION
     budget_deadline_s = current_call_budget().deadline_s
     deadline_s = config.get_data_deadline_s if budget_deadline_s is None else budget_deadline_s
     deadline = CallDeadline.after(deadline_s, clock=_deadline_clock)
@@ -553,10 +560,10 @@ async def get_data(
         dropped_roles=dropped_roles,
         settings=config,
         deadline=deadline,
-        # A background mint never polls, and its task outlives the request,
+        # A mint that is only started never polls, and its task outlives the request,
         # so it holds no reference to the request's `ctx`.
-        on_poll=_report_progress(ctx) if admission is None else None,
+        on_poll=None if starts_only else _report_progress(ctx),
         admission=admission,
     )
-    # A background mint answers once its POST is out. The POST stays open in a task.
-    return await (mint() if admission is None else posted_in_background(mint, spec_id=spec_id))
+    # A mint that is only started answers once its POST is out. The POST stays open in a task.
+    return await (posted_in_background(mint, spec_id=spec_id) if starts_only else mint())

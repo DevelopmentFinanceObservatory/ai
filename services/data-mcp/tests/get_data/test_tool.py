@@ -86,6 +86,7 @@ from fastmcp.client.client import CallToolResult
 from fastmcp.exceptions import ResourceError
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
+from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
@@ -541,6 +542,17 @@ async def test_202_operation_polled_to_done_returns_the_same_result_as_a_sync_mi
 
 _HARNESS_CALLER = conversation_caller("principal/conversation")
 
+_LOAD_META = {MINT_ADMISSION_META_KEY: "background_load"}
+
+
+def _marked_background(spans: InMemorySpanExporter) -> list[ReadableSpan]:
+    """The finished spans marked as a background mint's."""
+    return [
+        span
+        for span in spans.get_finished_spans()
+        if (span.attributes or {}).get(BACKGROUND_MINT_SPAN_ATTRIBUTE) is True
+    ]
+
 
 @pytest.mark.parametrize(
     ("meta", "harness", "admissions", "background"),
@@ -549,8 +561,9 @@ _HARNESS_CALLER = conversation_caller("principal/conversation")
         ({MINT_ADMISSION_META_KEY: "foreground"}, True, [None, None], None),
         (None, True, [None, None], None),
         (_BACKGROUND_META, False, [None, None], None),
+        (_LOAD_META, False, [None, None], None),
     ],
-    ids=["background", "other_value", "unmarked", "not_the_harness"],
+    ids=["background", "other_value", "unmarked", "not_the_harness", "load_not_the_harness"],
 )
 async def test_a_background_call_marks_its_mint_post_and_ends_once_it_is_answered(
     meta: dict[str, Any] | None,
@@ -575,12 +588,65 @@ async def test_a_background_call_marks_its_mint_post_and_ends_once_it_is_answere
     assert result.is_error is False
     assert [request.headers.get(MINT_ADMISSION_HEADER) for request in seen] == admissions
     assert (result.structured_content or {}).get(BACKGROUND_OUTCOME_KEY) == background
-    marked = [
-        span
-        for span in exported_spans.get_finished_spans()
-        if (span.attributes or {}).get(BACKGROUND_MINT_SPAN_ATTRIBUTE) is True
-    ]
-    assert len(marked) == (1 if background else 0)
+    assert len(_marked_background(exported_spans)) == (1 if background else 0)
+
+
+async def test_a_background_load_mints_under_background_admission_and_answers_as_a_foreground_call(
+    exported_spans: InMemorySpanExporter,
+) -> None:
+    """A harness call marked `background_load` sends apis the admission header on its mint
+    POST, polls the operation with the progress reports a foreground call gives, and
+    answers with the same digest and structured content, its span marked background."""
+    stored = _stored_definition()
+    seen: list[httpx2.Request] = []
+    handler = _queued_handler(_operation_done(_manifest_response(spec_id=stored.spec_id)), seen)
+
+    async def call(meta: dict[str, Any] | None) -> tuple[ToolResult, list[str | None], list[Any]]:
+        """One in-process call's result, its progress messages and each request's
+        admission header."""
+        seen.clear()
+        messages: list[str | None] = []
+
+        async def hear(progress: float, total: float | None, message: str | None) -> None:
+            messages.append(message)
+
+        with supplying_call(meta=meta, on_progress=hear):
+            result = await mcp.call_tool("get_data", {"spec_id": stored.spec_id})
+        return result, messages, [request.headers.get(MINT_ADMISSION_HEADER) for request in seen]
+
+    async with _client(answering_nodes(handler)) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(mcp):
+            set_store(_StubStore(stored))
+            foreground, foreground_messages, _ = await call(None)
+            assert not _marked_background(exported_spans)
+            loaded, load_messages, admissions = await call(_LOAD_META)
+
+    assert admissions == ["background", None]
+    assert loaded.content == foreground.content
+    assert loaded.structured_content == foreground.structured_content
+    assert _frame_ref(loaded) == {"spec_id": stored.spec_id, "content_version": "cv_1"}
+    assert load_messages
+    assert load_messages == foreground_messages
+    assert len(_marked_background(exported_spans)) == 1
+
+
+async def test_a_background_load_apis_declines_refuses_with_the_decline_named() -> None:
+    stored = _stored_definition()
+    apis = _ApisStillMinting(stored.spec_id, declined=True)
+    apis.answer.set()
+
+    with _as_the_harness():
+        result = await _call_get_data(
+            apis.handle_async_request,
+            _StubStore(stored),
+            {"spec_id": stored.spec_id},
+            meta=_LOAD_META,
+        )
+
+    assert result.is_error is True
+    assert background_outcome(result.structured_content) == "declined"
+    assert apis.posts == 1
 
 
 class _ApisStillMinting(httpx2.AsyncBaseTransport):
@@ -1502,7 +1568,10 @@ async def test_foreground_mints_joined_to_a_background_post_never_written_out_po
     assert not get_data_mint._open_mint_posts
 
 
-async def test_a_foreground_mint_joined_to_a_declined_background_post_posts_its_own() -> None:
+@pytest.mark.parametrize("admission", ["background", "background_load"])
+async def test_a_foreground_mint_joined_to_a_declined_background_post_posts_its_own(
+    admission: Admission,
+) -> None:
     """apis ran nothing for a background POST it declined, so the foreground call that
     joined it posts its own request once that POST has ended."""
     apis = _ApisFirstPostOpen(
@@ -1519,7 +1588,7 @@ async def test_a_foreground_mint_joined_to_a_declined_background_post_posts_its_
 
     async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
         async with asyncio.timeout(5):
-            open_post = await _open_post(upstream, apis, admission="background")
+            open_post = await _open_post(upstream, apis, admission=admission)
             joined = asyncio.ensure_future(
                 get_data_mint._post_mint(
                     upstream,
@@ -1571,6 +1640,8 @@ def _post_mint_as(
         (False, "harness", True),
         (False, "background", True),
         (False, "outside", True),
+        (True, "load", False),
+        (False, "load", True),
     ],
     ids=[
         "harness_beside_outside",
@@ -1579,6 +1650,8 @@ def _post_mint_as(
         "harness_beside_harness",
         "background_beside_harness",
         "outside_beside_harness",
+        "load_beside_outside",
+        "load_beside_harness",
     ],
 )
 async def test_a_mint_joins_an_open_post_of_its_request_unless_a_harness_call_meets_an_outside_post(
@@ -1587,7 +1660,9 @@ async def test_a_mint_joins_an_open_post_of_its_request_unless_a_harness_call_me
     """A foreground harness call for the request an outside POST is minting sends its
     own POST, so it never takes the 503 the outside POST ends in. Two calls of one class
     share one POST, an outside call joins a harness POST, and a background harness call
-    joins either and answers `joined`."""
+    joins either and answers `joined`. A background load joins as a foreground harness
+    call does."""
+    admissions: dict[str, Admission] = {"background": "background", "load": "background_load"}
     apis = _ApisFirstPostOpen(
         httpx2.Response(503, content=_problem_body(code="service_unavailable", retryable=True))
     )
@@ -1600,7 +1675,7 @@ async def test_a_mint_joins_an_open_post_of_its_request_unless_a_harness_call_me
             joining = _post_mint_as(
                 upstream,
                 outside=joiner == "outside",
-                admission="background" if joiner == "background" else None,
+                admission=admissions.get(joiner),
             )
             await asyncio.sleep(0.05)
             posts_while_open = apis.posts
