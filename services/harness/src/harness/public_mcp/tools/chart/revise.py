@@ -12,7 +12,6 @@ import pyarrow as pa
 from common.apis.components import COMPONENT_ID
 from common.mcp.echoed_text import quoted_value, truncate_value
 from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
-from common.mcp.refusal import RetryMode
 from common.reading.lists import joined
 from common.reading.periods import span_words
 from common.reading.role_nouns import role_nouns
@@ -29,6 +28,7 @@ from harness.public_mcp.ops.stated import PickRefusal, resolve
 from harness.public_mcp.tools.chart.words import (
     ChartRefusalError,
     FrameView,
+    decided_words,
     exhausted_words,
     listed_words,
     moving_words,
@@ -55,8 +55,10 @@ _SELECT_VALUE_CHARS = 200
 
 
 class ChildRefusedError(Exception):
-    """A child call the chart sent refused: `result` is its answer, and `argument` the
-    chart's argument the call read, `None` for none."""
+    """A call the chart made refused: `result` is its answer, a child's refusal or one a
+    reader the chart shares with `run_steps` words for it
+    (`harness.public_mcp.tools.steps.labels.LabelResolver`), and `argument` the chart's
+    argument a child call read, `None` for none."""
 
     def __init__(self, result: OpResult, *, argument: str | None = None) -> None:
         super().__init__(result.code)
@@ -309,13 +311,7 @@ def decide_refused(decided: ChartRefusal, *, recipe: str, view: FrameView) -> Ch
     words = _REFUSAL_WORDS.get(decided.rule)
     if words is not None:
         return words(decided, recipe, view)
-    refusal = decided.refusal
-    return ChartRefusalError(
-        str(refusal.get("code")),
-        str(refusal.get("message")),
-        dict(refusal.get("fix") or {}),
-        retry_mode=RetryMode(refusal.get("retry_mode", RetryMode.CORRECT_AND_RETRY)),
-    )
+    return decided_words(decided.refusal)
 
 
 # `decide`'s refusals in the chart's words, by the rule that refused
@@ -418,7 +414,7 @@ def require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
         intent.get("frame_ref") if isinstance(intent, Mapping) else None,
     )
     raise ChartRefusalError(
-        HarnessCode.RESOLVED_REVISION_UNAVAILABLE, _withheld_message(handle), handle
+        HarnessCode.RESOLVED_REVISION_UNAVAILABLE.value, _withheld_message(handle), handle
     )
 
 

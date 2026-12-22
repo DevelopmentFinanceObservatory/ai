@@ -92,11 +92,11 @@ window's years or by fetching the data again (`_window_unread`): `frame_unavaila
 nothing was found, `frame_integrity_failed` when an object failed its check,
 `recipe_not_found` for a derived frame dfo-apis holds no recipe of, and dfo-apis' own code
 for one it did not serve (`artifact_expired`, `snapshot_not_found`, `snapshot_revoked`,
-`spec_not_found`, `recipe_frozen`), with `internal_error` for any other code. An unreachable
-store or a slow read refuses `service_unavailable` to repeat, and the read goes on so the
-retry finds its answer. The differences from Studio are two, both in placement: a headline
-a chart draws asks for its change,
-which a stat card Studio's `make_charts` draws does not, and `/mcp` reads a frame's recipe
+`spec_not_found`, `recipe_frozen`), which its row can replace (`Row.sends`), with
+`internal_error` for any other code. An unreachable store or a slow read refuses
+`service_unavailable` to repeat, and the read goes on so the retry finds its answer. The
+differences from Studio are two, both in placement: a headline a chart draws asks for its
+change, which a stat card Studio's `make_charts` draws does not, and `/mcp` reads a frame's recipe
 to judge whether it rolls, where Studio reads the view alone (`_McpReader.rolls`).
 `run_chart` starts the call's deadline before any read. Every read before the write, the
 frame's view and record, the frame's recipe and its rows, ends no later than it
@@ -132,9 +132,10 @@ A refusal of a child call is the chart's own (`harness.public_mcp.ops.answers.pu
 it names `chart`, the tool or the `run_steps` op, and its arguments, with `fix.argument`
 the chart argument whose value the child refused, where one did. A write the platform
 refuses `schema_invalid` is read against the intent it sent (`_Run.sent`): a pointer
-at a value the call's arguments set names that argument (`_sent`) and keeps the
-platform's retry mode, and any other pointer, at a value DFO derived or into the card
-the platform built, refuses `do_not_retry` as DFO's fault.
+at a value the call's arguments set refuses `request_invalid`, names that argument
+(`_sent`), and keeps the platform's retry mode. Any other pointer, at a value DFO derived
+or into the card the platform built, refuses `internal_error`, not to retry, as DFO's
+fault.
 """
 
 from __future__ import annotations
@@ -891,27 +892,15 @@ def _not_in_frame(missing: Sequence[str], held: Sequence[str], compare: str) -> 
     return f"{absent} Name in show only {plural} the frame holds. {holds}"
 
 
-def _label_refused(result: OpResult) -> ChartRefusalError:
-    """The chart's refusal of a `show` value the label read refused
-    (`LabelResolver.value`): its code, message, `fix`, retry mode and wait."""
-    refusal = result.refusal or {}
-    wait = refusal.get("retry_after_s")
-    return ChartRefusalError(
-        result.code or "internal_error",
-        str(refusal.get("message", "")),
-        dict(refusal.get("fix") or {}),
-        retry_mode=RetryMode(refusal.get("retry_mode", RetryMode.DO_NOT_RETRY.value)),
-        retry_after_s=float(wait) if isinstance(wait, (int, float)) else None,
-    )
-
-
 async def _listed(view: FrameView, compare: str, values: list[str], run: _Run) -> list[str]:
     """`values` with each the frame does not hold of `compare` replaced by the value
     whose label it is (`LabelResolver`), read against the view's listing when it is whole.
 
     Raises:
-        ChartRefusalError: a label two values hold, a label read that failed, or a value
-            neither among the dimension's values nor any one's label.
+        ChartRefusalError: a value neither among the dimension's values nor any one's
+            label.
+        ChildRefusedError: a label two values hold, a label read that failed, or
+            `describe_frame`'s refusal of the read of the dimension's values.
     """
     dim = view.dimensions[compare]
     held = set(dim.values)
@@ -929,7 +918,7 @@ async def _listed(view: FrameView, compare: str, values: list[str], run: _Run) -
         found = await in_time(resolver.value(view.frame, compare, value))
         if isinstance(found, OpResult):
             if found.code != UNMATCHED:
-                raise _label_refused(found)
+                raise ChildRefusedError(found, argument="frame_ref")
             missing.append(value)
             continue
         resolved.append(found)
@@ -950,9 +939,10 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
 
     Raises:
         ChartRefusalError: `show` names a value no select can name, or one neither the
-            frame's full listing nor any listed value's label holds; a label of two
-            values; a label read that failed; a frame with no `compare` column; or
-            neither a list nor a frame.
+            frame's full listing nor any listed value's label holds; a frame with no
+            `compare` column; or neither a list nor a frame.
+        ChildRefusedError: a value's label could not be matched to one value
+            (`_listed`), or `describe_frame` refused the frame `show` names.
     """
     if isinstance(show, list):
         if not show:

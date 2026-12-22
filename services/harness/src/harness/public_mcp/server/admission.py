@@ -38,6 +38,7 @@ from mcp.server.context import ServerRequestContext
 from mcp.shared.exceptions import MCPError
 from mcp_types import INTERNAL_ERROR
 
+from harness.public_mcp.codes import PublicCode
 from harness.settings import Settings
 
 # The logger name is fixed: readers select `/mcp`'s request lines by it.
@@ -147,7 +148,7 @@ def _cost_of(
 
 def refusal(
     *,
-    code: str,
+    code: PublicCode,
     retry_mode: RetryMode,
     message: str,
     fix: dict[str, Any],

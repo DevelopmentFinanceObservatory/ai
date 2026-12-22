@@ -10,7 +10,6 @@ so its three tools mount whatever listens on the platform's address.
 
 from __future__ import annotations
 
-import ast
 import asyncio
 import csv
 import hashlib
@@ -106,6 +105,7 @@ from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
 from harness.public_mcp import combined as combined_mcp
 from harness.public_mcp.catalogue import DESCRIBE_SCHEMA, read_catalogue
+from harness.public_mcp.codes import PUBLIC_CODES
 from harness.public_mcp.combined import (
     CHILDREN,
     COMBINED_MCP_INSTRUCTIONS,
@@ -1939,7 +1939,8 @@ class _RefusedCredential(_CardUnits):
 async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
     code: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The contract's action is `fix`, and no argument of the call mends the credential."""
+    """The contract's action is `fix`, and no argument of the call mends the credential,
+    which is the server's, so the platform's code is kept as `upstream_code`."""
     monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(_RefusedCredential(code)))
@@ -1950,7 +1951,8 @@ async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
 
     assert result.is_error
     refusal = result.meta[REFUSAL_META_KEY]
-    assert (refusal["code"], refusal["retry_mode"]) == (code, "do_not_retry")
+    assert (refusal["code"], refusal["retry_mode"]) == ("internal_error", "do_not_retry")
+    assert refusal["upstream_code"] == code
 
 
 async def test_only_a_public_write_is_keyed_on_its_content(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -4687,33 +4689,11 @@ async def test_the_guard_passes_an_mcp_error_and_hides_any_other_exception() -> 
     _assert_no_secret(raised.value.message)
 
 
-def _keyword_string_literals(source: str, *, keyword: str) -> set[str]:
-    """The string literals passed as `keyword=` in the calls `source` makes."""
-    return {
-        argument.value.value
-        for call in ast.walk(ast.parse(source))
-        if isinstance(call, ast.Call)
-        for argument in call.keywords
-        if argument.arg == keyword
-        and isinstance(argument.value, ast.Constant)
-        and isinstance(argument.value.value, str)
-    }
-
-
 def _presentation_codes() -> set[str]:
     """The codes presentation-mcp states for itself. A `PlatformError` it raises in the
     platform's place may state a code of the `/v2` problems, which the platform registers."""
     raised = presentation_refusal_codes("PlatformError") - set(problem_codes())
     return presentation_refusal_codes("Refusal") | raised
-
-
-def _combined_refusal_codes() -> set[str]:
-    """Every literal `code=` the public parent's modules pass to a refusal."""
-    return {
-        code
-        for module in (admission, middleware, request_log, public_parent)
-        for code in _keyword_string_literals(Path(module.__file__).read_text(), keyword="code")
-    }
 
 
 @pytest.mark.parametrize(
@@ -4722,18 +4702,23 @@ def _combined_refusal_codes() -> set[str]:
         pytest.param({code.value for code in refusals_codes.ToolErrorCode}, id="data-mcp"),
         pytest.param({code.value for code in errors_codes.ToolErrorCode}, id="analysis-mcp"),
         pytest.param(_presentation_codes(), id="presentation-mcp"),
-        pytest.param(_combined_refusal_codes(), id="combined-mcp"),
     ],
 )
-def test_every_refusal_code_a_server_writes_is_in_the_pinned_registry(codes: set[str]) -> None:
+def test_every_refusal_code_a_child_writes_is_one_mcp_can_send(codes: set[str]) -> None:
     assert codes
-    unmapped = {
-        code
-        for code in codes
-        if code not in REGISTRY
-        or not REGISTRY[code].permits(endpoint="mcp.tools", channel="mcp_refusal")
+    assert codes - PUBLIC_CODES == set()
+
+
+def test_every_public_code_is_the_registrys() -> None:
+    """`/mcp` sends a code no row replaces only when `PublicCode` lists it, so the list
+    holds each code the pinned registry maps to `mcp.tools`, and no other."""
+    registered = {
+        entry.code
+        for entry in REGISTRY
+        if entry.permits(endpoint="mcp.tools", channel="mcp_refusal")
     }
-    assert unmapped == set()
+
+    assert registered == PUBLIC_CODES
 
 
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

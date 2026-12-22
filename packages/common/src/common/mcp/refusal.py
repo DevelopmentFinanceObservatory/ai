@@ -490,7 +490,7 @@ def detail_sentence(detail: str) -> str:
 def refusal_meta(*, code: str, upstream_code: str | None = None) -> dict[str, Any]:
     """The `_meta` of a refusal with `code`: `{"code": code}` under
     `REFUSAL_META_KEY`, with `upstream_code` added when the refusal names the
-    upstream service's own code."""
+    code behind it, an upstream service's or a child tool's own."""
     refusal = {"code": code}
     if upstream_code is not None:
         refusal["upstream_code"] = upstream_code

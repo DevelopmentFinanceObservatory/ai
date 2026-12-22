@@ -24,6 +24,7 @@ from common.mcp.refusal_result import refusal_result
 from common.telemetry.uri_redaction import redact_uris
 from fastmcp.tools.base import ToolResult
 
+from harness.public_mcp.codes import PublicCode
 from harness.public_mcp.ops.executor import OpResult
 from harness.public_mcp.ops.refusals import (
     PUBLIC_REFUSALS,
@@ -49,7 +50,11 @@ def public_refusal(
     argument it concerns, when given, and `sent`, the keys of the payload `name` sent the
     child that the caller's arguments set, with the argument that set each, when known. A code whose row the public tool's validation was
     meant to refuse first (`Row.prevalidated`) is logged as a public seam gap, with the
-    argument and the diagnostics (`ChildRefusal.diagnostics`) the child states."""
+    argument and the diagnostics (`ChildRefusal.diagnostics`) the child states.
+
+    The child's own code stays in `OpResult.child_code`. Where the public refusal states
+    another, it is the `upstream_code` too, in place of the one the child states, which
+    is logged."""
     child = result.child
     if child is None:
         return result
@@ -62,13 +67,25 @@ def public_refusal(
             name,
             _gap_details(child),
         )
+    refusal = public_envelope(child, name=name, argument=argument, sent=sent)
+    upstream_code = child.upstream_code
+    if refusal["code"] != child.code:
+        if upstream_code is not None:
+            logger.warning(
+                "upstream code %s of %s refusing %s gives way to the child's",
+                upstream_code,
+                child.tool,
+                child.code,
+            )
+        upstream_code = child.code
     return dataclasses.replace(
         result,
         op=name,
         content=[],
-        refusal=public_envelope(child, name=name, argument=argument, sent=sent),
+        refusal=refusal,
         child=None,
-        upstream_code=child.upstream_code,
+        child_code=child.code,
+        upstream_code=upstream_code,
         meta=None,
         structured_content=None,
     )
@@ -112,7 +129,7 @@ def _clipped(text: str, *, limit: int = _LOGGED_CHARS) -> str:
 
 
 def refused_op(
-    op: str, *, code: str, retry_mode: RetryMode, message: str, fix: dict[str, Any]
+    op: str, *, code: PublicCode, retry_mode: RetryMode, message: str, fix: dict[str, Any]
 ) -> OpResult:
     """An `OpResult` refusing `op` with `code`: the public tool's or op's own refusal,
     before or between its child calls. Its `expansion` is `(op,)`, as a child's
@@ -214,7 +231,7 @@ def as_tool_result(result: OpResult, *, tool: str, accepted: Sequence[str]) -> T
     content, structured content and `_meta`; a refusal converted (`public_refusal`),
     stamped with `tool` and `accepted` (`harness.public_mcp.ops.refusals.stamped`), and
     rendered as one text block and its envelope, with `_meta` stating the code and the
-    upstream service's own code alone."""
+    `upstream_code` alone."""
     if result.ok:
         structured = result.structured_content
         return ToolResult(

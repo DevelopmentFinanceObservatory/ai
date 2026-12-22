@@ -1444,6 +1444,57 @@ async def test_a_show_value_no_select_can_name_is_refused_before_writing(
         assert result.ok, result.refusal
 
 
+@pytest.mark.parametrize(
+    ("code", "mode", "wait", "sent"),
+    [
+        pytest.param(
+            "snapshot_not_found",
+            RetryMode.CORRECT_AND_RETRY,
+            None,
+            ("internal_error", "do_not_retry", None),
+            id="unregistered",
+        ),
+        pytest.param(
+            "transient_unavailable",
+            RetryMode.RETRY_AFTER_DELAY,
+            7.0,
+            ("transient_unavailable", "retry_after_delay", 7.0),
+            id="to-repeat",
+        ),
+        pytest.param(
+            "frame_unavailable",
+            RetryMode.CORRECT_AND_RETRY,
+            None,
+            ("frame_unavailable", "correct_and_retry", None),
+            id="to-correct",
+        ),
+    ],
+)
+async def test_a_refused_read_of_a_truncated_dimension_is_the_charts_own_refusal(
+    code: str, mode: RetryMode, wait: float | None, sent: tuple[str, str, float | None]
+) -> None:
+    """A `show` value outside the listed part of a dimension is looked up in the whole of
+    it. `describe_frame`'s refusal of that read reaches the caller as its refusal of the
+    frame's own read does: worded, in the child's retry mode, with its wait."""
+    refused = refusal_result(
+        RefusalEnvelope(code=code, retry_mode=mode, message="gone.", fix={}, retry_after_s=wait)
+    )
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=True), refused],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "trend", "show": ["country/ZZZ"]}, executor
+    )
+
+    refusal = result.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"], refusal.get("retry_after_s")) == sent
+    assert refusal["message"]
+    assert refusal["fix"]["argument"] == "frame_ref"
+    assert executor.tools() == ["describe_frame", "describe_frame"]
+
+
 async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_fixed_year_chart() -> (
     None
 ):
@@ -1524,7 +1575,7 @@ async def test_a_write_the_platform_finds_schema_invalid_refuses_for_good_and_lo
         result = await run_chart({"frame_ref": DEU, "recipe": "trend"}, executor)
 
     refusal = result.refusal or {}
-    assert (refusal["code"], refusal["retry_mode"]) == ("schema_invalid", "do_not_retry")
+    assert (refusal["code"], refusal["retry_mode"]) == ("internal_error", "do_not_retry")
     assert "pointer" not in refusal["fix"]
     [gap] = [r for r in caplog.records if "public seam gap" in r.getMessage()]
     assert gap.levelno == logging.WARNING
@@ -1637,7 +1688,9 @@ async def test_a_schema_invalid_write_is_the_callers_only_where_its_arguments_se
     if root in ("select", "order", "change"):
         assert root in _write_of(executor)["intent"], result.refusal
     refusal = result.refusal or {}
-    assert (refusal["code"], refusal["retry_mode"]) == ("schema_invalid", mode)
+    code = "internal_error" if argument is None else "request_invalid"
+    assert (refusal["code"], refusal["retry_mode"]) == (code, mode)
+    assert result.upstream_code == "schema_invalid"
     assert refusal["fix"].get("argument") == argument
     [gap] = [r for r in caplog.records if "public seam gap" in r.getMessage()]
     assert f" pointer={pointer!r}" in gap.getMessage()

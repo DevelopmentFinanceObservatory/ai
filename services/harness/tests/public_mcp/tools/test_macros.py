@@ -362,12 +362,40 @@ async def test_a_macro_refuses_a_stated_call_that_refuses_or_is_over_another_sid
     assert result.op == op
 
 
+@pytest.mark.parametrize(
+    ("stated", "sent", "mode", "direct"),
+    [
+        ("snapshot_not_found", "frame_not_held", "correct_and_retry", True),
+        ("verify_not_permitted", "forbidden", "do_not_retry", False),
+        ("new_engine_code", "internal_error", "do_not_retry", False),
+    ],
+)
+async def test_a_stated_code_not_defined_for_tools_is_replaced_as_a_childs_is(
+    stated: str, sent: str, mode: str, direct: bool
+) -> None:
+    """The refusal keeps the stated code as `upstream_code`, and names the verb to call
+    directly only where a corrected call can run."""
+    facts = stated_move_facts(rank_code=stated)
+
+    result = await _run("top_n", {"frame_ref": ETH, "by": "recipient"}, facts, RecordingExecutor())
+
+    refusal = result.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"]) == (sent, mode)
+    assert result.upstream_code == stated
+    assert ("verb" in refusal["fix"]) is direct
+    assert ("rank directly" in refusal["message"]) is direct
+
+
 def _two_creditor_ranks(lender_code: str | None) -> MoveFacts:
     """Facts stating a refused rank over the provider column, the first column a
     creditor names, and a rank over `lender`, refusing `lender_code`."""
     window = {"aggregation": "sum", "window_start": "2023", "window_end": "2023"}
     calls = [
-        {"verb": "rank", "arguments": {"rank_by": [PROVIDER], **window}, "code": "rank_ties"},
+        {
+            "verb": "rank",
+            "arguments": {"rank_by": [PROVIDER], **window},
+            "code": "non_finite_result",
+        },
         {"verb": "rank", "arguments": {"rank_by": ["lender"], **window}, "code": lender_code},
     ]
     payload = stated_move_facts(roles=((PROVIDER, 4), ("lender", 3))).model_dump(mode="json")
@@ -378,7 +406,7 @@ def _two_creditor_ranks(lender_code: str | None) -> MoveFacts:
     ("lender_code", "code", "sent"),
     [
         pytest.param(None, None, ["lender"], id="runnable-candidate-over-the-refused-first"),
-        pytest.param("stat_var_unresolved", "rank_ties", [], id="none-runs-first-refusal"),
+        pytest.param("stat_var_unresolved", "non_finite_result", [], id="none-runs-first-refusal"),
     ],
 )
 async def test_a_role_word_reaches_a_runnable_call_over_a_later_candidate(

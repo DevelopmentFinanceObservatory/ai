@@ -34,6 +34,7 @@ from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.ops.answers import refused_op
 from harness.public_mcp.ops.executor import OpExecutor, OpHandler, OpResult, note_write, op_result
+from harness.public_mcp.ops.refusals import PUBLIC_REFUSALS, narrowed
 from harness.public_mcp.server.admission import AdmissionCost, PublicLimits
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.chart import reply as chart_reply
@@ -666,20 +667,20 @@ def _writing(
     sent: bool,
     refuse: str | None = None,
 ) -> OpHandler:
-    """A chart handler that sends a write when `sent` is set, then refuses with the code `refuse` names or, past the deadline it
-    moves the clock to, never answers, releasing the plan's other step."""
+    """A chart handler that sends a write when `sent` is set, then answers
+    `write_component`'s refusal of the code `refuse` or, past the deadline it moves the
+    clock to, never answers, releasing the plan's other step."""
 
     async def chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         if sent:
             note_write()
         if refuse is not None:
-            return refused_op(
-                "chart",
-                code=refuse,
-                retry_mode=RetryMode.RETRY_AFTER_DELAY,
-                message="Refused.",
-                fix={},
+            child = narrowed(
+                "write_component",
+                {"code": refuse, "retry_mode": RetryMode.RETRY_AFTER_DELAY.value, "fix": {}},
+                upstream_code=None,
             )
+            return OpResult(op="write_component", content=[], child=child)
         now[0] = 43.0
         released.set()
         await asyncio.Event().wait()
@@ -787,6 +788,8 @@ _REFUSED_FOR_GOOD = sorted(
         ("transient_unavailable", False, True),
         ("service_unavailable", False, True),
         ("allowance_exhausted", False, None),
+        # A code no row answers says nothing of whether the chart was stored.
+        ("new_platform_code", False, True),
         # What the native components route refuses for good, each before its write.
         *((code, False, None) for code in _REFUSED_FOR_GOOD),
     ],
@@ -797,7 +800,8 @@ async def test_a_refused_create_may_have_written_unless_refused_before_its_write
     """A create whose write was sent and then refused may have landed, unless its code
     is one the write's checks answer before it is stored. A step that may have written
     is left out of `fix.resend`, so beside another refusal the top level answers with
-    that step's code, and alone with its own code and `do_not_retry`."""
+    that step's code, and alone with its own code and `do_not_retry`. The child's code
+    decides, whatever code the public refusal states in its place."""
     held = _Held("a", refuse=frozenset({"a"}))
     held.release["a"].set()
     plan = {
@@ -819,17 +823,22 @@ async def test_a_refused_create_may_have_written_unless_refused_before_its_write
 
     envelope = _envelope(result)
     entries = {entry["id"]: entry for entry in envelope["steps"]}
+    row = PUBLIC_REFUSALS.get(("write_component", code))
+    public = "service_unavailable" if row is None else row.sends or code
     assert entries["c"].get("may_have_written") is may_have_written
     if beside:
         assert (envelope["code"], envelope["fix"]) == ("frame_not_held", {"resend": ["a"]})
     elif may_have_written:
         assert (envelope["code"], envelope["retry_mode"], envelope["fix"]) == (
-            code,
+            public,
             "do_not_retry",
             {"resend": []},
         )
     else:
-        assert (envelope["code"], envelope["fix"]) == (code, {"resend": ["c"]})
+        resend = [] if entries["c"]["retry_mode"] == "do_not_retry" else ["c"]
+        assert (envelope["code"], envelope["fix"]) == (public, {"resend": resend})
+    [account] = [a for a in (result.meta or {})[STEPS_META_KEY] if a["id"] == "c"]
+    assert account["code"] == public
 
 
 # The plan shapes the resend rule is checked over, each step with the step it reads, if

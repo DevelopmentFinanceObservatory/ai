@@ -70,6 +70,7 @@ from mcp.types import ContentBlock, TextContent
 from pydantic import ValidationError
 
 from harness.public_mcp.catalogue import TopN
+from harness.public_mcp.codes import PublicCode
 from harness.public_mcp.ops.answers import (
     REFUSING_VERDICTS,
     frame_not_held,
@@ -285,16 +286,26 @@ class _Expansion:
             return result
         raise _RefusedError(replace(result, expansion=tuple(self.ran)))
 
-    def refuse(self, code: str, message: str, fix: dict[str, Any]) -> _RefusedError:
+    def refuse(
+        self,
+        code: PublicCode,
+        message: str,
+        fix: dict[str, Any],
+        *,
+        retry_mode: RetryMode = RetryMode.CORRECT_AND_RETRY,
+        upstream_code: str | None = None,
+    ) -> _RefusedError:
         """The macro's own refusal, before or between its calls."""
         result = refused_op(
             self.op,
             code=code,
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            retry_mode=retry_mode,
             message=f"{self.op}: {message}",
             fix=fix,
         )
-        return _RefusedError(replace(result, expansion=tuple(self.ran)))
+        return _RefusedError(
+            replace(result, upstream_code=upstream_code, expansion=tuple(self.ran))
+        )
 
     def done(self, result: OpResult, *, divisor: str | None = None) -> OpResult:
         """The macro's result: the last verb's, under the macro's name and expansion,
@@ -308,7 +319,13 @@ class _Expansion:
 
 
 def _refused(refusal: PickRefusal, exp: _Expansion) -> _RefusedError:
-    return exp.refuse(refusal.code, refusal.message, refusal.fix)
+    return exp.refuse(
+        refusal.code,
+        refusal.message,
+        refusal.fix,
+        retry_mode=refusal.retry_mode,
+        upstream_code=refusal.upstream_code,
+    )
 
 
 def _frame_refusal(frame: Mapping[str, str], read: RecordVerdict, exp: _Expansion) -> _RefusedError:
