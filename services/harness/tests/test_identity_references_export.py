@@ -109,6 +109,10 @@ _SECRETS: Final = ("user-1", "conv-secret", "tok-secret", "What did Kenya receiv
             [(_spec(1), _cv(1)), (_spec(2), _cv(2))],
             id="sentence",
         ),
+        *(
+            pytest.param([f"{_spec(1)}{between}{_cv(1)}"], [(_spec(1), _cv(1))], id=between)
+            for between in ("@", ":", ",", "|", "?v=", "&version=", "?content_version=")
+        ),
         pytest.param({"spec_id": "spec_" + "a" * 33}, [], id="longer-hex-is-no-id"),
     ],
 )
@@ -164,6 +168,11 @@ async def _insert(engine: AsyncEngine, table: str, **values: Any) -> int | None:
         return row.mappings().one().get("id")
 
 
+def _computed(n: int) -> _Json:
+    """A computed frame's result, with the digest of its bytes."""
+    return {"spec_id": _OPS, "content_version": _OCV, "frame_content_version": _cv(n)}
+
+
 async def _seeded(engine: AsyncEngine) -> None:
     """A conversation whose run, plan, turn and records the stores wrote (`seed`), and a row of
     each other form."""
@@ -186,14 +195,25 @@ async def _seeded(engine: AsyncEngine) -> None:
         requested_spec_id=_spec(3),
         requested_content_version="cv_damaged",
         members=[member],
-        warnings=[{"code": "x", "message": f"frame {_spec(1)}"}],
+        # A pair whose id one line names and whose version another does.
+        warnings=[{"code": "x", "message": f"frames {_spec(1)}/{_cv(1)} {_spec(1)}/{_cv(4)}"}],
     )
     await _insert(
         engine,
         "conversation_components",
         conversation=pk,
         component_id="cmp_1",
-        entry={"fetched_with": {"spec_id": _spec(4), "content_version": _cv(4)}},
+        entry={
+            "fetched_with": {"spec_id": _spec(4), "content_version": _cv(4)},
+            # Forms no writer uses, whose version the walk does not pair.
+            "seen": {f"{_spec(4)}?v={_cv(8)}": True},
+            "other": {"dataset_id": _spec(4), "content_version": _cv(9)},
+            # A computed frame's digest is no version of a dataset, except under another key.
+            "computed": [_computed(20), json.dumps(_computed(21)), _computed(22)],
+            "stored_frame_content_version": _cv(22),
+            # The document of another dataset.
+            "source": {"spec_id": _spec(4), "identity": {**_IDENTITY, "extra": 1}},
+        },
     )
     await _insert(
         engine, "conversation_write_tokens", conversation=pk, component_id="c", token="tok-secret"
@@ -248,7 +268,15 @@ async def _seeded(engine: AsyncEngine) -> None:
         members=[member],
     )
     value = {"kind": "option", "spec_id": _spec(12)}
-    await _insert(engine, "turn_answers", turn=turn, interrupt_id="int_2", round=1, answer=value)
+    await _insert(
+        engine,
+        "turn_answers",
+        turn=turn,
+        interrupt_id="int_2",
+        round=1,
+        answer=value,
+        request={"spec_id": _spec(14)},
+    )
     record = transcript.answer(interrupt_id="int_2", round=1, value=value)
     await _insert(
         engine,
@@ -259,14 +287,20 @@ async def _seeded(engine: AsyncEngine) -> None:
         kind=record.kind,
         body=record.body,
     )
-    # The before-image of a row a conversion changed, the one place that still names this id.
+    # The before-image of a card's lineage a conversion deleted.
     await _insert(
         engine,
         "plan_rewrite_backup",
         rewrite_id="r",
         conversation=pk,
-        table_name="turn_specs",
-        row={"spec_id": _spec(13)},
+        table_name="conversation_card_lineage",
+        row={
+            "component_id": "card_0",
+            "spec_id": _spec(13),
+            "content_version": _cv(13),
+            "requested_spec_id": None,
+            "members": [{"spec_id": _spec(13), "content_version": _cv(13), "manifest": {}}],
+        },
     )
 
 
@@ -311,7 +345,10 @@ async def test_the_part_of_a_database_the_stores_wrote(
     for source, pairs in {
         "conversation_card_lineage": member + frame + Counter({(_spec(3), None): 1}),
         "turn_frame_lineage": member + frame,
-        "conversation_components.entry": Counter({(_spec(4), _cv(4)): 1}),
+        "conversation_components.entry": Counter(
+            {(_spec(4), _cv(4)): 1, (_spec(4), None): 3, (_OPS, _OCV): 3}
+        ),
+        "plan_rewrite_backup.row": Counter({(_spec(13), _cv(13)): 2}),
         "runs.retrievals": Counter({(_spec(5), _cv(5)): 1}),
         "turn_cursors.pause_payload": Counter({(_spec(9), None): 1}),
         "turn_cursors.error": Counter({(_spec(11), _cv(11)): 1}),
@@ -340,12 +377,34 @@ async def test_the_part_of_a_database_the_stores_wrote(
         for column, ids in trailer["text_ids"].items()
         if ids["unextracted"]
     }
-    assert unextracted == {"plan_rewrite_backup.row": [_spec(13)]}
+    assert unextracted == {"turn_answers.request": [_spec(14)]}
     assert summary["unextracted"].keys() == {
         c for c, ids in trailer["text_ids"].items() if ids["unextracted"]
     }
+    assert trailer["unextracted_versions"] == [
+        _cv(9),
+        _cv(22),
+        f"{_spec(1)}@{_cv(4)}",
+        f"{_spec(4)}@{_cv(8)}",
+    ]
+    assert trailer["definitions_withheld"] == [_spec(4)]
+    assert trailer["absent"] == {}
     for secret in _SECRETS:
         assert secret not in out.read_text() + printed
+
+
+async def test_a_database_without_the_backup_table_gives_an_absent_source(
+    pg_engine: AsyncEngine, tmp_path: Path
+) -> None:
+    await execute(pg_engine, "DROP TABLE plan_rewrite_backup")
+    out = tmp_path / "ai.jsonl"
+
+    status, summary, _ = await _run(pg_engine, out)
+
+    assert status == 0, summary
+    trailer = json.loads(out.read_text().splitlines()[-1])
+    assert trailer["absent"].keys() == {"plan_rewrite_backup.row"}
+    assert trailer["counts"]["plan_rewrite_backup.row"] == 0
 
 
 async def test_archived_adk_tables_are_searched_in_whichever_schema_holds_them(
@@ -405,6 +464,8 @@ async def _refusal(engine: AsyncEngine, tmp_path: Path) -> str:
         ("CREATE VIEW seen AS SELECT principal AS who FROM conversations", "seen.who"),
         ("ALTER TABLE run_plans RENAME COLUMN plan TO revision_plan", "run_plans.revision_plan"),
         ("ALTER TABLE turn_cursors DROP COLUMN inputs", "turn_cursors.inputs"),
+        ("DROP TABLE run_plans", "run_plans.plan"),
+        ('ALTER TABLE plan_rewrite_backup DROP COLUMN "row"', "plan_rewrite_backup.row"),
     ],
 )
 async def test_a_column_the_code_does_not_account_for_stops_the_run(

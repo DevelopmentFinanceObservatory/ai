@@ -675,9 +675,31 @@ Then execute it with `--args=-m,harness.db.conversion_restore,--apply`.
 
 It reads one snapshot of the database in a read-only transaction, as the role the service uses. The part holds dataset ids, content versions, identity documents, column names and counts, with no message text, principal, conversation id or token. Each id a column holds is one line, so a dataset a conversation names forty times has forty lines.
 
-The command stops, and writes nothing, when the database has a column that neither `SOURCES` nor `UNREAD` in `harness.identity_references_export` declares and whose type can hold an id, a table outside the harness's schema that is no archived ADK table, a column the role cannot read, or a column whose ids the database counts differently from the extraction. A migration that adds a text or JSON column therefore adds it to one of the two. `UNREAD` holds the columns no reference is taken from, each with its reason. The summary's `unextracted` counts, by column, the ids found there that no line of the part names, and the assembler refuses a part with any until the operator accepts them.
+The command stops, and writes nothing, when the database has a column that neither `SOURCES` nor `UNREAD` in `harness.identity_references_export` declares and whose type can hold an id, a table outside the harness's schema that is no archived ADK table, a column the role cannot read, or a column whose ids the database counts differently from the extraction. A row policy that would hide rows stops it too. A migration that adds a text or JSON column therefore adds it to one of the two. `UNREAD` holds the columns no reference is taken from, each with its reason. The one source whose table may be missing is `plan_rewrite_backup.row`, since `plan_rewrite --drop-backup` drops the table.
 
-It prints one JSON line, with the counts and the part's SHA-256. A failure prints one JSON line to stderr instead: a refusal's reason, or the class, SQLSTATE and code lines of any other error, whose message is left out because it can quote a stored row. Exit status: 0 when the part was written, 1 when the run refused or failed, 2 on a usage error or with no or an invalid database configuration. The serving image has no `harness.identity_references_export` before the `/v2` release, so it runs from that release's image as a Cloud Run job, with the service's database settings, under an identity with object create on the bucket of `OUT`.
+The last line of the part is its trailer:
+
+- `counts`: the references of each source, counted by the database apart from the extraction.
+- `collections`: the references of each source that name a retired collection.
+- `other_ids`: the references of each source that name anything else that is no dataset id, such as a damaged one. The assembler refuses each count until the operator accepts it.
+- `absent`: the source whose table is missing, `plan_rewrite_backup.row`, with the reason.
+- `schemas` and `columns`: every schema and column of the database, and whether the column is read, unread with a reason, or of a type that cannot hold an id.
+- `text_ids`: the ids in the text of each read and unread column. Its `unextracted` lists those no line names, and the assembler refuses each until the operator accepts it.
+- `unextracted_versions`: the content versions in the same text that no line names, as `<id>@<version>` where the text states the version straight after an id, and otherwise the version alone. A version listed for a source's column can mean a pair was read without its version, so look at it before accepting it. A version that stands alone counts as named when any line has that version, whichever id the line has, so a pair in a form the command does not know is missed when another dataset's line has the same version. A computed frame's `frame_content_version` is a digest of its bytes and is not listed.
+- `definitions_withheld`: the ids that have a definition in the database, none of which hashes to the id, so the part leaves it out. Every identity version 2 id with a definition is one, and the assembler leaves out those dfo-apis records at version 2.
+- `read_at`: when the reads began and ended.
+
+The command prints one JSON line. It repeats `counts`, `collections`, `other_ids` and `absent`, and adds:
+
+- `ids` and `defined`: the distinct ids the lines name, and how many have a definition.
+- `unextracted` and `unextracted_versions`: how many of each the trailer lists, by column.
+- `definitions_withheld`: how many the trailer lists.
+- `damaged_in_text`: by column, the `spec_id` members that name no dataset id inside a JSON document stored as a string, such as a plan. The part does not hold this count, so look into any before using the part.
+- `sha256`: the SHA-256 of the part.
+
+A failure prints one JSON line to stderr instead: a refusal's reason, or the class, SQLSTATE and code lines of any other error, whose message is left out because it can quote a stored row. Exit status: 0 when the part was written, 1 when the run refused or failed, 2 on a usage error or with no or an invalid database configuration.
+
+The serving image has no `harness.identity_references_export` before the `/v2` release, so it runs from that release's image as a Cloud Run job, with the service's database settings, under an identity with object create on the bucket of `OUT`.
 
 ## Langfuse export
 

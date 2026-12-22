@@ -12,15 +12,18 @@ member's value, a list item, an object key, part of a longer string (`source_spe
 `<id>:<axis>`), a text, or a JSON document held as a string, as a stored plan is. Its line holds:
 
 - the content version stated beside the id, in each form a writer states a pair (`_versions`),
-- the identity document of the id, once per id, taken only where it hashes to the id.
+- the identity document of the id, once per id, taken only where it hashes to the id. The trailer
+  names, as `definitions_withheld`, each id that has only documents that do not.
 
 A line never holds rendering options: no row states those of a pair.
 
 The run accounts for every column of the database, listed from `pg_catalog`. Each is read by a
 source, named in `UNREAD` with a reason, or of a type that cannot hold an id. Any other column
 stops the run, and so does a table outside the harness's schema that is no archived ADK table.
-The database searches the text of every read and unread column for ids and returns the ids alone.
-The trailer lists those no line names, which the assembler refuses until an operator accepts them.
+The database searches the text of every read and unread column for ids and versions, and returns
+those alone. The trailer lists the ids no line names, and the versions no line names, as
+`<id>@<version>` where the text states the version straight after an id. The assembler refuses
+both until an operator accepts them.
 
 Two statements check the extraction, which walks the decoded JSON. The database counts the ids
 in each column's text and its `spec_id` members that name none, and the run stops when a
@@ -94,14 +97,20 @@ _IS_ID: Final = re.compile(_ID)
 _IS_VERSION: Final = re.compile(_VERSION)
 _IS_COLLECTION: Final = re.compile(r"col_[0-9a-zA-Z_]{1,64}")
 _FIND_ID: Final = re.compile(ID_IN_TEXT)
-_FIND_VERSION: Final = re.compile(rf"{_VERSION}(?![0-9a-f])")
-# The version a text states straight after an id: `<id>/<version>`, `<id>/versions/<version>`,
-# `` `<id>` at `<version>` ``, `<id>, <version>`, or the next member of a pair written as JSON
-# inside a sentence.
+# What a text states between an id and its version: `<id>/<version>`, `<id>/versions/<version>`,
+# `<id>?version=<version>`, `` `<id>` at `<version>` ``, or `<id>, <version>`. It takes every form
+# dfo-apis' `IN_TEXT` does.
+_BETWEEN: Final = "(?:/versions/|[?&](?:v|version|content_version)=|`?(?:[/:@|]|, ?| at )`?)"
+# The version straight after an id, or in the next member of a pair written as JSON inside a
+# sentence.
 _VERSION_AFTER: Final = re.compile(
-    r'(?:/versions/|`?(?:/|:|@|, | at )`?|"\s*,\s*"content_version"\s*:\s*")'
-    rf"({_VERSION})(?![0-9a-f])"
+    rf'(?:{_BETWEEN}|"\s*,\s*"content_version"\s*:\s*")({_VERSION})(?![0-9a-f])'
 )
+# A version anywhere in a text, with the id straight before it, in the shared syntax.
+VERSION_IN_TEXT: Final = rf"(?:{ID_IN_TEXT}{_BETWEEN})?({_VERSION})(?![0-9a-f])"
+# The digest of a computed frame's bytes, in JSON or in JSON held as a string. The frame's reference
+# is its `ops_` id and `ocv_` version, so the search for versions passes over this member.
+_FRAME_DIGEST: Final = r'\\*"frame_content_version\\*"\s*:\s*\\*"cv_[0-9a-f]{32}(?![0-9a-f])'
 # A member that names a dataset (`spec_id`, `source_spec_id`, `requested_spec_id`).
 _ID_KEY: Final = re.compile(r"[a-z_]*spec_id")
 
@@ -118,12 +127,14 @@ class ExportRefusedError(Exception):
 @dataclass(frozen=True)
 class Source:
     """A source of the part, read from `table`: `pairs` are its columns naming an id, each with
-    the column of the content version beside it, and `documents` its JSON columns."""
+    the column of the content version beside it, and `documents` its JSON columns. A database may
+    lack the table only when `absent` says why."""
 
     name: str
     table: str
     documents: tuple[str, ...] = ()
     pairs: tuple[tuple[str, str | None], ...] = ()
+    absent: str | None = None
 
     @property
     def columns(self) -> tuple[str, ...]:
@@ -160,6 +171,14 @@ SOURCES: Final = (
     Source("turn_cursors.inputs", "turn_cursors", ("inputs",)),
     Source("turn_cursors.state", "turn_cursors", ("state",)),
     Source("turn_cursors.error", "turn_cursors", ("error",)),
+    # Rows as they were before a rewrite or conversion, some of which `conversion_restore` puts back.
+    Source(
+        "plan_rewrite_backup.row",
+        "plan_rewrite_backup",
+        ("row",),
+        absent="the database has no table plan_rewrite_backup, which plan_rewrite --drop-backup "
+        "drops and a rewrite creates",
+    ),
 )
 
 _ADK: Final = "adk_archive_"
@@ -208,10 +227,7 @@ UNREAD: Final[Mapping[str, Mapping[str, str]]] = {
             ("request", "the answer as the client sent it"),
         ),
         "agent_records": (("agent kind", _OWN),),
-        "plan_rewrite_backup": (
-            ("rewrite_id table_name", _OWN),
-            ("row", "a row as it was before a rewrite or conversion, kept for a rollback"),
-        ),
+        "plan_rewrite_backup": (("rewrite_id table_name", _OWN),),
         "plan_rewrite_conversations": (
             ("rewrite_id targets", _OWN),
             ("written_xid", "a transaction id"),
@@ -259,15 +275,14 @@ class Reference:
 
 @dataclass
 class Found:
-    """What a document holds: its references, its `spec_id` members that name no id, by whether
-    they name a retired collection, and the versions beside no id. Members of JSON held as a
-    string are in `damaged_in_text`, since the database cannot count those."""
+    """What a document holds: its references, and its `spec_id` members that name no id, by whether
+    they name a retired collection. Members of JSON held as a string are in `damaged_in_text`,
+    since the database cannot count those."""
 
     references: list[Reference] = field(default_factory=list)
     collections: int = 0
     other_ids: int = 0
     damaged_in_text: int = 0
-    unpaired_versions: int = 0
 
 
 def document_references(document: object) -> Found:
@@ -298,7 +313,7 @@ def _walk(value: object, found: Found, *, in_text: bool, version: str | None = N
 def _walk_object(
     value: Mapping[str, Any], found: Found, *, in_text: bool, version: str | None
 ) -> None:
-    versions, stated_by = _versions(value, version)
+    versions = _versions(value, version)
     identities = _identities(value)
     for key, member in value.items():
         for spec_id in _FIND_ID.findall(key):
@@ -315,15 +330,13 @@ def _walk_object(
         elif isinstance(member, str) and _IS_ID.fullmatch(member):
             own = identities if key == "spec_id" else ()
             found.references.append(Reference(member, versions.get(key), own))
-        elif not (key in stated_by and isinstance(member, str) and _IS_VERSION.fullmatch(member)):
+        else:
             _walk(member, found, in_text=in_text, version=versions.get(key))
 
 
-def _versions(
-    value: Mapping[str, Any], around: str | None
-) -> tuple[dict[str, str | None], set[str]]:
-    """The version `value` states for the dataset each of its members names, and the members that
-    state them. The writers use five forms:
+def _versions(value: Mapping[str, Any], around: str | None) -> dict[str, str | None]:
+    """The version `value` states for the dataset each of its members names. The writers use five
+    forms:
 
     - `<name>_spec_id` beside `<name>_content_version`, with or without the name;
     - a citation's `{"id" or "ref": <id>, "content_version"}`;
@@ -333,14 +346,11 @@ def _versions(
     - a list of the two (`_walk`).
     """
     versions: dict[str, str | None] = {}
-    stated_by: set[str] = set()
     for key in value:
         if _ID_KEY.fullmatch(key):
-            beside = f"{key.removesuffix('spec_id')}content_version"
-            stated = value.get(beside)
+            stated = value.get(f"{key.removesuffix('spec_id')}content_version")
             if isinstance(stated, str) and stated:
                 versions[key] = stated
-                stated_by.add(beside)
             elif key == "spec_id":
                 versions[key] = around
     content_version = value.get("content_version")
@@ -351,14 +361,12 @@ def _versions(
                 named = named.get("spec_id")
             if isinstance(named, str) and _IS_ID.fullmatch(named):
                 versions[key] = content_version
-                stated_by.add("content_version")
     own_id = value.get("id")
     if "dataset" in value and isinstance(own_id, str) and _IS_VERSION.fullmatch(own_id):
         versions["dataset"] = own_id
-        stated_by.add("id")
     elif around is not None and "spec_id" not in value:
         versions.setdefault("id", around)
-    return versions, stated_by
+    return versions
 
 
 def _identities(value: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
@@ -382,14 +390,10 @@ def _walk_text(value: str, found: Found, *, version: str | None = None) -> None:
             if len(inner.references) == len(_FIND_ID.findall(line)):
                 found.references += inner.references
                 found.damaged_in_text += inner.damaged_in_text
-                found.unpaired_versions += inner.unpaired_versions
                 continue
-        versions = len(_FIND_VERSION.findall(line))
         for match in _FIND_ID.finditer(line):
             after = _VERSION_AFTER.match(line, match.end())
-            versions -= after is not None
             found.references.append(Reference(match[1], after[1] if after else version))
-        found.unpaired_versions += versions
 
 
 def _decoded(text: str) -> object:
@@ -412,12 +416,15 @@ class _Part:
     collections: Counter[str] = field(default_factory=Counter)
     other_ids: Counter[str] = field(default_factory=Counter)
     damaged_in_text: Counter[str] = field(default_factory=Counter)
-    unpaired_versions: Counter[str] = field(default_factory=Counter)
     columns: dict[str, dict[str, Any]] = field(default_factory=dict)
+    absent: dict[str, str] = field(default_factory=dict)
     ids: dict[str, set[str]] = field(default_factory=dict)
+    versions: dict[str, set[str]] = field(default_factory=dict)
     occurrences: Counter[str] = field(default_factory=Counter)
     named: set[str] = field(default_factory=set)
+    named_versions: set[str] = field(default_factory=set)
     defined: set[str] = field(default_factory=set)
+    described: set[str] = field(default_factory=set)
 
     def write(self, line: Mapping[str, Any]) -> None:
         self.out.write(json.dumps(line, separators=(",", ":")) + "\n")
@@ -431,12 +438,14 @@ class _Part:
         }
         if version is not None and _IS_VERSION.fullmatch(version):
             line["content_version"] = version
+            self.named_versions |= {version, f"{spec_id}@{version}"}
         elif version:
             line["version_dropped"] = True
+        documents = [one for one in reference.identities if "shape" in one]
+        if documents:
+            self.described.add(spec_id)
         if spec_id not in self.defined and (
-            identity := next(
-                (one for one in reference.identities if _hashes_to(one, spec_id)), None
-            )
+            identity := next((one for one in documents if _hashes_to(one, spec_id)), None)
         ):
             line["definition"] = identity
             self.defined.add(spec_id)
@@ -449,7 +458,7 @@ class _Part:
             "counts": self.counts,
             "collections": dict(self.collections),
             "other_ids": dict(self.other_ids),
-            "absent": {},
+            "absent": self.absent,
             "schemas": sorted({column.partition(".")[0] for column in self.columns}),
             "columns": self.columns,
             "text_ids": {
@@ -460,6 +469,10 @@ class _Part:
                 }
                 for column, ids in self.ids.items()
             },
+            "unextracted_versions": sorted(
+                set().union(*self.versions.values()) - self.named_versions
+            ),
+            "definitions_withheld": sorted(self.described - self.defined),
             "read_at": {"ai": [moment.isoformat() for moment in read_at]},
         }
 
@@ -467,8 +480,6 @@ class _Part:
 def _hashes_to(identity: Mapping[str, Any], spec_id: str) -> bool:
     """Whether `identity` is the version 1 identity document of `spec_id`. A document that is,
     holds nothing but what the id was issued for."""
-    if "shape" not in identity:
-        return False
     try:
         return spec_id_for(canonicalize(dict(identity))) == spec_id
     except ValueError:  # an identity with no canonical form names no id
@@ -517,8 +528,8 @@ def _count_sql(column: str) -> str:
 
 
 async def _account(conn: Any, part: _Part) -> tuple[str, dict[tuple[str, str], list[str]]]:
-    """Record the treatment of each column in `part`, and return the harness's schema and the
-    columns to search, by schema and table.
+    """Record the treatment of each column and the absent sources in `part`, and return the
+    harness's schema and the columns to search, by schema and table.
 
     Raises:
         ExportRefusedError: The harness's tables are not there, or the database has a table of
@@ -537,11 +548,14 @@ async def _account(conn: Any, part: _Part) -> tuple[str, dict[tuple[str, str], l
     undeclared: list[str] = []
     ungranted: list[str] = []
     missing = set(readers)
+    tables: set[str] = set()
     for schema, table, column, type_name, granted in await conn.fetch(_COLUMNS_SQL):
         name = f"{schema}.{table}.{column}"
         if schema != home and not (table.startswith(_ADK) and table in UNREAD):
             foreign.add(f"{schema}.{table}")
             continue
+        if schema == home:
+            tables.add(table)
         if schema == home and (table, column) in readers:
             missing.discard((table, column))
             part.columns[name] = {"treatment": "read", "sources": readers[table, column]}
@@ -556,6 +570,11 @@ async def _account(conn: Any, part: _Part) -> tuple[str, dict[tuple[str, str], l
         if not granted:
             ungranted.append(name)
         searched.setdefault((schema, table), []).append(column)
+    for source in SOURCES:
+        if source.absent is not None and source.table not in tables:
+            part.absent[source.name] = source.absent
+            part.counts[source.name] = 0
+            missing -= {(source.table, column) for column in source.columns}
     for problem, names in (
         ("tables outside the declared schemas", sorted(foreign)),
         ("columns no source reads and no reason excuses", undeclared),
@@ -586,7 +605,6 @@ async def _collect_source(conn: Any, part: _Part, home: str, source: Source) -> 
             read[column] += len(found.references) + found.collections + found.other_ids
             name = f"{home}.{source.table}.{column}"
             part.damaged_in_text[name] += found.damaged_in_text
-            part.unpaired_versions[name] += found.unpaired_versions
     counted: Counter[str] = Counter()
     ids = [column for column, _ in source.pairs]
     counts = ", ".join(
@@ -628,15 +646,21 @@ def _row_references(
 
 
 async def _search(conn: Any, part: _Part, table: tuple[str, str], columns: Sequence[str]) -> None:
-    """Record the ids in the text of `columns`. The database returns the ids and no other text."""
+    """Record the ids and versions in the text of `columns`. The database returns no other text."""
     names = [".".join((*table, column)) for column in columns]
     for name in names:
-        part.ids[name] = set()
-    wanted = ", ".join(f"ARRAY(SELECT m[1] FROM {_found_sql(column)})" for column in columns)
+        part.ids[name], part.versions[name] = set(), set()
+    wanted = ", ".join(
+        f"ARRAY(SELECT m[1] FROM {_found_sql(column)}), ARRAY(SELECT concat_ws('@', v[1], v[2]) "
+        f"FROM regexp_matches(regexp_replace({_quoted(column)}::text, '{_FRAME_DIGEST}', '', 'g'), "
+        f"'{VERSION_IN_TEXT}', 'g') AS v)"
+        for column in columns
+    )
     async for row in conn.cursor(f"SELECT {wanted} FROM {_quoted(*table)}", prefetch=_SEARCH_ROWS):
-        for name, ids in zip(names, row, strict=True):
+        for name, ids, versions in zip(names, row[::2], row[1::2], strict=True):
             part.ids[name].update(ids)
             part.occurrences[name] += len(ids)
+            part.versions[name].update(versions)
 
 
 async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str, Any]:
@@ -665,7 +689,8 @@ async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str
             await conn.execute("SET LOCAL row_security = off")
             home, searched = await _account(conn, part)
             for source in SOURCES:
-                await _collect_source(conn, part, home, source)
+                if source.name not in part.absent:
+                    await _collect_source(conn, part, home, source)
             for table, columns in searched.items():
                 await _search(conn, part, table, columns)
     # `Counter` keeps a zero, and the format leaves out a source with none.
@@ -676,6 +701,7 @@ async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str
         "counts": trailer["counts"],
         "collections": trailer["collections"],
         "other_ids": trailer["other_ids"],
+        "absent": trailer["absent"],
         "ids": len(part.named),
         "defined": len(part.defined),
         "unextracted": {
@@ -684,7 +710,12 @@ async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str
             if ids["unextracted"]
         },
         "damaged_in_text": dict(+part.damaged_in_text),
-        "unpaired_versions": dict(+part.unpaired_versions),
+        "unextracted_versions": {
+            column: len(unnamed)
+            for column, versions in part.versions.items()
+            if (unnamed := versions - part.named_versions)
+        },
+        "definitions_withheld": len(trailer["definitions_withheld"]),
     }
 
 
