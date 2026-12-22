@@ -6,6 +6,7 @@ from pathlib import Path
 
 import asyncpg
 import pytest
+from harness.db import errors
 from harness.db.migrate import apply_pending
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -419,7 +420,9 @@ async def _refused(
     """0005 raises `sqlstate` and renames nothing in `schema`, the engine's
     current schema by default. Returns the error's message."""
     before = await table_names(engine, schema)
-    with pytest.raises(asyncpg.PostgresError) as refusal:
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(asyncpg.PostgresError) as refusal:
+        # The message as the SQL writes it, before `withhold_text` takes the ids out of it.
+        patch.setattr(errors, "withhold_text", lambda _exc: None)
         await apply_pending(engine)
     assert refusal.value.sqlstate == sqlstate
     assert await table_names(engine, schema) == before

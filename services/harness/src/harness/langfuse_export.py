@@ -95,6 +95,8 @@ from enum import StrEnum
 from typing import Any
 
 import httpx2
+from common.service.failure import StatedError
+from common.service.job import job
 from google.cloud import bigquery
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -130,8 +132,6 @@ RATE_LIMIT_BACKOFF_S = 15.0
 # longer `Retry-After`, such as the minutes an exhausted hourly Metrics bucket can
 # name, fails the request at once.
 MAX_RETRY_AFTER_S = 60.0
-# How much of a refusal's body a `LangfuseError` message carries.
-ERROR_BODY_CHARS = 500
 
 SCHEMA = [
     bigquery.SchemaField("id", "STRING", mode="REQUIRED"),
@@ -182,15 +182,15 @@ class ExportSettings(BaseSettings):
         return [name.upper() for name in names if not (getattr(self, name) or "").strip()]
 
 
-class LangfuseError(RuntimeError):
+class LangfuseError(StatedError):
     """Langfuse kept failing a request after every retry, refused it, or answered
     what the job cannot read. `status` is the last answer's HTTP status, None after
-    a transport error, and `body` its first `ERROR_BODY_CHARS` characters."""
+    a transport error. The message leaves the answer's body out, since it can quote an
+    observation."""
 
-    def __init__(self, message: str, *, status: int | None = None, body: str | None = None) -> None:
+    def __init__(self, message: str, *, status: int | None = None) -> None:
         super().__init__(message)
         self.status = status
-        self.body = body
 
 
 class DayOutcome(StrEnum):
@@ -200,11 +200,11 @@ class DayOutcome(StrEnum):
     KEPT = "partition kept"
 
 
-class EmptyWindowError(RuntimeError):
+class EmptyWindowError(StatedError):
     """Every day of the run's window read no rows, which a misconfiguration causes."""
 
 
-class IncompleteDaysError(RuntimeError):
+class IncompleteDaysError(StatedError):
     """A day read fewer rows than its partition or Langfuse's own count; `days`
     lists them. A partition holding rows Langfuse no longer counts, such as an
     observation deleted in Langfuse, fails every run until that day's rows are
@@ -216,16 +216,15 @@ class IncompleteDaysError(RuntimeError):
 
 
 @contextmanager
-def _readable(shown: object) -> Generator[None]:
+def _readable() -> Generator[None]:
     """Turns a KeyError, TypeError or ValueError from reading a metrics answer into a
-    `LangfuseError` carrying the first `ERROR_BODY_CHARS` characters of `shown`."""
+    `LangfuseError` naming its class."""
     try:
         yield
     except (KeyError, TypeError, ValueError) as exc:
         raise LangfuseError(
-            f"the metrics query answered rows it cannot read: {exc!r}",
+            f"the metrics query answered rows the job cannot read ({type(exc).__name__})",
             status=200,
-            body=json.dumps(shown)[:ERROR_BODY_CHARS],
         ) from exc
 
 
@@ -369,7 +368,7 @@ class LangfuseReader:
             except httpx2.TransportError as exc:
                 rate_limited = 0
                 if attempt == attempts:
-                    raise LangfuseError(f"GET {path} failed: {exc!r}") from exc
+                    raise LangfuseError(f"GET {path} failed ({type(exc).__name__})") from exc
                 self._sleep(BACKOFF_S * 2 ** (attempt - 1))
                 continue
             rate_limited = rate_limited + 1 if response.status_code == 429 else 0
@@ -384,19 +383,14 @@ class LangfuseReader:
                 self._sleep(BACKOFF_S * 2 ** (attempt - 1))
                 continue
             if response.status_code != 200:
-                body = response.text[:ERROR_BODY_CHARS]
                 raise LangfuseError(
-                    f"GET {path} answered {response.status_code}: {body}",
-                    status=response.status_code,
-                    body=body,
+                    f"GET {path} answered {response.status_code}", status=response.status_code
                 )
             try:
                 return response.json()
             except ValueError as exc:
                 raise LangfuseError(
-                    f"GET {path} answered 200 with a body that is not JSON: {exc!r}",
-                    status=200,
-                    body=response.text[:ERROR_BODY_CHARS],
+                    f"GET {path} answered 200 with a body that is not JSON", status=200
                 ) from exc
         raise AssertionError("unreachable: the last attempt returns or raises")
 
@@ -436,8 +430,7 @@ class LangfuseReader:
         """The metrics rows for the environment's observations from `first` through
         `last` (UTC), one row a day when `by_day` and one row otherwise, for each value
         of `dimensions`, in at most `METRICS_ATTEMPTS` attempts. Raises `LangfuseError`
-        carrying the answer's first `ERROR_BODY_CHARS` characters when it holds no
-        `data`."""
+        when the answer holds no `data`."""
         query: dict[str, Any] = {
             "view": "observations",
             "metrics": metrics,
@@ -459,7 +452,7 @@ class LangfuseReader:
         answer = self._get(
             "/api/public/v2/metrics", {"query": json.dumps(query)}, attempts=METRICS_ATTEMPTS
         )
-        with _readable(answer):
+        with _readable():
             return answer["data"]
 
     def day_counts(self, *, first: date, last: date) -> dict[date, int]:
@@ -478,7 +471,7 @@ class LangfuseReader:
                 metrics=[{"measure": "count", "aggregation": "count"}],
                 by_day=True,
             )
-            with _readable({"data": rows}):
+            with _readable():
                 if len(rows) >= METRICS_ROW_LIMIT:
                     raise LangfuseError(
                         f"the day-count query for {first} through {chunk_last} answered "
@@ -511,9 +504,8 @@ class LangfuseReader:
                 "the metrics API does not accept the `usageByType` measure grouped by "
                 f"`usageType`, which sums cached input tokens: {exc}",
                 status=exc.status,
-                body=exc.body,
             ) from exc
-        with _readable({"data": rows}):
+        with _readable():
             return sum(
                 int(row["sum_usageByType"] or 0)
                 for row in rows
@@ -531,7 +523,7 @@ class LangfuseReader:
             ],
             by_day=False,
         )
-        with _readable({"data": rows}):
+        with _readable():
             if not rows:
                 return 0, 0.0
             return int(rows[0]["count_count"]), float(rows[0]["sum_totalCost"] or 0.0)
@@ -689,6 +681,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@job("langfuse_export")
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the load, or the check with `--check-day`. Returns the exit status."""
     arguments = _arguments(argv)

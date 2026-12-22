@@ -1422,6 +1422,7 @@ async def test_a_conversation_whose_restore_raises_is_reported_and_the_run_goes_
     assert outcomes[good]["outcome"] == "restored"
     assert outcomes[bad]["outcome"] == "error"
     assert outcomes[bad]["error"] == "DataError"
+    assert "'first'" not in json.dumps(outcomes[bad])
     assert await _rows(pg_engine, bad) == held
 
 

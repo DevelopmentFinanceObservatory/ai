@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from common.apis.identity_view import is_version_2
-from common.mcp.refusal import RetryMode
+from common.mcp.refusal import RetryMode, render_validation_errors_without_input
 from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -1059,8 +1059,9 @@ class ConversationState:
         for spec_id, stored in self.turn.identities.items():
             try:
                 held[spec_id] = RecordedIdentity.model_validate(stored)
-            except ValidationError:
-                logger.warning("skipping the stored identity of %s", spec_id, exc_info=True)
+            except ValidationError as exc:
+                fields = render_validation_errors_without_input(exc, RecordedIdentity)
+                logger.warning("skipping the stored identity of %s: %s", spec_id, fields)
         return held
 
     def take_identity(

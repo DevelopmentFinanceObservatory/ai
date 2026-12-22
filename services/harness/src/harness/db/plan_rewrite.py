@@ -102,9 +102,15 @@ other rewrites took do not count towards the age, and are deleted with the rest.
 keeps the `plan_rewrite_conversations` row, so a restore names it `no_backup`.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation with a change or a problem, naming its row id (`conversation`) and
-its public id (`conversation_id`), then one summary line. A conversation's
-line lists up to 20 problems in `details`, each with its reason, its row, and,
+conversation with a change or a problem, naming its row id (`conversation`),
+then one summary line. `--count` prints no conversation's line, and its summary's
+`remainder` counts the conversations left by reason. No mode prints a public id
+(`conversations.conversation_id`), which opens a guest's conversation. `--count
+--ids-to PATH` writes the conversations' lines, each with its `conversation_id`, to
+a new local file or a new `gs://` object, with one line for every conversation
+`--conversation` names; it exits 1 when that cannot be written. An error on stderr
+is named by its class and SQLSTATE, since its message can quote a stored value.
+A conversation's line lists up to 20 problems in `details`, each with its reason, its row, and,
 for `unreadable` and `model_drift`, the code and path or the
 hash and its prefixes. A path names only declared fields, with `[key]` for any
 other part, so none holds a user's text. An `extra_forbidden` error adds the
@@ -154,11 +160,20 @@ import asyncpg
 import pydantic
 import rfc8785
 from common.canonical import canonical_digest
+from common.service.failure import describe_failure, headline
+from common.service.job import job
 from dfo_analysis_engine.spec.hashed_fields import revision_content
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from harness.db.conversation_lines import (
+    IDS_TO_HELP,
+    ConversationLines,
+    report,
+    with_ids,
+)
 from harness.db.engine import DATABASE_NOW, run_job
+from harness.db.errors import driver_connection
 from harness.db.jsonb import to_json_param
 from harness.db.legacy_request_runs import legacy_graph_digest
 from harness.db.legacy_steps import (
@@ -1679,7 +1694,11 @@ class Summary:
             "references": dict(sorted(self.references.items())),
             "legacy_shapes": dict(sorted(self.legacy_shapes.items())),
             "token_refused": dict(sorted(self.token_refused.items())),
-            "remainder": {reason: [*sorted(pks)] for reason, pks in sorted(self.remainder.items())},
+            # A count names no conversation.
+            "remainder": {
+                reason: len(pks) if self.mode is Mode.COUNT else [*sorted(pks)]
+                for reason, pks in sorted(self.remainder.items())
+            },
         }
 
     def status(self) -> int:
@@ -1688,19 +1707,14 @@ class Summary:
         return 3 if self.remainder else 0
 
 
-def _report(out: TextIO, line: Mapping[str, JsonValue]) -> None:
-    print(json.dumps(line), file=out, flush=True)
+_CONVERSATION_EVENT: Final = "plan_rewrite_conversation"
 
 
-def _bare_line(
-    pk: int, outcome: str, reason: Reason | None, *, public_id: str | None
-) -> dict[str, JsonValue]:
-    """A conversation's line: its row id, its public id (`conversations.conversation_id`,
-    `None` for one gone) and its outcome."""
+def _bare_line(pk: int, outcome: str, reason: Reason | None) -> dict[str, JsonValue]:
+    """A conversation's line: its row id and its outcome."""
     return {
-        "event": "plan_rewrite_conversation",
+        "event": _CONVERSATION_EVENT,
         "conversation": pk,
-        "conversation_id": public_id,
         "outcome": outcome,
         "reason": reason.value if reason is not None else None,
     }
@@ -1710,11 +1724,9 @@ def _bare_line(
 _DETAILS_SHOWN: Final = 20
 
 
-def _conversation_line(
-    pk: int, outcome: str, found: Analysis, *, public_id: str | None
-) -> dict[str, JsonValue]:
+def _conversation_line(pk: int, outcome: str, found: Analysis) -> dict[str, JsonValue]:
     line: dict[str, JsonValue] = {
-        **_bare_line(pk, outcome, found.reason, public_id=public_id),
+        **_bare_line(pk, outcome, found.reason),
         "problems": dict(sorted(found.problems.items())),
         "token_refused": dict(sorted(found.token_refused.items())),
     }
@@ -1747,10 +1759,8 @@ class _Pass:
     mode: Mode
     rewrite_id: str | None
     time_sql: str
-    out: TextIO
+    lines: ConversationLines
     summary: Summary
-    # Each conversation's public id by its row id, read when the run starts.
-    public_ids: dict[int, str] = field(default_factory=dict)
 
 
 async def run(
@@ -1762,6 +1772,7 @@ async def run(
     targets: Targets = CURRENT_TARGETS,
     time_sql: str = DATABASE_NOW,
     out: TextIO = sys.stdout,
+    ids: TextIO | None = None,
 ) -> int:
     """Run `mode` over `conversations` (every conversation when empty) on `engine`,
     print its report to `out`, and return the exit status. With `release`, delete that
@@ -1770,23 +1781,21 @@ async def run(
     `targets` is the form a rewrite moves stored plans to. `time_sql` is the SQL
     expression a lease's expiry is compared with, the store's clock
     (`harness.db.engine.DATABASE_NOW`). The summary line prints however the
-    run ends.
+    run ends. `ids` gets the lines `Mode.COUNT` leaves out of `out`, with public ids.
     """
     if mode is Mode.DROP_BACKUP and conversations:
         print("plan_rewrite: --drop-backup drops every conversation's rows", file=sys.stderr)
         return 2
     rewrite_id = uuid.uuid4().hex
     summary = Summary(mode=mode, rewrite_id=None if mode is Mode.COUNT else rewrite_id)
-    shared = _Pass(mode, rewrite_id, time_sql, out, summary)
-    _report(
+    lines = ConversationLines(out, counting=mode is Mode.COUNT, ids=ids)
+    shared = _Pass(mode, rewrite_id, time_sql, lines, summary)
+    report(
         out, {"event": "plan_rewrite_start", "mode": mode.value, "rewrite_id": summary.rewrite_id}
     )
     status: int | None = None
     try:
-        async with engine.connect() as sa_conn:
-            raw = await sa_conn.get_raw_connection()
-            conn = raw.driver_connection
-            assert conn is not None
+        async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
             usable = True
             if not await conn.fetchval("SELECT pg_try_advisory_lock($1)", RUN_LOCK_KEY):
                 print("plan_rewrite: another run holds the lock", file=sys.stderr)
@@ -1803,11 +1812,13 @@ async def run(
                         "WHERE cardinality($1::bigint[]) = 0 OR id = ANY($1::bigint[]) ORDER BY id",
                         named,
                     )
-                    shared.public_ids.update(
-                        (record["id"], record["conversation_id"]) for record in records
-                    )
+                    if ids is not None:
+                        lines.public_ids.update(
+                            (record["id"], record["conversation_id"]) for record in records
+                        )
                     pks = named or [record["id"] for record in records]
                     usable = await _sweep(conn, shared, pks, targets=targets)
+                    lines.write_unchanged(_CONVERSATION_EVENT, named)
             finally:
                 if usable:
                     try:
@@ -1816,20 +1827,17 @@ async def run(
                         # Every conversation is settled by now, so the sweep's
                         # status stands. On a dead connection asyncpg raises
                         # `InternalClientError` as readily as `InterfaceError`.
-                        _log.warning("plan_rewrite: the unlock failed: %r", exc)
+                        _log.warning("plan_rewrite: the unlock failed: %s", headline(exc))
                         usable = False
                 if not usable:
                     # Closing the connection releases the session lock and
                     # keeps the pool from handing it on.
                     await sa_conn.invalidate()
     except DATABASE_ERRORS as exc:
-        print(
-            f"plan_rewrite: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc!r}",
-            file=sys.stderr,
-        )
+        print(f"plan_rewrite: refused: {describe_failure(exc)}", file=sys.stderr)
         status = 1
     finally:
-        _report(out, summary.line())
+        report(out, summary.line())
     return summary.status() if status is None else status
 
 
@@ -1866,19 +1874,18 @@ DROP_LOCK_TIMEOUT_S: Final = 10.0
 # conversion's before-image was taken within `ROLLBACK_WINDOW_DAYS` ($3) of the
 # database's clock, or, at any age, whose conversion was recorded with refusals ($2)
 # or whose turn records hold a history stub, as a conversion recorded before the
-# refusals' own targets existed leaves; with its public id, its latest conversion's
+# refusals' own targets existed leaves; with its latest conversion's
 # time, whether it holds a refusal, and whether that time is inside the window.
 _HELD: Final = (
     "SELECT * FROM ("
-    "SELECT c.conversation, v.conversation_id, max(b.taken_at) AS converted_at, "
+    "SELECT c.conversation, max(b.taken_at) AS converted_at, "
     "bool_or(c.targets = $2) OR EXISTS (SELECT FROM conversation_turns t "
     f"WHERE t.conversation = c.conversation AND t.record ? '{HISTORY_STUBS}') "
     "AS with_refusals "
     f"FROM {BACKUP_TABLE} b JOIN {CONVERSATIONS_TABLE} c "
     "ON c.rewrite_id = b.rewrite_id AND c.conversation = b.conversation "
-    "LEFT JOIN conversations v ON v.id = c.conversation "
     "WHERE b.table_name = 'conversations' AND c.targets IN ($1, $2) "
-    "GROUP BY c.conversation, v.conversation_id) held, "
+    "GROUP BY c.conversation) held, "
     "LATERAL (SELECT converted_at > now() - make_interval(days => $3) AS in_window) w "
     "WHERE with_refusals OR in_window "
     "ORDER BY conversation"
@@ -1924,14 +1931,13 @@ def _record_tables_busy(flag: str) -> int:
 async def _release_backup(conn: Any, shared: _Pass, pk: int) -> int:
     """`--release-backup`, as the module states it. Prints the conversation's line and
     returns the exit status."""
-    public_id = await conn.fetchval("SELECT conversation_id FROM conversations WHERE id = $1", pk)
 
     def refused(outcome: str, why: str, **extra: JsonValue) -> int:
         print(
             f"plan_rewrite: --release-backup refused: {why}; nothing changed",
             file=sys.stderr,
         )
-        _report(shared.out, {**_bare_line(pk, outcome, None, public_id=public_id), **extra})
+        shared.lines.write(pk, {**_bare_line(pk, outcome, None), **extra})
         return 1
 
     transaction = conn.transaction()
@@ -1984,15 +1990,10 @@ async def _release_backup(conn: Any, shared: _Pass, pk: int) -> int:
             await transaction.commit()
         else:
             await transaction.rollback()
-    _report(
-        shared.out,
+    shared.lines.write(
+        pk,
         {
-            **_bare_line(
-                pk,
-                "backup_released" if released else "would_release",
-                None,
-                public_id=public_id,
-            ),
+            **_bare_line(pk, "backup_released" if released else "would_release", None),
             **dates,
             "deleted": deleted,
         },
@@ -2085,15 +2086,10 @@ async def _drop_backup(conn: Any, shared: _Pass) -> int | None:
         shared.summary.remainder[reason].append(record["conversation"])
         window_ends = record["converted_at"] + window
         droppable = None if record["with_refusals"] else window_ends
-        _report(
-            shared.out,
+        shared.lines.write(
+            record["conversation"],
             {
-                **_bare_line(
-                    record["conversation"],
-                    "backup_kept",
-                    reason,
-                    public_id=record["conversation_id"],
-                ),
+                **_bare_line(record["conversation"], "backup_kept", reason),
                 "converted_at": record["converted_at"].isoformat(),
                 "window_ends_at": window_ends.isoformat(),
                 "in_window": record["in_window"],
@@ -2160,7 +2156,7 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
             summary.problems[reason] += 1
             summary.remainder[reason].append(pk)
             line: dict[str, JsonValue] = {
-                **_bare_line(pk, "skipped", reason, public_id=shared.public_ids.get(pk)),
+                **_bare_line(pk, "skipped", reason),
                 "error": type(cause).__name__,
             }
             if unknown:
@@ -2168,22 +2164,17 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
                     f"a {CONVERSATIONS_TABLE} row for this rewrite_id and conversation "
                     f"means the commit landed. Then rerun the dry run with --conversation {pk}"
                 )
-            _report(shared.out, line)
+            shared.lines.write(pk, line)
             if not ended:
                 continue
-            print(f"plan_rewrite: conversation {pk} ended the sweep: {cause!r}", file=sys.stderr)
+            named = "a conversation" if shared.mode is Mode.COUNT else f"conversation {pk}"
+            print(
+                f"plan_rewrite: {named} ended the sweep: {describe_failure(cause)}", file=sys.stderr
+            )
             rest = list(pks[index + 1 :])
             summary.remainder[Reason.NOT_REACHED].extend(rest)
             for unreached in rest:
-                _report(
-                    shared.out,
-                    _bare_line(
-                        unreached,
-                        "skipped",
-                        Reason.NOT_REACHED,
-                        public_id=shared.public_ids.get(unreached),
-                    ),
-                )
+                shared.lines.write(unreached, _bare_line(unreached, "skipped", Reason.NOT_REACHED))
             return False
     return True
 
@@ -2208,7 +2199,6 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
     under `Mode.APPLY`. An exception the analysis or a target raises leaves the
     conversation as it is, as `error`."""
     summary, mode = shared.summary, shared.mode
-    public_id = shared.public_ids.get(pk)
     summary.conversations += 1
     transaction = (
         conn.transaction(isolation="repeatable_read", readonly=True)
@@ -2228,7 +2218,7 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
         row = await locked(conn, pk, lock=mode is not Mode.COUNT, time_sql=shared.time_sql)
         if row is None:
             left = Reason.GONE
-            line = _bare_line(pk, "skipped", left, public_id=public_id)
+            line = _bare_line(pk, "skipped", left)
             return
         summary.idle += 1
         rows = await read_rows(conn, pk)
@@ -2242,14 +2232,14 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
         except Exception as exc:
             left = Reason.ERROR
             line = {
-                **_bare_line(pk, "skipped", left, public_id=public_id),
+                **_bare_line(pk, "skipped", left),
                 "error": type(exc).__name__,
             }
             return
         if found.reason is not None or not found.changes:
             counted, left = found, found.reason
             if left is not None:
-                line = _conversation_line(pk, "skipped", found, public_id=public_id)
+                line = _conversation_line(pk, "skipped", found)
             return
         if mode is not Mode.COUNT:
             assert shared.rewrite_id is not None
@@ -2264,12 +2254,10 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
             )
         counted = found
         committing = mode is Mode.APPLY
-        line = _conversation_line(
-            pk, "rewritten" if committing else "would_rewrite", found, public_id=public_id
-        )
+        line = _conversation_line(pk, "rewritten" if committing else "would_rewrite", found)
     except (_BusyError, asyncpg.LockNotAvailableError):
         left = Reason.BUSY
-        line = _bare_line(pk, "skipped", left, public_id=public_id)
+        line = _bare_line(pk, "skipped", left)
     finally:
         if committing:
             try:
@@ -2293,7 +2281,7 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
         if counted is not None:
             summary.add(counted)
         if line is not None:
-            _report(shared.out, line)
+            shared.lines.write(pk, line)
 
 
 # --- the command line ------------------------------------------------------------
@@ -2328,7 +2316,10 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         help="delete this conversations.id's before-images, seven days after its "
         "conversion; with --apply alone",
     )
+    parser.add_argument("--ids-to", metavar="PATH", help=IDS_TO_HELP)
     arguments = parser.parse_args(argv)
+    if arguments.ids_to is not None and not arguments.count:
+        parser.error("--ids-to goes with --count")
     if arguments.release_backup is not None and (
         arguments.count or arguments.drop_backup or arguments.conversation
     ):
@@ -2346,6 +2337,7 @@ def _mode(arguments: argparse.Namespace) -> Mode:
     return Mode.DRY_RUN
 
 
+@job("plan_rewrite")
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the chosen mode and print its report. Returns the exit status."""
     arguments = _arguments(argv)
@@ -2355,11 +2347,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     return run_job(
         "plan_rewrite",
-        lambda engine: run(
-            engine,
-            mode=mode,
-            conversations=arguments.conversation,
-            release=arguments.release_backup,
+        lambda engine: with_ids(
+            "plan_rewrite",
+            arguments.ids_to,
+            lambda ids: run(
+                engine,
+                mode=mode,
+                conversations=arguments.conversation,
+                release=arguments.release_backup,
+                ids=ids,
+            ),
         ),
     )
 

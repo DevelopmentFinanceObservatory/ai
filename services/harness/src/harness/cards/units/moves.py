@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from common.apis.edit import DatasetEdit
+from common.mcp.refusal import render_validation_errors_without_input
 from common.reading.lists import joined
 from pydantic import ValidationError
 
@@ -374,7 +375,10 @@ def _window_move(  # noqa: PLR0911 -- one refusal per way a change of years cann
         edit = DatasetEdit.model_validate({"base": card.drawn, "set": {"window": window}})
     except ValidationError as exc:
         # The definition on record keeps a window `include` outside route 5's contract.
-        logger.warning("years change refused: the edit is outside route 5's contract: %s", exc)
+        logger.warning(
+            "years change refused: the edit is outside route 5's contract: %s",
+            render_validation_errors_without_input(exc, DatasetEdit),
+        )
         return "change_not_offered", "This card's years cannot change."
     return edit, f"{start} to {end}"
 

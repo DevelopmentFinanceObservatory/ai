@@ -81,11 +81,16 @@ conversation's row and each bumped cursor's included. `plan_rewrite --drop-backu
 drops both. The job has no restore.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation it retires or refuses, naming its row id and public id, the rows
-retired by cause and by column, and up to 20 refusal details, and one summary
-line, which lists the conversations the run would retire (`candidates`) and
-each one left (`blocking`) with its reason and whether a turn of it is
-paused (`null` for one not read). A database error leaves its conversation as
+conversation it retires or refuses, naming its row id, the rows retired by cause
+and by column, and up to 20 refusal details, and one summary line, which lists
+the conversations the run would retire (`candidates`) and each one left
+(`blocking`) with its reason and whether a turn of it is paused (`null` for one
+not read). `--count` prints no conversation's line, and its summary gives numbers
+of conversations in place of row ids: `retiring` with no `candidates`, `remainder`
+by reason, and `blocking` by reason and `paused`. No mode prints a public id
+(`conversations.conversation_id`), which opens a guest's conversation. `--count
+--ids-to PATH` writes the lines, each with its `conversation_id`, to a new local
+file or a new `gs://` object, as `harness.db.plan_rewrite` does. A database error leaves its conversation as
 `error`, and one that ends the connection leaves every conversation not yet
 read as `error` too. With `--expect`, `mismatch` names each cause whose count
 differs, with both counts. Exit status: 0 when every selected conversation is retired, or would be.
@@ -118,11 +123,20 @@ from enum import StrEnum
 from typing import Any, Final, TextIO
 
 import asyncpg
+from common.service.failure import describe_failure, headline
+from common.service.job import job
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db import plan_rewrite
+from harness.db.conversation_lines import (
+    IDS_TO_HELP,
+    ConversationLines,
+    report,
+    with_ids,
+)
 from harness.db.engine import DATABASE_NOW, run_job
+from harness.db.errors import driver_connection
 from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
 from harness.db.plan_rewrite import (
@@ -630,9 +644,10 @@ class Summary:
         }
 
     def line(self) -> dict[str, JsonValue]:
-        candidates: list[JsonValue] = [*sorted(self.retiring)]
+        counting = self.mode is Mode.COUNT
         remainder: dict[str, JsonValue] = {
-            left: [*sorted(pks)] for left, pks in sorted(self.remainder.items())
+            left: len(pks) if counting else [*sorted(pks)]
+            for left, pks in sorted(self.remainder.items())
         }
         left_by_pk = sorted(
             ((pk, left) for left, pks in self.remainder.items() for pk in pks),
@@ -642,6 +657,15 @@ class Summary:
             {"conversation": pk, "reason": left, "paused": self.paused.get(pk)}
             for pk, left in left_by_pk
         ]
+        if counting:
+            groups = Counter((left, self.paused.get(pk)) for pk, left in left_by_pk)
+            blocking = [
+                {"reason": left, "paused": paused, "conversations": number}
+                for (left, paused), number in sorted(groups.items(), key=repr)
+            ]
+        candidates: dict[str, JsonValue] = (
+            {} if counting else {"candidates": [*sorted(self.retiring)]}
+        )
         return {
             "event": "retire_legacy_plans_summary",
             "mode": self.mode.value,
@@ -649,7 +673,7 @@ class Summary:
             "conversations": self.conversations,
             "idle": self.idle,
             "retiring": len(self.retiring),
-            "candidates": candidates,
+            **candidates,
             "committed": self.committed,
             "causes": dict(self.counted()),
             "retired": dict(sorted(self.columns.items())),
@@ -671,24 +695,21 @@ class Summary:
         return 1 if self.expect_met() is False else 0
 
 
-def _report(out: TextIO, line: Mapping[str, JsonValue]) -> None:
-    print(json.dumps(line), file=out, flush=True)
+_CONVERSATION_EVENT: Final = "retire_legacy_plans_conversation"
 
 
 def _line(
-    shared: _Pass,
     pk: int,
     outcome: str,
     selection: Selection | None,
     *,
     left: Left | None = None,
 ) -> dict[str, JsonValue]:
-    """A conversation's line: its row id and public id, its outcome, the values
-    retired by cause and by column, and up to `_DETAILS_SHOWN` refusals."""
+    """A conversation's line: its row id, its outcome, the values retired by
+    cause and by column, and up to `_DETAILS_SHOWN` refusals."""
     line: dict[str, JsonValue] = {
-        "event": "retire_legacy_plans_conversation",
+        "event": _CONVERSATION_EVENT,
         "conversation": pk,
-        "conversation_id": shared.public_ids.get(pk),
         "outcome": outcome,
         "reason": left.value if left is not None else None,
     }
@@ -711,9 +732,8 @@ class _Pass:
     mode: Mode
     rewrite_id: str
     time_sql: str
-    out: TextIO
+    lines: ConversationLines
     summary: Summary
-    public_ids: dict[int, str]
 
 
 async def run(
@@ -725,6 +745,7 @@ async def run(
     time_sql: str = DATABASE_NOW,
     time_limit: float = _TIME_LIMIT_S,
     out: TextIO = sys.stdout,
+    ids: TextIO | None = None,
 ) -> int:
     """Run `mode` over `conversations` (every conversation when empty) on `engine`,
     print its report to `out`, and return the exit status.
@@ -732,7 +753,8 @@ async def run(
     `expect` maps each cause to the number of conversations expected to hold it.
     `time_sql` is the SQL expression a lease's expiry is compared with.
     `time_limit` bounds, in seconds, the transaction that retires. The summary
-    line prints however the run ends."""
+    line prints however the run ends. `ids` gets the lines `Mode.COUNT` leaves out
+    of `out`, with public ids."""
     if mode is Mode.DROP_BACKUP:
         print("retire_legacy_plans: use plan_rewrite --drop-backup", file=sys.stderr)
         return 2
@@ -745,7 +767,7 @@ async def run(
         rewrite_id=None if mode is Mode.COUNT else rewrite_id,
         expected=dict(expect) if expect is not None else None,
     )
-    _report(
+    report(
         out,
         {
             "event": "retire_legacy_plans_start",
@@ -755,10 +777,7 @@ async def run(
     )
     status: int | None = None
     try:
-        async with engine.connect() as sa_conn:
-            raw = await sa_conn.get_raw_connection()
-            conn = raw.driver_connection
-            assert conn is not None
+        async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
             if not await conn.fetchval(
                 "SELECT pg_try_advisory_lock($1)", plan_rewrite.RUN_LOCK_KEY
             ):
@@ -772,14 +791,12 @@ async def run(
                     "WHERE cardinality($1::bigint[]) = 0 OR id = ANY($1::bigint[]) ORDER BY id",
                     named,
                 )
-                shared = _Pass(
-                    mode,
-                    rewrite_id,
-                    time_sql,
-                    out,
-                    summary,
-                    {record["id"]: record["conversation_id"] for record in records},
-                )
+                lines = ConversationLines(out, counting=mode is Mode.COUNT, ids=ids)
+                if ids is not None:
+                    lines.public_ids.update(
+                        (record["id"], record["conversation_id"]) for record in records
+                    )
+                shared = _Pass(mode, rewrite_id, time_sql, lines, summary)
                 candidates = await _survey(conn, shared, named or [r["id"] for r in records])
                 # Any conversation left in the survey stops the retire: a busy one
                 # was not read, and a refused one holds a form the job does not
@@ -791,7 +808,8 @@ async def run(
                     or summary.expect_met() is False
                 ):
                     for pk, selection in candidates:
-                        _report(out, _line(shared, pk, "would_retire", selection))
+                        lines.write(pk, _line(pk, "would_retire", selection))
+                    lines.write_unchanged(_CONVERSATION_EVENT, named)
                     usable = True
                 else:
                     usable = await _retire_all(
@@ -805,13 +823,10 @@ async def run(
                     # keeps the pool from handing it on.
                     await sa_conn.invalidate()
     except plan_rewrite.DATABASE_ERRORS as exc:
-        print(
-            f"retire_legacy_plans: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc!r}",
-            file=sys.stderr,
-        )
+        print(f"retire_legacy_plans: refused: {describe_failure(exc)}", file=sys.stderr)
         status = 1
     finally:
-        _report(out, summary.line())
+        report(out, summary.line())
     return summary.status() if status is None else status
 
 
@@ -821,7 +836,7 @@ async def _unlock(conn: Any) -> bool:
     try:
         await conn.execute("SELECT pg_advisory_unlock($1)", plan_rewrite.RUN_LOCK_KEY)
     except Exception as exc:
-        _log.warning("retire_legacy_plans: the unlock failed: %r", exc)
+        _log.warning("retire_legacy_plans: the unlock failed: %s", headline(exc))
         return False
     return True
 
@@ -855,7 +870,7 @@ def _left(shared: _Pass, pk: int, left: Left, selection: Selection | None = None
     shared.summary.paused[pk] = (
         selection.paused if selection is not None and left is not Left.ERROR else None
     )
-    _report(shared.out, _line(shared, pk, "skipped", selection, left=left))
+    shared.lines.write(pk, _line(pk, "skipped", selection, left=left))
 
 
 async def _survey(conn: Any, shared: _Pass, pks: Sequence[int]) -> list[tuple[int, Selection]]:
@@ -961,8 +976,8 @@ async def _retire_all(conn: Any, shared: _Pass, pks: Sequence[int], *, time_limi
             _report_written(shared, written)
             return False
         summary.remainder[Left.COMMIT_UNKNOWN].extend(summary.retiring)
-        _report(
-            shared.out,
+        report(
+            shared.lines.out,
             {
                 "event": "retire_legacy_plans_commit",
                 "error": type(exc).__name__,
@@ -979,8 +994,8 @@ async def _retire_all(conn: Any, shared: _Pass, pks: Sequence[int], *, time_limi
 def _left_after(shared: _Pass, pk: int, left: Left, exc: BaseException) -> None:
     shared.summary.remainder[left].append(pk)
     shared.summary.paused[pk] = None
-    line = _line(shared, pk, "skipped", None, left=left)
-    _report(shared.out, {**line, "error": type(exc).__name__})
+    line = _line(pk, "skipped", None, left=left)
+    shared.lines.write(pk, {**line, "error": type(exc).__name__})
 
 
 async def _rolled_back(
@@ -991,7 +1006,7 @@ async def _rolled_back(
     try:
         await transaction.rollback()
     except Exception as exc:
-        _log.warning("retire_legacy_plans: the rollback failed: %r", exc)
+        _log.warning("retire_legacy_plans: the rollback failed: %s", headline(exc))
         return False
     finally:
         _report_written(shared, written)
@@ -1001,7 +1016,7 @@ async def _rolled_back(
 def _report_written(shared: _Pass, written: Sequence[tuple[int, Selection]]) -> None:
     outcome = "retired" if shared.summary.committed else "would_retire"
     for pk, selection in written:
-        _report(shared.out, _line(shared, pk, outcome, selection))
+        shared.lines.write(pk, _line(pk, outcome, selection))
 
 
 async def _write(conn: Any, shared: _Pass, pk: int, read: _Read) -> None:
@@ -1113,9 +1128,14 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         metavar="PK",
         help="limit the run to this conversations.id; repeatable",
     )
-    return parser.parse_args(argv)
+    parser.add_argument("--ids-to", metavar="PATH", help=IDS_TO_HELP)
+    arguments = parser.parse_args(argv)
+    if arguments.ids_to is not None and not arguments.count:
+        parser.error("--ids-to goes with --count")
+    return arguments
 
 
+@job("retire_legacy_plans")
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the chosen mode and print its report. Returns the exit status."""
     arguments = _arguments(argv)
@@ -1126,12 +1146,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     return run_job(
         "retire_legacy_plans",
-        lambda engine: run(
-            engine,
-            mode=mode,
-            expect=expect,
-            conversations=arguments.conversation,
-            time_limit=arguments.time_limit,
+        lambda engine: with_ids(
+            "retire_legacy_plans",
+            arguments.ids_to,
+            lambda ids: run(
+                engine,
+                mode=mode,
+                expect=expect,
+                conversations=arguments.conversation,
+                time_limit=arguments.time_limit,
+                ids=ids,
+            ),
         ),
     )
 

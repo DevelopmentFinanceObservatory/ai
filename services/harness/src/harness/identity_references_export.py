@@ -50,7 +50,6 @@ import secrets
 import shutil
 import sys
 import tempfile
-import traceback
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -58,12 +57,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Protocol, TextIO
 
+from common.service.failure import StatedError, describe_failure, failure_names
+from common.service.job import job
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from google.api_core.exceptions import PreconditionFailed
 from google.cloud import storage
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db.engine import run_job
+from harness.db.errors import driver_connection
 
 _JOB: Final = "identity_references_export"
 _CONTENT_TYPE: Final = "application/x-ndjson"
@@ -120,7 +122,7 @@ _DOCUMENT_ROWS: Final = 10
 _SEARCH_ROWS: Final = 50
 
 
-class ExportRefusedError(Exception):
+class ExportRefusedError(StatedError):
     """The run stopped on a check. The message holds names, ids and counts alone."""
 
 
@@ -682,20 +684,21 @@ async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str
             "started_at": started.isoformat(),
         }
     )
-    async with engine.connect() as sa_conn:
-        conn = (await sa_conn.get_raw_connection()).driver_connection
-        assert conn is not None
-        async with conn.transaction(isolation="repeatable_read", readonly=True):
-            # Bytes cast to text keep their printable characters, so the search finds their ids.
-            await conn.execute("SET LOCAL bytea_output = 'escape'")
-            # A row policy would hide rows from every statement alike. This makes the read fail.
-            await conn.execute("SET LOCAL row_security = off")
-            home, searched = await _account(conn, part)
-            for source in SOURCES:
-                if source.name not in part.absent:
-                    await _collect_source(conn, part, home, source)
-            for table, columns in searched.items():
-                await _search(conn, part, table, columns)
+    async with (
+        engine.connect() as sa_conn,
+        driver_connection(sa_conn) as conn,
+        conn.transaction(isolation="repeatable_read", readonly=True),
+    ):
+        # Bytes cast to text keep their printable characters, so the search finds their ids.
+        await conn.execute("SET LOCAL bytea_output = 'escape'")
+        # A row policy would hide rows from every statement alike. This makes the read fail.
+        await conn.execute("SET LOCAL row_security = off")
+        home, searched = await _account(conn, part)
+        for source in SOURCES:
+            if source.name not in part.absent:
+                await _collect_source(conn, part, home, source)
+        for table, columns in searched.items():
+            await _search(conn, part, table, columns)
     # `Counter` keeps a zero, and the format leaves out a source with none.
     part.collections, part.other_ids = +part.collections, +part.other_ids
     trailer = part.trailer((started, datetime.now(UTC)))
@@ -792,8 +795,8 @@ async def run(
             failure["error"] = str(exc)
         else:
             # The message of any other error can quote a stored value or the database's address.
-            failure["sqlstate"] = getattr(exc, "sqlstate", None)
-            failure["traceback"] = "".join(traceback.format_tb(exc.__traceback__))
+            failure |= {"sqlstate": None, **failure_names(exc)}
+            failure["traceback"] = describe_failure(exc)
         print(json.dumps(failure), file=stderr)
         return 1
     print(json.dumps({"event": _JOB, "release": release, **summary, "sha256": digest}), file=stdout)
@@ -822,6 +825,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@job(_JOB)
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the export and print its summary. Returns the exit status."""
     arguments = _arguments(argv)

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import ValidationError
 
 from harness.pipeline.execution.classify import ExecutorCode, Jitter
@@ -231,7 +232,10 @@ async def load_submission(ledger: RunLedger, run_id: str) -> Submission:
     try:
         return Submission.model_validate(raw)
     except ValidationError as exc:
-        raise UnreadableRunError(f"run {run_id}'s stored submission is unreadable: {exc}") from exc
+        fields = render_validation_errors_without_input(exc, Submission)
+        raise UnreadableRunError(
+            f"run {run_id}'s stored submission is unreadable: {fields}"
+        ) from None
 
 
 async def resume_run(
@@ -641,7 +645,8 @@ def approved_work(
             refused=Refused(
                 revision=plan_revision(plan),
                 refusal=RefusalKind.NOT_APPROVED,
-                detail=f"this plan's approval cannot be authorised: {exc}",
+                detail="this plan's approval cannot be authorised: "
+                + render_validation_errors_without_input(exc, PlanApproval),
             ),
         )
     return ApprovedWork(

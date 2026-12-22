@@ -264,7 +264,7 @@ async def test_the_export_holds_each_cited_pair_once_with_no_personal_field(
                 frame=("spec_x", "cv_x"),
                 members=[_version_member(VERSION_PAIR, built_at=None)],
             ),
-            "version.built_at",
+            "a version result does not parse",
             id="card version result with no build time",
         ),
         pytest.param(
@@ -275,17 +275,17 @@ async def test_the_export_holds_each_cited_pair_once_with_no_personal_field(
                 frame=("spec_x", "cv_x"),
                 members=[_version_member(("not-a-dataset", VERSION_PAIR[1]))],
             ),
-            "not-a-dataset",
+            "component_id='cmp_dataset': a version result does not parse",
             id="card version result whose dataset id is malformed",
         ),
         pytest.param(
             lambda e, pk: _turn(e, pk, 0, status="done", at=TURN_AT, frames={"f1": "spec_x"}),
-            f"{ORCHESTRATOR_FRAMES_KEY}: entries that are not mappings",
+            f"{ORCHESTRATOR_FRAMES_KEY}: entry 0 is a str, not a mapping",
             id="registry entry not a mapping",
         ),
         pytest.param(
             lambda e, pk: _turn(e, pk, 0, status="done", at=TURN_AT, frames={"f1": {"view": {}}}),
-            "entry 'f1' names no frame",
+            "entry 0 names no frame",
             id="registry entry naming no frame",
         ),
         pytest.param(
@@ -307,3 +307,4 @@ async def test_a_row_that_does_not_decode_refuses_the_export(
     assert (status, bucket.objects, out) == (1, {}, "")
     assert refusal.format(pk=pk) in err
     assert "1 row(s) do not decode; nothing was written" in err
+    assert not any(value in err for value in ("not-a-dataset", "spec_x", "f1"))

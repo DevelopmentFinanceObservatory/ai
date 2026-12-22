@@ -9,6 +9,7 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from common.apis.identity_view import identity_window, is_version_2
+from common.mcp.refusal import render_validation_errors_without_input
 from common.reading.held_note import (
     drawn_window,
     held_period,
@@ -358,8 +359,9 @@ def validated[M: BaseModel](
     for raw in stored:
         try:
             records.append(model.model_validate(raw))
-        except ValidationError:
-            logger.warning("%s: skipping a stored %s", reader, what, exc_info=True)
+        except ValidationError as exc:
+            fields = render_validation_errors_without_input(exc, model)
+            logger.warning("%s: skipping a stored %s: %s", reader, what, fields)
     return records
 
 

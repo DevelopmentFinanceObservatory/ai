@@ -325,11 +325,11 @@ async def test_outside_a_conversation_reads_find_nothing_and_writes_are_refused(
         current_conversation_key.reset(token)
 
 
-async def test_an_unreadable_stored_run_is_recorded_failed_and_left_out(pg_engine) -> None:
+async def test_an_unreadable_stored_run_is_recorded_failed_and_left_out(pg_engine, caplog) -> None:
     store = await _streaming_store(pg_engine, [START])
     ledger = StudioRunLedger(store)
     readable = (await ledger.admit(_candidate(), submission=SUBMISSION)).run
-    stored = {"run_id": "run_old", "status": "running", "shape": "of an older release"}
+    stored = {"run_id": "run_old", "status": "running", "admitted_at": "a kept question"}
     await _store_run_item(store, "run_old", stored)
 
     assert await ledger.unfinished() == (readable,)
@@ -337,6 +337,8 @@ async def test_an_unreadable_stored_run_is_recorded_failed_and_left_out(pg_engin
     failed = await _stored_record(store, "run_old")
     assert failed["status"] == "failed"
     assert failed["failure"]["code"] == "run_record_unreadable"
+    assert "admitted_at" in failed["failure"]["reason"]
+    assert "a kept question" not in failed["failure"]["reason"] + caplog.text
     assert await ledger.unfinished() == (readable,)
 
 
@@ -428,7 +430,11 @@ async def test_a_key_whose_stored_run_is_unreadable_admits_a_new_run(pg_engine) 
     store = await _streaming_store(pg_engine, [START])
     ledger = StudioRunLedger(store)
     old = (await ledger.admit(_candidate(), submission=SUBMISSION)).run
-    await _store_run_item(store, old.run_id, {"run_id": old.run_id, "status": "running"})
+    await _store_run_item(
+        store,
+        old.run_id,
+        {"run_id": old.run_id, "status": "running", "admitted_at": "a kept question"},
+    )
 
     admitted = await ledger.admit(_candidate(), submission=SUBMISSION)
 
@@ -436,4 +442,5 @@ async def test_a_key_whose_stored_run_is_unreadable_admits_a_new_run(pg_engine) 
     assert admitted.run.run_id != old.run_id
     failed = await _stored_record(store, old.run_id)
     assert (failed["status"], failed["failure"]["code"]) == ("failed", "run_record_unreadable")
+    assert "a kept question" not in failed["failure"]["reason"]
     assert (await ledger.admit(_candidate(), submission=SUBMISSION)).run == admitted.run

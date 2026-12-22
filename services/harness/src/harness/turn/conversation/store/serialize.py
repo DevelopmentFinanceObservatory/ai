@@ -9,6 +9,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final, Literal
 
+from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import ValidationError
 
 from harness.cards.units.offer import whole_unit_options
@@ -27,7 +28,7 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.segment import Segment
 from harness.wire.cards import CompositionManifest
-from harness.wire.frames import STUDIO_FRAME_ADAPTER, ElicitationInput, PlanProposed
+from harness.wire.frames import STUDIO_FRAME_ADAPTER, ElicitationInput, PlanProposed, StudioFrame
 from harness.wire.requests import declared_features
 from harness.wire.units import UnitOffer
 
@@ -611,9 +612,10 @@ def _loaded_card(entry: Mapping[str, Any]) -> PlanProposed | None:
                 "new_plan": True if entry.get("card_new_plan") else None,
             }
         )
-    except ValidationError:
+    except ValidationError as exc:
         logger.warning(
-            "studio store: a pending plan card cannot be read and is dropped", exc_info=True
+            "studio store: a pending plan card cannot be read and is dropped: %s",
+            render_validation_errors_without_input(exc, PlanProposed),
         )
         return None
 
@@ -634,9 +636,11 @@ def _loaded_frame(entry: Mapping[str, Any], index: int, stored: Any) -> Any:
                 },
             )
         )
-    except ValidationError:
+    except ValidationError as exc:
         logger.warning(
-            "studio store: pending frame %d cannot be read and is dropped", index, exc_info=True
+            "studio store: pending frame %d cannot be read and is dropped: %s",
+            index,
+            render_validation_errors_without_input(exc, StudioFrame),
         )
         return None
 

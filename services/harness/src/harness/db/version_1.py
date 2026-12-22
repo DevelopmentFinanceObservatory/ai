@@ -20,8 +20,9 @@ from collections.abc import Mapping
 from typing import Any, TypeIs
 
 from common.apis.identity_view import is_version_2
+from common.mcp.refusal import render_validation_errors_without_input
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, PartyClass
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from harness.plan.search.families import count
 from harness.plan.search.groups import (
@@ -156,7 +157,13 @@ def source(block: Mapping[str, object]) -> SelectedSource:
     except ValueError as exc:
         # pydantic's ValidationError is a ValueError too, so one clause covers
         # a malformed field and a missing one alike.
-        raise ValueError(f"the spec block is not usable as a source: {exc}") from exc
+        # Its own message quotes the block's text.
+        why = (
+            render_validation_errors_without_input(exc, SelectedSource)
+            if isinstance(exc, ValidationError)
+            else exc
+        )
+        raise ValueError(f"the spec block is not usable as a source: {why}") from exc
 
 
 _BOUND_ENTITIES: TypeAdapter[tuple[BoundEntity, ...]] = TypeAdapter(tuple[BoundEntity, ...])

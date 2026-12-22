@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import JsonValue, ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -237,8 +238,9 @@ class StudioRunLedger:
             try:
                 runs.append(stored_run(raw))
             except ValidationError as exc:
-                logger.error("run ledger: stored run %s is unreadable: %s", run_id, exc)
-                unreadable[run_id] = f"the stored run is unreadable: {exc}"
+                fields = render_validation_errors_without_input(exc, RunRecord)
+                logger.error("run ledger: stored run %s is unreadable: %s", run_id, fields)
+                unreadable[run_id] = f"the stored run is unreadable: {fields}"
         if unreadable:
             await self._fail_unreadable(unreadable)
         return tuple(runs)

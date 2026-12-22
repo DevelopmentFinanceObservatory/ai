@@ -4,16 +4,31 @@ connection, on the `DATABASE_URL` engine and on the Cloud SQL Connector's."""
 
 from __future__ import annotations
 
+import asyncio
+import gc
+import traceback
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
+from unittest.mock import AsyncMock
 
+import aiohttp
 import pytest
-from google.cloud.sql.connector import IPTypes
+from aiohttp import web
+from google.auth.credentials import Credentials
+from google.cloud.sql.connector import IPTypes, create_async_connector
 from harness.db import engine as engine_module
-from harness.db.engine import build_database
+from harness.db.engine import DatabaseHandle, build_database
+from harness.pipeline.surface.tool_surface import transient
 from harness.settings import Settings
+from harness.turn import loop
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+
+_TOKEN = "ya29.the-runtime-identitys-token"
+_AIOHTTP_REPR = aiohttp.ClientResponseError.__repr__
 
 
 class _FakeConnector:
@@ -245,12 +260,130 @@ def test_only_an_asyncpg_url_gets_the_command_timeout(
     lineage engine alike."""
     built: list[dict[str, Any]] = []
 
-    def create_async_engine(url: str, **kwargs: Any) -> Any:
+    def engine(url: str, **kwargs: Any) -> Any:
         built.append(kwargs)
         return SimpleNamespace(dispose=None)
 
-    monkeypatch.setattr(engine_module, "create_async_engine", create_async_engine)
+    monkeypatch.setattr(engine_module, "_engine", engine)
     engine_module.build_database(settings=Settings(database_url=url))
 
     lineage = dict.fromkeys(connect_args, engine_module._LINEAGE_COMMAND_TIMEOUT_S)
     assert [kwargs["connect_args"] for kwargs in built] == [connect_args, lineage]
+
+
+@pytest.mark.parametrize(
+    "malformed", ["postgresql+asyncpg://role:p@ss:w0rd@host/db", "w0rd without a scheme"]
+)
+def test_a_malformed_url_is_refused_without_its_text(malformed: str) -> None:
+    with pytest.raises(ValueError, match="DATABASE_URL cannot be parsed") as raised:
+        build_database(settings=Settings(database_url=malformed))
+
+    assert "w0rd" not in "".join(traceback.format_exception(raised.value))
+    assert raised.value.__context__ is None
+
+
+class _Identity(Credentials):
+    """Credentials whose access token is `_TOKEN`."""
+
+    def refresh(self, request: Any) -> None:
+        self.token = _TOKEN
+        self.expiry = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
+
+
+@pytest.fixture
+def certificate_refused() -> asyncio.Event:
+    """Set once `connector_database`'s Admin API has refused a certificate."""
+    return asyncio.Event()
+
+
+@pytest.fixture
+async def connector_database(
+    certificate_refused: asyncio.Event, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[DatabaseHandle]:
+    """A database dialled by the connector itself, on a Cloud SQL Admin API that refuses
+    a certificate, and the instance's address 0.3 s after it, both with 403."""
+
+    async def refuse(request: web.Request) -> web.Response:
+        assert request.headers["Authorization"] == f"Bearer {_TOKEN}"
+        if request.path.endswith("connectSettings"):
+            await certificate_refused.wait()
+            await asyncio.sleep(0.3)
+        else:
+            certificate_refused.set()
+        return web.json_response({"error": {"message": "not authorised"}}, status=403)
+
+    # Restores aiohttp's own after the test, which the connector's creation replaces.
+    monkeypatch.setattr(aiohttp.ClientResponseError, "__repr__", _AIOHTTP_REPR)
+    app = web.Application()
+    app.router.add_route("*", "/{path:.*}", refuse)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.TCPSite(runner, "127.0.0.1", 0).start()
+    monkeypatch.setattr(
+        engine_module,
+        "create_async_connector",
+        partial(
+            create_async_connector,
+            credentials=_Identity(),
+            sqladmin_api_endpoint=f"http://127.0.0.1:{runner.addresses[0][1]}",
+        ),
+    )
+    database = build_database(
+        settings=Settings(
+            session_store_instance_connection_name="my-project:my-region:my-instance",
+            session_store_database="sessions",
+            session_store_runtime_db_user="ai-run",
+        )
+    )
+    assert database is not None
+    yield database
+    await database.aclose()
+    await runner.cleanup()
+
+
+async def _dial(database: DatabaseHandle) -> None:
+    async with database.engine.connect():
+        pass
+
+
+async def test_a_refused_dial_logs_no_access_token(
+    connector_database: DatabaseHandle, caplog: pytest.LogCaptureFixture
+) -> None:
+    with pytest.raises(aiohttp.ClientResponseError) as raised:
+        await _dial(connector_database)
+    error = raised.value
+    unreadable: Any = SimpleNamespace(settled_turn=AsyncMock(side_effect=TimeoutError))
+    await loop._read_back(
+        unreadable,
+        cast(Any, SimpleNamespace(id=1)),
+        key=cast(Any, "turn"),
+        what="the close",
+        error=error,
+        holds=lambda _stored: False,
+    )
+
+    assert transient(error) is False
+    assert "raised ClientResponseError(403, message='not authorised'" in caplog.text
+    assert "/instances/my-instance" in repr(error)
+    for shown in (caplog.text, "".join(traceback.format_exception(error))):
+        assert _TOKEN not in shown
+
+
+async def test_a_dial_cancelled_while_it_is_refused_logs_no_access_token(
+    connector_database: DatabaseHandle,
+    certificate_refused: asyncio.Event,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The connector leaves its certificate request unread, and asyncio logs its error."""
+    dial = asyncio.create_task(_dial(connector_database))
+    await certificate_refused.wait()
+    await asyncio.sleep(0.1)  # The refusal arrives, with the address still pending.
+    dial.cancel()
+    await asyncio.wait([dial])  # Its error is not raised here, whose traceback keeps the task.
+    assert dial.cancelled()
+    del dial
+    gc.collect()
+
+    assert "Task exception was never retrieved" in caplog.text
+    assert "ClientResponseError(403" in caplog.text
+    assert _TOKEN not in caplog.text

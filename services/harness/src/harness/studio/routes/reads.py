@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from types import FunctionType
 from typing import Any
 
-from common.mcp.refusal import RetryMode
+from common.mcp.refusal import RetryMode, render_validation_errors_without_input
 from fastapi import Header, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
@@ -88,11 +88,11 @@ def _stored_card(
             if entry.get("fact_summary") is not None
             else None
         )
-    except ValidationError:
+    except ValidationError as exc:
         logger.warning(
-            "studio state: component %s's stored fact summary does not validate",
+            "studio state: component %s's stored fact summary does not validate: %s",
             component_id,
-            exc_info=True,
+            render_validation_errors_without_input(exc, FactSummary),
         )
         summary = None
     unit_change = card_changes = None
@@ -202,8 +202,11 @@ def _read_card_change(stored: Any) -> CardChangeMark | None:
         return None
     try:
         return CardChangeMark.model_validate(stored)
-    except ValidationError:
-        logger.warning("studio state: a stored card change mark does not validate", exc_info=True)
+    except ValidationError as exc:
+        logger.warning(
+            "studio state: a stored card change mark does not validate: %s",
+            render_validation_errors_without_input(exc, CardChangeMark),
+        )
         return None
 
 
@@ -215,8 +218,11 @@ def _approved_plans(stored: Any) -> list[PlanApproved] | None:
     for frame in stored if isinstance(stored, list) else ():
         try:
             approved.append(PlanApproved.model_validate(frame))
-        except ValidationError:
-            logger.warning("studio state: a stored approved plan does not validate", exc_info=True)
+        except ValidationError as exc:
+            logger.warning(
+                "studio state: a stored approved plan does not validate: %s",
+                render_validation_errors_without_input(exc, PlanApproved),
+            )
     return approved or None
 
 

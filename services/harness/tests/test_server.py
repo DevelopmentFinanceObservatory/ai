@@ -776,7 +776,6 @@ async def test_a_migration_refusal_is_fatal_at_once(monkeypatch: pytest.MonkeyPa
 
     assert attempts == [1]
     assert refusal.value.sqlstate == "DFA04"
-    assert refusal.value.__cause__ is not None
 
 
 async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_applied(
@@ -794,7 +793,7 @@ async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_appl
         )
         await conn.execute(
             text(
-                "INSERT INTO sessions VALUES ('dfo_analyst_graph.ledger', 'p', 'c1', '{}', "
+                "INSERT INTO sessions VALUES ('dfo_analyst_graph.ledger', 'p', 'a-public-id', '{}', "
                 "now(), now())"
             )
         )
@@ -806,6 +805,8 @@ async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_appl
         )
 
     assert refusal.value.sqlstate == "DFA02"
+    assert "DFA02 entry" in str(refusal.value)
+    assert "a-public-id" not in str(refusal.value)
     async with pg_empty_engine.connect() as conn:
         applied = (
             await conn.execute(text("SELECT count(*) FROM harness_schema_migrations"))
@@ -814,19 +815,19 @@ async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_appl
     assert (applied, conversations) == (0, None)
 
 
-async def test_any_other_migration_database_error_retries_until_the_budget_ends(
+async def test_any_other_migration_failure_retries_and_ends_as_itself(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     attempts: list[int] = []
 
     async def failing_apply_pending(engine: object, **_: object) -> list[str]:
         attempts.append(len(attempts) + 1)
-        raise _postgres_error("55P03")
+        raise RuntimeError("the connector found no credentials")
 
     monkeypatch.setattr(server_module, "apply_pending", failing_apply_pending)
     now, sleep = _fake_clock_and_sleep()
 
-    with pytest.raises(asyncpg.PostgresError):
+    with pytest.raises(RuntimeError, match="the connector found no credentials"):
         await server_module._apply_migrations_with_retries(
             cast(AsyncEngine, object()), budget_s=10.0, sleep=sleep, now=now
         )
