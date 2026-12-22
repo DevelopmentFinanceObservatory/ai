@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import asyncpg
 import harness.db.engine as engine_module
 import pytest
 from harness.db.migrate import MIGRATIONS_DIR, MigrationChecksumError, apply_pending
@@ -63,7 +64,7 @@ async def test_a_failing_file_leaves_nothing_recorded_or_created(
 ) -> None:
     _write(tmp_path, "0001_bad.sql", "CREATE TABLE half (x int); SELECT 1 / 0;")
 
-    with pytest.raises(Exception, match="division by zero"):
+    with pytest.raises(asyncpg.DivisionByZeroError):
         await apply_pending(pg_empty_engine, directory=tmp_path)
 
     assert await _recorded(pg_empty_engine) == []
@@ -106,7 +107,7 @@ async def test_a_run_that_fails_part_way_applies_none_of_its_files(
     _write(tmp_path, "0001_first.sql", "CREATE TABLE a (x int);")
     _write(tmp_path, "0002_bad.sql", "SELECT 1 / 0;")
 
-    with pytest.raises(Exception, match="division by zero"):
+    with pytest.raises(asyncpg.DivisionByZeroError):
         await apply_pending(pg_empty_engine, directory=tmp_path)
 
     assert await _recorded(pg_empty_engine) == []
@@ -119,7 +120,7 @@ async def test_a_statement_past_the_timeout_fails_and_leaves_the_lock_free(
 ) -> None:
     _write(tmp_path, "0001_slow.sql", "SELECT pg_sleep(2);")
 
-    with pytest.raises(Exception, match="statement timeout"):
+    with pytest.raises(asyncpg.QueryCanceledError):
         await apply_pending(pg_empty_engine, directory=tmp_path, timeout_s=0.2)
 
     (tmp_path / "0001_slow.sql").write_text("CREATE TABLE a (x int);")
@@ -139,7 +140,7 @@ async def test_a_lock_wait_past_the_timeout_fails_as_a_lock_timeout(
         await holder.begin()
         await holder.execute(text("LOCK TABLE held IN ACCESS EXCLUSIVE MODE"))
 
-        with pytest.raises(Exception, match="lock timeout"):
+        with pytest.raises(asyncpg.LockNotAvailableError):
             await apply_pending(
                 pg_empty_engine, directory=tmp_path, timeout_s=5, lock_timeout_s=0.2
             )

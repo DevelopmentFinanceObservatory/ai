@@ -40,6 +40,8 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from harness.db.errors import driver_connection
+
 logger = logging.getLogger(__name__)
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
@@ -125,10 +127,7 @@ async def apply_pending(
     """
     files = sorted(directory.glob("*.sql"))
     newest = files[-1].name if files else ""
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         wait = MIGRATION_CALL_TIMEOUT_S
         async with conn.transaction():
             await bound_and_lock(conn, timeout_s=timeout_s, lock_timeout_s=lock_timeout_s)

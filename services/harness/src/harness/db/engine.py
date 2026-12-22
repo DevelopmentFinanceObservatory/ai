@@ -27,11 +27,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import aiohttp
 import pydantic
 from google.cloud.sql.connector import IPTypes, create_async_connector
+from sqlalchemy import event
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from harness.db.errors import withhold_on_error
 from harness.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -118,6 +121,12 @@ class _ConnectorSource:
         if self._connector is None:
             async with self._lock:
                 if self._connector is None:
+                    # aiohttp's own `repr` prints the request's headers, the runtime
+                    # identity's access token among them. Set on the class, so
+                    # process-wide, because a dial cancelled part-way leaves such an
+                    # error in a task of the connector's, which asyncio alone sees
+                    # and logs by its `repr`.
+                    aiohttp.ClientResponseError.__repr__ = _repr_without_request
                     self._connector = await create_async_connector(
                         refresh_strategy="lazy",
                         ip_type=IPTypes.PSC,
@@ -148,13 +157,8 @@ def build_database(*, settings: Settings) -> DatabaseHandle | None:
         return _build_connector_backed_database(settings=settings)
     if settings.database_url is not None:
         logger.info("Using the database at DATABASE_URL")
-        # `pool_pre_ping` drops a connection the server closed while it sat in
-        # the pool. `hide_parameters` keeps bound values (a turn's transcript)
-        # out of the errors a failed statement raises, and so out of the logs.
-        engine = create_async_engine(
+        engine = _engine(
             settings.database_url,
-            pool_pre_ping=True,
-            hide_parameters=True,
             connect_args=_command_timeout(settings.database_url, COMMAND_TIMEOUT_S),
         )
         lineage_engine = build_lineage_engine(settings.database_url)
@@ -197,6 +201,21 @@ def run_job(name: str, work: Callable[[AsyncEngine], Awaitable[int]]) -> int:
     return asyncio.run(go())
 
 
+def _repr_without_request(self: aiohttp.ClientResponseError) -> str:
+    """The class, status, message and URL. An error built with no request has no URL."""
+    url = str(getattr(self.request_info, "real_url", ""))
+    return f"{type(self).__name__}({self.status}, message={self.message!r}, url={url!r})"
+
+
+def _engine(url: str, **options: Any) -> AsyncEngine:
+    """An engine whose errors hold no stored value (`harness.db.errors`).
+    `hide_parameters` keeps bound values (a turn's transcript) out of SQLAlchemy's own log
+    too. `pool_pre_ping` drops a connection the server closed while it sat in the pool."""
+    engine = create_async_engine(url, pool_pre_ping=True, hide_parameters=True, **options)
+    event.listen(engine.sync_engine, "handle_error", withhold_on_error)
+    return engine
+
+
 def build_lineage_engine(
     url: str, *, async_creator: Callable[[], Awaitable[Any]] | None = None
 ) -> AsyncEngine:
@@ -205,17 +224,13 @@ def build_lineage_engine(
     (`_LINEAGE_POOL`, `_LINEAGE_COMMAND_TIMEOUT_S`). With `async_creator`,
     which then sets the statement bound itself, connections come from it."""
     if async_creator is not None:
-        return create_async_engine(
+        return _engine(
             url,
             async_creator=async_creator,
-            pool_pre_ping=True,
-            hide_parameters=True,
             **_LINEAGE_POOL,
         )
-    return create_async_engine(
+    return _engine(
         url,
-        pool_pre_ping=True,
-        hide_parameters=True,
         connect_args=_command_timeout(url, _LINEAGE_COMMAND_TIMEOUT_S),
         **_LINEAGE_POOL,
     )
@@ -251,13 +266,11 @@ def _build_connector_backed_database(*, settings: Settings) -> DatabaseHandle:
     # The URL carries only the dialect+driver. `async_creator` supplies the
     # actual connection, and SQLAlchemy ignores the URL's parameters when it
     # is set.
-    engine = create_async_engine(
+    engine = _engine(
         "postgresql+asyncpg://",
         async_creator=source.connect,
         pool_size=settings.session_store_pool_size,
         max_overflow=settings.session_store_max_overflow,
-        pool_pre_ping=True,
-        hide_parameters=True,
     )
     lineage_engine = build_lineage_engine(
         "postgresql+asyncpg://",
