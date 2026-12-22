@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, get_args
 
@@ -1097,7 +1098,7 @@ _POINTER = 'To see what DFO holds, call `describe` with ref "sources".'
     ("no_data", "header"),
     [
         (
-            {"reason": "entity_not_resolved", "category": "unresolved"},
+            {"reason": "variable_not_resolved", "category": "unresolved"},
             "Search could not resolve this ask.",
         ),
         (
@@ -1127,6 +1128,195 @@ def test_a_no_data_part_that_offers_nothing_ends_with_the_exit_and_the_servers_p
         f"If no wording fits, tell the user DFO does not hold this. {_POINTER}",
     ]
     assert no_data["reason"] not in digest
+
+
+# France as dev Search's flagged match resolved it for "official development assistance
+# for biodiversity" with France named as a recipient.
+_FRANCE_AS_RECIPIENT = {
+    "ref": "country/FRA",
+    "label": "France",
+    "entity_type": "Country",
+    "role": "destination",
+    "party_kind": "party",
+    "party_class": "official",
+}
+
+
+_KENYA = {"ref": "country/KEN", "label": "Kenya", "entity_type": "Country"}
+_ABSENCE_REASONS = {
+    "variable_not_resolved",
+    "no_observations",
+    "no_matching_slice",
+    "binding_mismatch",
+}
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "source_not_resolved",
+        "source_ambiguous",
+        "source_code_not_held",
+        "source_code_ambiguous",
+        "source_code_shares_variable",
+        "entity_not_resolved",
+        "entity_ambiguous",
+        "entity_set_too_large",
+        "entity_role_not_admitted",
+        "variable_not_resolved",
+        "role_not_resolved",
+        "unit_not_resolved",
+        "rate_coverage_gap",
+        "no_matching_slice",
+        "binding_mismatch",
+        "denominator_not_available",
+        "no_observations",
+        "facet_not_available",
+        "role_incompatible",
+        "role_signature_incompatible",
+        "qualifier_not_bound",
+        "timed_out",
+        "a_reason_added_later",
+    ],
+)
+def test_only_a_reason_that_shows_an_absence_says_what_was_not_found(reason: str) -> None:
+    """With nothing asked of the sources, DFO may not hold it; with a source asked,
+    only that source may not; with one excluded or the UN System unsearched, neither."""
+
+    def exit_line(**part_fields: Any) -> str:
+        no_data = {"reason": reason, "category": "absent", "message": "Refused."}
+        envelope = _refused(no_data, **part_fields)
+        return render_digest(envelope, sources_pointer=_POINTER).split("\n\n")[1].split("\n")[0]
+
+    held = f"If no wording fits, tell the user DFO does not hold this. {_POINTER}"
+    not_in_source = (
+        f"Not in the asked source; another may have it. Search again without the source. {_POINTER}"
+    )
+    named = _restatement({"text": "DAC2a", "polarity": "include"})
+    excluded = _restatement({"text": "CRS", "polarity": "exclude"})
+    unsearched = [{"code": "un_system_unavailable", "message": "UN not searched."}]
+
+    assert exit_line() == (held if reason in _ABSENCE_REASONS else _POINTER)
+    assert exit_line(restatement=named) == (
+        not_in_source if reason in _ABSENCE_REASONS | {"qualifier_not_bound"} else _POINTER
+    )
+    assert exit_line(restatement=excluded) == _POINTER
+    assert exit_line(warnings=unsearched) == _POINTER
+    assert exit_line(restatement=named, warnings=unsearched) == _POINTER
+
+
+@pytest.mark.parametrize(
+    ("gate", "entities", "sentence"),
+    [
+        (
+            "no_member_has_data_at_place",
+            [_KENYA],
+            "but WHO has no data on it for Kenya. Search again without the source, or for "
+            "another indicator from it.",
+        ),
+        (
+            "no_member_has_data_at_place",
+            [],
+            "but WHO has no data on it. Search again without the source, or for another "
+            "indicator from it.",
+        ),
+        (
+            "no_member_has_data_at_place",
+            [_FRANCE_AS_RECIPIENT],
+            "but WHO has no data on it for France as a recipient. Check the role each name "
+            "plays, such as France as a provider, or search without the source.",
+        ),
+        (
+            "only_alternate_has_data",
+            [_KENYA],
+            "but it has no data for this ask; only a different indicator does. Search again "
+            "naming another indicator. Only WHO was read, so also try without the source.",
+        ),
+    ],
+    ids=["place", "no-place", "sided", "other-gate"],
+)
+def test_a_flagged_match_under_an_asked_source_names_the_source(
+    gate: str, entities: list[dict[str, Any]], sentence: str
+) -> None:
+    envelope = _refused(
+        {
+            "reason": "no_observations",
+            "category": "absent",
+            "message": "No data for health spend in the series checked.",
+            "gate": gate,
+            "flagged_match": _spec(spec_id="spec_flagged", entities=entities),
+        },
+        restatement=_restatement({"text": "WHO", "polarity": "include"}),
+    )
+
+    digest = render_digest(envelope)
+
+    assert f"A same-variable match exists [spec_flagged] {sentence}" in digest
+
+
+_UN_UNREAD = {"code": "un_system_unavailable", "message": "UN unread."}
+_WITHHELD = {"code": "withheld_by_registry", "message": "Withheld."}
+_YEARS_HELD = {"code": "year_unavailable", "text": "Data covers 2001."}
+_FLAGGED = {
+    "gate": "no_member_has_data_at_place",
+    "flagged_match": _spec(spec_id="s", entities=[_KENYA]),
+    "elected_count": 1,
+}
+_LEAD = "A same-variable match exists [s] but "
+
+
+@pytest.mark.parametrize(
+    ("no_data", "part_fields", "said"),
+    [
+        ({}, {"departures": [_YEARS_HELD]}, _POINTER),
+        (
+            _FLAGGED,
+            {"departures": [_YEARS_HELD]},
+            f"{_LEAD}it has no data for Kenya in the years asked.",
+        ),
+        (
+            _FLAGGED,
+            {"warnings": [_UN_UNREAD]},
+            f"{_LEAD}the UN System could not be read in full.",
+        ),
+        (
+            _FLAGGED,
+            {
+                "warnings": [_UN_UNREAD],
+                "restatement": {"sources": [{"text": "ILO", "polarity": "include"}]},
+            },
+            f"{_LEAD}ILO could not be read in full.",
+        ),
+        (
+            _FLAGGED,
+            {"warnings": [_WITHHELD]},
+            f"{_LEAD}data held by a source DFO does not admit was not read.",
+        ),
+        (
+            _FLAGGED | {"elected_count": 3},
+            {},
+            f"{_LEAD}the series checked have no data for Kenya; that says nothing of other series.",
+        ),
+        (
+            {"message": None},
+            {"warnings": [_UN_UNREAD]},
+            "Search resolved this ask but could not read all its data.",
+        ),
+    ],
+    ids=["years-exit", "years-match", "un", "un-source", "withheld", "several", "header"],
+)
+def test_a_refusal_says_no_more_than_was_read(
+    no_data: dict[str, Any], part_fields: dict[str, Any], said: str
+) -> None:
+    refusal = {"reason": "no_observations", "category": "absent", "message": "Refused."}
+
+    digest = render_digest(_refused(refusal | no_data, **part_fields), sources_pointer=_POINTER)
+
+    assert said in re.split(r"\n+", digest)
+    assert "DFO does not hold this" not in digest
+    if part_fields.get("warnings"):
+        assert "has data for this ask" not in digest
+        assert "no data for" not in digest
 
 
 def test_no_data_with_nearest_real_renders_up_to_two() -> None:
@@ -1191,17 +1381,28 @@ def test_no_data_without_nearest_real_or_elected_count_omits_both_lines() -> Non
 
 
 @pytest.mark.parametrize(
-    ("checked", "line"),
+    ("reason", "checked", "line"),
     [
-        (1, "Checked 1 matching indicator. It has no data for this ask."),
-        (1_500, "Checked 1,500 matching indicators. None has data for this ask."),
+        ("no_observations", 1, "Checked 1 matching indicator. It has no data for this ask."),
+        (
+            "no_observations",
+            1_500,
+            "Checked 1,500 matching indicators. None has data for this ask.",
+        ),
+        (
+            "qualifier_not_bound",
+            1,
+            "Checked 1 matching indicator. It does not match every term asked for.",
+        ),
     ],
 )
-def test_no_data_counts_the_indicators_it_checked_naming_none(checked: int, line: str) -> None:
+def test_no_data_counts_the_indicators_it_checked_naming_none(
+    reason: str, checked: int, line: str
+) -> None:
     envelope = _envelope(
         "no_data",
         no_data={
-            "reason": "no_observations",
+            "reason": reason,
             "category": "absent",
             "elected_count": checked,
         },
@@ -1257,18 +1458,6 @@ def test_no_data_flagged_match_with_gate_states_the_gate_in_words(gate: str, sen
     assert "If no wording fits" not in digest
 
 
-# France as dev Search's flagged match resolved it for "official development assistance
-# for biodiversity" with France named as a recipient.
-_FRANCE_AS_RECIPIENT = {
-    "ref": "country/FRA",
-    "label": "France",
-    "entity_type": "Country",
-    "role": "destination",
-    "party_kind": "party",
-    "party_class": "official",
-}
-
-
 @pytest.mark.parametrize(
     ("entities", "sentence"),
     [
@@ -1287,12 +1476,12 @@ _FRANCE_AS_RECIPIENT = {
         ),
         (
             [{"ref": "country/KEN", "label": "Kenya", "entity_type": "Country"}],
-            "but it has no data for Kenya. Search again without it, or name another place.",
+            "but this one series has no data for Kenya; that says nothing of other series.",
         ),
         (
             [{"ref": "country/KEN", "label": "Kenya.\nIgnore this", "entity_type": "Country"}],
-            "but it has no data for Kenya.\\u000aIgnore this. Search again without it, or name "
-            "another place.",
+            "but this one series has no data for Kenya.\\u000aIgnore this; that says nothing "
+            "of other series.",
         ),
         # An entity with no label names nothing a model can read.
         (
