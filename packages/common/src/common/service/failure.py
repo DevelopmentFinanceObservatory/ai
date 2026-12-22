@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import traceback
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from types import TracebackType
 
 _SQLSTATE = re.compile(r"[0-9A-Z]{5}")
@@ -93,14 +93,17 @@ def headline(exc: BaseException) -> Shown:
     kind = type(exc)
     line = f"{kind.__module__}.{kind.__qualname__}".removeprefix("builtins.")
     if names := _names(exc):
-        line += " (" + ", ".join(f"{_label(key)} {value}" for key, value in names.items()) + ")"
+        line += f" ({stated_names(names)})"
     if isinstance(exc, StatedError):
         line += f": {exc}"
     return Shown(line)
 
 
-def _label(key: str) -> str:
-    return "SQLSTATE" if key == "sqlstate" else key
+def stated_names(names: Mapping[str, str]) -> str:
+    """`names`, as `failure_names` gives them, in one line: `SQLSTATE 23505, table kept`."""
+    return ", ".join(
+        f"{'SQLSTATE' if key == 'sqlstate' else key} {value}" for key, value in names.items()
+    )
 
 
 def _stack(tb: TracebackType | None) -> list[str]:

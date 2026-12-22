@@ -15,8 +15,10 @@ It runs at the two ways out of the layer:
   that event does not see. A block that catches a driver's error itself passes it to
   `own_refusal` or prints it by `common.service.failure.describe_failure`.
 
-An error raised while a connection is dialled keeps its text, which names a host, role or
-database and holds no row.
+An error raised while a connection is dialled keeps its text, which names a host, role,
+database or instance and holds no row. The Cloud SQL Connector's also holds the request it
+sent, access token included, which `harness.db.engine` keeps out of its `repr`. Its
+`args` still hold it, so nothing may print them.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import asyncpg
-from common.service.failure import failure_names
+from common.service.failure import failure_names, stated_names
 from sqlalchemy.engine import ExceptionContext
 from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -89,7 +91,10 @@ def _own_sqlstate(exc: BaseException) -> str:
 def withhold_text(exc: BaseException) -> None:
     """Take the text out of each database error in `exc`'s chain, and out of each
     exception one was raised from, such as the encoder's. An exception raised from a
-    database error, or while one was handled, keeps its own."""
+    database error, or while one was handled, keeps its own. The text is replaced in
+    `args`, so an exception whose `str` reads something else, such as an `OSError` or
+    pydantic's `ValidationError`, keeps it. asyncpg raises no error that quotes a value
+    from either."""
     seen: set[int] = set()
     waiting = [(exc, False)]
     while waiting:
@@ -139,7 +144,5 @@ def _text(exc: BaseException) -> str:
         names |= failure_names(one)
         # `orig` is not yet the cause when `handle_error` runs.
         one = getattr(one, "orig", None) or one.__cause__
-    stated = ", ".join(
-        f"{'SQLSTATE' if name == 'sqlstate' else name} {value}" for name, value in names.items()
-    )
+    stated = stated_names(names)
     return f"{stated}{'; ' if stated else ''}message withheld, since it can quote a stored value"

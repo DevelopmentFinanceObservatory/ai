@@ -342,7 +342,7 @@ def _scope_set(scope: Mapping[str, Any], definition: Mapping[str, Any]) -> dict[
         roles: dict[str, list[str]] = {}
         for role, refs in entities.items():
             if not all(isinstance(ref, str) and ref.startswith("dcid:") for ref in refs):
-                raise ValueError(f"the scope names a place of {role} by no node: {list(refs)}")
+                raise ValueError("the scope names a place by no node")
             roles[definition_role(str(role))] = [ref.removeprefix("dcid:") for ref in refs]
         bound = definition.get("roles") or {}
         if {r: sorted(v) for r, v in roles.items()} != {r: sorted(v) for r, v in bound.items()}:
@@ -357,7 +357,7 @@ def _scope_set(scope: Mapping[str, Any], definition: Mapping[str, Any]) -> dict[
         nodes: dict[str, Any] = {}
         for axis, binding in facets.items():
             if axis not in _FACET_KEYS:
-                raise ValueError(f"no definition facet is bound by the column {axis!r}")
+                raise ValueError("no definition facet is bound by a column of the scope")
             ref = binding.get("ref") if isinstance(binding, Mapping) else binding
             nodes[_FACET_KEYS[axis]] = ref.removeprefix("dcid:") if isinstance(ref, str) else ref
         stated = definition.get("facets") or {}

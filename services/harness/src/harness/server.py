@@ -26,7 +26,6 @@ from google import genai
 from presentation_mcp.server import asset_routes
 from presentation_mcp.server import mcp as presentation_mcp
 from pydantic_ai.models.google import GoogleModel
-from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.applications import Starlette
 
@@ -40,7 +39,7 @@ from harness.agents.models.surface import check_studio_models, resolved_model_na
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
-from harness.db.engine import DatabaseHandle, build_database
+from harness.db.engine import DatabaseHandle, build_database, database_url
 from harness.db.errors import own_refusal
 from harness.db.migrate import MigrationChecksumError, apply_pending
 from harness.graph.workflow import studio_graph
@@ -276,7 +275,7 @@ def _postgres_database(settings: Settings) -> DatabaseHandle:
     Raises `RuntimeError` when it selects none, or a `database_url` for
     another database than Postgres, before building an engine for it."""
     url = settings.database_url
-    postgres = url is None or make_url(url).get_backend_name() == "postgresql"
+    postgres = url is None or database_url(url).get_backend_name() == "postgresql"
     database = build_database(settings=settings) if postgres else None
     if database is None:
         raise RuntimeError(

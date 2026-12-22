@@ -225,7 +225,9 @@ def warnings_from_json(stored: Any) -> tuple[Mapping[str, Any], ...]:
     """The warnings a stored lineage row holds beside its members: each JSON
     object of `stored`, a list. Anything else reads as no warnings, logged."""
     if not isinstance(stored, list):
-        logger.error("stored lineage warnings %r are not a list; read as none", stored)
+        logger.error(
+            "stored lineage warnings are a %s, not a list; read as none", type(stored).__name__
+        )
         return ()
     return tuple(dict(entry) for entry in stored if isinstance(entry, Mapping))
 

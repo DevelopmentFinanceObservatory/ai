@@ -27,10 +27,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import aiohttp
 import pydantic
 from google.cloud.sql.connector import IPTypes, create_async_connector
 from sqlalchemy import event
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from harness.db.errors import withhold_on_error
@@ -120,6 +122,12 @@ class _ConnectorSource:
         if self._connector is None:
             async with self._lock:
                 if self._connector is None:
+                    # aiohttp's own `repr` prints the request's headers, the runtime
+                    # identity's access token among them. Set on the class, so
+                    # process-wide, because a dial cancelled part-way leaves such an
+                    # error in a task of the connector's, which asyncio alone sees
+                    # and logs by its `repr`.
+                    aiohttp.ClientResponseError.__repr__ = _repr_without_request
                     self._connector = await create_async_connector(
                         refresh_strategy="lazy",
                         ip_type=IPTypes.PSC,
@@ -139,6 +147,25 @@ class _ConnectorSource:
             await self._connector.close_async()
 
 
+def _repr_without_request(self: aiohttp.ClientResponseError) -> str:
+    """The class, status, message and URL. An error built with no request has no URL."""
+    url = str(getattr(self.request_info, "real_url", ""))
+    return f"{type(self).__name__}({self.status}, message={self.message!r}, url={url!r})"
+
+
+def database_url(text: str) -> URL:
+    """`text`, a `DATABASE_URL`, parsed. Raises `ValueError` with fixed text, since
+    SQLAlchemy's own error can quote part of the password."""
+    try:
+        return make_url(text)
+    except (ValueError, ArgumentError):
+        pass
+    # Raised outside the handler, so it does not carry SQLAlchemy's error.
+    raise ValueError(
+        "DATABASE_URL cannot be parsed. Percent-encode any reserved character in its password"
+    )
+
+
 def build_database(*, settings: Settings) -> DatabaseHandle | None:
     """Return the database handle selected by `settings`, or `None` when no
     database is configured.
@@ -150,11 +177,9 @@ def build_database(*, settings: Settings) -> DatabaseHandle | None:
         return _build_connector_backed_database(settings=settings)
     if settings.database_url is not None:
         logger.info("Using the database at DATABASE_URL")
-        engine = _engine(
-            settings.database_url,
-            connect_args=_command_timeout(settings.database_url, COMMAND_TIMEOUT_S),
-        )
-        lineage_engine = build_lineage_engine(settings.database_url)
+        url = database_url(settings.database_url)
+        engine = _engine(url, connect_args=_command_timeout(url, COMMAND_TIMEOUT_S))
+        lineage_engine = build_lineage_engine(url)
 
         async def aclose_url() -> None:
             await engine.dispose()
@@ -194,7 +219,7 @@ def run_job(name: str, work: Callable[[AsyncEngine], Awaitable[int]]) -> int:
     return asyncio.run(go())
 
 
-def _engine(url: str, **options: Any) -> AsyncEngine:
+def _engine(url: str | URL, **options: Any) -> AsyncEngine:
     """An engine whose errors hold no stored value (`harness.db.errors`).
     `hide_parameters` keeps bound values (a turn's transcript) out of SQLAlchemy's own log
     too. `pool_pre_ping` drops a connection the server closed while it sat in the pool."""
@@ -204,7 +229,7 @@ def _engine(url: str, **options: Any) -> AsyncEngine:
 
 
 def build_lineage_engine(
-    url: str, *, async_creator: Callable[[], Awaitable[Any]] | None = None
+    url: str | URL, *, async_creator: Callable[[], Awaitable[Any]] | None = None
 ) -> AsyncEngine:
     """The engine of `DatabaseHandle.lineage_engine` over `url`: a pool of
     three connections, no overflow, a bounded checkout wait and a bounded statement
@@ -223,7 +248,7 @@ def build_lineage_engine(
     )
 
 
-def _command_timeout(url: str, seconds: float) -> dict[str, float]:
+def _command_timeout(url: str | URL, seconds: float) -> dict[str, float]:
     """The `connect_args` that bound each statement on `url` at `seconds`:
     asyncpg's `command_timeout`, which only asyncpg takes, so a URL on
     another driver connects without it. The connector always dials asyncpg
