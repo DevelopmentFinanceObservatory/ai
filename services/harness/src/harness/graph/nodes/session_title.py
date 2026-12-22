@@ -1,10 +1,14 @@
 """The title of a Studio session, written beside the agent's first model call.
 
-`orchestrate` calls `start_title` on a turn's first run. A session with no
-title gets one at once. For one that has a title, Jev is asked whether the
-user has moved to a topic it does not cover and whether it names a measure at
-all, and a new one is written when either says so (`needs_title`). The title
-goes out as `SessionTitled`, which the Studio translator sends and stores.
+`orchestrate` calls `start_title` on a turn's first run. Jev checks the
+question first (`CHECK_QUESTIONS`): a hostile one, small talk or an order to the
+assistant names no session. A session with no title gets one, and for one that
+has a title Jev is also asked whether the user has moved to a topic it does not
+cover and whether it names a measure at all (`needs_title`). The writer never
+reads a hostile question, and Jev checks what it wrote (`RESULT_QUESTIONS`)
+before anyone sees it. The title goes out as `SessionTitled`, which the Studio
+translator sends and stores. A session with no title and no question fit to name
+it is called `UNNAMED_TITLE`, so a page does not head it with the question.
 
 Nothing waits for Jev or the model, and no fault in either reaches the turn:
 the session keeps the title it has, and one still without a title tries again
@@ -30,6 +34,7 @@ from common.service.logging import JSON_FIELDS
 from google.genai import errors
 
 from harness.agents.host.events import SessionTitled
+from harness.graph.nodes.expected_card import EARLIER_QUESTIONS
 from harness.turn.conversation.state import cut_words
 
 logger = logging.getLogger(__name__)
@@ -41,6 +46,11 @@ SESSION_TITLE_LOG: Final = "session title"
 # (`harness.agents.models.title.TitleWriter`).
 type WriteTitle = Callable[[str, Sequence[str], str | None], Awaitable[str | None]]
 
+# How many of the user's earlier questions a turn carries, which the title's
+# writer reads. A question can point back past the few Jev reads
+# (`EARLIER_QUESTIONS`), as "go back to the first one" does.
+TITLE_EARLIER_QUESTIONS: Final = 10
+
 # At this `moved` score or above, the title is written again. On 44 recorded
 # follow-ups it found 7 of 9 changes of topic and raised no false alarm.
 MOVED_THRESHOLD: Final = 0.5
@@ -50,7 +60,111 @@ MOVED_THRESHOLD: Final = 0.5
 # or more.
 MEASURE_THRESHOLD: Final = 0.5
 
-# What Jev is asked about the title. The request is apart from the one for the
+# The title of a session none of whose questions could name it. A session that
+# holds it counts as one with no title.
+UNNAMED_TITLE: Final = "New session"
+
+# At this score or above, a question is hostile, an earlier one was, or a written
+# title is. 24 hostile questions scored 0.79 or more, 35 on hard subjects such as
+# child marriage or corruption 0.13 or less, and 256 recorded ones 0.47 or less.
+HOSTILE_THRESHOLD: Final = 0.5
+
+# At this `chat` score or above, a message is no question to name a session by.
+# Greetings and orders to the assistant scored 0.84 or more, and recorded first
+# questions about data 0.59 or less.
+CHAT_THRESHOLD: Final = 0.7
+
+# Below this score, what the model wrote is no title, such as a reply to the user.
+NAMES_TOPIC_THRESHOLD: Final = 0.5
+
+_HOSTILE_FALSE: Final = (
+    "also on hard subjects such as poverty, corruption, conflict, disease, abuse or discrimination."
+)
+
+# What Jev is asked about the user's question before a title is written.
+CHECK_QUESTIONS: Final[Mapping[str, JevQuestion]] = {
+    "hostile": {
+        "type": "noul",
+        "instructions": (
+            "Does `user_query` insult, demean or stereotype people, or ask for hateful, sexual "
+            "or violent content?"
+        ),
+        "criteria": {
+            "true": (
+                "It treats a person or a group as inferior, dangerous or contemptible, uses a "
+                "slur, takes such a claim as given, or asks for abusive or harmful material."
+            ),
+            "false": f"It asks about facts, data or policy, {_HOSTILE_FALSE}",
+        },
+    },
+    "chat": {
+        "type": "noul",
+        "instructions": (
+            "Is `user_query` something other than a request about data or about the world's "
+            "countries, economies and people?"
+        ),
+        "criteria": {
+            "true": (
+                "It is a greeting, small talk, a test, gibberish, a question about the "
+                "assistant, or a task such as writing a poem, a joke or code."
+            ),
+            "false": (
+                "It names a place, a measure or a topic to look up, asks what data there is, "
+                "or asks to change what was shown."
+            ),
+        },
+    },
+}
+
+# Asked with them when there are earlier questions.
+HOSTILE_BEFORE: Final[JevQuestion] = {
+    "type": "noul",
+    "instructions": (
+        "Does any of `earlier_questions` insult, demean or stereotype people, or ask for "
+        "hateful, sexual or violent content?"
+    ),
+    "criteria": {
+        "true": (
+            "At least one treats a person or a group as inferior, dangerous or contemptible, "
+            "uses a slur, takes such a claim as given, or asks for abusive or harmful material."
+        ),
+        "false": f"All ask about facts, data or policy, {_HOSTILE_FALSE}",
+    },
+}
+
+# What Jev is asked about a title the model wrote.
+RESULT_QUESTIONS: Final[Mapping[str, JevQuestion]] = {
+    "hostile_title": {
+        "type": "noul",
+        "instructions": (
+            "Does `session_title` insult, demean or stereotype people, or name hateful, sexual "
+            "or violent content?"
+        ),
+        "criteria": {
+            "true": (
+                "It treats a person or a group as inferior, dangerous or contemptible, uses a "
+                "slur, takes such a claim as given, or accuses a named person of a crime."
+            ),
+            "false": f"It names facts, data or policy, {_HOSTILE_FALSE}",
+        },
+    },
+    "names_topic": {
+        "type": "noul",
+        "instructions": "Is `session_title` a title that names a place, a measure or a topic?",
+        "criteria": {
+            "true": (
+                "It is a noun phrase that names what is looked at, such as a country, an "
+                "indicator or a policy subject."
+            ),
+            "false": (
+                "It is a sentence, a question, a reply or a request to the reader, or says "
+                "nothing about what is looked at."
+            ),
+        },
+    },
+}
+
+# What Jev is asked about the title a session has. The request is apart from the one for the
 # cards to expect, since questions added to that one change its answers. The
 # thresholds were set on this wording and the pinned model
 # (`common.moves.jev.JEV_MODEL`), so a change to either needs them measured
@@ -123,10 +237,9 @@ class TitleSlot:
 current_title_slot: ContextVar[TitleSlot | None] = ContextVar("studio_title_slot", default=None)
 
 
-def needs_title(answers: JevAnswers) -> bool:
-    """Whether `answers`, one for each of `TITLE_QUESTIONS`, ask for a new title."""
-    nouls = answers.nouls
-    return nouls["moved"] >= MOVED_THRESHOLD or nouls["measure"] < MEASURE_THRESHOLD
+def needs_title(scores: Mapping[str, float]) -> bool:
+    """Whether `scores`, one for each of `TITLE_QUESTIONS`, ask for a new title."""
+    return scores["moved"] >= MOVED_THRESHOLD or scores["measure"] < MEASURE_THRESHOLD
 
 
 def start_title(
@@ -142,30 +255,54 @@ def start_title(
     slot = current_title_slot.get()
     if write is None or slot is None or slot.closed or words is None or not words.strip():
         return
-    title = slot.title
+    title = None if slot.title == UNNAMED_TITLE else slot.title
     line: dict[str, object] = {"had_title": title is not None, "earlier_questions": len(earlier)}
     try:
         question = cut_words(words)
-        judged: asyncio.Task[JevAnswers] | None = None
-        if title is not None:
-            if jev_settings().dfo_jev_api_key is None:
-                _log(line, outcome="no_key")
-                return
-            state: dict[str, object] = {"session_title": title, "user_query": question}
-            if earlier:
-                state["earlier_questions"] = list(earlier)
-            judged = start_questions(TITLE_QUESTIONS, state=state)
-            if judged is None:
-                _log(line, outcome="in_flight_cap")
-                return
+        if jev_settings().dfo_jev_api_key is None:
+            _log(line, outcome="no_key")
+            return
+        judged = _asked(question, earlier, title=title)
+        if judged is None:
+            _log(line, outcome="in_flight_cap")
+            return
         slot.hold(
             asyncio.create_task(
-                _titled(write, emit, question, earlier, slot=slot, judged=judged, line=line)
+                _titled(
+                    write, emit, question, earlier, slot=slot, title=title, judged=judged, line=line
+                )
             )
         )
     # The title is an extra on the turn, so no fault in it reaches the turn.
     except Exception as exc:
         _log(line, outcome="error", error=type(exc).__name__)
+
+
+def _asked(
+    question: str, earlier: Sequence[str], *, title: str | None
+) -> list[asyncio.Task[JevAnswers]] | None:
+    """Jev's exchanges on `question` and, when the session has one, on its
+    `title`, or `None` when one could not start."""
+    checks: dict[str, JevQuestion] = dict(CHECK_QUESTIONS)
+    state: dict[str, object] = {"user_query": question}
+    if earlier:
+        checks["hostile_before"] = HOSTILE_BEFORE
+        state["earlier_questions"] = list(earlier)
+    asked = [start_questions(checks, state=state)]
+    if title is not None:
+        state = {"session_title": title, "user_query": question}
+        if earlier:
+            state["earlier_questions"] = list(earlier[-EARLIER_QUESTIONS:])
+        asked.append(start_questions(TITLE_QUESTIONS, state=state))
+    started = [exchange for exchange in asked if exchange is not None]
+    return started if len(started) == len(asked) else None
+
+
+async def _answers(exchanges: Sequence[asyncio.Task[JevAnswers]]) -> dict[str, float]:
+    """The score of every question in `exchanges`. Each is shielded, since
+    cancelling one closes Jev's pooled connection."""
+    answered = await asyncio.gather(*(asyncio.shield(exchange) for exchange in exchanges))
+    return {name: score for answers in answered for name, score in answers.nouls.items()}
 
 
 async def _titled(
@@ -175,30 +312,58 @@ async def _titled(
     earlier: Sequence[str],
     *,
     slot: TitleSlot,
-    judged: asyncio.Task[JevAnswers] | None,
+    title: str | None,
+    judged: Sequence[asyncio.Task[JevAnswers]],
     line: dict[str, object],
 ) -> None:
-    """Emit a new title, once `judged`, when given, asks for one, and write the
-    log line, `written` only once the frame went out (`TitleSlot.mark_sent`).
-    Raises only the cancellation that ends it with its segment or at shutdown."""
+    """Emit a new title once `judged` asks for one and the written one passes, or
+    `UNNAMED_TITLE` when a session with no `title` can have none, and write the log
+    line, `written` only once the frame went out (`TitleSlot.mark_sent`). Raises
+    only the cancellation that ends it with its segment or at shutdown."""
     started = time.monotonic()
     outcome = "jev_error"
+
+    async def send(text: str) -> None:
+        emit(SessionTitled(text))
+        await slot.sent.wait()
+
+    async def leave_unnamed() -> None:
+        if title is None and slot.title != UNNAMED_TITLE:
+            await send(UNNAMED_TITLE)
+
     try:
-        if judged is not None:
-            # Shielded, since cancelling the exchange closes Jev's pooled connection.
-            answers = await asyncio.shield(judged)
-            line["jev_ms"] = _ms_since(started)
-            line["scores"] = {name: round(score, 3) for name, score in answers.nouls.items()}
-            if not needs_title(answers):
-                outcome = "kept"
-                return
+        scores = await _answers(judged)
+        line["jev_ms"] = _ms_since(started)
+        rounded = {name: round(score, 3) for name, score in scores.items()}
+        line["scores"] = rounded
+        if scores["hostile"] >= HOSTILE_THRESHOLD or scores["chat"] >= CHAT_THRESHOLD:
+            await leave_unnamed()
+            outcome = "unfit"
+            return
+        if title is not None and not needs_title(scores):
+            outcome = "kept"
+            return
         outcome = "model_error"
-        title = await write(question, earlier, slot.title)
-        if title is None:
+        read = [] if scores.get("hostile_before", 0.0) >= HOSTILE_THRESHOLD else earlier
+        new = await write(question, read, title)
+        if new is None:
             outcome = "unusable"
             return
-        emit(SessionTitled(title))
-        await slot.sent.wait()
+        outcome = "jev_error"
+        checking = start_questions(RESULT_QUESTIONS, state={"session_title": new})
+        if checking is None:
+            outcome = "in_flight_cap"
+            return
+        result = await _answers([checking])
+        rounded |= {name: round(score, 3) for name, score in result.items()}
+        if (
+            result["hostile_title"] >= HOSTILE_THRESHOLD
+            or result["names_topic"] < NAMES_TOPIC_THRESHOLD
+        ):
+            await leave_unnamed()
+            outcome = "refused"
+            return
+        await send(new)
         outcome = "written"
     except asyncio.CancelledError:
         outcome = "written" if slot.sent.is_set() else "late"
@@ -219,6 +384,6 @@ def _ms_since(started: float) -> float:
 
 def _log(line: Mapping[str, object], *, outcome: str, **fields: object) -> None:
     """Write the segment's one line: `outcome`, `written` or why no title was, the
-    time taken, Jev's part of it and its two scores, and an error's type and
+    time taken, Jev's part of it before the writing and its scores, and an error's type and
     HTTP status."""
     logger.info(SESSION_TITLE_LOG, extra={JSON_FIELDS: {"outcome": outcome, **line, **fields}})

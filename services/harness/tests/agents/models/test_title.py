@@ -55,7 +55,7 @@ async def test_the_call_sets_the_latest_question_apart_and_reports_its_usage(
     heard: list[ModelCall] = []
     token = current_model_usage.set(heard.append)
     try:
-        title = await TitleWriter(model_name="test-model", client=lambda: client)(
+        title = await TitleWriter(model_names=["test-model"], client=lambda: client)(
             QUESTION, ["Health aid to Kenya", "Since 2015"], "Health aid to Kenya and Mali"
         )
     finally:
@@ -94,7 +94,7 @@ async def test_a_call_past_its_limit_is_cut(
     monkeypatch.setattr(title_, "TITLE_LIMIT_S", 0.01)
 
     with pytest.raises(TimeoutError):
-        await TitleWriter(model_name="test-model", client=lambda: client)(QUESTION, [], None)
+        await TitleWriter(model_names=["test-model"], client=lambda: client)(QUESTION, [], None)
 
     [span] = [s for s in exported_spans.get_finished_spans() if s.name == "chat test-model"]
     assert dict(span.attributes or {})["dfo.model.error"] == "TimeoutError"
@@ -107,7 +107,32 @@ async def test_an_error_that_quotes_the_request_leaves_no_text_on_the_span(
         raise ValueError(f"refused: {QUESTION}")
 
     with pytest.raises(ValueError, match="refused"):
-        await TitleWriter(model_name="test-model", client=keyless)(QUESTION, [], None)
+        await TitleWriter(model_names=["test-model"], client=keyless)(QUESTION, [], None)
 
     [span] = [s for s in exported_spans.get_finished_spans() if s.name == "chat test-model"]
     assert QUESTION not in span.to_json()
+
+
+@pytest.mark.parametrize("fault", ["error", "hang"])
+async def test_a_failed_call_is_made_once_more_on_the_fallback_model(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    client: Any = FakeClient("Health aid to Uganda")
+    answers, asked = client.aio.models.generate_content, []
+
+    async def spent(*, model: str, **kwargs: Any) -> Any:
+        asked.append(model)
+        if model == "first" and fault == "hang":
+            await asyncio.Event().wait()
+        if model == "first":
+            raise RuntimeError("rate limit")
+        return await answers(model=model, **kwargs)
+
+    monkeypatch.setattr(client.aio.models, "generate_content", spent)
+    monkeypatch.setattr(title_, "TITLE_LIMIT_S", 0.05)
+
+    title = await TitleWriter(model_names=["first", "second"], client=lambda: client)(
+        QUESTION, [], None
+    )
+
+    assert (title, asked) == ("Health aid to Uganda", ["first", "second"])

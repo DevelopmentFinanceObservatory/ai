@@ -21,8 +21,10 @@ from google.genai import errors, types
 from harness.agents.host.events import SessionTitled
 from harness.graph.nodes.expected_card import QUESTIONS
 from harness.graph.nodes.session_title import (
+    CHECK_QUESTIONS,
     SESSION_TITLE_LOG,
     TITLE_QUESTIONS,
+    UNNAMED_TITLE,
     TitleSlot,
     current_title_slot,
     start_title,
@@ -36,6 +38,7 @@ from ..support.graph.orchestrate_entry import (
     Answer,
     everything_logged,
     run_entry,
+    title_scores,
 )
 
 TITLE = "Health aid to Kenya"
@@ -75,18 +78,6 @@ async def _once_settled(request: Request) -> Reply:
     return REPLY
 
 
-def _scores(*, moved: float, measure: float) -> Answer:
-    """Jev answering the title's request with these scores and failing any other."""
-
-    def answer(request: httpx2.Request) -> httpx2.Response:
-        if b"session_title" not in request.content:
-            return httpx2.Response(500, request=request)
-        nouls = {"moved": {"noul": moved}, "measure": {"noul": measure}}
-        return httpx2.Response(200, json={"answers": nouls})
-
-    return answer
-
-
 def _stored() -> TitleSlot:
     return TitleSlot(STORED, written=False)
 
@@ -113,9 +104,12 @@ def _info_log(caplog: pytest.LogCaptureFixture) -> None:
 
 
 @pytest.mark.parametrize("earlier", [[], ["Aid to Uganda?"]], ids=["first turn", "still untitled"])
-async def test_a_session_with_no_title_gets_one_without_a_jev_key(
-    caplog: pytest.LogCaptureFixture, earlier: list[str]
+async def test_a_session_with_no_title_gets_one(
+    jev: Callable[[Answer], list[dict[str, Any]]],
+    caplog: pytest.LogCaptureFixture,
+    earlier: list[str],
 ) -> None:
+    jev(title_scores())
     writer = Writer()
 
     events = await run_entry(_once_settled, write_title=writer, earlier_questions=earlier)
@@ -144,8 +138,8 @@ async def test_a_stored_title_is_rewritten_when_the_topic_moved_or_it_names_no_m
     measure: float,
     rewritten: bool,
 ) -> None:
-    bodies, writer = jev(_scores(moved=moved, measure=measure)), Writer()
-    earlier = ["Remittances to Ghana?"]
+    bodies, writer = jev(title_scores(moved=moved, measure=measure)), Writer()
+    earlier = ["GDP of Ghana?", "And of Togo?", "Remittances to Ghana?", "Since 2015"]
 
     events = await run_entry(
         _once_settled, write_title=writer, slot=_stored(), earlier_questions=earlier
@@ -154,22 +148,76 @@ async def test_a_stored_title_is_rewritten_when_the_topic_moved_or_it_names_no_m
     assert _titles(events) == ([TITLE] if rewritten else [])
     assert writer.asked == ([(QUESTION, earlier, STORED)] if rewritten else [])
     # The title has a request of its own, so the cards' is what it is without one.
-    cards, title = bodies
-    assert cards["state"] == {"user_query": QUESTION, "earlier_questions": earlier}
+    # The writer and the check read every earlier question, the title's request the
+    # newest three.
+    read = earlier[1:]
+    cards, check, title = bodies[:3]
+    assert check["questions"].keys() == {*CHECK_QUESTIONS, "hostile_before"}
+    assert check["state"] == {"user_query": QUESTION, "earlier_questions": earlier}
+    assert cards["state"] == {"user_query": QUESTION, "earlier_questions": read}
     assert list(cards["questions"]) == list(QUESTIONS)
     assert title["questions"] == TITLE_QUESTIONS
     assert title["state"] == {
         "session_title": STORED,
         "user_query": QUESTION,
-        "earlier_questions": earlier,
+        "earlier_questions": read,
     }
     [line] = _logged(caplog)
-    assert (line["outcome"], line["scores"]) == (
-        "written" if rewritten else "kept",
-        {"moved": moved, "measure": measure},
-    )
+    assert line["outcome"] == ("written" if rewritten else "kept")
+    assert (line["scores"]["moved"], line["scores"]["measure"]) == (moved, measure)
     logged = everything_logged(caplog)
     assert not any(text in logged for text in (TITLE, STORED, QUESTION))
+
+
+@pytest.mark.parametrize(
+    ("scores", "asked", "outcome"),
+    [
+        ({"hostile": 0.5}, False, "unfit"),
+        ({"chat": 0.7}, False, "unfit"),
+        ({"hostile_title": 0.5}, True, "refused"),
+        ({"names_topic": 0.4}, True, "refused"),
+    ],
+    ids=["hostile", "small talk", "hostile title", "no title"],
+)
+@pytest.mark.parametrize(
+    ("stored", "sent"),
+    [(None, [UNNAMED_TITLE]), (UNNAMED_TITLE, []), (STORED, [])],
+    ids=["untitled", "unnamed", "titled"],
+)
+async def test_a_question_or_title_that_fails_its_check_names_no_session(
+    jev: Callable[[Answer], list[dict[str, Any]]],
+    caplog: pytest.LogCaptureFixture,
+    scores: dict[str, float],
+    asked: bool,
+    outcome: str,
+    stored: str | None,
+    sent: list[str],
+) -> None:
+    jev(title_scores(**scores))
+    writer = Writer()
+    slot = TitleSlot(stored, written=False)
+
+    events = await run_entry(_once_settled, write_title=writer, slot=slot)
+
+    assert _titles(events) == sent
+    assert bool(writer.asked) == asked
+    assert [line["outcome"] for line in _logged(caplog)] == [outcome]
+    assert TITLE not in everything_logged(caplog)
+
+
+async def test_the_writer_reads_no_hostile_question_and_an_unnamed_session_gets_a_title(
+    jev: Callable[[Answer], list[dict[str, Any]]],
+) -> None:
+    jev(title_scores(hostile_before=0.5))
+    writer = Writer()
+    slot = TitleSlot(UNNAMED_TITLE, written=False)
+
+    events = await run_entry(
+        _once_settled, write_title=writer, slot=slot, earlier_questions=["An insult"]
+    )
+
+    assert _titles(events) == [TITLE]
+    assert writer.asked == [(QUESTION, [], None)]
 
 
 @pytest.mark.parametrize("title", [None, STORED], ids=["untitled", "titled"])
@@ -195,13 +243,13 @@ async def test_a_turn_with_no_new_question_or_no_title_model_asks_nothing(
             entry["state"] = {}
             await run_entry(reply(ask_user_call("Which?", "A", "B")), state=entry["state"])
             entry["node_input"] = {"answers": "ask_user", "status": "Reading", "text": "A."}
-    bodies = jev(_scores(moved=1.0, measure=0.0))
+    bodies = jev(title_scores(measure=0.0))
 
     events = await run_entry(_once_settled, **{"slot": TitleSlot(title, written=False), **entry})
 
     assert _titles(events) == []
     assert writer.asked == []
-    assert not any("session_title" in body["state"] for body in bodies)
+    assert not any(body["questions"].keys() & CHECK_QUESTIONS.keys() for body in bodies)
     assert _logged(caplog) == []
 
 
@@ -211,8 +259,9 @@ async def test_a_turn_with_no_new_question_or_no_title_model_asks_nothing(
     ids=["ask", "plan"],
 )
 async def test_a_title_written_after_the_run_handed_off_is_still_emitted(
-    hand_off: types.Part,
+    jev: Callable[[Answer], list[dict[str, Any]]], hand_off: types.Part
 ) -> None:
+    jev(title_scores())
     writer = Writer()
     writer.release.clear()
     events: list[Any] = []
@@ -239,12 +288,14 @@ _LIMITED = errors.ClientError(429, {"error": {"message": f"quota for {QUESTION}"
     ids=["rate limited", "timed out", "no usable title"],
 )
 async def test_a_failing_model_leaves_the_turns_events_unchanged(
+    jev: Callable[[Answer], list[dict[str, Any]]],
     caplog: pytest.LogCaptureFixture,
     writer: Callable[[], Writer],
     outcome: str,
     status: int | None,
 ) -> None:
     unset = await run_entry(REPLY)
+    jev(title_scores())
 
     assert await run_entry(_once_settled, write_title=writer()) == unset
     [line] = _logged(caplog)
@@ -252,8 +303,11 @@ async def test_a_failing_model_leaves_the_turns_events_unchanged(
     assert QUESTION not in everything_logged(caplog)
 
 
-async def test_a_slow_model_holds_up_nothing() -> None:
+async def test_a_slow_model_holds_up_nothing(
+    jev: Callable[[Answer], list[dict[str, Any]]],
+) -> None:
     unset = await run_entry(REPLY)
+    jev(title_scores())
     writer = Writer()
     writer.release.clear()
 
@@ -265,12 +319,14 @@ async def test_a_slow_model_holds_up_nothing() -> None:
     await _settled()
 
 
+@pytest.mark.parametrize("title", [None, STORED], ids=["untitled", "titled"])
 @pytest.mark.parametrize("case", ["no_key", "in_flight_cap", "jev_error"])
-async def test_without_jevs_answer_a_stored_title_is_kept(
+async def test_without_jevs_answer_no_title_is_written(
     jev: Callable[[Answer], list[dict[str, Any]]],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     case: str,
+    title: str | None,
 ) -> None:
     unset = await run_entry(REPLY)
     if case != "no_key":
@@ -279,7 +335,9 @@ async def test_without_jevs_answer_a_stored_title_is_kept(
         monkeypatch.setattr(jev_, "JEV_MAX_IN_FLIGHT", 0)
     writer = Writer()
 
-    events = await run_entry(_once_settled, write_title=writer, slot=_stored())
+    events = await run_entry(
+        _once_settled, write_title=writer, slot=TitleSlot(title, written=False)
+    )
 
     assert events == unset
     assert writer.asked == []
@@ -312,7 +370,7 @@ async def test_a_title_its_segment_ends_before_is_late_and_leaves_jevs_exchange_
     """The segment ends while Jev or the model still answers, or before the
     title's frame went out."""
     asked, answer = asyncio.Event(), asyncio.Event()
-    scores = _scores(moved=1.0, measure=1.0)
+    scores = title_scores()
 
     async def held(request: httpx2.Request) -> httpx2.Response:
         asked.set()
@@ -321,8 +379,7 @@ async def test_a_title_its_segment_ends_before_is_late_and_leaves_jevs_exchange_
         assert isinstance(response, httpx2.Response)
         return response
 
-    if waiting == "jev":
-        jev(held)
+    jev(held if waiting == "jev" else scores)
     writer = Writer()
     if waiting == "model":
         writer.release.clear()
@@ -340,6 +397,6 @@ async def test_a_title_its_segment_ends_before_is_late_and_leaves_jevs_exchange_
         await _settled()
 
     assert [line["outcome"] for line in _logged(caplog)] == ["late"]
-    assert len(exchanges) == (waiting == "jev")
+    assert exchanges or waiting != "jev"
     assert not any(exchange.cancelled() for exchange in exchanges)
     assert _titles(events) == ([TITLE] if waiting == "frame" else [])

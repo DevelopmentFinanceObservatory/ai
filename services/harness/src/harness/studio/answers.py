@@ -32,7 +32,7 @@ from harness.cards.units.offer import (
     whole_units,
 )
 from harness.cards.units.place_options import PlaceOptionsReader, RolePlaces
-from harness.graph.nodes.expected_card import EARLIER_QUESTIONS
+from harness.graph.nodes.session_title import TITLE_EARLIER_QUESTIONS
 from harness.graph.seeds import seeds_slot
 from harness.pipeline.stated_scope import LICENCE_SLOT
 from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
@@ -590,7 +590,7 @@ def turn_opening(
             else None
         ),
         conversation_tail=json.dumps(carried[1]) if carried is not None else None,
-        earlier_questions=conversation.earlier_user_words(EARLIER_QUESTIONS),
+        earlier_questions=conversation.earlier_user_words(TITLE_EARLIER_QUESTIONS),
     )
     state: dict[str, Any] = {"surface": body.surface.value}
     # The orchestrator's planner renders the earlier turns' readings;

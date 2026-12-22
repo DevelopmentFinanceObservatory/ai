@@ -571,12 +571,15 @@ def create_app(
         return genai.Client()
 
     title_model = resolved_settings.studio_title_model
+    title_models = [
+        name for name in (title_model, resolved_settings.studio_title_fallback_model) if name
+    ]
     write_title = (
-        TitleWriter(model_name=title_model, client=title_client)
+        TitleWriter(model_names=title_models, client=title_client)
         if title_model is not None
         else None
     )
-    logger.info("session title model: %s", title_model or "off")
+    logger.info("session title models: %s", ", ".join(title_models) if title_model else "off")
 
     # Runs are kept in the conversation's `runs` table, and a run completes
     # once its derived results are published with their replay recipes.

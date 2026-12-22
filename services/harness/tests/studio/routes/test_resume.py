@@ -72,6 +72,7 @@ from testkit.harness.studio_routes import (
 )
 from testkit.harness.turn_driver import CONVERSATION
 
+from ...support.graph.orchestrate_entry import Answer, title_scores
 from ...support.studio.store_clock import StoreClock
 from ...support.studio.studio_resume import (
     DEADLINE_S,
@@ -1161,20 +1162,26 @@ async def test_a_stop_naming_an_earlier_turn_leaves_the_latest_one_open(
 
 @pytest.mark.parametrize("ending", ["done", "paused", "failed", "stopped"])
 async def test_a_title_is_sent_and_stored_however_the_turn_ends(
-    pg_engine: AsyncEngine, ending: str
+    pg_engine: AsyncEngine,
+    jev: Callable[[Answer], Any],
+    caplog: pytest.LogCaptureFixture,
+    ending: str,
 ) -> None:
     """The next instance reads the title from the conversation's row, and its
-    turn, which has no Jev key to ask with, keeps it and writes none."""
+    turn, which stays on the topic, keeps it and writes none."""
+    caplog.set_level(logging.INFO, logger="harness.graph.nodes.session_title")
+    jev(title_scores(moved=0.0))
     written = asyncio.Event()
     asked: list[str] = []
 
     async def write_title(question: str, earlier: Any, title: str | None) -> str:
         asked.append(question)
-        written.set()
         return "Health aid to Kenya"
 
     async def step(request: Any) -> Any:
-        await written.wait()
+        while not _title_outcomes(caplog):
+            await asyncio.sleep(0.01)
+        written.set()
         match ending:
             case "paused":
                 return ask_user_call("Which?", "A", "B")
@@ -1216,10 +1223,14 @@ def _title_outcomes(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 @pytest.mark.parametrize("titled", [True, False], ids=["after its title", "before any title"])
 async def test_a_turn_carried_on_after_its_client_left_is_titled_once(
-    pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture, titled: bool
+    pg_engine: AsyncEngine,
+    jev: Callable[[Answer], Any],
+    caplog: pytest.LogCaptureFixture,
+    titled: bool,
 ) -> None:
     """The resumed segment reads the title as stored. When the turn wrote it,
     the segment neither writes one nor asks whether to."""
+    jev(title_scores())
     caplog.set_level(logging.INFO, logger="harness.graph.nodes.session_title")
     asked: list[str] = []
     writing = asyncio.Event()
@@ -1263,8 +1274,9 @@ async def test_a_turn_carried_on_after_its_client_left_is_titled_once(
 
 
 async def test_a_title_still_being_written_ends_with_its_segment(
-    pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture
+    pg_engine: AsyncEngine, jev: Callable[[Answer], Any], caplog: pytest.LogCaptureFixture
 ) -> None:
+    jev(title_scores())
     caplog.set_level(logging.INFO, logger="harness.graph.nodes.session_title")
     writing, cut = asyncio.Event(), asyncio.Event()
 

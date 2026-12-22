@@ -4,7 +4,8 @@
 user's latest question, the earlier ones and the current title in, one short
 line out. It runs
 beside the turn, outside the turn's budget (`harness.turn.budget`), and is
-bounded by `TITLE_LIMIT_S` with no retry. Its `chat <model>` span carries the
+bounded by `TITLE_LIMIT_S`. A call that fails is made once more, on the fallback
+model. Its `chat <model>` span carries the
 attributes the other model calls' spans do, and neither the span nor any log
 line holds the questions or the title.
 """
@@ -12,6 +13,7 @@ line holds the questions or the title.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 from collections.abc import Callable, Sequence
 from typing import Final
@@ -27,8 +29,8 @@ from harness.wire.frames import SESSION_TITLE_MAX_CHARS
 # The agent name the title call's span carries.
 TITLE_AGENT_NAME: Final = "dfo_title"
 
-# How long the call may run. The default model answers in about a second.
-TITLE_LIMIT_S: Final = 6.0
+# How long each model's call may run. The default model answers in about a second.
+TITLE_LIMIT_S: Final = 3.0
 
 # The HTTP timeout, which google.genai also sends Gemini as the request's
 # deadline. Gemini refuses a deadline under 10 s, so `TITLE_LIMIT_S` is held
@@ -96,20 +98,31 @@ def clean_title(reply: str) -> str | None:
 
 
 class TitleWriter:
-    """Writes a session's title with the model `model_name`. `client` gives the
-    genai client at each call, off the event loop since the first call builds it, so
-    building a writer needs no key."""
+    """Writes a session's title with the first of `model_names` that answers,
+    each asked once. `client` gives the genai client at each call, off the event
+    loop since the first call builds it, so building a writer needs no key."""
 
-    def __init__(self, *, model_name: str, client: Callable[[], Client]) -> None:
-        self._model_name = model_name
+    def __init__(self, *, model_names: Sequence[str], client: Callable[[], Client]) -> None:
+        self._model_names = tuple(model_names)
         self._client = client
 
     async def __call__(
         self, question: str, earlier: Sequence[str], title: str | None
     ) -> str | None:
         """The title for `question`, read with the `earlier` ones and the
-        session's current `title`, or `None` when the reply holds no usable title (`clean_title`). Raises what the call
-        raises, and `TimeoutError` past `TITLE_LIMIT_S`."""
+        session's current `title`, or `None` when the reply holds no usable title
+        (`clean_title`). Raises what the last model's call raises, and
+        `TimeoutError` when that one ran past `TITLE_LIMIT_S`."""
+        contents = title_content(question, earlier, title)
+        *first, last = self._model_names
+        for model_name in first:
+            # A fault here, such as a spent rate limit, is on the call's span.
+            with contextlib.suppress(Exception):
+                return await self._written(contents, model_name=model_name)
+        return await self._written(contents, model_name=last)
+
+    async def _written(self, contents: str, *, model_name: str) -> str | None:
+        """The usable title in `model_name`'s reply to `contents`."""
         config = types.GenerateContentConfig(
             system_instruction=TITLE_INSTRUCTION,
             temperature=_TEMPERATURE,
@@ -120,14 +133,14 @@ class TitleWriter:
             ),
         )
         with _tracer.start_as_current_span(
-            f"chat {self._model_name}",
+            f"chat {model_name}",
             kind=trace.SpanKind.CLIENT,
             attributes={
                 "gen_ai.operation.name": "chat",
                 "gen_ai.agent.name": TITLE_AGENT_NAME,
                 "gen_ai.provider.name": "google",
                 "gen_ai.system": "google",
-                "gen_ai.request.model": self._model_name,
+                "gen_ai.request.model": model_name,
                 **surface_attributes(config),
             },
             # An API error's message can quote the request.
@@ -138,16 +151,16 @@ class TitleWriter:
                 async with asyncio.timeout(TITLE_LIMIT_S):
                     client = await asyncio.to_thread(self._client)
                     response = await client.aio.models.generate_content(
-                        model=self._model_name,
-                        contents=title_content(question, earlier, title),
+                        model=model_name,
+                        contents=contents,
                         config=config,
                     )
             except Exception as exc:
                 span.set_attribute("dfo.model.error", type(exc).__name__)
                 span.set_status(trace.StatusCode.ERROR, type(exc).__name__)
                 raise
-            record_response(span, response, model_name=self._model_name)
-        note_model_usage(response.usage_metadata, model=self._model_name, role="title")
+            record_response(span, response, model_name=model_name)
+        note_model_usage(response.usage_metadata, model=model_name, role="title")
         log_usage(type(self).__name__, response.usage_metadata)
         return clean_title(response.text or "")
 

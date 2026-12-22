@@ -151,7 +151,8 @@ QUESTIONS: Final[Mapping[str, JevQuestion]] = {
     },
 }
 
-# How many of the user's earlier questions Jev reads with a follow-up.
+# How many of the user's earlier questions Jev reads with a follow-up, the newest
+# ones. Its thresholds were set on this many.
 EARLIER_QUESTIONS: Final = 3
 
 # What each question's instructions end with on a follow-up.
@@ -166,8 +167,8 @@ def card_request(
 ) -> tuple[Mapping[str, JevQuestion], dict[str, object]]:
     """The questions and state Jev is sent for `question`, cut
     by `cut_words`. With no `earlier` questions they are `QUESTIONS` about `user_query` alone. With some, each
-    question is told to read `user_query` with them."""
-    question = cut_words(question)
+    question is told to read `user_query` with the newest `EARLIER_QUESTIONS` of them."""
+    question, earlier = cut_words(question), earlier[-EARLIER_QUESTIONS:]
     if not earlier:
         return QUESTIONS, {"user_query": question}
     asked: dict[str, JevQuestion] = {
@@ -211,7 +212,7 @@ class CardWatch:
             if jev_settings().dfo_jev_api_key is None:
                 _log_no_key()
                 return
-            self._earlier = len(earlier)
+            self._earlier = min(len(earlier), EARLIER_QUESTIONS)
             if words is None or not words.strip():
                 _log(unsent="no_words", earlier=self._earlier)
                 return
