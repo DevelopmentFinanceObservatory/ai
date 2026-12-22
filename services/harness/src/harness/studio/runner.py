@@ -19,6 +19,7 @@ from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.settings import HistorySettings
+from harness.studio.clients.early_load import current_early_loads
 from harness.studio.edit.events import (
     CardSwap,
     ChangeRecorded,
@@ -245,6 +246,8 @@ class SegmentWork:
         # The request's budget, which the route made current before it built
         # the work (`harness.studio.routes.segment.set_turn_context`).
         self._budget = current_turn_budget.get()
+        # The segment's early loads, made current beside the budget.
+        self._early_loads = current_early_loads.get()
         # The work on the session's title, once `drive` has started one.
         self._title: TitleWork | None = None
         self._translator = Translator(
@@ -388,8 +391,11 @@ class SegmentWork:
         return stream_fatal(self._conversation, error)
 
     def close(self) -> None:
-        """Let go of `renew_now`, empty the recorders, and end a title still to
-        come, which a segment cut short never ended."""
+        """Cancel the early loads still running, let go of `renew_now`, empty the
+        recorders, and end a title still to come, which a segment cut short never
+        ended."""
+        if self._early_loads is not None:
+            self._early_loads.close()
         self._end_title()
         _close_work(self._conversation, self._renew_now, self._runner)
 

@@ -308,6 +308,9 @@ class Settings(BaseServiceSettings):
     # sent before the user approves it (`harness.pipeline.early_mint`), before it closes
     # (`EARLY_MINT_WAIT_S`).
     early_mint_wait_s: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+    # Whether a search that settles one dataset starts its fetch before the model asks
+    # (`harness.tools.early`) (`EARLY_LOAD`).
+    early_load: bool = True
     # The origin of dfo-apis (`DFO_APIS_URL`).
     dfo_apis_url: str = "http://localhost:8083"
     # The combined server's limits for outside callers; see the class docstring.
