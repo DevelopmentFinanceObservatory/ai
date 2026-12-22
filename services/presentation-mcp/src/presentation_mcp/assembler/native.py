@@ -75,6 +75,14 @@ def _patch_refused(detail: str, pointer: str) -> PlatformError:
     )
 
 
+def changes_intent(patch: Mapping[str, Any]) -> bool:
+    """Whether `patch` changes a field of a chart's stored intent, which it merges into
+    (`component_patch`). A title, a text, a member of `ComponentPatch` and a whole native
+    `select` alone replace what is stored, so they need no read of it."""
+    fields = patch.keys() - _PATCH_MEMBERS - {"type", "frame_ref"}
+    return bool(fields) and not (fields == {"select"} and _native_selection(patch["select"]))
+
+
 def component_patch(
     patch: Mapping[str, Any], *, kind: object, stored: Mapping[str, Any] | None
 ) -> dict[str, Any]:
@@ -85,7 +93,9 @@ def component_patch(
     field, merge into `stored`, the chart's stored intent, and go as a whole
     `select.intent`, since the platform replaces the prior one; a field set to null leaves
     the intent. `select` is sent only when the patch changes it. `stored` is `None` for a
-    component that draws no catalogue chart, which takes no intent field.
+    component that draws no catalogue chart, which takes no intent field, and for a patch
+    that changes none (`changes_intent`). `kind` is `None` for a component that could not be
+    read, whose type goes unchecked: no patch sends one.
 
     Raises:
         PlatformError: `request_invalid`, for a patch that moves the source frame or the
@@ -93,7 +103,7 @@ def component_patch(
     """
     if "frame_ref" in patch:
         raise _patch_refused("An edit keeps the component's source frame.", "/frame_ref")
-    if "type" in patch and patch["type"] != _CATALOGUE_TYPES.get(str(kind)):
+    if kind is not None and "type" in patch and patch["type"] != _CATALOGUE_TYPES.get(str(kind)):
         raise _patch_refused("An edit keeps the component's type.", "/type")
     fields = {key: value for key, value in patch.items() if key != "type"}
     result = {

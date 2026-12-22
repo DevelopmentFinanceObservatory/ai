@@ -3,10 +3,10 @@
 A `/v2` problem states its `type`, `status`, `code` and `action` (`retry`, `fix` or
 `stop`), where an earlier apis problem states a boolean `retryable`, which is what tells the
 two apart. Its `code` is a row of the contract's problem registry, `cause` a sub-code
-string, `params` the values it names, `pointer` the body member and `parameter` the query
-parameter or header it is about, and `next` the requests it offers as the way on. Every client that calls `/v2` reads a refused call through
-`read_v2_problem`, or `v2_problem` for a problem another document states, such as a failed
-job's.
+string, `pointer` the body member and `parameter` the query parameter or header it is
+about, and `next` the requests it offers as the way on. Every client that calls `/v2` reads
+a refused call through `read_v2_problem`, or `v2_problem` for a problem another document
+states, such as a failed job's.
 """
 
 from __future__ import annotations
@@ -36,9 +36,6 @@ class V2Problem:
     # The query parameter or header the problem is about, such as `view` or `rebuild`.
     parameter: str | None = None
     cause: str | None = None
-    # The values the problem names, such as `rows_estimated` and `cap` under
-    # `unauthenticated` with cause `build_over_anonymous_cap`.
-    params: Mapping[str, Any] = field(default_factory=dict)
     retry_after_s: float | None = None
     trace_id: str | None = None
     # On a 422 only: the other things dfo-apis could serve, each with its `relation` and
@@ -93,7 +90,6 @@ def v2_problem(
     stated = document.get("status")
     if _text(document.get("type")) is None or type(stated) is not int:
         return None
-    params = document.get("params")
     wait = _seconds(document.get("retry_after"))
     return V2Problem(
         code=code,
@@ -104,7 +100,6 @@ def v2_problem(
         pointer=_text(document.get("pointer")),
         parameter=_text(document.get("parameter")),
         cause=_text(document.get("cause")),
-        params=dict(params) if isinstance(params, Mapping) else {},
         retry_after_s=wait if wait is not None else _seconds(retry_after),
         trace_id=_text(document.get("trace_id")),
         alternatives=_objects(document.get("alternatives")),

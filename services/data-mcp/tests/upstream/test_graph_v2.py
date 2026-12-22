@@ -6,10 +6,17 @@ from typing import Any
 
 import httpx2
 import pytest
+from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
+from common.mcp.refusal import RetryMode
+from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.settings import Settings
 from data_mcp.upstream.client import UpstreamClient
-from data_mcp.upstream.errors import UpstreamAuthUnavailable
-from data_mcp.upstream.graph_v2 import Page
+from data_mcp.upstream.errors import (
+    UpstreamError,
+    UpstreamNotConfigured,
+    UpstreamSurfaceUnavailable,
+)
+from data_mcp.upstream.graph_v2 import NODE, TYPED_NAMES, Page
 from data_mcp.upstream.nodes import describe_nodes
 from data_mcp.upstream.resolution import (
     NearMatch,
@@ -19,8 +26,8 @@ from data_mcp.upstream.resolution import (
     ResolvedRegion,
     resolve_entities,
 )
-from testkit.stub_transport import StubTransport
-from testkit.v2_contract import check_body, contract
+from testkit.stub_transport import StubTransport, off_contract
+from testkit.v2_contract import check_body, contract, problem, problem_response, service_document
 
 from ..support.resolve_results import resolved_result
 
@@ -92,15 +99,66 @@ async def test_a_typed_read_with_no_principal_is_refused_before_it_is_sent(
         sent.append(request)
         return httpx2.Response(500)
 
-    settings = Settings(v2_graph_enabled=True)
     async with UpstreamClient(
-        settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
+        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
     ) as client:
+        # Settings refuse this configuration at startup.
+        client._live_refresh_principal = None
         monkeypatch.setattr("data_mcp.upstream.nodes.get_client", lambda: client)
-        with pytest.raises(UpstreamAuthUnavailable) as raised:
+        with pytest.raises(UpstreamNotConfigured) as raised:
             await describe_nodes(["GDP_Nominal"])
     assert sent == []
-    assert "LIVE_REFRESH_PRINCIPAL" in (raised.value.detail or "")
+    refusal = from_upstream_error(raised.value, tool="search")
+    assert (refusal.code, refusal.retry_mode) == ("capability_unavailable", RetryMode.DO_NOT_RETRY)
+    assert "PRINCIPAL" not in refusal.message
+
+
+async def test_a_typed_read_carries_the_workloads_token_as_proof() -> None:
+    sent: list[httpx2.Request] = []
+
+    async def auth() -> dict[str, str]:
+        return {TOKEN_HEADER: "Bearer a.b.c"}
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        if request.url.path == "/v2":
+            return httpx2.Response(200, json=service_document())
+        return problem_response("not_found") if request.url.path == NODE else _lookup()
+
+    async with UpstreamClient(
+        settings=_TYPED, auth=auth, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
+    ) as client:
+        await client.request("GET", TYPED_NAMES, route=TYPED_NAMES, params={"name": "Kenya"})
+        with pytest.raises(UpstreamError):
+            await client.request("GET", NODE, route=NODE, params={"id": "country/KEN"})
+    typed, public = sent[:2]
+    assert (typed.headers[SERVICE_TOKEN_HEADER], typed.headers["x-dfo-principal"]) == (
+        "a.b.c",
+        _PRINCIPAL,
+    )
+    assert SERVICE_TOKEN_HEADER not in public.headers
+
+
+@pytest.mark.parametrize("mounted", [True, False])
+async def test_a_typed_read_of_an_unmounted_graph_says_the_surface_is_absent(
+    mounted: bool,
+) -> None:
+    """The public node route answers a call naming no node 400 while the graph group is
+    mounted, and 404 while it is not."""
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if mounted and request.url.path == NODE:
+            return problem_response("request_invalid", parameter="kind")
+        return off_contract(
+            httpx2.Response(404, json=problem("not_found")), reason="no route serves the path"
+        )
+
+    async with UpstreamClient(
+        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
+    ) as client:
+        with pytest.raises(UpstreamError) as raised:
+            await client.request("GET", TYPED_NAMES, route=TYPED_NAMES, params={"name": "Kenya"})
+    assert isinstance(raised.value, UpstreamSurfaceUnavailable) is not mounted
 
 
 async def test_v2_names_walk_groups_and_keep_near_matches_as_hints(

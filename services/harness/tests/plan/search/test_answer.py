@@ -23,6 +23,7 @@ from harness.plan.search.answer import (
     words_unread,
 )
 from harness.plan.search.envelope import DiscoveryStatus
+from harness.plan.search.scope_choices import block_dataset
 from harness.plan.terms.records import ResolvedSourceMention
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity
 from testkit import identity_v2
@@ -139,10 +140,38 @@ def test_a_part_s_names_are_its_parties_unit_source_and_asked_sources(
         "provenance/ONEOECDHeadlineODA",
         "OECD DAC1",
     )
+    assert source.published_tables is None
     assert set(source.resolved_sources) == {
         ResolvedSourceMention(text="IATI", ref="dataset/IATI", polarity="exclude"),
         *asked,
     }
+
+
+_SERVED_DAC2A = {
+    "kind": "source",
+    "label": "OECD DAC2a",
+    "node": "provenance/DAC2a",
+    "origin": "served",
+}
+
+
+@pytest.mark.parametrize("asked", [[], [_ASKED_DAC1]], ids=["unasked", "one-source-asked"])
+@pytest.mark.parametrize("backwards", [False, True], ids=["wire-order", "other-order"])
+def test_a_part_that_serves_several_sources_names_no_single_one(
+    asked: list[dict[str, Any]], backwards: bool
+) -> None:
+    """The answer's names come in no order, so the list follows the sources' nodes."""
+    names = [*asked, *_UK_ODA_NAMES, _SERVED_DAC2A]
+    answer = _one_part("definite")
+    part = {**answer["parts"][0], "names": names[::-1] if backwards else names}
+
+    outcome = outcome_from_answer({**answer, "parts": [part]})
+
+    (source,), (block,) = outcome.sources, outcome.blocks
+    assert (source.provenance_ref, source.provenance_label) == (None, None)
+    assert source.published_tables == "OECD DAC2a and OECD DAC1"
+    assert "provenance" not in block["resolved"]["facets"]
+    assert block_dataset(block) == (None, "OECD DAC2a and OECD DAC1")
 
 
 def test_a_candidates_part_is_one_source_per_candidate() -> None:

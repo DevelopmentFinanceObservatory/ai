@@ -73,13 +73,10 @@ import httpx2
 
 from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
 from common.apis.components import (
-    COMPONENT_DRAWING,
     COMPONENT_ID,
     COMPONENT_PATH,
-    REDIRECT_REFUSED,
     chart_projection,
     component_frame,
-    drawing_redirect,
 )
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
@@ -422,9 +419,10 @@ class LiveApisClient:
     ) -> dict[str, Any]:
         """The facts of the `/v2` dataset version `content_version` of `dataset_id`
         (`GET /v2/datasets/{id}/versions/{cv}`, route 10), which name the version by its
-        `id` and its dataset by the `id` of its `dataset` reference (`dataset_ref_id`). A redirect raises with its status: a `cv_` the id map
-        has as a pinned version's answers 308. The route reads the stored version alone,
-        so the call starts no work on apis.
+        `id` and its dataset by the `id` of its `dataset` reference (`dataset_ref_id`). A
+        redirect raises with its status: a `cv_` the id map has as a pinned version's
+        answers 308. The route reads the stored version alone, so the call starts no work
+        on apis.
 
         Raises:
             LiveApisError: apis refused the call, `not_found` for a pair it holds no
@@ -699,13 +697,7 @@ class LiveApisClient:
     ) -> ComponentRead:
         """The component's drawing (`_COMPONENT_DRAWING_PATH`), the one read that serves
         `payload.chart`, under `live_refresh_principal`. The visitor token a public read
-        would carry travels beside it, so an owner reads an unpublished component.
-
-        An old alias's drawing answers 308 to its canonical component's. One 308 is
-        followed, to the same origin and to a component drawing
-        (`common.apis.components.drawing_redirect`), with the same headers, and the read
-        then names the component and revision the `Location` names. Any other 308 is
-        refused as `REDIRECT_REFUSED`."""
+        would carry travels beside it, so an owner reads an unpublished component."""
         public = f"{COMPONENT_PATH}/{segment(component_id)}"
         headers = {
             **vouched_caller_headers(self._caller_principal, path=public),
@@ -716,26 +708,7 @@ class LiveApisClient:
             _COMPONENT_DRAWING_PATH.format(component_id=segment(component_id)),
             headers=headers,
             params=None if revision is None else {"revision": revision},
-            keep_redirect=True,
         )
-        if response.status_code == httpx2.codes.PERMANENT_REDIRECT:
-            try:
-                target = drawing_redirect(
-                    self._client.base_url,
-                    response.headers.get("location"),
-                    drawing=COMPONENT_DRAWING,
-                )
-            except ValueError as exc:
-                raise _redirect_refused(str(exc)) from None
-            response = await self._send("GET", target, headers=headers, keep_redirect=True)
-            if response.status_code == httpx2.codes.PERMANENT_REDIRECT:
-                raise _redirect_refused("The drawing answered a second 308, which is not followed.")
-            found = COMPONENT_DRAWING.fullmatch(response.url.path)
-            if found is None:
-                raise invalid(response, "v2 component")
-            component_id = found["component"]
-            mapped = response.url.params.get("revision")
-            revision = int(mapped) if mapped is not None and mapped.isdigit() else None
         body = json_object(response, "v2 component")
         returned_revision = body.get("revision")
         if (
@@ -846,13 +819,12 @@ class LiveApisClient:
         json: Any | None = None,
         params: Mapping[str, Any] | None = None,
         follow_redirects: bool = False,
-        keep_redirect: bool = False,
     ) -> httpx2.Response:
         """Issue one call, retrying a transport failure, a `retryable` 5xx, or a
-        `retryable` 408, 425 or 429 (`TRANSIENT_STATUSES`), each after a jittered
-        backoff and no sooner than the wait a `/v2` problem names (`_pause_s`).
+        `retryable` 408 or 429 (`TRANSIENT_STATUSES`), each after a jittered backoff
+        and no sooner than the wait the answer names (`_pause_s`).
 
-        Returns the 2xx response, or with `keep_redirect` a 308 as it came.
+        Returns the 2xx response.
         """
         headers = await self._with_auth(
             headers,
@@ -869,7 +841,6 @@ class LiveApisClient:
                 json=json,
                 params=params,
                 follow_redirects=follow_redirects,
-                keep_redirect=keep_redirect,
             )
             if isinstance(error, httpx2.Response):
                 return error
@@ -927,7 +898,6 @@ class LiveApisClient:
         json: Any | None,
         params: Mapping[str, Any] | None,
         follow_redirects: bool,
-        keep_redirect: bool = False,
     ) -> httpx2.Response | LiveApisError:
         try:
             response = await self._client.request(
@@ -942,9 +912,7 @@ class LiveApisClient:
             return LiveApisTransportError(detail=type(exc).__name__)
         except (httpx2.DecodingError, httpx2.TooManyRedirects) as exc:
             return LiveApisUnreadableAnswerError(detail=type(exc).__name__)
-        if response.is_success or (
-            keep_redirect and response.status_code == httpx2.codes.PERMANENT_REDIRECT
-        ):
+        if response.is_success:
             return response
         error = error_from(response)
         setting = absent_route_group(method, path, status=error.status, code=error.code)
@@ -953,11 +921,6 @@ class LiveApisClient:
         absent = ApisRouteGroupAbsent(method=method, path=path, setting=setting)
         logger.error("%s", absent.detail)
         return absent
-
-
-def _redirect_refused(detail: str) -> LiveApisError:
-    """The refusal of a component drawing's 308 this client does not follow."""
-    return LiveApisError(status=308, code=REDIRECT_REFUSED, retryable=False, detail=detail)
 
 
 def component_render(component: ComponentRead) -> dict[str, Any]:

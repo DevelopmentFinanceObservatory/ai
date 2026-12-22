@@ -31,6 +31,7 @@ from analysis_mcp.runner.derived import (
     runner_holder,
 )
 from analysis_mcp.summary.checks import VerbSummary
+from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.move_facts import MoveFacts
@@ -96,6 +97,10 @@ _SUM = {"by": ["time_period"], "op": "sum"}
 _BREAKDOWN = {"by": ["crsPurpose", "time_period"], "op": "sum", "levels": {"crsPurpose": 1}}
 
 type Handler = Callable[[httpx2.Request], httpx2.Response]
+
+
+async def _workload() -> dict[str, str]:
+    return {TOKEN_HEADER: "Bearer a.b.c"}
 
 
 async def _no_token() -> dict[str, str]:
@@ -4380,7 +4385,7 @@ async def test_the_typed_node_batch_is_read_under_the_live_refresh_principal() -
             timeout_s=130.0,
             read_timeout_s=7.0,
             caller_principal=None,
-            auth=_no_token,
+            auth=_workload,
             live_refresh_principal="live-refresh-principal",
             v2_graph_enabled=True,
             transport=StubTransport(handle, apis="http://runner.test"),
@@ -4394,6 +4399,7 @@ async def test_the_typed_node_batch_is_read_under_the_live_refresh_principal() -
     assert (read.method, read.url.path) == ("GET", "/internal/graph/nodes")
     assert read.url.params.get_list("id") == [_PURPOSE_NODE["ref"], "country/XXK"]
     assert read.headers["x-dfo-principal"] == "live-refresh-principal"
+    assert read.headers[SERVICE_TOKEN_HEADER] == "a.b.c"
 
 
 async def test_a_typed_node_batch_with_no_principal_is_refused_before_it_is_sent() -> None:
@@ -4417,7 +4423,8 @@ async def test_a_typed_node_batch_with_no_principal_is_refused_before_it_is_sent
         await read_graph_nodes(["country/KEN"])
 
     assert reads == []
-    assert "LIVE_REFRESH_PRINCIPAL" in raised.value.detail
+    assert raised.value.retryable is False
+    assert "PRINCIPAL" not in raised.value.detail
 
 
 @pytest.mark.parametrize(

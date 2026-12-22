@@ -19,11 +19,12 @@ from dataclasses import replace
 from typing import Any, Self
 
 import httpx2
-from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.auth import ApisAuthError, AuthProvider, service_token_headers
 from common.apis.client import live_refresh_headers
 from common.apis.errors import LiveApisNotConfigured
+from common.apis.parsers import transient_status
 from common.apis.v2_problem import read_v2_problem
-from common.http import default_sleep, parse_problem_json, retry_pause_s
+from common.http import default_sleep, parse_problem_json, retry_pause_s, stated_wait_s
 from common.service.call_limit import CallDeadline
 from common.service.caller import vouched_caller_headers
 from common.service.logging import JSON_FIELDS
@@ -33,6 +34,7 @@ from data_mcp.settings import Settings
 from data_mcp.upstream.errors import (
     UpstreamAuthUnavailable,
     UpstreamError,
+    UpstreamNotConfigured,
     UpstreamSurfaceUnavailable,
     UpstreamTransportError,
     v2_upstream_error,
@@ -118,17 +120,21 @@ GRAPH_PREFIX = "/api/graph"
 GRAPH_V2_PREFIX = "/v2/graph"
 # apis' first-party routes, which take the live-refresh principal (`UpstreamClient.request`).
 INTERNAL_PREFIX = "/internal/"
+INTERNAL_GRAPH_PREFIX = f"{INTERNAL_PREFIX}graph"
 SKILLS_PREFIX = "/api/skills"
 
 # apis mounts these behind env flags, so an unmounted one answers
 # `not_found` on every path beneath it. Each maps to the path its probe reads,
 # one the surface serves whenever it is mounted: Datasets and Graph serve
-# `capabilities`, the Skills API serves `healthz`. Search mounts
-# unconditionally and needs no probe.
+# `capabilities`, the Skills API serves `healthz`. dfo-apis mounts its typed node
+# reads with the public node route, which answers 400 to a call naming no node, and
+# 404 only while the group is unmounted. Search mounts unconditionally and needs no
+# probe.
 GATED_PREFIXES: Mapping[str, str] = {
     DATASETS_PREFIX: f"{DATASETS_PREFIX}/capabilities",
     GRAPH_PREFIX: f"{GRAPH_PREFIX}/capabilities",
     GRAPH_V2_PREFIX: "/v2",
+    INTERNAL_GRAPH_PREFIX: f"{GRAPH_V2_PREFIX}/node",
 }
 
 # Only the fallback HTTP client needs this probe while bundled guides are off.
@@ -143,13 +149,6 @@ _LEGACY_SKILLS_PROBE = f"{SKILLS_PREFIX}/healthz"
 # submitting the mint again could succeed, and every further poll of the same
 # operation returns the same problem.
 NON_RETRYABLE_CODES = frozenset({"upstream_version_changed", "operation_failed"})
-
-# Used only when no problem body parsed. 501 stays out deliberately. A parsed
-# `capability_unavailable` carries its own `retryable: false`, and an
-# unparsable 501 is better left non-retryable than guessed at. 408, 425 and 429 are
-# the statuses a proxy or load balancer answers, with no problem document, for a call
-# that can pass later (`common.apis.parsers.TRANSIENT_STATUSES`).
-_RETRYABLE_STATUS_FALLBACK = frozenset({408, 425, 429, 502, 503, 504})
 
 # The statuses of a `/v2` problem the client repeats itself. A 500 and a 429 also state
 # `retry`, and are left to the caller with the wait they name.
@@ -203,20 +202,12 @@ def _spent_limit(budget: CallDeadline, deadline: CallDeadline | None, budget_s: 
     return f"the call's {budget_s:.1f}s retry budget"
 
 
-def _retry_after_s(response: httpx2.Response) -> float | None:
-    """The response's `Retry-After` as seconds, or `None` when it names none.
-
-    apis writes delay-seconds. An HTTP-date form reads as `None`.
-    """
-    value = response.headers.get("Retry-After", "").strip()
-    return float(value) if value.isdigit() else None
-
-
 def is_retryable(error: UpstreamError) -> bool:
     """Whether repeating the request that failed with `error` could succeed.
 
-    A transport error, or a 5xx reporting `retryable: true` with a `code`
-    outside `NON_RETRYABLE_CODES`. A `/v2` problem is repeated when its action is `retry`
+    A transport error, a 5xx reporting `retryable: true` with a `code` outside
+    `NON_RETRYABLE_CODES`, or an answer with no problem document whose status says so
+    (`common.apis.parsers.transient_status`). A `/v2` problem is repeated when its action is `retry`
     and its status is in `_V2_RETRIED_STATUSES`, once the wait it names has passed
     (`common.http.retry_pause_s`). The client's own retry loop and any caller that repeats a
     request itself use this one test.
@@ -227,9 +218,9 @@ def is_retryable(error: UpstreamError) -> bool:
         return error.retryable and error.status in _V2_RETRIED_STATUSES
     if error.code in NON_RETRYABLE_CODES:
         return False
-    # A 4xx describes the request, so repeating it reproduces it. 501
+    # A 4xx problem describes the request, so repeating it reproduces it. 501
     # `capability_unavailable` is 5xx and falls to the `retryable` check.
-    if error.status is not None and error.status < 500:
+    if error.code is not None and error.status is not None and error.status < 500:
         return False
     return error.retryable
 
@@ -405,23 +396,22 @@ class UpstreamClient:
 
         Raises:
             UpstreamError: apis returned a non-2xx response.
-            UpstreamAuthUnavailable: the auth provider could not mint a token, or an
-                `/internal/` call has no `Settings.live_refresh_principal` to present,
-                so nothing was sent. A subclass of `UpstreamTransportError`.
+            UpstreamAuthUnavailable: the auth provider could not mint a token, so
+                nothing was sent. A subclass of `UpstreamTransportError`.
+            UpstreamNotConfigured: an `/internal/` call has no
+                `Settings.live_refresh_principal` to present, so nothing was sent.
             UpstreamTransportError: no response was ever received, including
                 when `deadline` passed before or during an attempt.
             UpstreamSurfaceUnavailable: a gated-prefix call 404d and the probe
                 confirmed the surface is unmounted.
         """
         attempt_timeout = timeout if timeout is not None else self._read_timeout_s
+        internal = path.startswith(INTERNAL_PREFIX)
         try:
-            proof = (
-                live_refresh_headers(self._live_refresh_principal)
-                if path.startswith(INTERNAL_PREFIX)
-                else {}
-            )
+            proof = live_refresh_headers(self._live_refresh_principal) if internal else {}
         except LiveApisNotConfigured as exc:
-            raise UpstreamAuthUnavailable(detail=str(exc)) from exc
+            logger.error("%s %s was not sent: %s", method, route, exc)
+            raise UpstreamNotConfigured from exc
         try:
             auth = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
@@ -431,6 +421,8 @@ class UpstreamClient:
             **self.caller_headers(caller_required=caller_required, path=path),
             **proof,
             **auth,
+            # The workload's token beside the principal: dfo-apis takes either as proof.
+            **(service_token_headers(auth) if internal else {}),
         }
         # The budget bounds retrying, not one attempt a caller asked for.
         # Mint's 125s exceeds the 120s budget and must survive it.
@@ -491,11 +483,16 @@ class UpstreamClient:
                 )
                 backoff = 0.0
                 if should_retry:
-                    # A `/v2` problem names the wait its repeat needs.
+                    # A `/v2` problem, and an answer with no problem document, name the
+                    # wait their repeat needs.
                     pause = retry_pause_s(
                         attempt=attempt,
                         base_s=self._backoff_base_s,
-                        stated_s=None if result.action is None else result.retry_after_s,
+                        stated_s=(
+                            result.retry_after_s
+                            if result.action is not None or result.code is None
+                            else None
+                        ),
                     )
                     if pause is None or pause >= _time_left(budget, deadline):
                         should_retry = False
@@ -578,8 +575,9 @@ class UpstreamClient:
         """Classify a non-2xx response into an `UpstreamError`.
 
         A `/v2` problem is read by its `action` (`v2_upstream_error`).
-        Falls back to `_RETRYABLE_STATUS_FALLBACK` when the body is not a
-        problem document, leaving `code` as `None`. `code` is only ever the
+        A body that is no problem document is read by its status
+        (`common.apis.parsers.transient_status`) and the wait its
+        `Retry-After` states, leaving `code` as `None`. `code` is only ever the
         problem's own `code`, read off the wire. A `cause` member (a failed
         operation names the refusal that failed it) lands in `extensions`
         with every other extension member.
@@ -601,8 +599,9 @@ class UpstreamClient:
             return UpstreamError(
                 status=response.status_code,
                 code=None,
-                retryable=response.status_code in _RETRYABLE_STATUS_FALLBACK,
+                retryable=transient_status(response.status_code),
                 body=body,
+                retry_after_s=stated_wait_s(response.headers),
             )
         # Only within the body cap: an oversized problem's extensions would
         # otherwise carry the full, uncapped dict onto the exception even
@@ -622,7 +621,7 @@ class UpstreamClient:
             capability_version=problem.get("capability_version"),
             body=body,
             extensions=extensions,
-            retry_after_s=_retry_after_s(response),
+            retry_after_s=stated_wait_s(response.headers),
         )
 
     def _should_retry(self, error: UpstreamError, *, retry: bool) -> bool:

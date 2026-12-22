@@ -147,6 +147,7 @@ async def test_the_chart_tool_and_the_skill_say_how_long_a_repeat_returns_one_ch
     with `V2_COMPONENTS_ENABLED` off."""
     if native:
         monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
+        monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     read = await read_catalogue(CHILDREN, shape=public_tool)
     (operations,) = [f for f in build_skill(read).files if f.path == OPERATIONS_FILE]
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:

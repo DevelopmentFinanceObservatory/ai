@@ -609,12 +609,16 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "The chart service refused the form in which {name} sent the chart. The fault is on "
         "DFO's side, and repeating the call is unlikely to help."
     ),
-    # presentation-mcp's `stored_unread`: the write stands, so a second call would store
-    # a second chart. The caller's own component is named, so the caller reads it.
+    # presentation-mcp's `stored_unread` and `stored_unnamed`: the write stands. The
+    # caller's own component is named where its id is known, so the caller reads it. The
+    # identical call answers the same chart (`Idempotency-Key`), and a changed one stores
+    # a second.
     "component_stored_unread": Row(
         template=(
-            "The chart {name} wrote is stored, but it could not be read back just now. Pass "
-            "it to describe as ref to read it, and do not call {name} again for it."
+            "The chart {name} wrote is stored, but it could not be read back just now. If "
+            "this message names the chart, pass it to describe as ref to read it. If not, "
+            "the identical {name} call answers the same chart. A changed call stores a "
+            "second one."
         ),
         data=("stored_component", "url"),
     ),

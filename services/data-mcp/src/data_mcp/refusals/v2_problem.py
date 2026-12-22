@@ -7,7 +7,8 @@ factory (`from_upstream_error`): a `facet_not_available` keeps its issues and re
 `too_many_rows` refuses `over_ceiling`. An unmapped code refuses `upstream_error`. The
 problem's `action` sets the retry mode of either and the wait comes with `retry` alone.
 A `derive_step_invalid` relays under its `cause`, the derive step's own reason (such as
-`quotient_of_zero_denominator`), which the refusal tables and their readers key on.
+`quotient_of_zero_denominator`), which the refusal tables and their readers key on. A cause
+`DERIVE_CAUSES` does not hold relays under `derive_step_invalid` itself, which they know.
 """
 
 from __future__ import annotations
@@ -28,6 +29,47 @@ logger = logging.getLogger(__name__)
 # The code under which `/v2` derive refuses a step, its reason in `cause`.
 _DERIVE_STEP_INVALID = "derive_step_invalid"
 
+# The causes the `/v2` problem registry lists for `derive_step_invalid`.
+DERIVE_CAUSES = frozenset(
+    {
+        "breakdown_label_ambiguous",
+        "compare_no_key_matched",
+        "comparison_periods_disjoint",
+        "composed_unit_sum_unsupported",
+        "coverage_insufficient",
+        "cross_frame_facet_mismatch",
+        "cross_frame_unit_mismatch",
+        "cross_frame_unit_unbound",
+        "derived_input_ordinal",
+        "derived_input_unusable",
+        "facet_heterogeneous",
+        "filter_predicate_type_mismatch",
+        "filter_unit_conversion_unsupported",
+        "growth_gap_year",
+        "join_no_common_key_columns",
+        "join_output_collision",
+        "mixed_time_grain",
+        "non_finite_result",
+        "operation_uncovered",
+        "place_levels_mixed",
+        "quotient_of_no_key_matched",
+        "quotient_of_side_unit_unsupported",
+        "quotient_of_zero_denominator",
+        "role_ambiguous",
+        "rolling_anchor_unresolved",
+        "rolling_grain_unsupported",
+        "rolling_populations_differ",
+        "several_members",
+        "share_of_grain_mismatch",
+        "share_of_key_unknown",
+        "share_of_key_unmatched",
+        "share_of_zero_denominator",
+        "stat_var_unresolved",
+        "sum_of_no_key_matched",
+        "unit_heterogeneous",
+    }
+)
+
 
 def problem_of(exc: UpstreamError) -> V2Problem | None:
     """The `/v2` problem `exc` answered, `None` for a transport error or any other body."""
@@ -44,11 +86,11 @@ def relayed(
 ) -> UpstreamError:
     """`problem`, answered by the call that failed with `exc` (`None` for a problem a
     failed job states), as the v1 `UpstreamError` of the same code (`v2_upstream_error`).
-    A `derive_step_invalid` that names a `cause` relays under that cause as its code. Its
-    `pointer` is rebased by `pointer_of` when one is given; a `parameter` is a query
+    A `derive_step_invalid` that names a cause of `DERIVE_CAUSES` relays under that cause as
+    its code. Its `pointer` is rebased by `pointer_of` when one is given; a `parameter` is a query
     parameter or header and stays as stated. A trace id and a wait the document leaves out
     are `exc`'s."""
-    if problem.code == _DERIVE_STEP_INVALID and problem.cause is not None:
+    if problem.code == _DERIVE_STEP_INVALID and problem.cause in DERIVE_CAUSES:
         problem = replace(problem, code=problem.cause, cause=None)
     rebased = (
         pointer_of(problem.pointer)

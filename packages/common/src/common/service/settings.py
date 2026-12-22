@@ -3,10 +3,11 @@ place a process reads a settings class that module-level tools reach."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, Self
+from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +17,64 @@ def blank_is_unset(value: object) -> object:
     if isinstance(value, str) and not value.strip():
         return None
     return value
+
+
+def _is_origin(url: str) -> bool:
+    """Whether `url` is an `http(s)` scheme and host, with an optional valid port and
+    nothing else: no credentials, path, query, fragment, or whitespace."""
+    if any(char.isspace() for char in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # raises ValueError on a malformed or out-of-range port
+    except ValueError:
+        return False
+    return (
+        parts.scheme in {"http", "https"}
+        and bool(parts.hostname)
+        and "@" not in parts.netloc
+        and not (parts.path or parts.query or parts.fragment)
+    )
+
+
+def site_origin(value: object) -> object:
+    """`DFO_SITE_ORIGIN`, the website's public origin, without a trailing slash, `None` when
+    blank. A `mode="before"` field validator.
+
+    Raises:
+        ValueError: `value` is no `http(s)` origin.
+    """
+    if not isinstance(value, str):
+        return value
+    origin = value.strip().removesuffix("/")
+    if not origin:
+        return None
+    if not _is_origin(origin):
+        raise ValueError(
+            "DFO_SITE_ORIGIN must be the website's public origin, scheme and host "
+            f"with no path, e.g. https://developmentfinance.org (got {value!r})"
+        )
+    return origin
+
+
+def require_live_refresh_principal(
+    principal: SecretStr | None, *, flags: Mapping[str, bool]
+) -> None:
+    """Refuse a configuration that turns on a flag of `flags` (by its variable) with no
+    `LIVE_REFRESH_PRINCIPAL`: what the flag serves reads dfo-apis' `/internal/` routes,
+    which admit no call without it. A settings class calls it as it is built, so the
+    process fails at startup.
+
+    Raises:
+        ValueError: A flag is on and `principal` is unset.
+    """
+    on = sorted(name for name, enabled in flags.items() if enabled)
+    if on and principal is None:
+        raise ValueError(
+            f"LIVE_REFRESH_PRINCIPAL must be set when {' or '.join(on)} is on: dfo-apis "
+            "admits the /internal/ reads that serves only with it. It must equal dfo-apis' "
+            "own LIVE_REFRESH_PRINCIPAL."
+        )
 
 
 class BaseServiceSettings(BaseSettings):

@@ -4,31 +4,18 @@ from __future__ import annotations
 
 import os
 from typing import Self
-from urllib.parse import urlsplit
 
-from common.service.settings import FrameServiceSettings, SettingsAccessor, blank_is_unset
+from common.service.settings import (
+    FrameServiceSettings,
+    SettingsAccessor,
+    blank_is_unset,
+    require_live_refresh_principal,
+    site_origin,
+)
 from pydantic import Field, SecretStr, field_validator, model_validator
 
 from data_mcp.definitions.caching import DEFAULT_MAX_ENTRIES
 from data_mcp.upstream.deadline import DIRECT_CALL_BUDGET
-
-
-def _is_origin(url: str) -> bool:
-    """Whether `url` is an `http(s)` scheme and host, with an optional valid port and
-    nothing else: no credentials, path, query, fragment, or whitespace."""
-    if any(char.isspace() for char in url):
-        return False
-    try:
-        parts = urlsplit(url)
-        _ = parts.port  # raises ValueError on a malformed or out-of-range port
-    except ValueError:
-        return False
-    return (
-        parts.scheme in {"http", "https"}
-        and bool(parts.hostname)
-        and "@" not in parts.netloc
-        and not (parts.path or parts.query or parts.fragment)
-    )
 
 
 class Settings(FrameServiceSettings):
@@ -132,7 +119,8 @@ class Settings(FrameServiceSettings):
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the Datasets principal proof
     holding the `refresh` grant, the one the harness process presents to apis' refresh and
     render routes. Every `/internal/` call carries it, the typed graph reads among them
-    (`common.apis.client.live_refresh_headers`). Unset or blank, such a call is refused before it is sent.
+    (`common.apis.client.live_refresh_headers`). `v2_graph_enabled` turns those reads on,
+    so with it on an unset or blank value fails Settings construction, and so startup.
     """
 
     dfo_apis_url: str = "http://localhost:8083"
@@ -175,22 +163,14 @@ class Settings(FrameServiceSettings):
         "dfo_caller_principal", "live_refresh_principal", mode="before"
     )(blank_is_unset)
 
-    @field_validator("dfo_site_origin", mode="before")
-    @classmethod
-    def _site_origin_is_an_origin(cls, value: object) -> object:
-        """A blank value means unset; anything else must be an `http(s)` origin,
-        returned without a trailing slash."""
-        if not isinstance(value, str):
-            return value
-        origin = value.strip().removesuffix("/")
-        if not origin:
-            return None
-        if not _is_origin(origin):
-            raise ValueError(
-                "DFO_SITE_ORIGIN must be the website's public origin, scheme and host "
-                f"with no path, e.g. https://developmentfinance.org (got {value!r})"
-            )
-        return origin
+    _site_origin_is_an_origin = field_validator("dfo_site_origin", mode="before")(site_origin)
+
+    @model_validator(mode="after")
+    def _typed_graph_has_its_principal(self) -> Self:
+        require_live_refresh_principal(
+            self.live_refresh_principal, flags={"V2_GRAPH_ENABLED": self.v2_graph_enabled}
+        )
+        return self
 
     @model_validator(mode="after")
     def _site_origin_is_set_on_cloud_run(self) -> Self:

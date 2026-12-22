@@ -11,10 +11,10 @@ bytes or SHA-256. For a file whose facts state no bytes and SHA-256, the tool as
 rows route first without following its redirect (`_file_ready`): a `302` links the file,
 a `503 file_pending` refuses `operation_still_processing` with the route's wait, and any
 other refusal maps as `refusal_for_v2_error` maps it. No signed URL reaches its result,
-and it makes only reads: no file is pinned and no version is built. The version's `retention` says how long it
-lives: a `temporary` one until its `expires_at`, a `kept` one while a component or a hold
-draws on it, a `permanent` one always. The result states it, a value the tool does not
-know as `temporary`.
+and it makes only reads: no file is pinned and no version is built. The version's
+`retention` says how long it lives: a `temporary` one until its `expires_at`, a `kept` one
+while a component or a hold draws on it, a `permanent` one always. The result states it, a
+value the tool does not know as `temporary`.
 
 The frame is a `spec_` pair. It is a `/v2` version's frame when `holder.version_of`
 names its version: the mark on the trace the store keeps with a frame `get_data` read

@@ -546,7 +546,7 @@ def _sources(
         compiled = windowed_from.get(source.spec_id, source.spec_id)
         seen[source.spec_id] = PlanSource(
             spec_id=source.spec_id,
-            name=source.provenance_label,
+            name=source.provenance_label or source.published_tables,
             provenance_ref=source.provenance_ref,
             provenance_account=source.provenance_account,
             resolved_sources=source.resolved_sources,

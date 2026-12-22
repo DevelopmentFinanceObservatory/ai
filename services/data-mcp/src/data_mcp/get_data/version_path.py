@@ -352,10 +352,13 @@ def _ended_job_link(job: Mapping[str, Any], *, job_id: str) -> str:
 
     Raises:
         Refused: The job's own refusal when it states a `problem` and no `result`, or
-            `upstream_response_unusable` when it states neither or a result with no link.
+            `upstream_response_unusable` when it states neither, a result of another
+            `kind` than `version`, or a result with no link.
     """
     result = job.get("result")
     if isinstance(result, Mapping):
+        if (kind := result.get("kind")) != "version":
+            raise _unusable(f"the ended job {job_id} built a {kind}, not a version")
         href = result.get("href")
         if not isinstance(href, str):
             raise _unusable(f"the ended job {job_id} links no version")
@@ -374,8 +377,9 @@ async def _follow_job(
     """The version route of the version `job` built (`_ended_job_link`), read through
     the job route until its `done` is true or `deadline` passes, when the call refuses
     `operation_still_processing` naming the job. A job read that fails is read again
-    while time is left, and names its failure in that refusal. One whose problem asks for a
-    wait longer than `_pause_s` is not read again: the call refuses at once with that wait.
+    while time is left, and names its failure in that refusal. One that asks for a wait
+    longer than `_pause_s` is not read again: the call refuses at once with that wait. One
+    no repeat can mend, such as a 4xx other than 408 and 429, refuses as itself.
     A job dfo-apis no longer holds (`not_found`) refuses `service_unavailable`, since the
     same call asks for the version again."""
     started = deadline.clock()
@@ -426,10 +430,15 @@ async def _follow_job(
                         retry_after_s=DEADLINE_RETRY_AFTER_S,
                     )
                 ) from exc
-            if problem is not None and not problem.retryable:
+            if not (exc.retryable if problem is None else problem.retryable):
                 raise Refused(refusal_for_v2_error(exc, tool="get_data")) from exc
-            last_error = problem.code if problem is not None else "a transport error"
-            stated_s = None if problem is None else exc.retry_after_s
+            if problem is not None:
+                last_error = problem.code
+            elif exc.status is None:
+                last_error = "a transport error"
+            else:
+                last_error = f"status {exc.status}"
+            stated_s = exc.retry_after_s
             if stated_s is not None and stated_s > _pause_s(deadline):
                 raise still_processing(job_id, status, retry_after_s=stated_s) from exc
             await _pause(deadline)

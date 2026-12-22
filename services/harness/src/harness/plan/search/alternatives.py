@@ -431,7 +431,7 @@ def measure_named_by_words(part: Mapping[str, Any]) -> bool:
 
     They did when the part offers another measure of the same subject (a `measure`
     alternative on the `what` axis) and its measure name has origin `asked`: the answer
-    gives that role only where the words set the measure apart from every measure
+    gives that origin only where the words set the measure apart from every measure
     alternative the part lists, and `assumed` where it elected the measure among them.
     """
     offers_other = any(

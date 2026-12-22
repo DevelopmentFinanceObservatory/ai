@@ -177,9 +177,9 @@ def frame_lost(exc: PlatformError, spec_id: str) -> bool:
     stays the platform's refusal, since a revoked, quarantined or digest-mismatched
     frame must not be read again under a newer version. A retryable 404 `frame_unavailable`
     whose cause is `recipe_pending`, and a 503 `service_unavailable` for a failed read, pass
-    back as the retryable refusals they are. With `rebuild_lost_frames`, the frame is then built again as the analysis
-    verbs' rebuild builds it, a `spec_` frame in the rendering it holds
-    (`_lost_spec_frame`) and an `ops_` frame computed again from its recipe
+    back as the retryable refusals they are. With `rebuild_lost_frames`, the frame is then
+    built again as the analysis verbs' rebuild builds it, a `spec_` frame in the rendering
+    it holds (`_lost_spec_frame`) and an `ops_` frame computed again from its recipe
     (`common.apis.derived_replay`)."""
     return (
         exc.code == "frame_unavailable"
@@ -228,21 +228,44 @@ def sign_in_unusable() -> Refusal:
     )
 
 
-def stored_unread(component_id: str, url: str, *, created: bool) -> Refusal:
+def stored_unread(component_id: str, url: str | None, *, created: bool) -> Refusal:
     """The answer to a write DFO stored, the create of `component_id` or a change to it,
     whose component could not be read back afterwards. The write stands, so the caller
-    reads the component at `url` and makes no second write; repeated, a create would
-    store a second component."""
+    reads the component, at its public `url` where the deployment has one, and makes no
+    second write."""
     stored = "stored the component" if created else "stored the change to component"
+    named = component_id if url is None else f"{component_id} ({url})"
     return Refusal(
         error="component_stored_unread",
         retry=RetryMode.DO_NOT_RETRY,
         detail=(
-            f"DFO {stored} {component_id} ({url}), but it could not be read back just now. "
+            f"DFO {stored} {named}, but it could not be read back just now. "
             f"Read {component_id} with describe_component; do not write it again."
         ),
         # `stored_component`, no argument of the write: a retry merges nothing into it.
-        fix={"stored_component": component_id, "url": url, "tool": "describe_component"},
+        fix={
+            "stored_component": component_id,
+            **({} if url is None else {"url": url}),
+            "tool": "describe_component",
+        },
+    )
+
+
+def stored_unnamed(problem: PlatformError) -> Refusal:
+    """The answer to a create DFO stored and answered with `problem`, which states the
+    component's validator and not its id. The same create sent again carries the same
+    `Idempotency-Key`, so it answers the stored component and stores no second one; it is
+    asked for when `problem` can pass."""
+    return Refusal(
+        error="component_stored_unread",
+        retry=RetryMode.RETRY_AFTER_DELAY if problem.retryable else RetryMode.DO_NOT_RETRY,
+        detail=(
+            "DFO stored the component, but could not read it back, and its answer does not "
+            "name the component. The identical write_component call answers the same "
+            "component once it can be read; a changed one stores a second component."
+        ),
+        fix="Repeat the identical write_component call. Change nothing in it.",
+        retry_after_s=problem.retry_after_s if problem.retryable else None,
     )
 
 

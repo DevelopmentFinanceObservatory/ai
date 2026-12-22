@@ -84,6 +84,11 @@ _DESCRIBE_REVISION_DESCRIPTION = (
     "The revision count a previous write_component reply returned. Omit for the current revision."
 )
 
+_NATIVE_KIND_DESCRIPTION = (
+    "What the component is. A citation makes the dataset version it cites permanent, and "
+    "deleting the citation does not undo that."
+)
+
 _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION = (
     "Whether the reply leads with a summary of the component's values. "
     "auto and full send it; none leaves it out."
@@ -94,8 +99,6 @@ _DESCRIBE_ATTACH_IMAGE_DESCRIPTION = (
     "write_component reply does."
 )
 
-# Kept in step with apis' presentation path-parameter checks. `refusals.py` compiles
-# the same strings for its client-side refusals.
 # The tool argument each query parameter the tools send to dfo-apis carries, by its wire
 # name, so a problem that names a parameter names the argument a caller corrects. Every
 # parameter a call sends has a row (tests/test_component_credentials.py).
@@ -103,6 +106,8 @@ ARGUMENT_OF_PARAMETER: Mapping[str, str] = MappingProxyType(
     {"dimension": "dimension", "q": "query", "revision": "revision"}
 )
 
+# Kept in step with apis' presentation path-parameter checks. `refusals.py` compiles
+# the same strings for its client-side refusals.
 COMPONENT_ID_REGEX = r"^cmp_[A-Za-z0-9_-]{1,64}$"
 WRITE_TOKEN_REGEX = r"^cmw_[A-Za-z0-9_-]{1,64}$"
 SPEC_ID_REGEX = r"^(?:spec|ops)_[a-z0-9]{1,64}$"
@@ -198,6 +203,7 @@ def write_component_schema(*, release: Mapping[str, Any], native: bool = False) 
                 "type": "object",
                 "properties": {
                     "kind": {
+                        "description": _NATIVE_KIND_DESCRIPTION,
                         "enum": [
                             "line",
                             "bar",
@@ -207,7 +213,7 @@ def write_component_schema(*, release: Mapping[str, Any], native: bool = False) 
                             "source",
                             "page",
                             "citation",
-                        ]
+                        ],
                     },
                     "source": {"type": "object"},
                     "title": {"type": ["string", "null"], "maxLength": 120},

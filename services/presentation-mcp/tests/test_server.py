@@ -3020,6 +3020,12 @@ _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]
         # Under the non-native schema these samples list tools with, a `cmp_` id.
         lambda: refusals.stored_unread("cmp_1", "https://apis/v2/components/cmp_1", created=True),
     ),
+    "stored-unnamed": (
+        "write_component",
+        lambda: refusals.stored_unnamed(
+            PlatformError(status=503, code="service_unavailable", retryable=True)
+        ),
+    ),
     "transport": (
         "describe_frame",
         lambda: _platform_refusal(PlatformTransportError(detail="connection reset")),

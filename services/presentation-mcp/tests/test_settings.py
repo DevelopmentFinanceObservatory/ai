@@ -16,6 +16,9 @@ _ENV_VARS = (
     "PRESENTATION_PUBLIC_URL",
     "PRESENTATION_RELEASE_REQUIRED",
     "DFO_CALLER_PRINCIPAL",
+    "DFO_SITE_ORIGIN",
+    "V2_PRESENTATION_ENABLED",
+    "V2_COMPONENTS_ENABLED",
 )
 
 
@@ -27,6 +30,24 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("PRESENTATION_PUBLIC_URL", _PUBLIC_URL)
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", "caller-principal")
+
+
+@pytest.mark.parametrize("flag", ["V2_PRESENTATION_ENABLED", "V2_COMPONENTS_ENABLED"])
+def test_a_first_party_read_turned_on_needs_the_live_principal(
+    monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    monkeypatch.setenv(flag, "true")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", " ")
+    with pytest.raises(ValidationError, match=flag):
+        Settings()
+
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")
+    assert Settings().live_refresh_principal is not None
+
+
+def test_reads_the_site_origin_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DFO_SITE_ORIGIN", "https://site.example/")
+    assert Settings().dfo_site_origin == "https://site.example"
 
 
 def test_reads_datasets_first_party_principal_from_env(monkeypatch: pytest.MonkeyPatch) -> None:

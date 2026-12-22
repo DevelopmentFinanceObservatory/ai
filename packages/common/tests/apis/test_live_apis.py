@@ -271,9 +271,15 @@ async def test_post_dataset_edit_posts_the_answers_edit_as_it_is() -> None:
     assert dataset == stored
 
 
-@pytest.mark.parametrize("answer", [{"kind": "base"}, []], ids=["no-id", "not-an-object"])
-async def test_post_dataset_edit_answer_outside_the_contract_is_invalid(answer: object) -> None:
-    async with make_client(Calls(off_contract(ok(answer), reason=_REFUSED_BODY))) as client:
+@pytest.mark.parametrize(
+    "answer",
+    [ok({"kind": "base"}), off_contract(ok([]), reason=_REFUSED_BODY)],
+    ids=["no-id", "not-an-object"],
+)
+async def test_post_dataset_edit_answer_that_names_no_dataset_is_invalid(
+    answer: httpx2.Response,
+) -> None:
+    async with make_client(Calls(answer)) as client:
         with pytest.raises(LiveApisError) as raised:
             await client.post_dataset_edit(edit=V2_DATASET_EDIT)
 
@@ -314,8 +320,10 @@ async def test_post_dataset_whole_posts_the_base_and_axis_alone() -> None:
     [{"kind": "base", "whole": _MINTED_WHOLE}, {"id": SPEC, "kind": "base"}],
     ids=["no-id", "no-whole"],
 )
-async def test_post_dataset_whole_answer_outside_the_contract_is_invalid(answer: object) -> None:
-    async with make_client(Calls(off_contract(ok(answer), reason=_REFUSED_BODY))) as client:
+async def test_post_dataset_whole_answer_without_its_id_or_whole_is_invalid(
+    answer: object,
+) -> None:
+    async with make_client(Calls(ok(answer))) as client:
         with pytest.raises(LiveApisError) as raised:
             await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
 
@@ -362,10 +370,8 @@ async def test_a_v2_problem_states_its_code_action_cause_pointer_and_alternative
     )
 
 
-async def test_a_v2_problem_states_its_parameter_and_params() -> None:
-    stated = v2_contract.problem(
-        "request_invalid", parameter="view", params={"rows_estimated": 9, "cap": 5}
-    )
+async def test_a_v2_problem_states_its_parameter() -> None:
+    stated = v2_contract.problem("request_invalid", parameter="view")
     answer = httpx2.Response(400, json=stated, headers={"content-type": "application/problem+json"})
 
     async with make_client(Calls(answer)) as client:
@@ -374,7 +380,6 @@ async def test_a_v2_problem_states_its_parameter_and_params() -> None:
 
     error = raised.value
     assert (error.code, error.parameter, error.pointer) == ("request_invalid", "view", None)
-    assert error.params == {"rows_estimated": 9, "cap": 5}
 
 
 @pytest.mark.parametrize(
@@ -1543,19 +1548,18 @@ async def test_an_answer_no_retry_mends_raises_response_invalid_at_once(
 @pytest.mark.parametrize(
     "answer",
     [
-        httpx2.Response(429, headers={"Retry-After": "30"}, text="slow down"),
+        httpx2.Response(429, headers={"Retry-After": "1"}, text="slow down"),
         problem(429, "rate_limited", retryable=True),
-        httpx2.Response(425, text="too early"),
         httpx2.Response(408, text="timeout"),
         problem(503, "service_unavailable", retryable=True),
     ],
-    ids=["429-retry-after-unread", "429-problem", "425", "408", "503-problem"],
+    ids=["429-retry-after", "429-problem", "408", "503-problem"],
 )
 async def test_a_transient_answer_is_retried_after_the_jittered_backoff(
     answer: httpx2.Response,
 ) -> None:
-    """A retryable 5xx, or a 408, 425 or 429 that can pass, is retried in place after
-    the jittered backoff (up to 1 s here); a `Retry-After` it names is not read."""
+    """A retryable 5xx, or a 408 or 429, is retried in place after the jittered backoff (up
+    to 1 s here), and no sooner than the `Retry-After` of an answer with no problem body."""
     calls = Calls(answer, ok({"status": "current", "frame": FRAME.as_json()}))
     slept: list[float] = []
 
@@ -1565,13 +1569,18 @@ async def test_a_transient_answer_is_retried_after_the_jittered_backoff(
     assert result == Current(FRAME)
     assert len(calls.requests) == 2
     assert len(slept) == 1
-    assert 0 <= slept[0] <= 1.0
+    assert float(answer.headers.get("Retry-After", 0)) <= slept[0] <= 1.0
 
 
 @pytest.mark.parametrize(
     "answer",
-    [problem(409, "render_target_mismatch"), problem(500, "internal_error")],
-    ids=["refusal-4xx", "non-retryable-5xx"],
+    [
+        problem(409, "render_target_mismatch"),
+        problem(500, "internal_error"),
+        httpx2.Response(425, text="too early"),
+        httpx2.Response(429, headers={"Retry-After": "30"}, text="slow down"),
+    ],
+    ids=["refusal-4xx", "non-retryable-5xx", "bare-4xx", "wait-past-the-backoff"],
 )
 async def test_a_refusal_that_repeats_is_not_retried(answer: httpx2.Response) -> None:
     calls = Calls(answer)
@@ -1691,66 +1700,3 @@ async def test_a_native_component_read_without_the_live_principal_sends_nothing(
             await client.read_component(component_id="comp_" + "3" * 26, revision=1)
 
     assert calls.requests == []
-
-
-_ALIAS = "comp_" + "3" * 26
-_CANONICAL = "comp_" + "4" * 26
-_CANONICAL_DRAWING = f"/internal/presentation/components/{_CANONICAL}/drawing"
-
-
-@pytest.mark.parametrize(
-    ("location", "refused"),
-    [
-        (f"{_CANONICAL_DRAWING}?revision=2", None),
-        (f"https://elsewhere.example{_CANONICAL_DRAWING}", "another origin"),
-        (f"/v2/components/{_CANONICAL}", "no such drawing"),
-        (_CANONICAL_DRAWING, "a second 308"),
-    ],
-    ids=["followed", "other-origin", "other-path", "second-redirect"],
-)
-async def test_a_component_drawing_follows_one_redirect_to_its_canonical_drawing(
-    location: str, refused: str | None
-) -> None:
-    """An old alias's drawing answers 308 to its canonical component's. One 308 to a
-    component drawing of the same origin is followed under the principal, its proof and
-    the visitor's headers, and the read names the canonical component; any other is
-    refused as `redirect_refused`."""
-    calls: list[httpx2.Request] = []
-
-    async def auth() -> dict[str, str]:
-        return {TOKEN_HEADER: "Bearer a.b.c"}
-
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        calls.append(request)
-        assert request.headers[PRINCIPAL_HEADER] == LIVE_PRINCIPAL
-        assert request.headers[SERVICE_TOKEN_HEADER] == "a.b.c"
-        if len(calls) == 1 or refused == "a second 308":
-            redirect = httpx2.Response(
-                308, headers={"Location": location, "Cache-Control": "no-store"}
-            )
-            v2_contract.check_reply("GET", request.url.path, redirect)
-            return redirect
-        body = {"id": _CANONICAL, "kind": "line", "revision": 2}
-        v2_contract.check_body("ComponentDrawing", body)
-        return httpx2.Response(200, json=body)
-
-    async with LiveApisClient(
-        base_url="http://apis",
-        native_components=True,
-        live_refresh_principal=LIVE_PRINCIPAL,
-        auth=auth,
-        transport=StubTransport(reply, apis="http://apis"),
-    ) as client:
-        if refused is None:
-            read = await client.read_component(component_id=_ALIAS, revision=1)
-            assert read.body["id"] == _CANONICAL
-            assert [(c.url.path, dict(c.url.params)) for c in calls] == [
-                (f"/internal/presentation/components/{_ALIAS}/drawing", {"revision": "1"}),
-                (_CANONICAL_DRAWING, {"revision": "2"}),
-            ]
-            return
-        with pytest.raises(LiveApisError) as raised:
-            await client.read_component(component_id=_ALIAS, revision=1)
-    assert raised.value.code == "redirect_refused"
-    assert refused in (raised.value.detail or "")
-    assert len(calls) == (2 if refused == "a second 308" else 1)

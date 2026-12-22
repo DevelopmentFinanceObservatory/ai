@@ -57,7 +57,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Protocol
 
-from harness.pipeline.surface.retrieved import parse_retrieved
+from harness.pipeline.surface.retrieved import parse_retrieved, with_dataset_ref
 
 logger = logging.getLogger(__name__)
 
@@ -236,7 +236,9 @@ class CardLineageDecodeError(ValueError):
 
 
 def lineage_from_json(members: Any) -> Lineage:
-    """The `Lineage` `CardLineage.members_json` wrote.
+    """The `Lineage` `CardLineage.members_json` wrote, each version result restated in the
+    shape `parse_retrieved` reads (`with_dataset_ref`). A card's and a turn's stored
+    lineage both decode here, whether or not their conversation's load converted it.
 
     Raises:
         CardLineageDecodeError: `members` is not that shape.
@@ -248,7 +250,7 @@ def lineage_from_json(members: Any) -> Lineage:
             ProvenanceInput(
                 member["spec_id"],
                 member["content_version"],
-                dict(member["manifest"]),
+                with_dataset_ref(member["manifest"]),
                 requested
                 if isinstance(requested := member.get("requested_spec_id"), str)
                 else None,

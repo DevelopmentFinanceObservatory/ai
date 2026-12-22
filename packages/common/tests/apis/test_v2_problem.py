@@ -68,18 +68,13 @@ def test_a_body_that_is_no_v2_problem_is_left_to_the_caller(body: bytes) -> None
     assert read_v2_problem(body, status=404, retry_after=None) is None
 
 
-def test_a_query_fault_names_its_parameter_and_a_cause_its_params() -> None:
+def test_a_query_fault_names_its_parameter_and_a_problem_its_cause() -> None:
     query = problem("request_invalid", parameter="rebuild")
-    capped = problem(
-        "unauthenticated", cause="build_over_anonymous_cap", params={"rows_estimated": 9, "cap": 5}
-    )
+    capped = problem("unauthenticated", cause="build_over_anonymous_cap")
 
     read_query = read_v2_problem(json.dumps(query).encode())
     read_capped = read_v2_problem(json.dumps(capped).encode())
 
     assert read_query is not None and read_capped is not None
     assert (read_query.parameter, read_query.pointer) == ("rebuild", None)
-    assert (read_capped.cause, read_capped.params) == (
-        "build_over_anonymous_cap",
-        {"rows_estimated": 9, "cap": 5},
-    )
+    assert read_capped.cause == "build_over_anonymous_cap"

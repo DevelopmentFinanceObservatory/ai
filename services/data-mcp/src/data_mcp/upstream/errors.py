@@ -1,8 +1,7 @@
 """Errors raised by `UpstreamClient` for apis call failures.
 
-Three classes, pending #26's ten codes and four retry modes. Enough to tell a
-refusal from a call that never landed, plus the probe's verdict as its own
-catchable type.
+Enough classes to tell a refusal from a call that never landed, and from one this
+deployment cannot make, plus the probe's verdict as its own catchable type.
 """
 
 from __future__ import annotations
@@ -114,6 +113,21 @@ class UpstreamAuthUnavailable(UpstreamTransportError):  # noqa: N818 -- a kind o
     A subclass so callers that map any unanswered call keep doing so, while a
     caller that must tell "never sent" from "sent but unanswered" can catch it first.
     """
+
+
+class UpstreamNotConfigured(UpstreamError):  # noqa: N818 -- a configuration state, not a failed call
+    """Raised before anything is sent for a call this deployment holds no principal for. No
+    retry mends it, so its refusal is `capability_unavailable`. `detail` reaches the caller
+    and names no setting; the client logs which one is unset.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            status=None,
+            code=None,
+            detail="this deployment is not set up to look up names and places at dfo-apis",
+            retryable=False,
+        )
 
 
 class UpstreamSurfaceUnavailable(UpstreamError):  # noqa: N818 -- named for the probe's verdict, not a generic "Error"

@@ -78,6 +78,7 @@ from testkit.harness.data_mcp_definitions import (
 )
 from testkit.v2_contract import search_answer
 
+from ....support.pipeline.version_results import version_facts, version_result
 from ....support.studio.store_clock import StoreClock
 from ....support.turn.version_1_scope import (
     V1_SCOPED,
@@ -1038,6 +1039,21 @@ async def test_a_card_lineage_holds_the_version_result_of_its_stored_version() -
         "financingRecipient": "destination",
         "years": None,
     }
+
+
+async def test_a_lineage_mixing_stored_shapes_is_converted_whole() -> None:
+    """An entry holding a version 1 manifest beside a version result that names its dataset
+    by a bare id is kept, with both members read as version results."""
+    stored = _v1_lineage(_DAC2A)
+    result = version_result(version_facts(dataset=_V1, version=_FRAME_VERSION))
+    bare = {**result, "version": {**result["version"], "dataset": _V1}}
+    stored["members"].append({"spec_id": _V1, "content_version": _FRAME_VERSION, "manifest": bare})
+    values = replace(_values(_record(_DAC2A)), lineages={"card_1": stored})
+    async with serving_apis(SearchStub()):
+        conversion = await converted(values)
+
+    members = conversion.values.lineages["card_1"]["members"]
+    assert [parse_retrieved(m["manifest"]).version.dataset.id for m in members] == [_V1, _V1]
 
 
 async def test_a_frame_pair_keeps_its_version_1_dataset() -> None:

@@ -14,7 +14,10 @@ retrieval reads it through `parse_retrieved`:
 
 A body of any other shape is not a `Retrieved`, and `parse_retrieved` refuses it. A card's
 stored lineage holds version results once its conversation loads: the load converts each
-version 1 mint manifest it stored (`harness.turn.conversation.store.convert`).
+version 1 mint manifest it stored (`harness.turn.conversation.store.convert`). A version
+result stored while a version named its dataset by a bare id is restated
+(`with_dataset_ref`) wherever a stored lineage decodes, so `parse_retrieved` reads one
+shape.
 """
 
 from __future__ import annotations
@@ -155,6 +158,16 @@ def parse_retrieved(structured_content: Mapping[str, object]) -> Retrieved:
         return Retrieved.model_validate(dict(structured_content))
     except ValidationError as exc:
         raise RetrievedError(f"the result is not a version result: {exc}") from exc
+
+
+def with_dataset_ref(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """`stored`, a lineage's stored `get_data` result, with its `version.dataset` as the
+    reference dfo-apis serves (`{"id": ...}`) where it holds the bare id a version once
+    named its dataset by. Any other body is as it was."""
+    version = stored.get("version")
+    if not isinstance(version, Mapping) or not isinstance(dataset := version.get("dataset"), str):
+        return dict(stored)
+    return {**stored, "version": {**version, "dataset": {"id": dataset}}}
 
 
 def held_coverage(structured_content: Mapping[str, object]) -> dict[str, Any]:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -42,6 +43,13 @@ def retry_pause_s(*, attempt: int, base_s: float, stated_s: float | None = None)
     if stated_s is None:
         return pause_s
     return max(pause_s, stated_s) if stated_s <= longest_s else None
+
+
+def stated_wait_s(headers: Mapping[str, str]) -> float | None:
+    """The wait `headers` states in `Retry-After`, in seconds, or `None` when it states none.
+    apis writes delay-seconds; an HTTP-date reads as `None`."""
+    value = headers.get("Retry-After", "").strip()
+    return float(value) if value.isdigit() else None
 
 
 async def default_sleep(seconds: float) -> None:

@@ -85,6 +85,7 @@ from data_mcp.refusals.upstream_map import (
 )
 from data_mcp.upstream.errors import (
     UpstreamError,
+    UpstreamNotConfigured,
     UpstreamSurfaceUnavailable,
     UpstreamTransportError,
 )
@@ -1286,6 +1287,8 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
         return ToolRefusal.capability_unavailable(
             detail=exc.detail, trace_id=exc.trace_id, capability_version=exc.capability_version
         )
+    if isinstance(exc, UpstreamNotConfigured):
+        return ToolRefusal.capability_unavailable(detail=exc.detail)
     if isinstance(exc, UpstreamTransportError):
         # No response ever came back — closer to "the store is unreachable"
         # than to a graph/SDMX 502, so it gets `retry_after_delay` rather than

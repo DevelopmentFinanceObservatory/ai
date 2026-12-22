@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
-from common.service.settings import FrameServiceSettings, SettingsAccessor, blank_is_unset
-from pydantic import SecretStr, field_validator
+from typing import Self
+
+from common.service.settings import (
+    FrameServiceSettings,
+    SettingsAccessor,
+    blank_is_unset,
+    require_live_refresh_principal,
+)
+from pydantic import SecretStr, field_validator, model_validator
 
 
 class Settings(FrameServiceSettings):
@@ -51,7 +58,8 @@ class Settings(FrameServiceSettings):
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the Datasets principal proof
     holding the `refresh` grant, the one the harness process presents to apis' refresh and
     render routes. Every `/internal/` call carries it, the typed node read among them
-    (`common.apis.client.live_refresh_headers`). Unset or blank, such a call is refused before it is sent.
+    (`common.apis.client.live_refresh_headers`). `v2_graph_enabled` turns that read on, so
+    with it on an unset or blank value fails Settings construction, and so startup.
     """
 
     seed_fixture_frames: bool = False
@@ -67,6 +75,13 @@ class Settings(FrameServiceSettings):
     _blank_principal_is_unset = field_validator(
         "dfo_caller_principal", "live_refresh_principal", mode="before"
     )(blank_is_unset)
+
+    @model_validator(mode="after")
+    def _typed_graph_has_its_principal(self) -> Self:
+        require_live_refresh_principal(
+            self.live_refresh_principal, flags={"V2_GRAPH_ENABLED": self.v2_graph_enabled}
+        )
+        return self
 
 
 # This process's `Settings`, read from the environment on the first call.

@@ -132,7 +132,9 @@ async def test_only_a_request_that_sends_no_sign_in_makes_a_component_with_no_ow
         set_supplied_caller(conversation_caller("test"))
         async with PlatformAssembler(
             settings=PresentationSettings(
-                v2_components_enabled=True, dfo_caller_principal=SecretStr("relay")
+                v2_components_enabled=True,
+                dfo_caller_principal=SecretStr("relay"),
+                live_refresh_principal=SecretStr("live-refresh"),
             ),
             transport=StubTransport(reply, apis=PresentationSettings().dfo_apis_url),
         ) as assembler:
@@ -185,7 +187,9 @@ async def test_studio_component_uses_address_only_for_a_visitor_with_no_sign_in(
         turn_route.name_callers(principal, conversation_id, account if enforced else None)
         async with PlatformAssembler(
             settings=PresentationSettings(
-                v2_components_enabled=True, dfo_caller_principal=SecretStr("relay")
+                v2_components_enabled=True,
+                dfo_caller_principal=SecretStr("relay"),
+                live_refresh_principal=SecretStr("live-refresh"),
             ),
             transport=StubTransport(reply, apis=PresentationSettings().dfo_apis_url),
         ) as assembler:

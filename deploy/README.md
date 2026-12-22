@@ -75,7 +75,7 @@ service presents to apis' frame refresh and render routes. presentation-mcp,
 running in the same process, reads the same variable to rebuild a lost summed
 or cut frame for a public `/mcp` client. A service
 without it refuses every refresh with 401 and logs `LIVE REFRESH IS CLOSED` at
-startup, and a lost summed or cut frame refuses `rendering_not_recorded`. Startup fails when it equals `STUDIO_API_TOKEN`. The route also reads
+startup, and a lost summed or cut frame refuses `rendering_not_recorded`. Startup fails when it equals `STUDIO_API_TOKEN`, and when it is unset with `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED` or `V2_COMPONENTS_ENABLED` on, since those read apis' `/internal/` routes with it. The route also reads
 `DFO_APIS_URL` and `DATASETS_FIRST_PARTY_PRINCIPAL`, which the service already
 holds.
 

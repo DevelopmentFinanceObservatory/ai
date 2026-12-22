@@ -41,7 +41,7 @@ from fastmcp import Client
 from testkit import identity_v2
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.stub_transport import StubTransport
+from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import check_body, problem, problem_response
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
@@ -500,6 +500,57 @@ async def test_a_job_read_that_asks_for_a_long_wait_is_not_read_again() -> None:
     assert result.structured_content["code"] == "operation_still_processing"
     assert result.structured_content["retry_after_s"] == 600
     assert apis.routes() == [f"POST {_VERSIONS}", f"GET /v2/jobs/{_JOB}"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "retry_mode", "wait"),
+    [
+        (httpx2.Response(403), "upstream_error", "do_not_retry", None),
+        (
+            httpx2.Response(429, headers={"Retry-After": "600"}),
+            "operation_still_processing",
+            "retry_after_delay",
+            600,
+        ),
+    ],
+    ids=["stops", "waits"],
+)
+async def test_a_job_read_with_no_problem_body_is_read_by_its_status(
+    answer: httpx2.Response, code: str, retry_mode: str, wait: int | None
+) -> None:
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [httpx2.Response(202, json=_job("running"))],
+            # A second read, which neither answer calls for, ends the poll.
+            ("GET", f"/v2/jobs/{_JOB}"): [
+                off_contract(answer, reason="a proxy's answer"),
+                _problem("not_found"),
+            ],
+        }
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    refused = result.structured_content
+    assert refused is not None
+    assert (refused["code"], refused["retry_mode"]) == (code, retry_mode)
+    assert refused.get("retry_after_s") == wait
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET /v2/jobs/{_JOB}"]
+
+
+async def test_an_ended_job_that_built_no_version_is_refused_unread() -> None:
+    built = {"kind": "export", "href": f"{_VERSIONS}/{_CV}"}
+    job = off_contract(
+        httpx2.Response(202, json=_job("succeeded", result=_RESULT) | {"result": built}),
+        reason="a result of a kind this client does not read",
+    )
+    apis = _apis({("POST", _VERSIONS): [job]})
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "upstream_error"
+    assert apis.routes() == [f"POST {_VERSIONS}"]
 
 
 _FAILED_JOB = {

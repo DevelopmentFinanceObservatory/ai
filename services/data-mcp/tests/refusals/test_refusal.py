@@ -40,7 +40,8 @@ from data_mcp.upstream.errors import (
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
-from testkit.v2_contract import contract, problem_codes, problem_response
+from testkit.stub_transport import off_contract
+from testkit.v2_contract import contract, problem, problem_codes, problem_response
 
 from ..support.upstream_client import _client, _counting_handler, _problem_body
 
@@ -2042,6 +2043,16 @@ def test_a_refused_derive_step_refuses_under_its_cause(cause: str) -> None:
 
     assert (refusal.code, refusal.upstream_code) == ("upstream_error", cause)
     assert refusal.retry_mode == RetryMode.CORRECT_AND_RETRY
+
+
+def test_a_derive_step_refused_for_a_cause_the_registry_does_not_list_keeps_its_code() -> None:
+    answered = off_contract(
+        httpx2.Response(422, json=problem("derive_step_invalid") | {"cause": "added_later"}),
+        reason="a cause dfo-apis adds after this contract copy",
+    )
+    exc = UpstreamClient(settings=Settings())._to_upstream_error(answered)
+
+    assert refusal_for_v2_error(exc, tool="run_steps").upstream_code == "derive_step_invalid"
 
 
 def test_a_v2_query_fault_names_its_parameter() -> None:

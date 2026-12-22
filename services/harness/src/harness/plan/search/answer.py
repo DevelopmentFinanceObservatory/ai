@@ -25,6 +25,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any, TypeIs
 
 from common.apis.held_back import HeldBack, held_back_runs_of
+from common.reading.lists import joined
 from pydantic import ValidationError
 
 from harness.plan.search.envelope import (
@@ -312,22 +313,39 @@ def _role_fits(role: str | None, kind: str) -> bool:
 _ORIGIN_RANK = {"served": 0, "provider_reported": 0, "asked": 2}
 
 
+def _facet_labels(part: Mapping[str, object], kind: str) -> dict[str, str]:
+    """The nodes `part` names under `kind`, each with its label, sorted by node: those it
+    serves or reports from the provider, else those of any other origin, and those the
+    question asked only when no other is named. A node the part was asked to leave out is
+    none of them. The answer's names come in no order, so none stands before another."""
+    ranked: dict[int, dict[str, str]] = {}
+    for name in sequence(part.get("names")):
+        node, origin = text(name.get("node")), name.get("origin")
+        if origin == "excluded" or name.get("kind") != kind or node is None:
+            continue
+        labels = ranked.setdefault(_ORIGIN_RANK.get(str(origin), 1), {})
+        label = text(name.get("label")) or node
+        labels[node] = min(label, labels.get(node, label))
+    return dict(sorted(ranked[min(ranked)].items())) if ranked else {}
+
+
 def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
-    """The `ref` and `label` of the name of `kind` in `part` that names a node the part
-    was not asked to leave out: the first the part serves, or reports from the provider,
-    else the first of any other origin, and the first the question asked only when no
-    other is named."""
-    named = [
-        (name, node)
-        for name in sequence(part.get("names"))
-        if name.get("origin") != "excluded"
-        and name.get("kind") == kind
-        and (node := text(name.get("node"))) is not None
-    ]
-    if not named:
+    """The `ref` and `label` of the one node `part` names under `kind` (`_facet_labels`),
+    `None` when it names none or several, since picking one of several sources would credit
+    it with another's figures."""
+    labels = _facet_labels(part, kind)
+    if len(labels) != 1:
         return None
-    first, node = min(named, key=lambda row: _ORIGIN_RANK.get(str(row[0].get("origin")), 1))
-    return {"ref": node, "label": text(first.get("label")) or node}
+    ((node, label),) = labels.items()
+    return {"ref": node, "label": label}
+
+
+def joined_sources(part: Mapping[str, object]) -> str | None:
+    """The labels of the sources `part` serves, joined in the order of their nodes ("OECD
+    DAC1 and OECD DAC2a"), where it serves several and so names no single one
+    (`named_facet`); `None` otherwise."""
+    labels = _facet_labels(part, "source")
+    return joined(list(dict.fromkeys(labels.values()))) if len(labels) > 1 else None
 
 
 def source_of_answer(
@@ -450,6 +468,7 @@ def _own_source_fields(
         "unit_in_force": unit_in_force(part),
         "provenance_ref": provenance["ref"] if provenance else None,
         "provenance_label": provenance["label"] if provenance else None,
+        "published_tables": joined_sources(part),
         "provenance_account": PROVIDER_ACCOUNT if provider_reported(part) else None,
         "exact_codes": answer_exact_codes(part),
         "resolved_sources": tuple(

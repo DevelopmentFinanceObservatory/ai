@@ -7,11 +7,17 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import httpx2
-from common.apis.auth import ApisAuthError, AuthProvider, apis_auth_provider
+from common.apis.auth import (
+    ApisAuthError,
+    AuthProvider,
+    apis_auth_provider,
+    service_token_headers,
+)
 from common.apis.client import live_refresh_headers
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.derived_replay import problem_json as _json
 from common.apis.errors import LiveApisNotConfigured
+from common.apis.parsers import transient_status
 from common.apis.v2_problem import read_v2_problem
 from common.materialisation.frame_ref import FrameRef
 from common.reading.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
@@ -33,8 +39,9 @@ TYPED_NODES_PATH = "/internal/graph/nodes"
 
 class RunnerClient:
     """One HTTP client for dfo-apis' analysis routes. An `/internal/` call carries
-    `live_refresh_principal` (`common.apis.client.live_refresh_headers`), and is refused
-    before it is sent when that is unset."""
+    `live_refresh_principal` (`common.apis.client.live_refresh_headers`) with the
+    workload's token as the service-token proof beside it, and is refused before it is sent
+    when that is unset, which no retry mends."""
 
     def __init__(
         self,
@@ -74,19 +81,26 @@ class RunnerClient:
         )
 
     async def _send(self, method: str, path: str, **request: Any) -> httpx2.Response | ToolRefusal:
+        internal = path.startswith("/internal/")
         try:
+            principal = live_refresh_headers(self._live_refresh_principal) if internal else {}
+        except LiveApisNotConfigured as exc:
+            logger.error("dfo-apis call to %s was not sent: %s", path, exc)
+            return ToolRefusal.upstream_error(
+                upstream_code=None,
+                detail="this deployment is not set up to look up names at dfo-apis",
+                retry_after_s=None,
+                service_failure=True,
+            )
+        try:
+            auth = await self._auth()
             headers = {
                 **vouched_caller_headers(self._caller_principal, path=path),
-                **(
-                    live_refresh_headers(self._live_refresh_principal)
-                    if path.startswith("/internal/")
-                    else {}
-                ),
-                **(await self._auth()),
+                **principal,
+                **auth,
+                **(service_token_headers(auth) if internal else {}),
             }
             return await self._client.request(method, path, headers=headers, **request)
-        except LiveApisNotConfigured as exc:
-            detail = str(exc)
         except ApisAuthError as exc:
             detail = f"no dfo-apis credential: {exc}"
         except httpx2.TimeoutException:
@@ -146,7 +160,9 @@ class DerivedUnread(Exception):  # noqa: N818 -- a read's outcome, as `ToolRefus
 def _derived_unread(answer: httpx2.Response | ToolRefusal) -> DerivedUnread:
     if isinstance(answer, ToolRefusal):
         return DerivedUnread(
-            code=ToolErrorCode.UPSTREAM_ERROR.value, retryable=True, detail=answer.message
+            code=ToolErrorCode.UPSTREAM_ERROR.value,
+            retryable=answer.retry_after_s is not None,
+            detail=answer.message,
         )
     if (v2 := read_v2_problem(answer.content, status=answer.status_code)) is not None:
         return DerivedUnread(
@@ -160,7 +176,7 @@ def _derived_unread(answer: httpx2.Response | ToolRefusal) -> DerivedUnread:
         code=code if isinstance(code, str) else ToolErrorCode.UPSTREAM_ERROR.value,
         retryable=problem.get("retryable") is True
         if isinstance(code, str)
-        else answer.status_code >= 500,
+        else transient_status(answer.status_code),
         detail=str(problem.get("detail") or f"dfo-apis answered {answer.status_code}"),
     )
 
