@@ -41,11 +41,12 @@ Only `share_of_total` runs tools first, to find the frame that divides.
 
 Each result's `expansion` names the tools the macro ran, in order. A refusal of a call
 in the expansion is the macro's own (`harness.public_mcp.ops.answers.public_refusal`): the
-called tool's code, retry mode and the data its row names, a message naming the macro,
-and `fix.verb`, the verb to call directly for the call the macro states (`share_of` for
-`share_of_total`). The macro's own refusals, before any call, name that verb the same
-way where the facts leave the choice to it (`harness.public_mcp.ops.stated`). Its
-`expansion` keeps every tool run up to and including the one that refused.
+code and retry mode its row sends for the called tool's code, the data that row names, a
+message naming the macro, and `fix.verb`, the verb to call directly for the call the macro
+states (`share_of` for `share_of_total`). A refusal sent `do_not_retry` names no verb,
+since no corrected call mends it. The macro's own refusals, before any call, name that
+verb the same way where the facts leave the choice to it (`harness.public_mcp.ops.stated`).
+Its `expansion` keeps every tool run up to and including the one that refused.
 """
 
 from __future__ import annotations
