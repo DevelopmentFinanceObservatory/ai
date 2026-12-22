@@ -110,6 +110,7 @@ from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE_SCHEMA,
     MAYBE_STORED,
+    MAYBE_STORED_FINAL,
     STORED,
     Catalogue,
     read_catalogue,
@@ -1531,26 +1532,29 @@ async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_f
     )
 
 
+_LATER, _FINAL = RetryMode.RETRY_AFTER_DELAY, RetryMode.DO_NOT_RETRY
+
+
 @pytest.mark.parametrize(
-    ("code", "step", "noted"),
+    ("code", "mode", "step", "note"),
     [
-        pytest.param("transient_unavailable", False, True, id="lost-reply"),
-        pytest.param("timeout", False, True, id="timeout"),
-        pytest.param("binding_invalid", False, False, id="refused-before-the-write"),
-        pytest.param("component_stored_unread", False, False, id="its-row-says-it"),
-        pytest.param("transient_unavailable", True, False, id="its-step-says-it"),
+        pytest.param("transient_unavailable", _LATER, False, MAYBE_STORED, id="lost-reply"),
+        pytest.param("timeout", _LATER, False, MAYBE_STORED, id="timeout"),
+        pytest.param("internal_error", _FINAL, False, MAYBE_STORED_FINAL, id="unexpected-error"),
+        pytest.param("response_invalid", _FINAL, False, MAYBE_STORED_FINAL, id="unread-reply"),
+        pytest.param("binding_invalid", _LATER, False, None, id="refused-before-the-write"),
+        pytest.param("component_stored_unread", _LATER, False, None, id="its-row-says-it"),
+        pytest.param("transient_unavailable", _LATER, True, None, id="its-step-says-it"),
     ],
 )
 async def test_a_write_whose_outcome_is_unknown_says_the_chart_may_be_stored(
-    code: str, step: bool, noted: bool
+    code: str, mode: RetryMode, step: bool, note: str | None
 ) -> None:
     """A lost reply leaves the write stored or not. The identical call answers the same
     chart and a changed one can store a second, so the refusal says so and advises no
-    narrower call. Neither a refusal answered before the write nor one that says it already
+    narrower call, and one that asks for no repeat speaks of none. Neither a refusal answered before the write nor one that says it already
     adds it, and a `run_steps` entry says it itself."""
-    lost = refusal_result(
-        RefusalEnvelope(code=code, retry_mode=RetryMode.RETRY_AFTER_DELAY, message="lost.", fix={})
-    )
+    lost = refusal_result(RefusalEnvelope(code=code, retry_mode=mode, message="lost.", fix={}))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[lost]
     )
@@ -1563,8 +1567,10 @@ async def test_a_write_whose_outcome_is_unknown_says_the_chart_may_be_stored(
 
     assert result.refusal is not None
     assert result.child_code == code
-    assert result.refusal["message"].endswith(MAYBE_STORED) is noted
-    assert not (noted and "narrow" in result.refusal["message"])
+    message = result.refusal["message"]
+    said = [text for text in (MAYBE_STORED, MAYBE_STORED_FINAL) if text in message]
+    assert said == ([note] if note else [])
+    assert not (note and "narrow" in message)
 
 
 # The 128 summed-variable gaps dfo-apis listed for the joined frame's card, of the 131

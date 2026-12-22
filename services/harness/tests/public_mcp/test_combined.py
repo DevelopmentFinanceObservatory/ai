@@ -104,7 +104,7 @@ from fastmcp.skills import SkillsClientExtension
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
 from harness.public_mcp import combined as combined_mcp
-from harness.public_mcp.catalogue import DESCRIBE_SCHEMA, read_catalogue
+from harness.public_mcp.catalogue import DESCRIBE_SCHEMA, MAYBE_STORED, read_catalogue
 from harness.public_mcp.codes import PUBLIC_CODES
 from harness.public_mcp.combined import (
     CHILDREN,
@@ -1026,7 +1026,7 @@ async def test_a_charts_refusal_to_a_view_host_is_the_charts_own(
 ) -> None:
     """presentation-mcp answers an MCP Apps host's refused write with a notice view in
     `structuredContent`; `chart` reads the refusal from its envelope and answers it as
-    its own, naming no child tool."""
+    its own, naming no child tool and saying the chart may be stored."""
 
     class _Refusing(_drawing_platform()):
         @override
@@ -1051,12 +1051,13 @@ async def test_a_charts_refusal_to_a_view_host_is_the_charts_own(
     assert (envelope["code"], envelope["fix"]["tool"]) == ("transient_unavailable", "chart")
     assert (envelope["retry_mode"], envelope.get("retry_after_s")) == ("retry_after_delay", None)
     assert charted.structured_content is None
-    assert _refusal_of(charted)["message"] == public_message(
+    refused = public_message(
         "write_component",
         "transient_unavailable",
         name="chart",
         mode=RetryMode.RETRY_AFTER_DELAY,
     )
+    assert _refusal_of(charted)["message"] == f"{refused} {MAYBE_STORED}"
     texts = [block.text for block in charted.content if isinstance(block, mt.TextContent)]
     assert not re.search(r"\bwrite_component\b", "\n".join(texts))
 

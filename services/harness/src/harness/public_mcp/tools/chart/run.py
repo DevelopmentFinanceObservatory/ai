@@ -215,6 +215,7 @@ from harness.public_mcp.catalogue import (
     CHART,
     CHART_DESCRIPTION,
     MAYBE_STORED,
+    MAYBE_STORED_FINAL,
     NATIVE_CHART_DESCRIPTION,
     STORED,
     Catalogue,
@@ -411,10 +412,11 @@ class _Run:
             self.written = result
         return result
 
-    def stored_note(self) -> str | None:
-        """What a refusal says of the chart the call may have stored: `STORED` after a
-        write that succeeded, `MAYBE_STORED` after one refused with a code other than those
-        answered before a write is stored (`PRE_WRITE_CODES`), such as a lost reply's. `None`
+    def stored_note(self, refusal: Mapping[str, Any]) -> str | None:
+        """What `refusal`, the call's answer, says of the chart the call may have stored:
+        `STORED` after a write that succeeded, `MAYBE_STORED` after one refused with a code
+        other than those answered before a write is stored (`PRE_WRITE_CODES`), such as a
+        lost reply's, or `MAYBE_STORED_FINAL` where `refusal` asks for no repeat. `None`
         with no write sent or stored, for `component_stored_unread`, whose own row says it,
         and for a `run_steps` step, whose entry says it (`StepResult.may_have_written`)."""
         if self.step or self.written is None:
@@ -423,7 +425,8 @@ class _Run:
             return STORED
         if self.written.code in PRE_WRITE_CODES | {"component_stored_unread"}:
             return None
-        return MAYBE_STORED
+        final = refusal.get("retry_mode") == RetryMode.DO_NOT_RETRY
+        return MAYBE_STORED_FINAL if final else MAYBE_STORED
 
     async def write(self, arguments: Mapping[str, Any]) -> OpResult:
         """Send the `write_component` call `arguments` after the rules for a card whose
@@ -674,7 +677,7 @@ async def run_chart(
             result = run.child_refused(refused.result, argument=refused.argument)
         except _RecordRefusedError as refused:
             result = dataclasses.replace(refused.result, expansion=tuple(run.expansion))
-    if result.refusal is not None and (stored := run.stored_note()) is not None:
+    if result.refusal is not None and (stored := run.stored_note(result.refusal)) is not None:
         refusal = {**result.refusal, "message": f"{result.refusal['message']} {stored}"}
         result = dataclasses.replace(result, refusal=refusal)
     return result

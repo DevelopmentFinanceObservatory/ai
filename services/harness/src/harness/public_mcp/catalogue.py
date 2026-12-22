@@ -43,6 +43,8 @@ MAYBE_STORED = (
     "The chart may already be stored. If it is, repeating the identical call answers the "
     "same chart, and a changed call can store a second one."
 )
+# The same, after a refusal that asks for no repeat.
+MAYBE_STORED_FINAL = "The chart may already be stored, and a changed call can store a second one."
 STORED = "The chart this call drew is already stored, and a changed call stores a second one."
 
 # The op enum of `run_steps`. `get_data` is a tool of its own: a plan reads frames it
