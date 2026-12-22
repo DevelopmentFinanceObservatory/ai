@@ -4,6 +4,8 @@ ends. The genai client is faked throughout."""
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from typing import Any
 
 import pytest
@@ -13,6 +15,7 @@ from harness.agents.models import title as title_
 from harness.agents.models.title import (
     TITLE_AGENT_NAME,
     TITLE_INSTRUCTION,
+    PromptBlockedError,
     TitleWriter,
     clean_title,
 )
@@ -146,6 +149,84 @@ async def test_a_failed_call_is_made_once_more_on_the_fallback_model(
         "no title": [],
     }[fault]
     assert QUESTION not in caplog.text
+
+
+def _replies(client: Any, monkeypatch: pytest.MonkeyPatch, first: dict[str, Any]) -> list[str]:
+    """Have `client` answer the model `first` with a response of the fields `first`
+    and any other as before, and return the models asked, in order."""
+    answers, asked = client.aio.models.generate_content, []
+
+    async def generate(*, model: str, **kwargs: Any) -> Any:
+        asked.append(model)
+        if model == "first":
+            return types.GenerateContentResponse(**first)
+        return await answers(model=model, **kwargs)
+
+    monkeypatch.setattr(client.aio.models, "generate_content", generate)
+    return asked
+
+
+async def test_a_blocked_prompt_is_sent_to_no_other_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    client: Any = FakeClient("Health aid to Uganda")
+    blocked = types.GenerateContentResponsePromptFeedback(
+        block_reason=types.BlockedReason.PROHIBITED_CONTENT
+    )
+    asked = _replies(client, monkeypatch, {"prompt_feedback": blocked})
+
+    with pytest.raises(PromptBlockedError):
+        await TitleWriter(model_names=["first", "second"], client=lambda: client)(
+            QUESTION, [], None
+        )
+
+    assert asked == ["first"]
+
+
+@pytest.mark.parametrize(
+    "reason", [types.FinishReason.MAX_TOKENS, types.FinishReason.SAFETY], ids=lambda r: r.name
+)
+async def test_a_reply_that_did_not_run_to_its_end_is_no_title(
+    monkeypatch: pytest.MonkeyPatch, reason: types.FinishReason
+) -> None:
+    client: Any = FakeClient("Health aid to Uganda")
+    cut = types.Candidate(
+        content=types.Content(role="model", parts=[types.Part(text="Health aid to")]),
+        finish_reason=reason,
+    )
+    asked = _replies(client, monkeypatch, {"candidates": [cut]})
+
+    title = await TitleWriter(model_names=["first", "second"], client=lambda: client)(
+        QUESTION, [], None
+    )
+
+    assert (title, asked) == ("Health aid to Uganda", ["first", "second"])
+
+
+async def test_first_calls_at_once_build_one_client_off_the_loop_and_aclose_closes_it() -> None:
+    client: Any = FakeClient("Health aid to Uganda")
+    built: list[int] = []
+    closed: list[str] = []
+
+    async def aclose() -> None:
+        closed.append("aio")
+
+    client.aio.aclose = aclose
+    client.close = lambda: closed.append("sync")
+
+    def build() -> Any:
+        built.append(threading.get_ident())
+        time.sleep(0.02)
+        return client
+
+    writer = TitleWriter(model_names=["test-model"], client=build)
+    await writer.aclose()
+    assert closed == []
+
+    await asyncio.gather(*(writer(QUESTION, [], None) for _ in range(3)))
+    await writer.aclose()
+
+    assert len(built) == 1
+    assert built != [threading.get_ident()]
+    assert closed == ["aio", "sync"]
 
 
 async def test_a_writer_cancelled_on_its_first_model_asks_no_other(

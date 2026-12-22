@@ -806,7 +806,8 @@ class SessionTitle(WireModel):
     stream or on the `/interrupt` or `/resume` stream that carries it on, at any
     time before the ending frame. `title` is one line. The harness holds only
     the titles it wrote, so a client that let the user name the session keeps
-    that name."""
+    that name. Only a client that declared `session_title`
+    (`harness.wire.requests.ClientFeature`) is sent one."""
 
     event: Literal["session.title"]
     seq: int = Field(ge=0)
@@ -989,7 +990,7 @@ class ConversationRead(WireModel):
     when the turn is paused, and absent otherwise. `manifest` is the
     canvas, absent when the conversation has none. `title` is the last title
     the harness wrote for the session (`SessionTitle`), absent until it wrote
-    one."""
+    one and for a client that did not declare `session_title`."""
 
     conversation_id: str
     title: str | None = None

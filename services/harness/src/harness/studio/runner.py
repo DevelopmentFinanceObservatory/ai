@@ -15,7 +15,6 @@ from pydantic import BaseModel
 from harness.agents.host.events import GraphEvent, SessionTitled, StepProgress
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.units.place_options import PlaceOptionsReader, places_offered
-from harness.graph.nodes.session_title import current_title_slot
 from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ToolSurface
@@ -28,6 +27,7 @@ from harness.studio.edit.events import (
     EditFailed,
     edit_event_frames,
 )
+from harness.studio.session_title import TitleWork, WriteTitle, start_title
 from harness.studio.stream.stream import Emit, LiveOwners
 from harness.studio.translate.fatal import closed_on_reply, recorded_fatal, stream_fatal
 from harness.studio.translate.recording import (
@@ -82,7 +82,9 @@ class StudioRunner:
     once at startup, from which each turn's begin fixes its history arm
     (`ConversationState.begin_turn`). `model_name` names the orchestrator's
     model, as the graph's model factory builds it, which a `full` turn's
-    carried conversation must have been written by.
+    carried conversation must have been written by. `write_title` writes the
+    session's title beside a segment (`harness.studio.session_title`); with
+    `None` none is written.
     """
 
     def __init__(
@@ -101,9 +103,11 @@ class StudioRunner:
         place_options: PlaceOptionsReader | None = None,
         history: HistorySettings,
         model_name: str,
+        write_title: WriteTitle | None = None,
     ) -> None:
         self.history = history
         self.model_name = model_name
+        self.write_title = write_title
         self.edit_model = edit_model
         # What a drawn card reads the places its roles can change to through
         # (`harness.cards.units.place_options`); `None` offers no change of places.
@@ -241,8 +245,8 @@ class SegmentWork:
         # The request's budget, which the route made current before it built
         # the work (`harness.studio.routes.segment.set_turn_context`).
         self._budget = current_turn_budget.get()
-        # The session's title in this segment, made current the same way.
-        self._title = current_title_slot.get()
+        # The work on the session's title, once `drive` has started one.
+        self._title: TitleWork | None = None
         self._translator = Translator(
             conversation=conversation,
             recorder=runner.recorder,
@@ -279,7 +283,8 @@ class SegmentWork:
         emits its switch to the fallback model the same way
         (`harness.turn.budget.TurnBudget.listener`), from the node's task as
         the model call opens, so the status line says so before the fallback
-        model answers."""
+        model answers. The session's title is started ahead of the first node,
+        and nothing waits for it (`start_title`)."""
         runner, marks = self._runner, self._marks
 
         def recorded(event: GraphEvent | TurnEvent | ModelSwitched) -> None:
@@ -302,6 +307,9 @@ class SegmentWork:
             return Segment(cursor=self._cursor, outcome=Outcome.PAUSED)
         if self._budget is not None:
             self._budget.listener = recorded
+        self._title = start_title(
+            runner.write_title, recorded, self._conversation, self._cursor.inputs
+        )
         return await run_segment(
             runner.turns,
             runner.store,
@@ -332,8 +340,8 @@ class SegmentWork:
         taken, marks = event
         self._failed = self._failed or isinstance(taken, TurnFailed)
         frames = await self._translator.translate_recorded(taken, marks)
-        if frames and self._title is not None and isinstance(taken, SessionTitled):
-            self._title.mark_sent()
+        if self._title is not None and isinstance(taken, SessionTitled):
+            self._title.translated.set()
         return frames
 
     async def end(self, result: Segment) -> tuple[Outcome, list[BaseModel]]:
@@ -382,7 +390,7 @@ class SegmentWork:
 
     def _end_title(self) -> None:
         if self._title is not None:
-            self._title.end()
+            self._title.task.cancel()
 
 
 class RejectWork:

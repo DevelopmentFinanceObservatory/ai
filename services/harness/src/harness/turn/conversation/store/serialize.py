@@ -68,6 +68,7 @@ KEY_TIMED_OUT_CALLS = "timed_out_calls"
 KEY_LICENCE = "licence"
 KEY_TITLE = "title"
 KEY_TITLE_TURN = "title_turn"
+KEY_TITLE_QUESTIONS = "title_questions"
 KEY_CARRIED_HISTORY = "carried_history"
 KEY_HISTORY_ASSIGNMENT = "history_assignment"
 # The history arms a stored assignment or turn usage may name.
@@ -977,6 +978,7 @@ _DURABLE: tuple[_Durable, ...] = (
     _field(KEY_LICENCE, "licence", load=lambda value: dict(value) if value else None),
     _field(KEY_TITLE, "title"),
     _field(KEY_TITLE_TURN, "title_turn"),
+    _field(KEY_TITLE_QUESTIONS, "title_questions", load=list),
     _field(
         KEY_CARRIED_HISTORY, "carried_history", load=lambda value: dict(value) if value else None
     ),

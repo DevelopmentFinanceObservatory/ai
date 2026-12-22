@@ -8,7 +8,6 @@ from common.mcp.refusal import RetryMode
 from fastapi.responses import JSONResponse, Response
 
 from harness.agents.models.surface import resolved_fallback_model
-from harness.graph.nodes.session_title import TitleSlot, current_title_slot
 from harness.pipeline.surface.context import (
     ModelCall,
     TurnHistory,
@@ -98,16 +97,12 @@ def set_turn_context(
     presentation client, and with it the platform canvas session, scoped
     by PRINCIPAL as well as conversation, since two principals minting the
     same conversation_id must not share a canvas. The user's words are what
-    a search sends. The title slot holds the session's title as stored, and
-    the work on a new one (`harness.graph.nodes.session_title`). The budget bounds every model call the segment makes
+    a search sends. The budget bounds every model call the segment makes
     (`harness.turn.budget`). The turn's history arm, fixed as it began, names
     every model span of the segment (`harness.pipeline.surface.context.current_history`)."""
     current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
     current_conversation_key.set((principal, conversation_id))
     current_user_message.set(conversation.turn.user_words)
-    current_title_slot.set(
-        TitleSlot(conversation.title, written=conversation.title_turn == conversation.turn_index)
-    )
     current_earlier_blocks.set(conversation.earlier_blocks)
     current_recorded_identity.set(conversation.recorded_identity)
     current_history.set(

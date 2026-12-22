@@ -10,7 +10,8 @@ on `STUDIO_MODEL`.
 `harness.server.create_app` refuses to start when `MODEL_NAME` or
 `PLANNER_MODEL_NAME` names another model, or when the `STUDIO_FALLBACK_MODEL`
 environment setting names a model other than the constant of that name
-(`check_studio_models`).
+(`check_studio_models`), or when a session title's model is outside
+`TITLE_MODELS` (`resolved_title_models`).
 
 Each model call's span names the surface it was sent
 (`surface_fingerprint`).
@@ -29,6 +30,11 @@ STUDIO_MODEL = "gemini-helium"
 
 # The model a late call to `STUDIO_MODEL` is resent to, by the same name.
 STUDIO_FALLBACK_MODEL = "gemini-3.8-flash"
+
+# The models whose titles and whose thinking level `MINIMAL`, which the call that
+# writes a session's title sends (`harness.agents.models.title.TitleWriter`), were
+# tried. Gemini refuses the level on a model without it.
+TITLE_MODELS = frozenset({"gemma-4-31b-it", "gemini-3.5-flash-lite"})
 
 # The names Gemini serves: its own models, Gemma 4 and later, the model
 # optimizer, a fine-tuned Vertex AI endpoint and a Vertex AI Gemini resource
@@ -61,8 +67,9 @@ class ModelNameRefusedError(RuntimeError):
 
 
 class SurfaceRefusedError(RuntimeError):
-    """A model setting names a model other than `STUDIO_MODEL`, or a fallback
-    other than `STUDIO_FALLBACK_MODEL`."""
+    """A model setting names a model other than `STUDIO_MODEL`, a fallback other
+    than `STUDIO_FALLBACK_MODEL`, or a title model outside
+    `TITLE_MODELS`."""
 
 
 def resolved_model_name(name: str, *, setting: str = "MODEL_NAME") -> str:
@@ -133,6 +140,33 @@ def check_studio_models(
         )
 
 
+def resolved_title_models(settings: Settings) -> list[str]:
+    """The models `settings` names to write a session's title, in the order they are
+    asked, as the developer API takes them. Empty when `STUDIO_TITLE_MODEL` is blank.
+
+    Raises:
+        ModelNameRefusedError: A name names no model the developer API serves.
+        SurfaceRefusedError: A name is outside `TITLE_MODELS`.
+    """
+    if settings.studio_title_model is None:
+        return []
+    models = []
+    for setting, name in (
+        ("STUDIO_TITLE_MODEL", settings.studio_title_model),
+        ("STUDIO_TITLE_FALLBACK_MODEL", settings.studio_title_fallback_model),
+    ):
+        if name is None:
+            continue
+        resolved = resolved_model_name(name, setting=setting)
+        if resolved not in TITLE_MODELS:
+            raise SurfaceRefusedError(
+                f"{setting} {name!r} writes no session title. Name one of "
+                f"{', '.join(sorted(TITLE_MODELS))}."
+            )
+        models.append(resolved)
+    return models
+
+
 def surface_fingerprint(
     *, instruction: str | None, declarations: str, history: StudioHistory
 ) -> dict[str, str]:
@@ -157,11 +191,13 @@ def _short_sha(text: str) -> str:
 __all__ = [
     "STUDIO_FALLBACK_MODEL",
     "STUDIO_MODEL",
+    "TITLE_MODELS",
     "ModelNameRefusedError",
     "SurfaceRefusedError",
     "check_studio_models",
     "gemini_model_name",
     "resolved_fallback_model",
     "resolved_model_name",
+    "resolved_title_models",
     "surface_fingerprint",
 ]

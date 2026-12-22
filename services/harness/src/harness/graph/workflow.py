@@ -22,7 +22,6 @@ from harness.graph.nodes.orchestrate import CarriedSource, ask_node, orchestrate
 from harness.graph.nodes.plan_done import plan_done_node
 from harness.graph.nodes.resume import run_resumer
 from harness.graph.nodes.seed import chip_fetch, seed_node
-from harness.graph.nodes.session_title import WriteTitle
 from harness.graph.nodes.switch import switch_node
 from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.execution.completion import ResultPublisher
@@ -135,7 +134,6 @@ def studio_graph(
     label_refs: LabelRefs = default_label_refs,
     early_mints: EarlyMints | None = None,
     stated_scope: StatedScopeReader | None = None,
-    write_title: WriteTitle | None = None,
 ) -> Graph[GraphEvent]:
     """The Studio turn's graph (`turn_graph`) with every node built.
 
@@ -161,8 +159,7 @@ def studio_graph(
     before approval. `stated_scope` reads the user's words, a read `seed`
     starts as it opens the turn
     (`harness.pipeline.stated_scope.start_stated_scope_read`); with `None`
-    none is read there. `write_title` writes the session's title beside
-    `orchestrate`'s first run; with `None` none is written.
+    none is read there.
     """
     nodes: dict[str, Node[GraphEvent]] = {
         "seed": seed_node(
@@ -180,9 +177,7 @@ def studio_graph(
                 label_refs=label_refs,
             ),
         ),
-        "orchestrate": orchestrate_node(
-            orchestrator=orchestrator, model=model, carried=carried, write_title=write_title
-        ),
+        "orchestrate": orchestrate_node(orchestrator=orchestrator, model=model, carried=carried),
         "ask": ask_node(definition_surface=definition_surface),
         "plan_start": planning.plan_start,
         "planner": planning.planner_node(planner=planner),

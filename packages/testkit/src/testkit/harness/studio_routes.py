@@ -25,7 +25,6 @@ from harness.agents.host.answers import content_on_spans
 from harness.agents.models.gemini_model import gemini_model
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.frames.provenance import ProvenanceStore
-from harness.graph.nodes.session_title import WriteTitle
 from harness.graph.workflow import studio_graph
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.stated_scope import StatedScopeReader
@@ -33,6 +32,7 @@ from harness.pipeline.surface.context import current_conversation_id
 from harness.settings import HistorySettings, Settings
 from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import HEARTBEAT_INTERVAL_S, StudioRunner
+from harness.studio.session_title import WriteTitle
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.store.live import (
@@ -207,7 +207,6 @@ def orchestrator_app(
             fetch_series_stats=scripted_fetch_series_stats,
             early_mints=early_mints,
             stated_scope=stated_scope,
-            write_title=write_title,
         )
 
     studio = StudioRunner(
@@ -232,6 +231,7 @@ def orchestrator_app(
         ),
         history=history if history is not None else HistorySettings(),
         model_name=model_name,
+        write_title=write_title,
     )
     app = FastAPI(telemetry={"tracing": False})
     app.state.studio = studio
@@ -246,13 +246,13 @@ def studio_client(app: FastAPI) -> httpx2.AsyncClient:
     )
 
 
-# The question forms the deployed website declares it renders.
-CLIENT_FEATURES = ["unit_question", "multi_select"]
+# What the deployed website declares it renders.
+CLIENT_FEATURES = ["unit_question", "multi_select", "session_title"]
 
 
 def turn_body(message: str, *, conversation_id: str = CONVERSATION) -> dict[str, Any]:
     """A `turn.request` body for `/api/studio/turn`, from a client that
-    renders every question form (`CLIENT_FEATURES`)."""
+    renders every question form and the session's title (`CLIENT_FEATURES`)."""
     return {
         "kind": "turn.request",
         "schema_version": 1,

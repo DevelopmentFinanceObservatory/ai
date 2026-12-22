@@ -195,9 +195,14 @@ CARRIED_HISTORY_TOKEN_CAP = 60_000
 
 # The most characters of the user's words a turn record keeps in `user_words` and
 # the guess at a turn's cards (`harness.graph.nodes.expected_card`) and the
-# session's title (`harness.graph.nodes.session_title`) read, so a pasted
+# session's title (`harness.studio.session_title`) read, so a pasted
 # document is not copied into the turns after it (`cut_words`).
 USER_WORDS_MAX_CHARS = 1000
+
+# The most questions a conversation keeps for its title to be written from
+# (`ConversationState.title_questions`). One can point back past the few before
+# it, as "go back to the first one" does.
+TITLE_QUESTIONS_KEPT = 10
 
 
 def cut_words(words: str) -> str:
@@ -338,9 +343,9 @@ class ConversationState:
     renew_now: asyncio.Event | None = None
     # The current turn's auto-add preference; reset per turn.
     auto_add: bool = True
-    # The question forms the latest turn or interrupt request declared the
-    # client renders (`harness.wire.requests`, `client_features`). Stored, so a
-    # resume on another instance asks in the same forms.
+    # What the latest turn or interrupt request declared the client renders
+    # (`harness.wire.requests`, `client_features`). Stored, so a resume on another
+    # instance asks in the same forms and titles the session for the same clients.
     client_features: frozenset[ClientFeature] = field(default_factory=frozenset)
     # Digest entries for every component this conversation streamed,
     # keyed by component_id: {type, title, revision, fact_summary}.
@@ -390,13 +395,17 @@ class ConversationState:
     # model reads it.
     licence: dict[str, Any] | None = None
     # The session's title as the harness last wrote it
-    # (`harness.graph.nodes.session_title`), `None` until it has written one. A
+    # (`harness.studio.session_title`), `None` until it has written one. A
     # name the reader types is the client's and is not known here. The Studio
     # translator sets it. No agent reads it.
     title: str | None = None
-    # The index of the turn that wrote `title`, so a turn carried on after its
-    # client left does not write a second one.
+    # The index of the last turn that finished its work on `title`, whether it wrote
+    # one or kept it, so a turn carried on after its client left does not repeat it.
     title_turn: int | None = None
+    # The questions the title is written from, as `{"turn", "words"}`, oldest first:
+    # the newest `TITLE_QUESTIONS_KEPT` found fit to name the session. `turn` is 0
+    # for one asked before the session began, in the conversation it continues.
+    title_questions: list[dict[str, Any]] = field(default_factory=list)
     # On the `full` history arm, the orchestrator's conversation as the
     # latest closed turn's reply left it: `{"turn", "history", "tokens", "model"}`,
     # where `turn` is the turn's number and the rest is the turn's
@@ -634,6 +643,20 @@ class ConversationState:
             shrink += 1
             window[-1] = history_turn(newest[-1], shrink=shrink)
         return digest(window)
+
+    def earlier_title_questions(self) -> list[dict[str, Any]]:
+        """The `title_questions` of the turns before the open one. The first turn has
+        none, since it judges the questions of turn 0 itself."""
+        if self.turn_index == 1:
+            return []
+        return [entry for entry in self.title_questions if entry["turn"] < self.turn_index]
+
+    def keep_title_questions(self, fit: Iterable[tuple[int, str]]) -> None:
+        """Make `fit`, each a turn's index and a question, the `title_questions` the
+        open turn judged."""
+        judged = [{"turn": turn, "words": words} for turn, words in fit]
+        kept = [*self.earlier_title_questions(), *judged]
+        self.title_questions = kept[-TITLE_QUESTIONS_KEPT:]
 
     def earlier_user_words(self, count: int) -> list[str]:
         """`TurnDraft.user_words`, cut by `cut_words`, of the newest

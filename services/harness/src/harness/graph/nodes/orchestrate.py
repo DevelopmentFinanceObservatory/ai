@@ -40,7 +40,6 @@ from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import priced_unit, served_unit, unit_phrase
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit
 from harness.graph.nodes.expected_card import CardWatch
-from harness.graph.nodes.session_title import WriteTitle, start_title
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolSurface
@@ -152,17 +151,12 @@ class CarriedSource(Protocol):
 
 
 def orchestrate_node(
-    *,
-    orchestrator: Orchestrator,
-    model: Callable[[], Model],
-    carried: CarriedSource,
-    write_title: WriteTitle | None = None,
+    *, orchestrator: Orchestrator, model: Callable[[], Model], carried: CarriedSource
 ) -> Node[GraphEvent]:
     """The `orchestrate` node, running `orchestrator` on the model `model`
     builds for each run (`harness.agents.models.gemini_model.gemini_model`, on the
     turn's budget). A `full` turn reads the conversation it extends from
-    `carried`. `write_title` writes the session's title
-    (`harness.graph.nodes.session_title`); with `None` none is written."""
+    `carried`."""
 
     async def orchestrate(ctx: NodeCtx[GraphEvent], node_input: Any) -> Next:
         """One run of the agent. Reached from `seed` with nothing or a seed
@@ -189,9 +183,6 @@ def orchestrate_node(
         before it (`CardWatch`). Its answer is emitted only ahead of the run's
         first event, and the run does not wait for it. A run that answers the agent's
         `ask_user` or `plan` call carries no new question and asks nothing.
-        The session's title is started at the same moment on the same words
-        (`start_title`). Neither the run nor the node waits for it, and it may
-        be emitted after the node has handed off.
 
         A run that hands off stores its conversation and takes the action
         its call recorded (`ORCHESTRATOR_PENDING_KEY`) as the edge and the
@@ -246,14 +237,7 @@ def orchestrate_node(
             )
         watch = CardWatch(ctx.emit)
         if hand_back is None or hand_back.answers is None:
-            words = current_user_message.get()
-            watch.ask(words, earlier=inputs.earlier_questions)
-            start_title(
-                write_title,
-                ctx.emit,
-                words,
-                earlier=inputs.earlier_questions,
-            )
+            watch.ask(current_user_message.get(), earlier=inputs.earlier_questions)
         try:
             run = run_orchestrator(
                 orchestrator,

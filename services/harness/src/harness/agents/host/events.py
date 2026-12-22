@@ -5,15 +5,16 @@
 agent's run as they happen (`harness.agents.orchestrator.run`): answer text as
 it streams, each whole model response, and each response's tool answers. On
 a turn's first run it may emit the cards to expect (`CardsExpected`)
-before the run's first event, and at any time while the segment runs the
-session's new title (`SessionTitled`).
+before the run's first event.
 `planner` emits `PlannerStarted` as each entry starts, then each model response
 (`PlannerResponse`) and each response's tool answers (`PlannerAnswers`) of its
 run as they happen (`harness.agents.planner.pydantic_run`). `execute` emits
 each progress report of a plan step as the executor sends it (`StepProgress`),
 and once the run is over each step's ending (`StepSettled`), as does `seed` for
 a run it carries on (`harness.graph.nodes.resume`). `seed` also emits the turn
-state it wrote (`SeedWritten`). `GraphEvent` is their union.
+state it wrote (`SeedWritten`). The work on the session's title, which runs
+beside the graph (`harness.studio.session_title`), emits `QuestionsJudged` and
+`SessionTitled`. `GraphEvent` is their union.
 """
 
 from __future__ import annotations
@@ -60,10 +61,19 @@ class CardsExpected:
 
 
 @dataclass(frozen=True)
-class SessionTitled:
-    """A new title for the session (`harness.graph.nodes.session_title`)."""
+class QuestionsJudged:
+    """The questions the open turn brought that are fit to name the session, each
+    with the index of its turn, 0 for one asked before the session began."""
 
-    title: str
+    fit: tuple[tuple[int, str], ...]
+
+
+@dataclass(frozen=True)
+class SessionTitled:
+    """The open turn's work on the session's title has finished, with a new `title`,
+    or `None` when the session keeps the one it has."""
+
+    title: str | None
 
 
 @dataclass(frozen=True)
@@ -123,6 +133,7 @@ class SeedWritten:
 type GraphEvent = (
     AgentStatus
     | CardsExpected
+    | QuestionsJudged
     | SessionTitled
     | TextDelta
     | ModelResponded

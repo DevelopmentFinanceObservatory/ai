@@ -132,6 +132,7 @@ REQUEST_FIXTURES = {
     "request-21-cancel-turn.json": CancelRequest,
     "request-22-turn-apply-change-window.json": TurnRequest,
     "request-23-turn-apply-change-places.json": TurnRequest,
+    "request-24-turn-authored.json": TurnRequest,
 }
 
 
@@ -225,6 +226,7 @@ def test_a_feature_the_harness_does_not_know_is_ignored() -> None:
     assert declared_features(request.client_features) == {
         ClientFeature.UNIT_QUESTION,
         ClientFeature.MULTI_SELECT,
+        ClientFeature.SESSION_TITLE,
     }
 
 
@@ -397,6 +399,21 @@ def test_a_cancel_naming_a_turn_out_of_range_is_refused(turn_index: int) -> None
 )
 def test_a_card_change_comes_alone(fixture: str) -> None:
     raw = {**_load(fixture), "message": "hello"}
+
+    with pytest.raises(ValidationError):
+        STUDIO_REQUEST_ADAPTER.validate_python(raw)
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    [
+        "request-13-turn-apply-choice.json",
+        "request-16-turn-apply-unit.json",
+        "request-22-turn-apply-change-window.json",
+    ],
+)
+def test_authored_does_not_come_with_a_chip(fixture: str) -> None:
+    raw = {**_load(fixture), "authored": {"message": "And to Kenya?", "earlier": []}}
 
     with pytest.raises(ValidationError):
         STUDIO_REQUEST_ADAPTER.validate_python(raw)

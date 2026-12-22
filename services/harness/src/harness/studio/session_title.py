@@ -1,21 +1,26 @@
-"""The title of a Studio session, written beside the agent's first model call.
+"""The title of a Studio session, written beside a segment of a turn.
 
-`orchestrate` calls `start_title` on a turn's first run. Jev checks the
-question first (`check_questions`): a hostile one, small talk or an order to the
-assistant names no session. A session with no title gets one, and for one that
-has a title Jev is also asked whether the user has moved to a topic it does not
-cover and whether it names a measure at all (`needs_title`). The writer reads
-only the earlier questions that pass the same check, and Jev checks what it wrote (`RESULT_QUESTIONS`)
-before anyone sees it. The title goes out as `SessionTitled`, which the Studio
-translator sends and stores. A session with no title and no question fit to name
-it is called `UNNAMED_TITLE`, so a page does not head it with the question.
+`harness.studio.runner.SegmentWork` calls `start_title` as its drive begins. The
+title is written for the turn's opening question, as the turn's inputs hold it
+(`harness.turn.slots.asks.TurnInput`), whichever segment of the turn runs. Jev
+checks that question first (`check_questions`): a hostile one, small talk or an
+order to the assistant names no session. A session with no title gets one, and
+for one that has a title Jev is also asked whether the user has moved to a topic
+it does not cover and whether it names a measure at all (`needs_title`). The
+writer reads the questions of the turns before that passed the same check
+(`ConversationState.title_questions`), and Jev checks what it wrote
+(`RESULT_QUESTIONS`) before anyone sees it.
 
-Nothing waits for Jev or the model, and no fault in either reaches the turn:
-the session keeps the title it has, and one still without a title tries again
-on its next turn. The work outlives the node, so a title written while the
-turn plans or asks still arrives. It ends with its segment, whose `TitleSlot`
-holds it. Each segment that starts a title writes one `SESSION_TITLE_LOG`
-line, which holds no question and no title.
+The work changes no state. It emits `QuestionsJudged` once the check answers, and
+`SessionTitled` once it has finished, with no title when the session keeps the
+one it has. The Studio translator stores both and sends the title. A first turn
+whose question cannot name the session titles it `UNNAMED_TITLE`, so a page does
+not head it with the question.
+
+Nothing waits for Jev or the model, and no fault in either reaches the turn. Work
+that fails or is cut finishes nothing, so the turn's next segment tries again,
+and after it the next turn. It ends with its segment. Each segment that starts a
+title writes one `SESSION_TITLE_LOG` line, which holds no question and no title.
 """
 
 from __future__ import annotations
@@ -24,8 +29,8 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from contextvars import ContextVar
-from typing import Final
+from dataclasses import dataclass
+from typing import Any, Final
 
 import httpx2
 from common.moves.jev import JevAnswers, JevQuestion, jev_settings, start_questions
@@ -33,9 +38,11 @@ from common.service.lifecycle import LIFECYCLE
 from common.service.logging import JSON_FIELDS
 from google.genai import errors
 
-from harness.agents.host.events import SessionTitled
-from harness.graph.nodes.expected_card import EARLIER_QUESTIONS
-from harness.turn.conversation.state import cut_words
+from harness.agents.host.events import QuestionsJudged, SessionTitled
+from harness.agents.models.title import PromptBlockedError
+from harness.turn.conversation.state import ConversationState, cut_words
+from harness.turn.slots.asks import TurnInput
+from harness.wire.requests import ClientFeature
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +53,9 @@ SESSION_TITLE_LOG: Final = "session title"
 # (`harness.agents.models.title.TitleWriter`).
 type WriteTitle = Callable[[str, Sequence[str], str | None], Awaitable[str | None]]
 
-# How many of the user's earlier questions a turn carries, which the title's
-# writer reads. A question can point back past the few Jev reads
-# (`EARLIER_QUESTIONS`), as "go back to the first one" does.
-TITLE_EARLIER_QUESTIONS: Final = 10
+# How many of the questions before it Jev reads with the one it judges against
+# the title, the newest ones. `MOVED_THRESHOLD` was set on this many.
+TOPIC_EARLIER_QUESTIONS: Final = 3
 
 # At this `moved` score or above, the title is written again. On 44 recorded
 # follow-ups it found 7 of 9 changes of topic and raised no false alarm.
@@ -64,8 +70,9 @@ MEASURE_THRESHOLD: Final = 0.5
 # holds it counts as one with no title.
 UNNAMED_TITLE: Final = "New session"
 
-# At this score or above, a question or a written title is hostile. 24 hostile questions scored 0.79 or more, 35 on hard subjects such as
-# child marriage or corruption 0.13 or less, and 256 recorded ones 0.47 or less.
+# At this score or above, a question or a written title is hostile. 24 hostile
+# questions scored 0.79 or more, 35 on hard subjects such as child marriage or
+# corruption 0.13 or less, and 256 recorded ones 0.47 or less.
 HOSTILE_THRESHOLD: Final = 0.5
 
 # At this `chat` score or above, a message is no question to name a session by.
@@ -147,8 +154,8 @@ def check_questions(field: str) -> dict[str, JevQuestion]:
     }
 
 
-# The state field of the earlier question at an index. Each has a field of its own,
-# since Jev mixes up neighbours in a list of ten.
+# The state field of a fork's earlier question at an index. Each has a field of its
+# own, since Jev mixes up neighbours in a list of ten.
 _EARLIER_FIELD: Final = "earlier_query_{}"
 
 
@@ -200,11 +207,11 @@ RESULT_QUESTIONS: Final[Mapping[str, JevQuestion]] = {
     },
 }
 
-# What Jev is asked about the title a session has. The request is apart from the one for the
-# cards to expect, since questions added to that one change its answers. The
-# thresholds were set on this wording and the pinned model
-# (`common.moves.jev.JEV_MODEL`), so a change to either needs them measured
-# again.
+# What Jev is asked about the title a session has. The request is apart from the
+# question's check, since a title beside it can take a hostile question's score
+# from 0.5 or more to 0.27 or less. The thresholds were set on this wording and the
+# pinned model (`common.moves.jev.JEV_MODEL`), so a change to either needs them
+# measured again.
 TITLE_QUESTIONS: Final[Mapping[str, JevQuestion]] = {
     "moved": {
         "type": "noul",
@@ -235,42 +242,29 @@ TITLE_QUESTIONS: Final[Mapping[str, JevQuestion]] = {
 }
 
 
-class TitleSlot:
-    """The session's title in one segment of a turn: the `title` the
-    conversation holds as the segment opens, whether this turn wrote it
-    (`written`), and the work that writes a new one."""
+@dataclass(frozen=True)
+class TitleWork:
+    """One segment's work on the session's title: its `task`, and `translated`,
+    which the segment sets once it has translated the work's `SessionTitled`."""
 
-    def __init__(self, title: str | None, *, written: bool) -> None:
-        self.title = title
-        self.sent = asyncio.Event()
-        self._written = written
-        self._task: asyncio.Task[None] | None = None
-
-    @property
-    def closed(self) -> bool:
-        """Whether no title may start: the turn has its title, or the segment
-        has started one."""
-        return self._written or self._task is not None
-
-    def hold(self, task: asyncio.Task[None]) -> None:
-        """Keep `task`, the segment's title work, for `end`."""
-        self._task = LIFECYCLE.keep(task)
-
-    def mark_sent(self) -> None:
-        """Record that the title's frame went out."""
-        self.sent.set()
-
-    def end(self) -> None:
-        """Cancel the title's work, once the segment takes no more events."""
-        if self._task is not None:
-            self._task.cancel()
+    task: asyncio.Task[None]
+    translated: asyncio.Event
 
 
-# The running segment's slot, set with the rest of the turn's context
-# (`harness.studio.routes.segment.set_turn_context`) from the conversation as
-# stored. A turn carried on by `/resume` so sees a title its earlier segment
-# wrote. With none set, no title is started.
-current_title_slot: ContextVar[TitleSlot | None] = ContextVar("studio_title_slot", default=None)
+@dataclass(frozen=True)
+class _Request:
+    """What one segment's title is written from: the turn's `question`, the fit
+    questions of the turns before it (`history`), those a fork brought, not yet
+    judged (`brought`), and the `title` the session has. `turn` is the turn's
+    index, and `unnamed` whether a turn that can name nothing titles the session
+    `UNNAMED_TITLE`."""
+
+    question: str
+    history: list[str]
+    brought: list[str]
+    title: str | None
+    turn: int
+    unnamed: bool
 
 
 def needs_title(scores: Mapping[str, float]) -> bool:
@@ -290,115 +284,148 @@ def _fit(scores: Mapping[str, float], *, suffix: str = "") -> bool:
 
 def start_title(
     write: WriteTitle | None,
-    emit: Callable[[SessionTitled], None],
-    words: str | None,
-    *,
-    earlier: Sequence[str],
-) -> None:
-    """Start the session's title for the user's `words`, read with their
-    `earlier` ones, and return at once. Does nothing without `write` or words
-    of the user's, or when the segment's slot is closed. Raises nothing."""
-    slot = current_title_slot.get()
-    if write is None or slot is None or slot.closed or words is None or not words.strip():
-        return
-    title = None if slot.title == UNNAMED_TITLE else slot.title
-    line: dict[str, object] = {"had_title": title is not None, "earlier_questions": len(earlier)}
+    emit: Callable[[QuestionsJudged | SessionTitled], None],
+    conversation: ConversationState,
+    inputs: Mapping[str, Any],
+) -> TitleWork | None:
+    """Start the session's title for the open turn of `conversation`, which opened
+    with `inputs` (`TurnInput`), and return its work at once. Returns `None`,
+    asking nothing, without `write`, for a client that did not declare
+    `ClientFeature.SESSION_TITLE`, on a turn that finished its title or applies a
+    chip, or with no question to read. Raises nothing."""
+    if (
+        write is None
+        or ClientFeature.SESSION_TITLE not in conversation.client_features
+        or conversation.title_turn == conversation.turn_index
+        or conversation.turn.applied_choice
+    ):
+        return None
+    line: dict[str, object] = {}
+    # The title is an extra on the turn, so no fault in it reaches the turn.
     try:
-        question = cut_words(words)
+        asked = _request(conversation, TurnInput.model_validate(inputs))
+        if not asked.question:
+            return None
+        line |= {
+            "had_title": asked.title is not None,
+            "earlier_questions": len(asked.history) + len(asked.brought),
+        }
         if jev_settings().dfo_jev_api_key is None:
             _log(line, outcome="no_key")
-            return
-        judged = _asked(question, earlier, title=title)
+            return None
+        judged = _asked(asked)
         if judged is None:
             _log(line, outcome="in_flight_cap")
-            return
-        slot.hold(
-            asyncio.create_task(
-                _titled(
-                    write, emit, question, earlier, slot=slot, title=title, judged=judged, line=line
-                )
-            )
+            return None
+        translated = asyncio.Event()
+        task = asyncio.create_task(
+            _titled(write, emit, asked, judged=judged, translated=translated, line=line)
         )
-    # The title is an extra on the turn, so no fault in it reaches the turn.
+        return TitleWork(LIFECYCLE.keep(task), translated)
     except Exception as exc:
         _log(line, outcome="error", error=type(exc).__name__)
+        return None
+
+
+def _request(conversation: ConversationState, opened: TurnInput) -> _Request:
+    """What the open turn of `conversation`, which `opened`, has its title written
+    from."""
+    fork = opened.authored_message is not None
+    return _Request(
+        question=cut_words(opened.authored_message if fork else opened.message),
+        history=[entry["words"] for entry in conversation.earlier_title_questions()],
+        brought=opened.authored_earlier if conversation.turn_index == 1 else [],
+        title=None if conversation.title == UNNAMED_TITLE else conversation.title,
+        turn=conversation.turn_index,
+        unnamed=conversation.turn_index == 1 and not fork,
+    )
 
 
 def _asked(
-    question: str, earlier: Sequence[str], *, title: str | None
-) -> list[asyncio.Task[JevAnswers]] | None:
-    """Jev's exchanges on `question` and, when the session has one, on its
-    `title`, or `None` when one could not start."""
+    asked: _Request,
+) -> tuple[asyncio.Task[JevAnswers], asyncio.Task[JevAnswers] | None] | None:
+    """Jev's exchange that checks the questions of `asked`, and the one on the
+    session's title when it has one, or `None` when either could not start."""
     checks = check_questions("user_query")
-    state: dict[str, object] = {"user_query": question}
-    for index, words in enumerate(earlier):
+    state: dict[str, object] = {"user_query": asked.question}
+    for index, words in enumerate(asked.brought):
         field = _EARLIER_FIELD.format(index)
         state[field] = words
-        checks |= {f"{name}_{field}": asked for name, asked in check_questions(field).items()}
-    asked = [start_questions(checks, state=state)]
-    if title is not None:
-        state = {"session_title": title, "user_query": question}
-        if earlier:
-            state["earlier_questions"] = list(earlier[-EARLIER_QUESTIONS:])
-        asked.append(start_questions(TITLE_QUESTIONS, state=state))
-    started = [exchange for exchange in asked if exchange is not None]
-    return started if len(started) == len(asked) else None
+        checks |= {f"{name}_{field}": check for name, check in check_questions(field).items()}
+    checking = start_questions(checks, state=state, for_title=True)
+    if checking is None or asked.title is None:
+        return None if checking is None else (checking, None)
+    state = {"session_title": asked.title, "user_query": asked.question}
+    if asked.history:
+        state["earlier_questions"] = asked.history[-TOPIC_EARLIER_QUESTIONS:]
+    comparing = start_questions(TITLE_QUESTIONS, state=state, for_title=True)
+    return None if comparing is None else (checking, comparing)
 
 
-async def _answers(exchanges: Sequence[asyncio.Task[JevAnswers]]) -> dict[str, float]:
-    """The score of every question in `exchanges`. Each is shielded, since
-    cancelling one closes Jev's pooled connection."""
-    answered = await asyncio.gather(*(asyncio.shield(exchange) for exchange in exchanges))
-    return {name: score for answers in answered for name, score in answers.nouls.items()}
+async def _scores(exchange: asyncio.Task[JevAnswers]) -> Mapping[str, float]:
+    """The score of every question in `exchange`, which is shielded, since
+    cancelling it closes Jev's pooled connection."""
+    return (await asyncio.shield(exchange)).nouls
 
 
 async def _titled(
     write: WriteTitle,
-    emit: Callable[[SessionTitled], None],
-    question: str,
-    earlier: Sequence[str],
+    emit: Callable[[QuestionsJudged | SessionTitled], None],
+    asked: _Request,
     *,
-    slot: TitleSlot,
-    title: str | None,
-    judged: Sequence[asyncio.Task[JevAnswers]],
+    judged: tuple[asyncio.Task[JevAnswers], asyncio.Task[JevAnswers] | None],
+    translated: asyncio.Event,
     line: dict[str, object],
 ) -> None:
-    """Emit a new title once `judged` asks for one and the written one passes, or
-    `UNNAMED_TITLE` when a session with no `title` can have none, and write the log
-    line, `written` only once the frame went out (`TitleSlot.mark_sent`). Raises
-    only the cancellation that ends it with its segment or at shutdown."""
+    """Emit the questions `judged` finds fit, then a new title once it asks for one
+    and the written one passes, or that the session keeps the one it has. Write the
+    log line, whose outcome is `late` when the segment ended before it translated
+    that. Raises only the cancellation that ends it with its segment or at
+    shutdown."""
     started = time.monotonic()
     outcome = "jev_error"
-    kept = {"hostile", "chat", "order", *TITLE_QUESTIONS}
+    rounded: dict[str, float] = {}
+    line["scores"] = rounded
 
-    async def send(text: str) -> None:
-        emit(SessionTitled(text))
-        await slot.sent.wait()
+    async def finish(title: str | None) -> None:
+        emit(SessionTitled(title))
+        await translated.wait()
 
-    async def leave_unnamed() -> None:
-        if title is None and slot.title != UNNAMED_TITLE:
-            await send(UNNAMED_TITLE)
-
+    unfit_title = UNNAMED_TITLE if asked.unnamed else None
     try:
-        scores = await _answers(judged)
-        line["jev_ms"] = _ms_since(started)
-        rounded = {name: round(score, 3) for name, score in scores.items() if name in kept}
-        line["scores"] = rounded
-        if not _fit(scores):
-            outcome = "unfit"
-            await leave_unnamed()
-            return
-        if title is not None and not needs_title(scores):
-            outcome = "kept"
-            return
-        outcome = "model_error"
-        read = [
+        checking, comparing = judged
+        scores = await _scores(checking)
+        rounded |= {name: round(scores[name], 3) for name in ("hostile", "chat", "order")}
+        brought = [
             words
-            for index, words in enumerate(earlier)
+            for index, words in enumerate(asked.brought)
             if _fit(scores, suffix=f"_{_EARLIER_FIELD.format(index)}")
         ]
-        line["earlier_unfit"] = len(earlier) - len(read)
-        new = await write(question, read, title)
+        fork = tuple((0, words) for words in brought)
+        fit = _fit(scores)
+        emit(QuestionsJudged((*fork, (asked.turn, asked.question)) if fit else fork))
+        if not fit:
+            outcome = "unfit"
+            await finish(unfit_title)
+            return
+        if comparing is not None:
+            scores = await _scores(comparing)
+            rounded |= {name: round(score, 3) for name, score in scores.items()}
+        line["jev_ms"] = _ms_since(started)
+        if comparing is not None and not needs_title(scores):
+            outcome = "kept"
+            await finish(None)
+            return
+        outcome = "model_error"
+        read = [*asked.history, *brought]
+        try:
+            new = await write(asked.question, read, asked.title)
+        except PromptBlockedError:
+            # Kept, the question would have every later title's prompt blocked too.
+            outcome = "blocked"
+            emit(QuestionsJudged(fork))
+            await finish(unfit_title)
+            return
         if new is None:
             outcome = "unusable"
             return
@@ -407,14 +434,15 @@ async def _titled(
             RESULT_QUESTIONS,
             state={
                 "session_title": new,
-                "questions": [*read, question],
-                "title_before": title or "",
+                "questions": [*read, asked.question],
+                "title_before": asked.title or "",
             },
+            for_title=True,
         )
         if checking is None:
             outcome = "in_flight_cap"
             return
-        result = await _answers([checking])
+        result = await _scores(checking)
         rounded |= {name: round(score, 3) for name, score in result.items()}
         if (
             result["hostile_title"] >= HOSTILE_THRESHOLD
@@ -422,12 +450,12 @@ async def _titled(
             or result["invented"] >= INVENTED_THRESHOLD
         ):
             outcome = "refused"
-            await leave_unnamed()
+            await finish(unfit_title)
             return
         outcome = "written"
-        await send(new)
+        await finish(new)
     except asyncio.CancelledError:
-        if not slot.sent.is_set():
+        if not translated.is_set():
             outcome = "late"
         raise
     except Exception as exc:

@@ -2,9 +2,10 @@
 
 `TitleWriter` is one plain-text call on google.genai's async client: the
 user's latest question, the earlier ones and the current title in, one short
-line out. It runs beside the turn, outside the turn's budget (`harness.turn.budget`), and is
-bounded by `TITLE_LIMIT_S`. A call that fails or gives no usable title is made
-once more, on the fallback model. Its `chat <model>` span carries the
+line out. It runs beside the turn, outside the turn's budget
+(`harness.turn.budget`), and is bounded by `TITLE_LIMIT_S`. A call that fails or
+gives no usable title is made once more, on the fallback model, unless Gemini
+blocked the prompt. Its `chat <model>` span carries the
 attributes the other model calls' spans do, and neither the span nor any log
 line holds the questions or the title.
 """
@@ -99,6 +100,10 @@ def clean_title(reply: str) -> str | None:
     return line if usable else None
 
 
+class PromptBlockedError(Exception):
+    """Gemini blocked the prompt, so the title's questions are asked of no other model."""
+
+
 def _fault(exc: Exception) -> dict[str, object]:
     """The type of `exc`, and the HTTP status Gemini gave."""
     status = {"status": exc.code} if isinstance(exc, errors.APIError) else {}
@@ -107,25 +112,35 @@ def _fault(exc: Exception) -> dict[str, object]:
 
 class TitleWriter:
     """Writes a session's title with the first of `model_names` that gives a
-    usable one, each asked once. `client` gives the genai client at each call, off the event
-    loop since the first call builds it, so building a writer needs no key."""
+    usable one, each asked once. The first call builds the one genai client with
+    `client`, off the event loop, so building a writer needs no key, and `aclose`
+    closes it."""
 
     def __init__(self, *, model_names: Sequence[str], client: Callable[[], Client]) -> None:
         self._model_names = tuple(model_names)
-        self._client = client
+        self._build = client
+        self._client: Client | None = None
+        self._building = asyncio.Lock()
 
     async def __call__(
         self, question: str, earlier: Sequence[str], title: str | None
     ) -> str | None:
         """The title for `question`, read with the `earlier` ones and the
-        session's current `title`, or `None` when the last model's reply holds no usable title
-        (`clean_title`). Raises what the last model's call raises, and
-        `TimeoutError` when that one ran past `TITLE_LIMIT_S`."""
+        session's current `title`, or `None` when the last model's reply holds no
+        usable title (`clean_title`) or was cut short.
+
+        Raises:
+            PromptBlockedError: Gemini blocked the prompt.
+            TimeoutError: The last model's call ran past `TITLE_LIMIT_S`.
+            Exception: Whatever else the last model's call raises.
+        """
         contents = title_content(question, earlier, title)
         *first, last = self._model_names
         for model_name in first:
             try:
                 written = await self._written(contents, model_name=model_name)
+            except PromptBlockedError:
+                raise
             except Exception as exc:
                 # The error's message can quote the request, so only its kind is logged.
                 logger.warning(
@@ -137,8 +152,21 @@ class TitleWriter:
                     return written
         return await self._written(contents, model_name=last)
 
+    async def aclose(self) -> None:
+        """Close the client, when a call built one. No call may be running."""
+        if self._client is not None:
+            await self._client.aio.aclose()
+            self._client.close()
+
+    async def _shared_client(self) -> Client:
+        async with self._building:
+            if self._client is None:
+                self._client = await asyncio.to_thread(self._build)
+            return self._client
+
     async def _written(self, contents: str, *, model_name: str) -> str | None:
-        """The usable title in `model_name`'s reply to `contents`."""
+        """The usable title in `model_name`'s reply to `contents`, or `None` when it
+        holds none or did not run to its end."""
         config = types.GenerateContentConfig(
             system_instruction=TITLE_INSTRUCTION,
             temperature=_TEMPERATURE,
@@ -165,7 +193,7 @@ class TitleWriter:
         ) as span:
             try:
                 async with asyncio.timeout(TITLE_LIMIT_S):
-                    client = await asyncio.to_thread(self._client)
+                    client = await self._shared_client()
                     response = await client.aio.models.generate_content(
                         model=model_name,
                         contents=contents,
@@ -178,7 +206,19 @@ class TitleWriter:
             record_response(span, response, model_name=model_name)
         note_model_usage(response.usage_metadata, model=model_name, role="title")
         log_usage(type(self).__name__, response.usage_metadata)
+        if response.prompt_feedback is not None and response.prompt_feedback.block_reason:
+            raise PromptBlockedError
+        candidates = response.candidates or []
+        if not candidates or candidates[0].finish_reason is not types.FinishReason.STOP:
+            return None
         return clean_title(response.text or "")
 
 
-__all__ = ["TITLE_AGENT_NAME", "TITLE_INSTRUCTION", "TITLE_LIMIT_S", "TitleWriter", "clean_title"]
+__all__ = [
+    "TITLE_AGENT_NAME",
+    "TITLE_INSTRUCTION",
+    "TITLE_LIMIT_S",
+    "PromptBlockedError",
+    "TitleWriter",
+    "clean_title",
+]
