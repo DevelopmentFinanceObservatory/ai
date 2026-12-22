@@ -564,9 +564,15 @@ def create_app(
             passes_text=True,
         )
 
+    @functools.cache
+    def title_client() -> genai.Client:
+        # Apart from `genai_client`, so the title's request, sent beside the
+        # agent's first, does not take the warm connection from its pool.
+        return genai.Client()
+
     title_model = resolved_settings.studio_title_model
     write_title = (
-        TitleWriter(model_name=title_model, client=genai_client)
+        TitleWriter(model_name=title_model, client=title_client)
         if title_model is not None
         else None
     )

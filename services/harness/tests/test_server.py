@@ -82,6 +82,31 @@ def test_create_app_builds_the_title_writer_with_no_key(
     assert [writer is not None for writer in built] == [writes]
 
 
+def test_the_title_writer_has_one_genai_client_apart_from_the_agents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A client is a connection pool, so the title's request cannot take the
+    agent's warm connection."""
+    monkeypatch.setenv("GOOGLE_API_KEY", "k")
+    monkeypatch.setenv("STUDIO_TITLE_MODEL", "gemma-4-31b-it")
+    built: dict[str, Any] = {}
+    graph = server_module.studio_graph
+
+    def recorded(**kwargs: Any) -> Any:
+        built.update(kwargs)
+        return graph(**kwargs)
+
+    monkeypatch.setattr(server_module, "studio_graph", recorded)
+    monkeypatch.setattr(server_module, "gemini_model", lambda *_, client, **__: client)
+    create_app(settings=Settings(database_url="postgresql+asyncpg://localhost/unused"))
+
+    title_client, agent_client = built["write_title"]._client, built["model"]
+
+    assert title_client() is title_client()
+    assert agent_client() is agent_client()
+    assert title_client() is not agent_client()
+
+
 async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_the_database(
     pg_database_url: str,
 ) -> None:

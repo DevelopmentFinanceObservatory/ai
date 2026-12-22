@@ -9,7 +9,12 @@ from typing import Any
 import pytest
 from google.genai import types
 from harness.agents.models import title as title_
-from harness.agents.models.title import TITLE_AGENT_NAME, TitleWriter, clean_title
+from harness.agents.models.title import (
+    TITLE_AGENT_NAME,
+    TITLE_INSTRUCTION,
+    TitleWriter,
+    clean_title,
+)
 from harness.pipeline.surface.context import ModelCall, current_model_usage
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
@@ -31,6 +36,9 @@ QUESTION = "and for Uganda?"
         ("x" * 81, None),
         ("", None),
         (' "." ', None),
+        ("Aid from the U.S.", "Aid from the U.S."),
+        ('"Aid from the U.S.".', "Aid from the U.S."),
+        ("Aid\x00to Kenya", None),
     ],
 )
 def test_a_reply_is_cut_to_one_clean_line_or_dropped(reply: str, title: str | None) -> None:
@@ -59,6 +67,9 @@ async def test_the_call_sets_the_latest_question_apart_and_reports_its_usage(
         f"Latest question:\n{QUESTION}"
     ]
     [config] = client.aio.models.configs
+    assert config.system_instruction == TITLE_INSTRUCTION
+    assert config.thinking_config.thinking_level is types.ThinkingLevel.MINIMAL
+    assert 0 < config.max_output_tokens < 200
     assert config.http_options.retry_options.attempts == 1
     # Gemini refuses a request whose deadline is under 10 s.
     assert config.http_options.timeout >= 10_000

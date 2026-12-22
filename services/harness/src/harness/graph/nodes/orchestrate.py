@@ -252,7 +252,6 @@ def orchestrate_node(
                 write_title,
                 ctx.emit,
                 words,
-                title=inputs.session_title,
                 earlier=inputs.earlier_questions,
             )
         try:

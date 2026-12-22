@@ -478,8 +478,9 @@ class Translator:
             case CardsExpected(cards=cards):
                 frames.extend(self._cards_expected(cards))
             case SessionTitled(title=title):
-                # The segment's closing write stores it.
+                # The segment's closing write stores both.
                 self._conversation.title = title
+                self._conversation.title_turn = self._conversation.turn_index
                 frames.append(
                     SessionTitle(
                         event="session.title", seq=self._conversation.next_seq(), title=title

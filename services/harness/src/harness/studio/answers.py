@@ -591,7 +591,6 @@ def turn_opening(
         ),
         conversation_tail=json.dumps(carried[1]) if carried is not None else None,
         earlier_questions=conversation.earlier_user_words(EARLIER_QUESTIONS),
-        session_title=conversation.title,
     )
     state: dict[str, Any] = {"surface": body.surface.value}
     # The orchestrator's planner renders the earlier turns' readings;

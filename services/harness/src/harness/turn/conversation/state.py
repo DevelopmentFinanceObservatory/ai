@@ -392,8 +392,11 @@ class ConversationState:
     # The session's title as the harness last wrote it
     # (`harness.graph.nodes.session_title`), `None` until it has written one. A
     # name the reader types is the client's and is not known here. The Studio
-    # translator sets it, and each turn's inputs carry it. No agent reads it.
+    # translator sets it. No agent reads it.
     title: str | None = None
+    # The index of the turn that wrote `title`, so a turn carried on after its
+    # client left does not write a second one.
+    title_turn: int | None = None
     # On the `full` history arm, the orchestrator's conversation as the
     # latest closed turn's reply left it: `{"turn", "history", "tokens", "model"}`,
     # where `turn` is the turn's number and the rest is the turn's

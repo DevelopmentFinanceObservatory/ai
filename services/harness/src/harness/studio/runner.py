@@ -12,9 +12,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from harness.agents.host.events import GraphEvent, StepProgress
+from harness.agents.host.events import GraphEvent, SessionTitled, StepProgress
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.units.place_options import PlaceOptionsReader, places_offered
+from harness.graph.nodes.session_title import current_title_slot
 from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ToolSurface
@@ -240,6 +241,8 @@ class SegmentWork:
         # The request's budget, which the route made current before it built
         # the work (`harness.studio.routes.segment.set_turn_context`).
         self._budget = current_turn_budget.get()
+        # The session's title in this segment, made current the same way.
+        self._title = current_title_slot.get()
         self._translator = Translator(
             conversation=conversation,
             recorder=runner.recorder,
@@ -328,10 +331,15 @@ class SegmentWork:
         """The frames of one event `drive` emitted."""
         taken, marks = event
         self._failed = self._failed or isinstance(taken, TurnFailed)
-        return await self._translator.translate_recorded(taken, marks)
+        frames = await self._translator.translate_recorded(taken, marks)
+        if frames and self._title is not None and isinstance(taken, SessionTitled):
+            self._title.mark_sent()
+        return frames
 
     async def end(self, result: Segment) -> tuple[Outcome, list[BaseModel]]:
-        """How the segment `drive` returned ended, and its closing frames."""
+        """How the segment `drive` returned ended, and its closing frames. The
+        owner has taken every event it will, so a title still to come ends here."""
+        self._end_title()
         segment = result
         conversation = self._conversation
         keep_turn_records(conversation, segment.cursor.state)
@@ -367,8 +375,14 @@ class SegmentWork:
         return stream_fatal(self._conversation, error)
 
     def close(self) -> None:
-        """Let go of `renew_now` and empty the recorders."""
+        """Let go of `renew_now`, empty the recorders, and end a title still to
+        come, which a segment cut short never ended."""
+        self._end_title()
         _close_work(self._conversation, self._renew_now, self._runner)
+
+    def _end_title(self) -> None:
+        if self._title is not None:
+            self._title.end()
 
 
 class RejectWork:

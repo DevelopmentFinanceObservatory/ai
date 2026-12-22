@@ -16,8 +16,9 @@ import httpx2
 import pytest
 from common.moves import jev as jev_
 from common.moves.jev import JevSettings
+from harness.agents.host.events import SessionTitled
 from harness.graph.nodes.orchestrate import orchestrate_node
-from harness.graph.nodes.session_title import WriteTitle
+from harness.graph.nodes.session_title import TitleSlot, WriteTitle, current_title_slot
 from harness.pipeline.surface.context import current_user_message
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.transcript import Transcript
@@ -77,13 +78,22 @@ async def run_entry(
     state: dict[str, Any] | None = None,
     words: str | None = QUESTION,
     write_title: WriteTitle | None = None,
+    slot: TitleSlot | None = None,
     **inputs: Any,
 ) -> list[Any]:
     """The events of one `orchestrate` entry on `QUESTION`, of which the user wrote
     `words`, the model answering with `step`. They go to `events` as they come when
     it is given, and the entry reads and writes `state`. `write_title` writes the
-    session's title, none by default."""
+    session's title, none by default, in `slot`, that of an untitled session by
+    default. Each title emitted counts as sent."""
     heard: list[Any] = [] if events is None else events
+    title_slot = slot or TitleSlot(None, written=False)
+
+    def emit(event: Any) -> None:
+        heard.append(event)
+        if isinstance(event, SessionTitled):
+            title_slot.mark_sent()
+
     models = scripted_models(orchestrator=[step])
     node = orchestrate_node(
         orchestrator=scripted_orchestrator(),
@@ -96,13 +106,15 @@ async def run_entry(
         inputs={"message": QUESTION, **inputs},
         state={} if state is None else state,
         transcript=Transcript(),
-        emit=heard.append,
+        emit=emit,
         stop=StopScope(),
     )
     token = current_user_message.set(words)
+    slot_token = current_title_slot.set(title_slot)
     try:
         await node.run(ctx, node_input)
     finally:
+        current_title_slot.reset(slot_token)
         current_user_message.reset(token)
     return heard
 

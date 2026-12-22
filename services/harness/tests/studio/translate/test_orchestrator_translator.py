@@ -2218,11 +2218,12 @@ async def test_a_session_title_goes_out_as_its_frame_and_is_kept_to_be_stored():
     loaded = ConversationState(conversation_id="c")
     apply_delta(loaded, stored)
     assert loaded.title == "Health aid to Kenya"
+    assert loaded.title_turn == translator._conversation.turn_index
     # A row stored before sessions had titles holds no such key.
-    del stored["title"]
+    del stored["title"], stored["title_turn"]
     untitled = ConversationState(conversation_id="c")
     apply_delta(untitled, stored)
-    assert untitled.title is None
+    assert (untitled.title, untitled.title_turn) == (None, None)
 
 
 async def test_expected_cards_with_no_line_open_sends_nothing():

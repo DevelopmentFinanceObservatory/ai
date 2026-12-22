@@ -20,7 +20,13 @@ from common.service.logging import JSON_FIELDS
 from google.genai import errors, types
 from harness.agents.host.events import SessionTitled
 from harness.graph.nodes.expected_card import QUESTIONS
-from harness.graph.nodes.session_title import SESSION_TITLE_LOG, TITLE_QUESTIONS
+from harness.graph.nodes.session_title import (
+    SESSION_TITLE_LOG,
+    TITLE_QUESTIONS,
+    TitleSlot,
+    current_title_slot,
+    start_title,
+)
 from testkit.harness.scripted_genai import Reply, Request, reply
 from testkit.harness.scripted_tools import ask_user_call, plan_call
 
@@ -77,6 +83,10 @@ def _scores(*, moved: float, measure: float) -> Answer:
         return httpx2.Response(200, json={"answers": nouls})
 
     return answer
+
+
+def _stored() -> TitleSlot:
+    return TitleSlot(STORED, written=False)
 
 
 def _down(request: httpx2.Request) -> httpx2.Response:
@@ -136,7 +146,7 @@ async def test_a_stored_title_is_rewritten_when_the_topic_moved_or_it_names_no_m
     earlier = ["Remittances to Ghana?"]
 
     events = await run_entry(
-        _once_settled, write_title=writer, session_title=STORED, earlier_questions=earlier
+        _once_settled, write_title=writer, slot=_stored(), earlier_questions=earlier
     )
 
     assert _titles(events) == ([TITLE] if rewritten else [])
@@ -161,7 +171,7 @@ async def test_a_stored_title_is_rewritten_when_the_topic_moved_or_it_names_no_m
 
 
 @pytest.mark.parametrize("title", [None, STORED], ids=["untitled", "titled"])
-@pytest.mark.parametrize("case", ["chip", "no words", "resumed", "titles off"])
+@pytest.mark.parametrize("case", ["chip", "no words", "resumed", "titles off", "titled this turn"])
 async def test_a_turn_with_no_new_question_or_no_title_model_asks_nothing(
     jev: Callable[[Answer], list[dict[str, Any]]],
     caplog: pytest.LogCaptureFixture,
@@ -177,13 +187,15 @@ async def test_a_turn_with_no_new_question_or_no_title_model_asks_nothing(
             entry["words"] = None
         case "titles off":
             entry["write_title"] = None
+        case "titled this turn":
+            entry["slot"] = TitleSlot(title, written=True)
         case "resumed":
             entry["state"] = {}
             await run_entry(reply(ask_user_call("Which?", "A", "B")), state=entry["state"])
             entry["node_input"] = {"answers": "ask_user", "status": "Reading", "text": "A."}
     bodies = jev(_scores(moved=1.0, measure=0.0))
 
-    events = await run_entry(_once_settled, session_title=title, **entry)
+    events = await run_entry(_once_settled, **{"slot": TitleSlot(title, written=False), **entry})
 
     assert _titles(events) == []
     assert writer.asked == []
@@ -265,7 +277,7 @@ async def test_without_jevs_answer_a_stored_title_is_kept(
         monkeypatch.setattr(jev_, "JEV_MAX_IN_FLIGHT", 0)
     writer = Writer()
 
-    events = await run_entry(_once_settled, write_title=writer, session_title=STORED)
+    events = await run_entry(_once_settled, write_title=writer, slot=_stored())
 
     assert events == unset
     assert writer.asked == []
@@ -284,6 +296,48 @@ async def test_a_fault_in_starting_the_title_leaves_the_turn_unchanged(
     jev(_down)
     monkeypatch.setattr("harness.graph.nodes.session_title.start_questions", broken)
 
-    assert await run_entry(REPLY, write_title=Writer(), session_title=STORED) == unset
+    assert await run_entry(REPLY, write_title=Writer(), slot=_stored()) == unset
     assert [line["outcome"] for line in _logged(caplog)] == ["error"]
     assert QUESTION not in everything_logged(caplog)
+
+
+@pytest.mark.parametrize("waiting", ["jev", "model", "frame"])
+async def test_a_title_its_segment_ends_before_is_late_and_leaves_jevs_exchange_running(
+    jev: Callable[[Answer], list[dict[str, Any]]],
+    caplog: pytest.LogCaptureFixture,
+    waiting: str,
+) -> None:
+    """The segment ends while Jev or the model still answers, or before the
+    title's frame went out."""
+    asked, answer = asyncio.Event(), asyncio.Event()
+    scores = _scores(moved=1.0, measure=1.0)
+
+    async def held(request: httpx2.Request) -> httpx2.Response:
+        asked.set()
+        await answer.wait()
+        response = scores(request)
+        assert isinstance(response, httpx2.Response)
+        return response
+
+    if waiting == "jev":
+        jev(held)
+    writer = Writer()
+    if waiting == "model":
+        writer.release.clear()
+    events: list[Any] = []
+    slot = _stored() if waiting == "jev" else TitleSlot(None, written=False)
+    current_title_slot.set(slot)
+
+    async with asyncio.timeout(3):
+        start_title(writer, events.append, QUESTION, earlier=[])
+        while not (asked.is_set() or (writer.asked if waiting == "model" else events)):
+            await asyncio.sleep(0)
+        exchanges = list(jev_._exchanges)
+        slot.end()
+        answer.set()
+        await _settled()
+
+    assert [line["outcome"] for line in _logged(caplog)] == ["late"]
+    assert len(exchanges) == (waiting == "jev")
+    assert not any(exchange.cancelled() for exchange in exchanges)
+    assert _titles(events) == ([TITLE] if waiting == "frame" else [])

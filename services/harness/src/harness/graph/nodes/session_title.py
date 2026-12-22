@@ -9,9 +9,9 @@ goes out as `SessionTitled`, which the Studio translator sends and stores.
 Nothing waits for Jev or the model, and no fault in either reaches the turn:
 the session keeps the title it has, and one still without a title tries again
 on its next turn. The work outlives the node, so a title written while the
-turn plans or asks still arrives. One written after the segment ended is
-dropped. Each turn that asks for a title writes one `SESSION_TITLE_LOG` line,
-which holds no question and no title.
+turn plans or asks still arrives. It ends with its segment, whose `TitleSlot`
+holds it. Each segment that starts a title writes one `SESSION_TITLE_LOG`
+line, which holds no question and no title.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextvars import ContextVar
 from typing import Final
 
 import httpx2
@@ -83,6 +84,44 @@ TITLE_QUESTIONS: Final[Mapping[str, JevQuestion]] = {
 }
 
 
+class TitleSlot:
+    """The session's title in one segment of a turn: the `title` the
+    conversation holds as the segment opens, whether this turn wrote it
+    (`written`), and the work that writes a new one."""
+
+    def __init__(self, title: str | None, *, written: bool) -> None:
+        self.title = title
+        self.sent = asyncio.Event()
+        self._written = written
+        self._task: asyncio.Task[None] | None = None
+
+    @property
+    def closed(self) -> bool:
+        """Whether no title may start: the turn has its title, or the segment
+        has started one."""
+        return self._written or self._task is not None
+
+    def hold(self, task: asyncio.Task[None]) -> None:
+        """Keep `task`, the segment's title work, for `end`."""
+        self._task = LIFECYCLE.keep(task)
+
+    def mark_sent(self) -> None:
+        """Record that the title's frame went out."""
+        self.sent.set()
+
+    def end(self) -> None:
+        """Cancel the title's work, once the segment takes no more events."""
+        if self._task is not None:
+            self._task.cancel()
+
+
+# The running segment's slot, set with the rest of the turn's context
+# (`harness.studio.routes.segment.set_turn_context`) from the conversation as
+# stored. A turn carried on by `/resume` so sees a title its earlier segment
+# wrote. With none set, no title is started.
+current_title_slot: ContextVar[TitleSlot | None] = ContextVar("studio_title_slot", default=None)
+
+
 def needs_title(answers: JevAnswers) -> bool:
     """Whether `answers`, one for each of `TITLE_QUESTIONS`, ask for a new title."""
     nouls = answers.nouls
@@ -94,14 +133,15 @@ def start_title(
     emit: Callable[[SessionTitled], None],
     words: str | None,
     *,
-    title: str | None,
     earlier: Sequence[str],
 ) -> None:
     """Start the session's title for the user's `words`, read with their
-    `earlier` ones, and return at once. `title` is the one it has. Does nothing
-    without `write` or words of the user's. Raises nothing."""
-    if write is None or words is None or not words.strip():
+    `earlier` ones, and return at once. Does nothing without `write` or words
+    of the user's, or when the segment's slot is closed. Raises nothing."""
+    slot = current_title_slot.get()
+    if write is None or slot is None or slot.closed or words is None or not words.strip():
         return
+    title = slot.title
     line: dict[str, object] = {"had_title": title is not None, "earlier_questions": len(earlier)}
     try:
         question = cut_words(words)
@@ -117,8 +157,10 @@ def start_title(
             if judged is None:
                 _log(line, outcome="in_flight_cap")
                 return
-        LIFECYCLE.keep(
-            asyncio.ensure_future(_titled(write, emit, question, earlier, judged=judged, line=line))
+        slot.hold(
+            asyncio.create_task(
+                _titled(write, emit, question, earlier, slot=slot, judged=judged, line=line)
+            )
         )
     # The title is an extra on the turn, so no fault in it reaches the turn.
     except Exception as exc:
@@ -131,16 +173,19 @@ async def _titled(
     question: str,
     earlier: Sequence[str],
     *,
+    slot: TitleSlot,
     judged: asyncio.Task[JevAnswers] | None,
     line: dict[str, object],
 ) -> None:
     """Emit a new title, once `judged`, when given, asks for one, and write the
-    turn's log line. Raises only the cancellation that ends it at shutdown."""
+    log line, `written` only once the frame went out (`TitleSlot.mark_sent`).
+    Raises only the cancellation that ends it with its segment or at shutdown."""
     started = time.monotonic()
     outcome = "jev_error"
     try:
         if judged is not None:
-            answers = await judged
+            # Shielded, since cancelling the exchange closes Jev's pooled connection.
+            answers = await asyncio.shield(judged)
             line["jev_ms"] = _ms_since(started)
             line["scores"] = {name: round(score, 3) for name, score in answers.nouls.items()}
             if not needs_title(answers):
@@ -152,7 +197,11 @@ async def _titled(
             outcome = "unusable"
             return
         emit(SessionTitled(title))
+        await slot.sent.wait()
         outcome = "written"
+    except asyncio.CancelledError:
+        outcome = "written" if slot.sent.is_set() else "late"
+        raise
     except Exception as exc:
         line["error"] = type(exc).__name__
         if isinstance(exc, httpx2.HTTPStatusError):
@@ -168,7 +217,7 @@ def _ms_since(started: float) -> float:
 
 
 def _log(line: Mapping[str, object], *, outcome: str, **fields: object) -> None:
-    """Write the turn's one line: `outcome`, `written` or why no title was, the
+    """Write the segment's one line: `outcome`, `written` or why no title was, the
     time taken, Jev's part of it and its two scores, and an error's type and
     HTTP status."""
     logger.info(SESSION_TITLE_LOG, extra={JSON_FIELDS: {"outcome": outcome, **line, **fields}})

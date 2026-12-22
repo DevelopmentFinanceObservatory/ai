@@ -72,12 +72,7 @@ class TurnInput(BaseModel):
     (`harness.turn.conversation.state.ConversationState.earlier_user_words`),
     absent from the dumped inputs when none do. Only the guess at the cards to
     expect (`harness.graph.nodes.expected_card`) and the session's title
-    (`harness.graph.nodes.session_title`) read them. No agent does.
-
-    `session_title` is the title the conversation has
-    (`harness.turn.conversation.state.ConversationState.title`), absent from
-    the dumped inputs when it has none. Only the title's own node module reads
-    it."""
+    (`harness.graph.nodes.session_title`) read them. No agent does."""
 
     message: str
     canvas_digest: str | None = None
@@ -87,7 +82,6 @@ class TurnInput(BaseModel):
     carried_from: CarriedRef | None = Field(default=None, exclude_if=lambda value: value is None)
     conversation_tail: str | None = Field(default=None, exclude_if=lambda value: value is None)
     earlier_questions: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
-    session_title: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AskOption(BaseModel):

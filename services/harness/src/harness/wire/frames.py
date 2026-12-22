@@ -802,8 +802,9 @@ SESSION_TITLE_MAX_CHARS = 80
 
 
 class SessionTitle(WireModel):
-    """A new title for the session, sent at most once on a `/turn` stream, at any
-    time before its ending frame. `title` is one line. The harness holds only
+    """A new title for the session, sent at most once in a turn, on its `/turn`
+    stream or on the `/interrupt` or `/resume` stream that carries it on, at any
+    time before the ending frame. `title` is one line. The harness holds only
     the titles it wrote, so a client that let the user name the session keeps
     that name."""
 

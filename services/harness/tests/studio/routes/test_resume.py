@@ -13,15 +13,18 @@ import asyncio
 import hashlib
 import itertools
 import json
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 import httpx2
 import pytest
+from common.service.logging import JSON_FIELDS
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
 from harness.cards.units.moves import unit_move
+from harness.graph.nodes.session_title import SESSION_TITLE_LOG
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.studio.routes import claim as claim_module
 from harness.studio.routes import reads as reads_module
@@ -1201,6 +1204,90 @@ async def test_a_title_is_sent_and_stored_however_the_turn_ends(
         assert (await _state(client)).json()["title"] == "Health aid to Kenya"
     assert "session.title" not in _events(following)
     assert asked == ["Health aid?"]
+
+
+def _title_outcomes(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        getattr(record, JSON_FIELDS)["outcome"]
+        for record in caplog.records
+        if record.getMessage() == SESSION_TITLE_LOG
+    ]
+
+
+@pytest.mark.parametrize("titled", [True, False], ids=["after its title", "before any title"])
+async def test_a_turn_carried_on_after_its_client_left_is_titled_once(
+    pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture, titled: bool
+) -> None:
+    """The resumed segment reads the title as stored. When the turn wrote it,
+    the segment neither writes one nor asks whether to."""
+    caplog.set_level(logging.INFO, logger="harness.graph.nodes.session_title")
+    asked: list[str] = []
+    writing = asyncio.Event()
+
+    async def write_title(question: str, earlier: Any) -> str:
+        asked.append(question)
+        writing.set()
+        if not titled and len(asked) == 1:
+            await asyncio.Event().wait()
+        return f"Title {len(asked)}"
+
+    async def once_writing(request: Any) -> Any:
+        await writing.wait()
+        return search_call("aid to Kenya")
+
+    async def once_titled(request: Any) -> Any:
+        while len(_title_outcomes(caplog)) < (1 if titled else 2):
+            await asyncio.sleep(0.01)
+        return _text("Done.")
+
+    searching = _HangOnce()
+    app, _ = orchestrator_app(
+        once_writing, once_titled, resolver=searching, engine=pg_engine, write_title=write_title
+    )
+    await leave_once(app, "/api/studio/turn", turn_body("aid to Kenya"), searching.entered)
+    async with studio_client(app) as client:
+        stored = (await _state(client)).json().get("title")
+        resumed = await asyncio.wait_for(
+            stream(client, "/api/studio/resume", resume_body(1)), timeout=10
+        )
+        title = (await _state(client)).json()["title"]
+
+    assert resumed[-1]["event"] == "done"
+    sent = [f["title"] for f in resumed if f["event"] == "session.title"]
+    if titled:
+        assert (stored, sent, title) == ("Title 1", [], "Title 1")
+        assert _title_outcomes(caplog) == ["written"]
+    else:
+        assert (stored, sent, title) == (None, ["Title 2"], "Title 2")
+        assert _title_outcomes(caplog) == ["late", "written"]
+
+
+async def test_a_title_still_being_written_ends_with_its_segment(
+    pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="harness.graph.nodes.session_title")
+    writing, cut = asyncio.Event(), asyncio.Event()
+
+    async def write_title(question: str, earlier: Any) -> str:
+        writing.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cut.set()
+        return "Too late"
+
+    async def once_writing(request: Any) -> Any:
+        await writing.wait()
+        return _text("Done.")
+
+    app, _ = orchestrator_app(once_writing, engine=pg_engine, write_title=write_title)
+    async with studio_client(app) as client:
+        frames = await stream(client, "/api/studio/turn", turn_body("Health aid?"))
+
+    assert cut.is_set()
+    assert frames[-1]["event"] == "done"
+    assert "session.title" not in _events(frames)
+    assert _title_outcomes(caplog) == ["late"]
 
 
 async def test_a_stop_naming_an_earlier_turn_leaves_a_streaming_turn_running(
