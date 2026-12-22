@@ -305,8 +305,8 @@ def _child_envelope(result: ToolResult) -> dict[str, Any]:
 
 def verb_handler(verb: str) -> OpHandler:
     """The handler of an analysis verb: one call to the child tool of its name. A
-    refusal is converted where the step is answered
-    (`harness.public_mcp.tools.steps.run.render_plan`)."""
+    refusal is converted when the step ends
+    (`harness.public_mcp.tools.steps.run.run_plan`)."""
 
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         return await executor.call(verb, arguments)

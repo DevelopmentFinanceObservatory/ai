@@ -1020,8 +1020,9 @@ def test_a_code_outside_the_table_goes_out_only_when_registered_for_tools(
     assert (refusal["code"], refusal["retry_mode"], refusal.get("retry_after_s")) == sent
     assert (served.child_code, served.upstream_code) == (code, upstream)
     assert refusal["message"].startswith("chart could not complete this call.")
-    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
-    assert [code in error for error in errors] == ([] if sent[0] == code else [True])
+    # One record names a code no row answers, an error when `/mcp` cannot send it.
+    levels = [r.levelno for r in caplog.records if "no public" in r.getMessage()]
+    assert levels == [logging.WARNING if sent[0] == code else logging.ERROR]
 
 
 _CALLERS = "correct_and_retry"

@@ -183,7 +183,10 @@ _UNVOUCHED = Row(
 # A code that answers an edit, which a public chart never sends, so its arrival is DFO's
 # fault.
 _EDITED = Row(
-    template="The chart changed while it was written.",
+    template=(
+        "The chart service would not store the chart {name} sent. The fault is on DFO's side, "
+        "and repeating the call will not help."
+    ),
     sends="internal_error",
     retry_mode=RetryMode.DO_NOT_RETRY,
 )
@@ -931,8 +934,8 @@ _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
     ),
     (CHART_WINDOW, "recipe_not_found"): Row(
         template=(
-            "dfo-apis holds no recipe of the result passed to {name}, so the period its data was "
-            "fetched for cannot be read. Name the window's years in place of a period counted "
+            "Nothing stored says how the result passed to {name} was made, so the period its data "
+            "was fetched for cannot be read. Name the window's years in place of a period counted "
             "back from the latest data. Otherwise run the steps again on a new get_data frame "
             "and pass the frame that returns."
         )
@@ -1017,12 +1020,12 @@ def public_message(
     retry_after_s: float | None = None,
 ) -> str:
     """The message `name`, a public tool or op, answers the refusal `code` of the
-    child tool `child` with: its row (`row_of`), else `UNMAPPED`, logged. A row that
-    defers to the retry mode states `mode` and `retry_after_s` in words (`retry_sentence`)."""
+    child tool `child` with: its row (`row_of`), else `UNMAPPED`, logged for a code
+    `PublicCode` lists, since `sent_code` logs any other. A row that defers to the retry mode states `mode` and `retry_after_s` in words (`retry_sentence`)."""
     row = row_of(child, code, name=name)
     if row is None:
-        logger.warning("no public message for %s refusing %s", child, code)
-    if row is None:
+        if public_code(code) is not None:
+            logger.warning("no public message for %s refusing %s", child, code)
         return _worded(UNMAPPED, name=name, mode=mode, wait=retry_after_s)
     return row.worded(name=name, mode=mode, wait=retry_after_s)
 

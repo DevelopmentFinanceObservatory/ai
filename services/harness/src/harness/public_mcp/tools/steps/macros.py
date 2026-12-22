@@ -243,6 +243,10 @@ def macro_handlers(*, facts_of: FactsOf) -> dict[str, OpHandler]:
                 return result
             converted = public_refusal(result, name=op)
             envelope = converted.refusal or {}
+            # No call of the verb mends such a refusal, so none is named, as for a code
+            # the facts state (`harness.public_mcp.ops.stated.PickRefusal`).
+            if envelope.get("retry_mode") == RetryMode.DO_NOT_RETRY.value:
+                return converted
             verb = DIRECT_VERBS[op]
             # The message states every value `fix` holds, the verb it adds included.
             message = str(envelope.get("message", ""))

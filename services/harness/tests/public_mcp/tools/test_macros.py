@@ -609,6 +609,29 @@ async def test_a_rank_top_n_sends_refusing_names_the_rank_and_none_of_its_argume
     )
 
 
+async def test_a_refusal_no_corrected_call_mends_names_no_verb_to_call() -> None:
+    """The verb refuses as DFO's own fault, so calling it directly mends nothing."""
+    refusal = op_result(
+        "rank",
+        refusal_result(
+            RefusalEnvelope(
+                code="new_engine_code",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="rank refused.",
+                fix={},
+            )
+        ),
+    )
+    executor = RecordingExecutor({"rank": refusal})
+
+    result = await _run("top_n", {"frame_ref": ETH, "by": "donor"}, stated_move_facts(), executor)
+
+    envelope = result.refusal or {}
+    assert (envelope["code"], envelope["retry_mode"]) == ("internal_error", "do_not_retry")
+    assert envelope["fix"] == {}
+    assert "rank" not in envelope["message"]
+
+
 async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() -> None:
     """The read of the frame's dimensions is no op `/mcp` lists, so its refusal names
     the macro alone, in its message and envelope."""
