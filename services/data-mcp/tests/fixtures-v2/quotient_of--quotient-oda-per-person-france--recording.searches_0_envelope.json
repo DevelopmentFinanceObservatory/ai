@@ -101,11 +101,6 @@
           "code": "time_window_defaulted",
           "detail": "no time_text was given; the answer was resolved across every period with data.",
           "severity": "warn"
-        },
-        {
-          "code": "skills_not_matchable",
-          "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
-          "severity": "warn"
         }
       ]
     },
