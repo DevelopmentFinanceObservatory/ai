@@ -117,13 +117,6 @@ def store_search(
                 for spec_id, block in blocks.items()
             }
         found = with_blocks(found, blocks)
-        withheld = {c["spec_id"]: c.get("warnings") or [] for c in part.get("candidates") or ()}
-        spec_warnings.update(
-            {
-                spec_id: [*(reading.get("warnings") or []), *withheld.get(spec_id, ())]
-                for spec_id in blocks
-            }
-        )
         if asked:
             facts["asked_roles"] = list(asked[index])
         if held_open:
@@ -131,6 +124,10 @@ def store_search(
         stored = SearchReading.from_part(
             {**reading, **facts}, skills=skill_ids, origin=origin, observed_at=observed_at
         )
+        for spec_id in blocks:
+            spec_warnings[spec_id] = [
+                w.model_dump(mode="json") for w in stored.warnings_of(spec_id)
+            ]
         searches.append(stored.model_dump(mode="json"))
         readings.append(reading)
     ORCHESTRATOR_SPECS_SLOT.write(state, with_blocks(specs, found))

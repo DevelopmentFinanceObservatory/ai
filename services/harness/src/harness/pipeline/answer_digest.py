@@ -275,11 +275,11 @@ def _part_summary(
     mentions = source_mentions(part, sent=sent_sources)
     rows = [row.model_dump(mode="json") for row in asked_rows(spec_block_view(part), sent=sent)]
     candidates: list[dict[str, Any]] = []
-    for entry in offered:
+    for entry, warning in zip(offered, withheld, strict=True):
         spec_id = str(dataset_id(entry))
         candidate: dict[str, Any] = {"spec_id": spec_id, "label": entry_sentence(entry) or spec_id}
-        if spec_id in withheld:
-            candidate["warnings"] = _wire_warnings([withheld[spec_id]])
+        if warning:
+            candidate["warnings"] = _wire_warnings([warning])
         candidates.append(candidate)
     summary: dict[str, Any]
     if status == "definite":

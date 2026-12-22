@@ -216,11 +216,20 @@ def test_a_candidates_part_is_one_source_per_candidate() -> None:
                     {
                         "dataset": {"id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
                         "sentence": "Aid to the Republic of the Congo.",
+                        "warnings": [{"code": "observations_withdrawn"}],
                     },
                     {
                         "dataset": {"id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
                         "sentence": "Aid to the DR Congo.",
                     },
+                ],
+                "warnings": [
+                    {
+                        "code": "withdrawal_check_failed",
+                        "dataset": {"id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+                    },
+                    {"code": "whole_total_available", "dataset": {"id": "spec_c"}},
+                    {"code": "role_scope_defaulted"},
                 ],
             }
         ],
@@ -234,6 +243,12 @@ def test_a_candidates_part_is_one_source_per_candidate() -> None:
         ("spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "Aid to the DR Congo."),
     ]
     assert outcome.blocks[1][ANSWER_ENTRY_KEY] == answer["parts"][0]["candidates"][1]
+    assert [(w.code, w.spec_id) for w in outcome.warnings] == [
+        ("whole_total_available", "spec_c"),
+        ("role_scope_defaulted", None),
+        ("observations_withdrawn", "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        ("withdrawal_check_failed", "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+    ]
 
 
 @pytest.mark.parametrize("refusal", ["variable_not_resolved", "qualifier_not_bound"])

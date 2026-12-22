@@ -1059,7 +1059,14 @@ def test_a_candidate_is_offered_for_ask_user_and_a_read_of_one_is_told_to_ask() 
     reading = SearchReading(
         text="aid to Kenya",
         status="candidates",
-        candidates=({"spec_id": "spec_a", "label": "ODA"}, {"spec_id": "spec_b", "label": "OOF"}),
+        candidates=(
+            {
+                "spec_id": "spec_a",
+                "label": "ODA",
+                "warnings": ({"code": "observations_withdrawn"},),
+            },
+            {"spec_id": "spec_b", "label": "OOF"},
+        ),
     ).model_dump(mode="json")
     state = {ORCHESTRATOR_BRIEF_KEY: "q", ORCHESTRATOR_SEARCHES_KEY: [reading]}
 
@@ -1068,9 +1075,10 @@ def test_a_candidate_is_offered_for_ask_user_and_a_read_of_one_is_told_to_ask() 
     with pytest.raises(DraftError) as raised:
         lower(draft, Readings.from_state(state))
 
-    assert '"aid to Kenya": candidates spec_a (ODA); spec_b (OOF), for ask_user options' in (
-        brief.text
-    )
+    assert (
+        '"aid to Kenya": candidates spec_a (ODA) | warnings observations_withdrawn; '
+        "spec_b (OOF), for ask_user options"
+    ) in brief.text
     ((step, code, say),) = [(p.step, p.code, p.say) for p in raised.value.problems]
     assert (step, code) == ("oda", "unknown_spec") and "ask_user" in say
 

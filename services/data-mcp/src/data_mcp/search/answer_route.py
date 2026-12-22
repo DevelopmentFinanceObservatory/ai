@@ -443,13 +443,14 @@ def structured_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
 
 def _structured_part(part: Mapping[str, Any]) -> dict[str, Any]:
     own, withheld = split_withheld(part.get("warnings") or [], offered_by(part))
-    specs = []
-    for offered in _offered(part):
-        spec_id = (offered.get("dataset") or {}).get("id")
-        spec: dict[str, Any] = {"spec_id": spec_id, "label": offered.get("sentence")}
-        if warning := withheld.get(str(spec_id)):
+    specs: list[dict[str, Any]] = [
+        {"spec_id": (offered.get("dataset") or {}).get("id"), "label": offered.get("sentence")}
+        for offered in _offered(part)
+    ]
+    # `specs` is cut to the digest's caps, and a definite part's warning stays on the part.
+    for spec, warning in zip(specs, withheld, strict=False):
+        if warning:
             spec["warnings"] = [_structured_warning(warning)]
-        specs.append(spec)
     entry: dict[str, Any] = {
         "label": part.get("question"),
         "status": part.get("status"),

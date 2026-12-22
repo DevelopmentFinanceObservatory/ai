@@ -531,6 +531,29 @@ def test_withheld_figures_are_stated_once_beside_their_dataset_and_never_as_high
     assert ("Confidence high" in other) == (status == "candidates")
 
 
+@pytest.mark.parametrize(
+    ("alternative", "named"),
+    [({"label": "Net aid"}, "Net aid"), ({}, "spec_gone")],
+    ids=["label", "id"],
+)
+def test_a_withheld_dataset_the_part_does_not_offer_is_named(
+    alternative: dict[str, Any], named: str
+) -> None:
+    dataset = {"id": "spec_gone"}
+    part = {
+        "status": "no_data",
+        "refusal": {"code": "no_observations", "detail": "None."},
+        "alternatives": [{"relation": "alternate", "dataset": dataset, **alternative}],
+        "warnings": [
+            {"code": "observations_withdrawn", "detail": "No figures shown.", "dataset": dataset}
+        ],
+    }
+
+    text = render(collect_v2({"status": "no_data", "parts": [part]}))
+
+    assert f"[{named}] No figures shown." in text
+
+
 def test_a_flagged_match_lists_recipients_before_providers_as_v1_does() -> None:
     part = {
         "status": "no_data",

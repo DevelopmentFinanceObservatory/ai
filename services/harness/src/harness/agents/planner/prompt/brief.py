@@ -40,7 +40,7 @@ from harness.agents.planner.draft.model import Draft, Reading, Readings, wire_fo
 from harness.agents.planner.reads.reading_pins import HeldReadings
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
-from harness.cards.records.text import SearchReading
+from harness.cards.records.text import CandidateReading, SearchReading
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_SLOT,
@@ -185,7 +185,9 @@ def _readings(readings: Sequence[SearchReading], lowered: Mapping[str, Reading],
 def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
     if reading.spec_id is None:
         if reading.candidates:
-            offered = "; ".join(f"{c.spec_id} ({c.label})" for c in reading.candidates)
+            offered = "; ".join(
+                " | ".join([f"{c.spec_id} ({c.label})", *_warnings(c)]) for c in reading.candidates
+            )
             return (
                 f"{quoted_value(str(reading.text), cap=False)}: candidates {offered}, "
                 "for ask_user options"
@@ -201,9 +203,13 @@ def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
     if reading.window is not None:
         end = "latest" if lowered is not None and lowered.open_end else str(reading.window.end)
         fields.append(f"years {reading.window.start}-{end}")
-    if reading.warnings:
-        fields.append(f"warnings {', '.join(warning.code for warning in reading.warnings)}")
-    return " | ".join(fields)
+    return " | ".join([*fields, *_warnings(reading)])
+
+
+def _warnings(entry: SearchReading | CandidateReading) -> list[str]:
+    """The field naming the warning codes of a reading or a candidate, if it has any."""
+    codes = ", ".join(warning.code for warning in entry.warnings)
+    return [f"warnings {codes}"] if codes else []
 
 
 def _skills(

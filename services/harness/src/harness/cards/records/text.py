@@ -867,10 +867,10 @@ def render_readings(
 ) -> RenderedReadings:
     """Number `readings` oldest first, as text of at most `budget` characters.
 
-    Every warning code shows once per reading, or beside the candidate it is about, one under which a pin of the
-    reading's source answers a narrower question (`NARROWING_WARNING_CODES`)
-    marked `!`. The skills every reading named
-    close the text, once each, those in `skills_read` marked `*`.
+    Every warning code of a reading shows once, and every code of a candidate beside that
+    candidate, or on the first line of a folded reading. A code under which a pin of the
+    source answers a narrower question (`NARROWING_WARNING_CODES`) is marked `!`. The
+    skills every reading named close the text, once each, those in `skills_read` marked `*`.
 
     Levels, tried in order until one fits: everything, then sentences cut to
     160 characters and candidate labels to 60, then
@@ -945,8 +945,11 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
         head += f" {reading.spec_id}"
     if reading.origin != "search":
         head += f" (from {reading.origin})"
-    codes = _warning_codes(reading)
+    codes = _warning_codes(reading.warnings)
     if folded:
+        codes = _warning_codes(
+            [*reading.warnings, *(w for c in reading.candidates for w in c.warnings)]
+        )
         if reading.fetch is not None and not reading.fetch.plan_step:
             head += "; fetch refused" if reading.fetch.refusal_code else "; fetched"
         if refusal := _refusal_context(reading, detail=3):
@@ -960,7 +963,7 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
         lines.append(f"   {refusal}")
     for candidate in reading.candidates:
         label = "" if detail == 2 else f" {cut(candidate.label, _LABEL_CUT if detail else None)}"
-        warned = _warning_codes(candidate)
+        warned = _warning_codes(candidate.warnings)
         lines.append(
             f"   candidate {candidate.spec_id}{label}" + (f"; warnings: {warned}" if warned else "")
         )
@@ -1050,10 +1053,10 @@ def _refusal_context(reading: SearchReading, *, detail: int) -> str:
     return "; ".join(facts)
 
 
-def _warning_codes(reading: SearchReading | CandidateReading) -> str:
-    """The codes of `reading`'s warnings a model reads (`common.mcp.warning_audience`),
+def _warning_codes(warnings: Sequence[WarningReading]) -> str:
+    """The codes of the `warnings` a model reads (`common.mcp.warning_audience`),
     once each, a narrowing code marked `!`."""
-    codes = dict.fromkeys(warning.code for warning in for_model(reading.warnings))
+    codes = dict.fromkeys(warning.code for warning in for_model(warnings))
     return ", ".join(("!" if code in NARROWING_WARNING_CODES else "") + code for code in codes)
 
 

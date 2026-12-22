@@ -161,6 +161,10 @@ def test_a_candidate_whose_figures_are_withheld_keeps_its_warning_to_itself() ->
     assert [
         line for line in render_readings([reading], budget=2000).text.splitlines() if code in line
     ] == [f"   candidate spec_gone spec_gone; warnings: {code}"]
+    # Too little room for the candidate lines, so the reading folds to its first.
+    assert render_readings([reading], budget=90).text.splitlines()[1:] == [
+        f'1. "aid" candidates; warnings: {code}'
+    ]
 
 
 def test_a_no_data_part_for_an_ask_it_could_not_read_stays_no_data() -> None:

@@ -284,8 +284,8 @@ class SourceAsked:
 
 @dataclass(frozen=True, slots=True)
 class WarningEntry:
-    """A warning a model reads, with its code and the spec_id it names: None for a warning
-    about the part it sits on, or about no one spec."""
+    """A warning a model reads, with its code and the spec_id it names, or that spec's label:
+    None for a warning about the part it sits on, or about no one spec."""
 
     message: str
     code: str | None

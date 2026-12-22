@@ -26,7 +26,7 @@ warning code of the spec-kit registry dfo-ai pins has a row.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -249,28 +249,41 @@ def for_model[T](warnings: Iterable[T], *, refused: bool = False) -> list[T]:
 
 
 def split_withheld(
-    warnings: Iterable[Mapping[str, Any]], offered: Iterable[Mapping[str, Any]]
-) -> tuple[list[Mapping[str, Any]], dict[str, Mapping[str, Any]]]:
-    """The `warnings` of a `/v2` part that concern the part itself, and, by dataset id, the
-    `WITHHELD_CODES` warning of each entry it offers whose figures are left out.
+    warnings: Iterable[Mapping[str, Any]], offered: Sequence[Mapping[str, Any]]
+) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any] | None]]:
+    """The `warnings` of a `/v2` part that concern the part itself, and, for each entry of
+    `offered` in order, the `WITHHELD_CODES` warning that its figures are left out, if any.
 
     An entry's warning is its own, or one of the part's that names its dataset, which is then
     not among the first. A warning of an entry that names no dataset is about that entry."""
-    entries = {str((entry.get("dataset") or {}).get("id")): entry for entry in offered}
-    withheld: dict[str, Mapping[str, Any]] = {}
-    for dataset, entry in entries.items():
-        for warning in entry.get("warnings") or ():
-            named = (warning.get("dataset") or {}).get("id") or dataset
-            if warning_code(warning) in WITHHELD_CODES and named == dataset:
-                withheld[dataset] = warning
+    ids = [_dataset_id(entry) for entry in offered]
+    withheld = [
+        next(
+            (
+                warning
+                for warning in entry.get("warnings") or ()
+                if warning_code(warning) in WITHHELD_CODES
+                and (not spec_id or _dataset_id(warning) in (None, spec_id))
+            ),
+            None,
+        )
+        for entry, spec_id in zip(offered, ids, strict=True)
+    ]
     own = []
     for warning in warnings:
-        named = (warning.get("dataset") or {}).get("id")
-        if warning_code(warning) in WITHHELD_CODES and named in entries:
-            withheld.setdefault(named, warning)
+        named = _dataset_id(warning)
+        if warning_code(warning) in WITHHELD_CODES and named and named in ids:
+            withheld = [
+                stated or (warning if spec_id == named else None)
+                for stated, spec_id in zip(withheld, ids, strict=True)
+            ]
         else:
             own.append(warning)
     return own, withheld
+
+
+def _dataset_id(entry: Mapping[str, Any]) -> str | None:
+    return (entry.get("dataset") or {}).get("id")
 
 
 def withheld_codes(warnings: Iterable[object], *, refused: bool = False) -> list[str]:
