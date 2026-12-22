@@ -44,6 +44,7 @@ from harness.wire.frames import (
     MessageDelta,
     PlanProposed,
     PlanVersioned,
+    SessionTitle,
     StudioFrame,
     Suggestions,
 )
@@ -446,6 +447,8 @@ def render_frame(frame: StudioFrame, console: Console, state: RenderState) -> bo
             _render_elicitation(frame, console)
         case Suggestions():
             _render_suggestions(frame, console)
+        case SessionTitle():
+            console.line(console.paint(f"Title: {frame.title}", "2"))
         case ErrorFrame():
             _render_error(frame, console)
         case Done():

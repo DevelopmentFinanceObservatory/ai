@@ -12,6 +12,8 @@ Every test runs with `STUDIO_HISTORY=digest` unless it sets the variable
 itself, so the recorded request fixtures, whose conversations would otherwise
 take an arm from a hash of their ids under the code default `split`, pin the
 digest opening.
+Every test runs with a blank `STUDIO_TITLE_MODEL` unless it sets the variable
+itself, so no app a test builds as the server does calls a model for a title.
 A developer who has set `STUDIO_API_TOKEN` in the shell would otherwise have
 every test request's bearer token refused. A blank value is the setting unset.
 No `.env` file reaches `Settings`, since the root conftest's `_isolate_dotenv`
@@ -76,6 +78,7 @@ __all__ = [
     "_no_graph_nodes",
     "_no_graph_resolve",
     "_no_owed_work_left",
+    "_no_session_titles",
     "_no_shared_secret_from_the_developer_env",
     "_reset_conversation_identity",
     "_reset_lazy_holders",
@@ -151,6 +154,13 @@ def _digest_history(monkeypatch: pytest.MonkeyPatch) -> None:
     `STUDIO_HISTORY` itself (`harness.settings.HistorySettings`)."""
     monkeypatch.setenv("STUDIO_HISTORY", "digest")
     monkeypatch.delenv("STUDIO_HISTORY_FULL_SHARE", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_session_titles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run every test with no title model unless it sets `STUDIO_TITLE_MODEL`
+    itself (`harness.settings.Settings.studio_title_model`)."""
+    monkeypatch.setenv("STUDIO_TITLE_MODEL", "")
 
 
 @pytest.fixture(autouse=True)

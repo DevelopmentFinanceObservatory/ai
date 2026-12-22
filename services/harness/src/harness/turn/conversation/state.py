@@ -192,6 +192,30 @@ _HISTORY_ANSWER_CAPS = (_HISTORY_TEXT_CAP, _HISTORY_TEXT_CAP // 2, 0)
 # (`harness.graph.nodes.orchestrate.carried_record`). Past it the next turn opens a
 # fresh chain from the digest (`carried_opening`).
 CARRIED_HISTORY_TOKEN_CAP = 60_000
+
+# The most characters of the user's words a turn record keeps in `user_words` and
+# the guess at a turn's cards (`harness.graph.nodes.expected_card`) and the
+# session's title (`harness.studio.session_title`) read, so a pasted document is
+# not copied into the turns after it (`cut_words`).
+USER_WORDS_MAX_CHARS = 1000
+
+# The most questions a conversation keeps for its title to be written from
+# (`ConversationState.title_questions`). A question can point back further than
+# the few before it, as "go back to the first one" does.
+TITLE_QUESTIONS_KEPT = 10
+
+
+def cut_words(words: str) -> str:
+    """`words` stripped, and past `USER_WORDS_MAX_CHARS` only their two ends. The
+    question can sit at either: ahead of a pasted document, or after the recap
+    Studio opens a continued conversation's first message with."""
+    words = words.strip()
+    if len(words) <= USER_WORDS_MAX_CHARS:
+        return words
+    end = (USER_WORDS_MAX_CHARS - 3) // 2
+    return f"{words[:end]} … {words[-end:]}"
+
+
 # The chain reset a turn logs when the previous turn, on the `full` arm,
 # closed `done` and the write that would have stored its record and carry
 # failed (`harness.turn.conversation.store.writes.record_closed_turn`).
@@ -319,9 +343,9 @@ class ConversationState:
     renew_now: asyncio.Event | None = None
     # The current turn's auto-add preference; reset per turn.
     auto_add: bool = True
-    # The question forms the latest turn or interrupt request declared the
-    # client renders (`harness.wire.requests`, `client_features`). Stored, so a
-    # resume on another instance asks in the same forms.
+    # What the latest turn or interrupt request declared the client renders
+    # (`harness.wire.requests`, `client_features`). Stored, so a resume on another
+    # instance asks in the same forms and titles the session for the same clients.
     client_features: frozenset[ClientFeature] = field(default_factory=frozenset)
     # Digest entries for every component this conversation streamed,
     # keyed by component_id: {type, title, revision, fact_summary}.
@@ -370,6 +394,18 @@ class ConversationState:
     # `harness.turn.conversation.store.writes.keep_turn_records` copies it back here. No
     # model reads it.
     licence: dict[str, Any] | None = None
+    # The session's title as the harness last wrote it
+    # (`harness.studio.session_title`), `None` until it has written one. A
+    # name the reader types is the client's and is not known here. The Studio
+    # translator sets it. No agent reads it.
+    title: str | None = None
+    # The index of the last turn that finished its work on `title`, whether it wrote
+    # one or kept it, so a turn carried on after its client left does not repeat it.
+    title_turn: int | None = None
+    # The questions the title is written from, as `{"turn", "words"}`, oldest first:
+    # the newest `TITLE_QUESTIONS_KEPT` found fit to name the session. `turn` is 0
+    # for one asked before the session began, in the conversation it continues.
+    title_questions: list[dict[str, Any]] = field(default_factory=list)
     # On the `full` history arm, the orchestrator's conversation as the
     # latest closed turn's reply left it: `{"turn", "history", "tokens", "model"}`,
     # where `turn` is the turn's number and the rest is the turn's
@@ -607,6 +643,27 @@ class ConversationState:
             shrink += 1
             window[-1] = history_turn(newest[-1], shrink=shrink)
         return digest(window)
+
+    def earlier_title_questions(self) -> list[dict[str, Any]]:
+        """The `title_questions` of the turns before the open one. The first turn has
+        none, since it judges the questions of turn 0 itself."""
+        if self.turn_index == 1:
+            return []
+        return [entry for entry in self.title_questions if entry["turn"] < self.turn_index]
+
+    def keep_title_questions(self, fit: Iterable[tuple[int, str]], *, alone: bool) -> None:
+        """Add `fit`, the questions the open turn judged fit, each with its turn's
+        index, to the `title_questions` of the turns before, in place of any the
+        open turn kept earlier. With `alone`, keep only `fit`."""
+        judged = [{"turn": turn, "words": words} for turn, words in fit]
+        kept = [*([] if alone else self.earlier_title_questions()), *judged]
+        self.title_questions = kept[-TITLE_QUESTIONS_KEPT:]
+
+    def earlier_user_words(self, count: int) -> list[str]:
+        """`TurnDraft.user_words`, cut by `cut_words`, of the newest
+        `count` recorded turns that hold any, oldest first. A card change, a chip, a turn whose record is the
+        minimal one (`close_turn`) and one stored without the field hold none."""
+        return [words for turn in self.turns if (words := turn.get("user_words"))][-count:]
 
     def carried_opening(
         self, *, model_name: str, loads: Callable[[object], bool]
@@ -953,6 +1010,11 @@ class ConversationState:
             "user": self.turn.user_message,
             "assistant": final_text,
         }
+        # `user` can hold text a card change or a chip wrote itself, so the
+        # user's own words go in `user_words`. Only `earlier_user_words` reads
+        # that field. No model-facing digest does.
+        if words := self.turn.user_words.strip():
+            record["user_words"] = cut_words(words)
         if match_notes:
             record["match_notes"] = match_notes
         if basis_line:

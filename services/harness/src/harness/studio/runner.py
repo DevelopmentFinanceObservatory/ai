@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from harness.agents.host.events import GraphEvent, StepProgress
+from harness.agents.host.events import GraphEvent, SessionTitled, StepProgress
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.units.place_options import PlaceOptionsReader, places_offered
 from harness.pipeline.early_mint import EarlyMints
@@ -28,6 +28,7 @@ from harness.studio.edit.events import (
     EditFailed,
     edit_event_frames,
 )
+from harness.studio.session_title import TitleWork, WriteTitle, start_title
 from harness.studio.stream.stream import Emit, LiveOwners
 from harness.studio.translate.fatal import closed_on_reply, recorded_fatal, stream_fatal
 from harness.studio.translate.recording import (
@@ -82,7 +83,9 @@ class StudioRunner:
     once at startup, from which each turn's begin fixes its history arm
     (`ConversationState.begin_turn`). `model_name` names the orchestrator's
     model, as the graph's model factory builds it, which a `full` turn's
-    carried conversation must have been written by.
+    carried conversation must have been written by. `write_title` writes the
+    session's title beside a segment (`harness.studio.session_title`); with
+    `None` none is written.
     """
 
     def __init__(
@@ -101,9 +104,11 @@ class StudioRunner:
         place_options: PlaceOptionsReader | None = None,
         history: HistorySettings,
         model_name: str,
+        write_title: WriteTitle | None = None,
     ) -> None:
         self.history = history
         self.model_name = model_name
+        self.write_title = write_title
         self.edit_model = edit_model
         # What a drawn card reads the places its roles can change to through
         # (`harness.cards.units.place_options`); `None` offers no change of places.
@@ -243,6 +248,8 @@ class SegmentWork:
         self._budget = current_turn_budget.get()
         # The segment's early loads, made current beside the budget.
         self._early_loads = current_early_loads.get()
+        # The work on the session's title, once `drive` has started one.
+        self._title: TitleWork | None = None
         self._translator = Translator(
             conversation=conversation,
             recorder=runner.recorder,
@@ -279,7 +286,8 @@ class SegmentWork:
         emits its switch to the fallback model the same way
         (`harness.turn.budget.TurnBudget.listener`), from the node's task as
         the model call opens, so the status line says so before the fallback
-        model answers."""
+        model answers. The session's title is started ahead of the first node,
+        and nothing waits for it (`start_title`)."""
         runner, marks = self._runner, self._marks
 
         def recorded(event: GraphEvent | TurnEvent | ModelSwitched) -> None:
@@ -302,6 +310,9 @@ class SegmentWork:
             return Segment(cursor=self._cursor, outcome=Outcome.PAUSED)
         if self._budget is not None:
             self._budget.listener = recorded
+        self._title = start_title(
+            runner.write_title, recorded, self._conversation, self._cursor.inputs
+        )
         return await run_segment(
             runner.turns,
             runner.store,
@@ -331,10 +342,20 @@ class SegmentWork:
         """The frames of one event `drive` emitted."""
         taken, marks = event
         self._failed = self._failed or isinstance(taken, TurnFailed)
-        return await self._translator.translate_recorded(taken, marks)
+        frames = await self._translator.translate_recorded(taken, marks)
+        # A paused segment translates nothing more, so its title is not stored.
+        if (
+            self._title is not None
+            and isinstance(taken, SessionTitled)
+            and self._conversation.title_turn == self._conversation.turn_index
+        ):
+            self._title.translated.set()
+        return frames
 
     async def end(self, result: Segment) -> tuple[Outcome, list[BaseModel]]:
-        """How the segment `drive` returned ended, and its closing frames."""
+        """How the segment `drive` returned ended, and its closing frames. The
+        owner has taken every event it will, so a title still to come ends here."""
+        self._end_title()
         segment = result
         conversation = self._conversation
         keep_turn_records(conversation, segment.cursor.state)
@@ -370,11 +391,17 @@ class SegmentWork:
         return stream_fatal(self._conversation, error)
 
     def close(self) -> None:
-        """Cancel the early loads still running, let go of `renew_now` and empty the
-        recorders."""
+        """Cancel the early loads still running, let go of `renew_now`, empty the
+        recorders, and end a title still to come, which a segment cut short never
+        ended."""
         if self._early_loads is not None:
             self._early_loads.close()
+        self._end_title()
         _close_work(self._conversation, self._renew_now, self._runner)
+
+    def _end_title(self) -> None:
+        if self._title is not None:
+            self._title.task.cancel()
 
 
 class RejectWork:

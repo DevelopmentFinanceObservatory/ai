@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from harness import __version__
 from harness import server as server_module
-from harness.agents.models.surface import ModelNameRefusedError
+from harness.agents.models.surface import ModelNameRefusedError, SurfaceRefusedError
 from harness.cards.rolling.cards import WindowUnread
 from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailableError
 from harness.server import create_app
@@ -59,6 +59,77 @@ def test_create_app_refuses_a_missing_or_non_postgres_database(database_url: str
     database, or one that is not Postgres, is refused at construction."""
     with pytest.raises(RuntimeError, match="Postgres"):
         create_app(settings=Settings(database_url=database_url))
+
+
+@pytest.mark.parametrize(("model", "writes"), [("gemma-4-31b-it", True), ("", False)])
+def test_create_app_builds_the_title_writer_with_no_key(
+    monkeypatch: pytest.MonkeyPatch, model: str, writes: bool
+) -> None:
+    """The writer reaches the runner without a genai client being built, and a
+    blank model leaves titles off."""
+    for key in ("GOOGLE_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("STUDIO_TITLE_MODEL", model)
+
+    app = create_app(settings=Settings(database_url="postgresql+asyncpg://localhost/unused"))
+
+    assert (app.state.studio.write_title is not None) == writes
+
+
+def test_create_app_refuses_a_title_model_that_takes_no_minimal_thinking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("STUDIO_TITLE_MODEL", "gemini-3.8-flash")
+
+    with pytest.raises(SurfaceRefusedError, match="STUDIO_TITLE_MODEL"):
+        create_app(settings=Settings(database_url="postgresql+asyncpg://localhost/unused"))
+
+
+async def test_the_title_writer_has_a_genai_client_apart_from_the_agents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A client is a connection pool, so the title's request cannot take the
+    agent's warm connection."""
+    monkeypatch.setenv("GOOGLE_API_KEY", "k")
+    monkeypatch.setenv("STUDIO_TITLE_MODEL", "gemma-4-31b-it")
+    built: dict[str, Any] = {}
+    graph = server_module.studio_graph
+
+    def recorded(**kwargs: Any) -> Any:
+        built.update(kwargs)
+        return graph(**kwargs)
+
+    monkeypatch.setattr(server_module, "studio_graph", recorded)
+    monkeypatch.setattr(server_module, "gemini_model", lambda *_, client, **__: client)
+    app = create_app(settings=Settings(database_url="postgresql+asyncpg://localhost/unused"))
+
+    assert await app.state.studio.write_title._shared_client() is not built["model"]()
+
+
+async def test_lifespan_shutdown_ends_a_title_before_it_closes_the_titles_client(
+    pg_database_url: str,
+) -> None:
+    app = create_app(settings=Settings(database_url=pg_database_url))
+    order: list[str] = []
+    started = asyncio.Event()
+
+    class Writer:
+        async def aclose(self) -> None:
+            order.append("client closed")
+
+    async def title() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            order.append("title ended")
+
+    async with run_lifespan(app):
+        app.state.write_title = Writer()
+        LIFECYCLE.keep(asyncio.create_task(title()))
+        await started.wait()
+
+    assert order == ["title ended", "client closed"]
 
 
 async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_the_database(

@@ -32,12 +32,18 @@ from harness.cards.units.offer import (
     whole_units,
 )
 from harness.cards.units.place_options import PlaceOptionsReader, RolePlaces
+from harness.graph.nodes.expected_card import EARLIER_QUESTIONS
 from harness.graph.seeds import seeds_slot
 from harness.pipeline.stated_scope import LICENCE_SLOT
 from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.turn.conversation.approval import ApprovalDecision
 from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
-from harness.turn.conversation.state import ConversationState, tool_error_response
+from harness.turn.conversation.state import (
+    TITLE_QUESTIONS_KEPT,
+    ConversationState,
+    cut_words,
+    tool_error_response,
+)
 from harness.turn.slots.asks import CarriedRef, TurnInput
 from harness.turn.slots.keys import (
     APPLY_CHOICE_SLOT,
@@ -577,6 +583,7 @@ def turn_opening(
         if arm == "full"
         else None
     )
+    authored = body.authored
     inputs = TurnInput(
         message=text,
         history=arm,
@@ -589,6 +596,13 @@ def turn_opening(
             else None
         ),
         conversation_tail=json.dumps(carried[1]) if carried is not None else None,
+        earlier_questions=conversation.earlier_user_words(EARLIER_QUESTIONS),
+        authored_message=cut_words(authored.message) if authored is not None else None,
+        authored_earlier=(
+            [cut_words(words) for words in authored.earlier[-TITLE_QUESTIONS_KEPT:]]
+            if authored is not None
+            else []
+        ),
     )
     state: dict[str, Any] = {"surface": body.surface.value}
     # The orchestrator's planner renders the earlier turns' readings;

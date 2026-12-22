@@ -23,6 +23,7 @@ from harness.agents.models.surface import (
     SurfaceRefusedError,
     check_studio_models,
     gemini_model_name,
+    resolved_title_models,
 )
 from harness.agents.orchestrator import agent as agent_module
 from harness.agents.orchestrator import declarations, minimal_surface
@@ -128,6 +129,29 @@ def test_a_fallback_other_than_flash_is_refused(fallback) -> None:
         check_studio_models(
             model_name=_HELIUM, planner_model_name=_HELIUM, fallback_model_name=fallback
         )
+
+
+@pytest.mark.parametrize(
+    ("model", "fallback", "resolved"),
+    [
+        ("gemma-4-31b-it", "gemini-3.5-flash-lite", ["gemma-4-31b-it", "gemini-3.5-flash-lite"]),
+        ("models/gemini-3.5-flash-lite", None, ["gemini-3.5-flash-lite"]),
+        (None, "gemini-3.5-flash-lite", []),
+    ],
+    ids=["both", "no fallback", "off"],
+)
+def test_the_title_models_resolve_in_the_order_they_are_asked(model, fallback, resolved) -> None:
+    settings = Settings(studio_title_model=model, studio_title_fallback_model=fallback)
+
+    assert resolved_title_models(settings) == resolved
+
+
+@pytest.mark.parametrize("field", ["studio_title_model", "studio_title_fallback_model"])
+def test_a_title_model_outside_the_ones_tried_is_refused(field) -> None:
+    names = {"studio_title_model": "gemma-4-31b-it", field: _FLASH}
+
+    with pytest.raises(SurfaceRefusedError, match=field.upper()):
+        resolved_title_models(Settings(**names))
 
 
 def test_a_planner_model_name_the_developer_api_cannot_serve_is_refused() -> None:

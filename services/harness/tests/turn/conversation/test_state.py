@@ -69,6 +69,7 @@ from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
 from harness.turn.conversation.state import (
     CANVAS_LISTING_MAX_BYTES,
     CANVAS_SUMMARY_MAX_BYTES,
+    USER_WORDS_MAX_CHARS,
     ConversationState,
     land_component,
     next_manifest,
@@ -2668,6 +2669,8 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
         "spec_b": [{"part": "spec_a", "unit": None, "sibling": None, "facets": None}]
     }
     state.timed_out_calls = {"get_data:call_a", "get_data:call_b"}
+    state.title, state.title_turn = "Aid to Kenya", 1
+    state.title_questions = [{"turn": 1, "words": "aid to Kenya?"}]
     state.plan_version_ids = {1: "plan_a", 2: "plan_b"}
     state.latest_plan_version = 2
     state.pending["int_1"] = PendingInterrupt(
@@ -2729,6 +2732,8 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.turn.price_decisions == state.turn.price_decisions
     assert loaded.turn.unit_defaults == state.turn.unit_defaults
     assert loaded.timed_out_calls == state.timed_out_calls
+    assert (loaded.title, loaded.title_turn) == ("Aid to Kenya", 1)
+    assert loaded.title_questions == state.title_questions
     assert loaded.plan_version_ids == {1: "plan_a", 2: "plan_b"}
     assert loaded.latest_plan_version == 2
     pending = loaded.pending["int_1"]
@@ -6116,3 +6121,38 @@ async def test_a_spec_noted_on_a_working_copy_reaches_the_live_turn_only_once_it
 
     assert state.turn.usage.account == _ACCOUNT
     assert state.turn.usage.fetched_specs == ["spec_a"]
+
+
+def test_a_turns_record_keeps_the_users_words_apart_from_the_digest() -> None:
+    """The last turns holding the user's own words are read past a card change and a
+    record stored without the field, and the digest the models read is the same with
+    the field as without it."""
+    state = ConversationState(conversation_id="c1")
+    state.turns = [{"user": "Stored before the field", "assistant": "Yes."}]
+    for line, words in [
+        ("Aid to Kenya?", "Aid to Kenya?"),
+        ("And Uganda?", "And Uganda?"),
+        ("Changed the card (get_data {}).", ""),
+        ("And Ghana?\n(then: use net)", "And Ghana?"),
+    ]:
+        state.begin_turn()
+        state.turn.user_message, state.turn.user_words = line, words
+        state.close_turn(final_text="Done.")
+
+    assert state.earlier_user_words(2) == ["And Uganda?", "And Ghana?"]
+    assert state.earlier_user_words(9) == ["Aid to Kenya?", "And Uganda?", "And Ghana?"]
+    with_words = json.dumps(state.conversation_digest_state())
+    for turn in state.turns:
+        turn.pop("user_words", None)
+    assert json.dumps(state.conversation_digest_state()) == with_words
+
+
+def test_a_pasted_document_is_cut_in_the_words_later_turns_read() -> None:
+    state = ConversationState(conversation_id="c1")
+    state.begin_turn()
+    state.turn.user_message = state.turn.user_words = "Aid to Kenya? " + "x" * 5000
+    state.close_turn(final_text="Done.")
+
+    [words] = state.earlier_user_words(3)
+    assert words.startswith("Aid to Kenya?")
+    assert len(words) <= USER_WORDS_MAX_CHARS

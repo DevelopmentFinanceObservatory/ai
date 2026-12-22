@@ -38,7 +38,12 @@ from harness.agents.host.events import GraphEvent
 from harness.agents.host.surface import build_studio_surface
 from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.settings import AgentSettings
-from harness.agents.models.surface import check_studio_models, resolved_model_name
+from harness.agents.models.surface import (
+    check_studio_models,
+    resolved_model_name,
+    resolved_title_models,
+)
+from harness.agents.models.title import TitleWriter
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
@@ -342,6 +347,10 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     except Exception:
         logger.exception("failed to end the kept work during shutdown")
     try:
+        await app.state.write_title.aclose()
+    except Exception:
+        logger.exception("failed to close the title writer during shutdown")
+    try:
         await app.state.live_refresh.aclose()
     except Exception:
         logger.exception("failed to close the live refresh clients during shutdown")
@@ -414,6 +423,7 @@ def create_app(
         planner_model_name=agent_settings.planner_model_name,
         fallback_model_name=resolved_settings.studio_fallback_model,
     )
+    title_models = resolved_title_models(resolved_settings)
 
     # Every gated `FastMCP(...)` already carries a `BearerTokenVerifier`:
     # the three singletons from import time (`common.service.auth`), the
@@ -578,6 +588,12 @@ def create_app(
             passes_text=True,
         )
 
+    # Its client is apart from `genai_client`, so the title's request, sent beside
+    # the agent's first, does not take the warm connection from its pool.
+    write_title = TitleWriter(model_names=title_models, client=genai.Client)
+    app.state.write_title = write_title
+    logger.info("session title models: %s", ", ".join(title_models) or "off")
+
     # Runs are kept in the conversation's `runs` table, and a run completes
     # once its derived results are published with their replay recipes.
     run_ledger = StudioRunLedger(store)
@@ -661,6 +677,7 @@ def create_app(
         place_options=place_options,
         history=history,
         model_name=model_name,
+        write_title=write_title if title_models else None,
     )
     app.state.studio = studio
     app.include_router(create_studio_router(studio, settings=resolved_settings))
