@@ -131,7 +131,7 @@
   ]
  },
  "x-warning-codes": {
-  "description": "Warning codes of answers, parts and candidates. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them.",
+  "description": "Warning codes of answers, parts and candidates. An answer carries no other warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them. A warning carries no param its code does not list here. severity is the one the code is sent with, or the heavier of two.",
   "not_refreshed": {
    "severity": "warn"
   },
@@ -188,6 +188,157 @@
    ],
    "x-members": "The components the series the part states splices end to end",
    "where the answer lists them.": null
+  },
+  "alternates_unevaluated": {
+   "severity": "info"
+  },
+  "artifact_pair_stale": {
+   "severity": "warn"
+  },
+  "availability_probe_failed": {
+   "severity": "warn"
+  },
+  "date_coverage_partial": {
+   "severity": "warn"
+  },
+  "bilateral_reading_unavailable": {
+   "severity": "info",
+   "optional-params": [
+    "why",
+    "slot"
+   ]
+  },
+  "catalogue_index_drift": {
+   "severity": "warn"
+  },
+  "currency_unmapped_omitted": {
+   "severity": "warn",
+   "optional-params": [
+    "count",
+    "entities",
+    "entity_labels"
+   ]
+  },
+  "deflator_missing_omitted": {
+   "severity": "warn",
+   "optional-params": [
+    "count",
+    "entities",
+    "entity_labels",
+    "entity_years"
+   ]
+  },
+  "deflator_projected": {
+   "severity": "warn",
+   "optional-params": [
+    "count",
+    "examples"
+   ]
+  },
+  "denominator_unverified": {
+   "severity": "warn"
+  },
+  "direction_discarded": {
+   "severity": "warn"
+  },
+  "elected_shape_no_data": {
+   "severity": "warn",
+   "optional-params": [
+    "no_data",
+    "elected"
+   ]
+  },
+  "family_total_absent": {
+   "severity": "warn"
+  },
+  "members_absent_from_graph": {
+   "severity": "warn"
+  },
+  "membership_unverified": {
+   "severity": "warn"
+  },
+  "observations_no_matching_source": {
+   "severity": "warn"
+  },
+  "origin_catalogue_stale": {
+   "severity": "warn"
+  },
+  "place_scope_defaulted": {
+   "severity": "warn"
+  },
+  "query_qualifier_dropped": {
+   "severity": "degraded",
+   "optional-params": [
+    "exclusion",
+    "organisations",
+    "roles",
+    "evidence"
+   ]
+  },
+  "retrieval_score_weak": {
+   "severity": "info"
+  },
+  "role_declaration_unverified": {
+   "severity": "warn"
+  },
+  "role_scope_defaulted": {
+   "severity": "warn",
+   "optional-params": [
+    "axis"
+   ]
+  },
+  "role_text_not_recognised": {
+   "severity": "warn"
+  },
+  "slot_default_not_applied": {
+   "severity": "info"
+  },
+  "slot_defaulted": {
+   "severity": "warn"
+  },
+  "stated_choice_not_applied": {
+   "severity": "info",
+   "optional-params": [
+    "axis",
+    "stated",
+    "served",
+    "cause",
+    "why"
+   ]
+  },
+  "time_text_not_parsed": {
+   "severity": "warn"
+  },
+  "time_window_defaulted": {
+   "severity": "warn"
+  },
+  "un_system_unavailable": {
+   "severity": "warn",
+   "optional-params": [
+    "places",
+    "variables",
+    "variable_labels"
+   ]
+  },
+  "unit_conversion_unavailable": {
+   "severity": "degraded"
+  },
+  "variable_text_entity_like": {
+   "severity": "warn"
+  },
+  "variables_clamped": {
+   "severity": "warn"
+  },
+  "whole_total_available": {
+   "severity": "info",
+   "optional-params": [
+    "total",
+    "total_label",
+    "whole_of"
+   ]
+  },
+  "withheld_by_registry": {
+   "severity": "warn"
   }
  },
  "x-assumption-codes": {
@@ -1962,7 +2113,7 @@
      "versions"
     ],
     "summary": "Files by format, or a paged JSON preview",
-    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The Parquet file is the canonical frame, whose rows are the ones the version id is computed from, and its stat_var carries the `dcid:` prefix. The CSV, the xlsx and format=json are renderings of it that state stat_var without the prefix and add each role's code and its system in <role>_code_system. To join the two forms, put `dcid:` in front of the CSV's stat_var to get the Parquet's, so MalariaGrantDisbursements in the CSV is `dcid:MalariaGrantDisbursements` in the Parquet. Every other column the two files share holds the same values, row for row. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The Parquet file is the canonical frame, whose rows are the ones the version id is computed from, and its stat_var carries the `dcid:` prefix. The CSV, the xlsx and format=json are renderings of it that state stat_var without the prefix and add stat_var_label, the variable's name, and each role's code and its system in <role>_code_system. To join the two forms, put `dcid:` in front of the CSV's stat_var to get the Parquet's, so MalariaGrantDisbursements in the CSV is `dcid:MalariaGrantDisbursements` in the Parquet. Every other column the two files share holds the same values, row for row. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
     "x-route": 11,
     "x-cache-class": [
      {
@@ -3047,7 +3198,7 @@
      {
       "name": "expand",
       "in": "query",
-      "description": "With expand=items, an item whose own drawing exceeds the 2 MiB bound stays an id and the page answers 200. A second such item answers 422 select_limit_exceeded for the page, as drawn items that together exceed 2 MiB do.",
+      "description": "With expand=items, an item whose own drawing exceeds the 2 MiB bound stays an id and the page answers 200. A second such item answers 422 select_limit_exceeded for the page, as drawn items that together exceed 2 MiB do. The bound counts every member of a drawing's rows but stat_var_label, as it does for one component's response in JSON or CSV, so a body can exceed 2 MiB by those names.",
       "schema": {
        "type": "string",
        "enum": [
@@ -5389,14 +5540,7 @@
         "code": "variable_not_resolved",
         "action": "fix",
         "detail": "Could not match \"aid\" to a supported indicator. Try a different wording or a related indicator. No other dataset serves this."
-       },
-       "warnings": [
-        {
-         "code": "skills_not_matchable",
-         "severity": "warn",
-         "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
-        }
-       ]
+       }
       }
      ]
     }
@@ -5491,11 +5635,6 @@
          "code": "retrieval_score_weak",
          "severity": "info",
          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
-        },
-        {
-         "code": "observations_omitted",
-         "severity": "warn",
-         "detail": "Observations were not fetched for this candidates part; resubmit a chosen candidate with include_observations to retrieve them."
         }
        ]
       }
@@ -5771,6 +5910,7 @@
      },
      "guides": {
       "type": "array",
+      "description": "The ids of the guides that apply to the answer's datasets. The list can be incomplete, and absent though a guide applies, while the guide index is unavailable or partial, so a short or absent list does not show that no other guide exists.",
       "items": {
        "type": "string"
       }
@@ -5859,7 +5999,7 @@
      },
      "guides": {
       "type": "array",
-      "description": "The ids of the answer's guides that apply to the part's dataset, most specific first. Each is among the answer's guides. Absent when the request asked for no guides or none applies.",
+      "description": "The ids of the answer's guides that apply to the part's dataset, most specific first. Each is among the answer's guides. Absent when the request asked for no guides or none applies. The list can be incomplete, and absent though a guide applies, while the guide index is unavailable or partial, so a short or absent list does not show that no other guide exists.",
       "items": {
        "type": "string"
       }
@@ -6092,7 +6232,7 @@
      },
      "guides": {
       "type": "array",
-      "description": "The ids of the answer's guides that apply to the part's dataset, most specific first. Each is among the answer's guides. Absent when the request asked for no guides or none applies.",
+      "description": "The ids of the answer's guides that apply to the part's dataset, most specific first. Each is among the answer's guides. Absent when the request asked for no guides or none applies. The list can be incomplete, and absent though a guide applies, while the guide index is unavailable or partial, so a short or absent list does not show that no other guide exists.",
       "items": {
        "type": "string"
       }
@@ -6748,7 +6888,7 @@
    },
    "Coverage": {
     "type": "object",
-    "description": "from and to are calendar years. For a series of months or quarters they are the years of its first and last period, and preview.period states the latest period.",
+    "description": "from and to are calendar years. For a series of months or quarters they are the years of its first and last period, and preview.period, on a part that has a preview, states the latest period.",
     "properties": {
      "kind": {
       "type": "string",
@@ -6777,7 +6917,8 @@
      },
      "series": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "description": "The number of series. A part counts one per variable and combination of entities it serves, and leaves the count out when it is not known. A version counts one per line of its rows, as its series_total does."
      },
      "rows": {
       "type": "integer",
@@ -6866,7 +7007,7 @@
    },
    "PartPreview": {
     "type": "object",
-    "description": "The latest reading of a definite part, one object. It is read from the observations after the answer.",
+    "description": "The latest reading of the one series a definite part serves. It is absent when the part serves more than one series, or when that number is not known. It is also absent when the answer read no observations, read a cut list of the part's series, or found no point in the one it read, so a part whose coverage.series is 1 can have no preview.",
     "required": [
      "period",
      "value"
@@ -6968,7 +7109,7 @@
      },
      "dataset": {
       "$ref": "#/components/schemas/DatasetRef",
-      "description": "The dataset the warning is about, where it is about one, such as the dataset whose series observations_series_truncated cuts."
+      "description": "The dataset the warning is about, where it is about one, such as the dataset whose rows date_coverage_partial says do not cover the years asked."
      }
     },
     "allOf": [
@@ -10919,7 +11060,7 @@
    },
    "Files": {
     "type": "object",
-    "description": "The version's files by format. The Parquet file is the canonical frame, whose rows are the ones the version id is computed from, and its stat_var carries the `dcid:` prefix. The CSV, the xlsx and format=json are renderings of it that state stat_var without the prefix and add each role's code and its system in <role>_code_system.",
+    "description": "The version's files by format. The Parquet file is the canonical frame, whose rows are the ones the version id is computed from, and its stat_var carries the `dcid:` prefix. The CSV, the xlsx and format=json are renderings of it that state stat_var without the prefix and add stat_var_label, the variable's name, and each role's code and its system in <role>_code_system.",
     "properties": {
      "csv": {
       "$ref": "#/components/schemas/FileDigest"
@@ -12911,9 +13052,10 @@
    },
    "FrameRow": {
     "type": "object",
-    "description": "One row of a version, as route 11's format=json pages serve it, with the columns of the CSV. stat_var is the variable's id without the `dcid:` prefix the Parquet file gives it. Each role of the dataset, such as financingProvider or financingRecipient, is a column holding the entity's node id, the same value as in the Parquet, beside <role>_label, <role>_code, the entity's published code, <role>_code_system, the system that code is in, and the party columns <role>_party_kind, <role>_type, <role>_party_class and <role>_party_whole. The facet columns, such as unit, measurementMethod and provenance, follow. A column the client does not know is a further dimension of the row.",
+    "description": "One row of a version, as route 11's format=json pages serve it, with the columns of the CSV. stat_var is the variable's id without the `dcid:` prefix the Parquet file gives it, and stat_var_label its name. Each role of the dataset, such as financingProvider or financingRecipient, is a column holding the entity's node id, the same value as in the Parquet, beside <role>_label, <role>_code, the entity's published code, <role>_code_system, the system that code is in, and the party columns <role>_party_kind, <role>_type, <role>_party_class and <role>_party_whole. The facet columns, such as unit, measurementMethod and provenance, follow. A column the client does not know is a further dimension of the row.",
     "required": [
      "stat_var",
+     "stat_var_label",
      "time_period",
      "value"
     ],
@@ -12921,6 +13063,13 @@
      "stat_var": {
       "type": "string",
       "description": "The variable's id, such as Amount_EconomicActivity_ODA."
+     },
+     "stat_var_label": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "The variable's name in the graph, read when the rows are served, as each <role>_label is. Null where the graph has no name for it."
      },
      "time_period": {
       "type": "string"

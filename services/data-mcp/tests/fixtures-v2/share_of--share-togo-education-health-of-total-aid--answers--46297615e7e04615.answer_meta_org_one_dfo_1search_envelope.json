@@ -379,7 +379,7 @@
   "warnings": [
     {
       "code": "artifact_pair_stale",
-      "detail": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+      "detail": "The indexes this answer was found with were built from different data updates, so it may miss data added recently.",
       "severity": "warn"
     }
   ]

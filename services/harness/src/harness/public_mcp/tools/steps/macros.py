@@ -41,11 +41,12 @@ Only `share_of_total` runs tools first, to find the frame that divides.
 
 Each result's `expansion` names the tools the macro ran, in order. A refusal of a call
 in the expansion is the macro's own (`harness.public_mcp.ops.answers.public_refusal`): the
-called tool's code, retry mode and the data its row names, a message naming the macro,
-and `fix.verb`, the verb to call directly for the call the macro states (`share_of` for
-`share_of_total`). The macro's own refusals, before any call, name that verb the same
-way where the facts leave the choice to it (`harness.public_mcp.ops.stated`). Its
-`expansion` keeps every tool run up to and including the one that refused.
+code and retry mode its row sends for the called tool's code, the data that row names, a
+message naming the macro, and `fix.verb`, the verb to call directly for the call the macro
+states (`share_of` for `share_of_total`). A refusal sent `do_not_retry` names no verb,
+since no corrected call mends it. The macro's own refusals, before any call, name that
+verb the same way where the facts leave the choice to it (`harness.public_mcp.ops.stated`).
+Its `expansion` keeps every tool run up to and including the one that refused.
 """
 
 from __future__ import annotations
@@ -70,6 +71,7 @@ from mcp.types import ContentBlock, TextContent
 from pydantic import ValidationError
 
 from harness.public_mcp.catalogue import TopN
+from harness.public_mcp.codes import PublicCode
 from harness.public_mcp.ops.answers import (
     REFUSING_VERDICTS,
     frame_not_held,
@@ -242,6 +244,10 @@ def macro_handlers(*, facts_of: FactsOf) -> dict[str, OpHandler]:
                 return result
             converted = public_refusal(result, name=op)
             envelope = converted.refusal or {}
+            # No call of the verb mends such a refusal, so none is named, as for a code
+            # the facts state (`harness.public_mcp.ops.stated.PickRefusal`).
+            if envelope.get("retry_mode") == RetryMode.DO_NOT_RETRY.value:
+                return converted
             verb = DIRECT_VERBS[op]
             # The message states every value `fix` holds, the verb it adds included.
             message = str(envelope.get("message", ""))
@@ -285,16 +291,26 @@ class _Expansion:
             return result
         raise _RefusedError(replace(result, expansion=tuple(self.ran)))
 
-    def refuse(self, code: str, message: str, fix: dict[str, Any]) -> _RefusedError:
+    def refuse(
+        self,
+        code: PublicCode,
+        message: str,
+        fix: dict[str, Any],
+        *,
+        retry_mode: RetryMode = RetryMode.CORRECT_AND_RETRY,
+        upstream_code: str | None = None,
+    ) -> _RefusedError:
         """The macro's own refusal, before or between its calls."""
         result = refused_op(
             self.op,
             code=code,
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            retry_mode=retry_mode,
             message=f"{self.op}: {message}",
             fix=fix,
         )
-        return _RefusedError(replace(result, expansion=tuple(self.ran)))
+        return _RefusedError(
+            replace(result, upstream_code=upstream_code, expansion=tuple(self.ran))
+        )
 
     def done(self, result: OpResult, *, divisor: str | None = None) -> OpResult:
         """The macro's result: the last verb's, under the macro's name and expansion,
@@ -308,7 +324,13 @@ class _Expansion:
 
 
 def _refused(refusal: PickRefusal, exp: _Expansion) -> _RefusedError:
-    return exp.refuse(refusal.code, refusal.message, refusal.fix)
+    return exp.refuse(
+        refusal.code,
+        refusal.message,
+        refusal.fix,
+        retry_mode=refusal.retry_mode,
+        upstream_code=refusal.upstream_code,
+    )
 
 
 def _frame_refusal(frame: Mapping[str, str], read: RecordVerdict, exp: _Expansion) -> _RefusedError:

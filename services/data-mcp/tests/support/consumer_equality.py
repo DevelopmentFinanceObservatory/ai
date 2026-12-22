@@ -98,6 +98,9 @@ def _walk(value: Any, segments: Sequence[str], parent: Any, key: str) -> Iterato
     if many is None:
         yield from _walk(child, rest, value, name)
         return
+    # A filter over one object keeps or drops the object itself.
+    if where and isinstance(child, Mapping):
+        child = [child]
     items = child.values() if many == "{}" and isinstance(child, Mapping) else child
     if not isinstance(items, list | tuple) and not (many == "{}" and isinstance(child, Mapping)):
         return

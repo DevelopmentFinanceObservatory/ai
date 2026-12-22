@@ -83,7 +83,15 @@ Four workspace dependencies come from the dfo-apis repository at one commit: `df
     done
     ```
 
-    Then copy the chart count vectors, which keep a `copied_from` note of their own. The lint job runs `just fixture-copies`, which fetches both forms of the contract, the scenario answers and the vectors from dfo-apis at the pinned commit and refuses a copy that differs, so `NEW` must be pushed.
+    Copy the version 2 identity schemas and vectors, set `SOURCE_REV` in `packages/testkit/src/testkit/identity_v2/__init__.py` to `NEW`, and write `engine.json` again: `source_rev` is `NEW`, and each pair's `engine` is what dfo-apis' `dfo_apis.stores.specs.definition.engine_definition` returns for the pair's `definition`, or for the vector of its name. Add a pair for each new vector that states no `steps`. No check compares `engine.json` with dfo-apis, since it has no source file there.
+
+    ```sh
+    for f in definition.schema.json derived.schema.json vectors.json; do
+      cp $A/contract/identity-v2/$f $W/packages/testkit/src/testkit/identity_v2/$f
+    done
+    ```
+
+    Then copy the chart count vectors, which keep a `copied_from` note of their own. The lint job runs `just fixture-copies`, which fetches both forms of the contract, the identity files, the scenario answers and the vectors from dfo-apis at the pinned commit and refuses a copy that differs, so `NEW` must be pushed.
 
     ```sh
     cd $W && python3 - $A/tests/fixtures/chart_count_vectors.json services/harness/tests/fixtures/chart_count_vectors.json $NEW <<'PY'
@@ -139,7 +147,7 @@ Four workspace dependencies come from the dfo-apis repository at one commit: `df
     rm $A/tests/apis/v2/test_ai_graph_capture.py
     ```
 
-6. Record the planner-entry cases and the chart parity fixture against a deployed dfo-apis that serves the pinned contract. `just eval-planner-entry-record` records the cases (`evals/src/evals/planner_entry/README.md`), and `services/harness/tests/support/cards/record_chart_parity.py --fresh`, with `CHART_PARITY_APIS_URL` naming the deployment's proxy, records the chart parity fixture. The planner-entry cases are content-addressed, so an edit to one goes through `load_recording` and `save_recording`. The pytest shards replay both, and the chart parity replay holds every `/v2`, `/v` and `/internal` reply to the contract copy. `record_chart_parity.py` is the one way to make the chart parity fixture, so a pin whose contract no deployment serves waits for one that does. It first stores the datasets its frames read, under the ids they have in `services/data-mcp/tests/fixtures-v2/imports.json`.
+6. Record the planner-entry cases and the chart parity fixture against a deployed dfo-apis that serves the pinned contract. `just eval-planner-entry-record` records the cases (`evals/src/evals/planner_entry/README.md`), and `services/harness/tests/support/cards/record_chart_parity.py --origin <proxy URL> --fresh`, naming the deployment's proxy, records the chart parity fixture. The recorder writes to that origin and has no default for it. The planner-entry cases are content-addressed, so an edit to one goes through `load_recording` and `save_recording`. The pytest shards replay both, and the chart parity replay holds every `/v2`, `/v` and `/internal` reply to the contract copy. `record_chart_parity.py` is the one way to make the chart parity fixture, so a pin whose contract no deployment serves waits for one that does. It first stores the datasets its frames read, under the ids they have in `services/data-mcp/tests/fixtures-v2/imports.json`.
 
 7. Record the harness runner replies last, since they replay requests the earlier fixtures shape. Each round reruns the harness suite and answers the requests it found unanswered; a test whose requests depend on earlier answers adds one round per step, so a pin move takes seven rounds or more. At two workers a round takes 15 to 20 minutes, so plan on two to three hours; `--workers 4` shortens it where the machine allows. Until the recording at the new pin lands, `test_runner_replies_are_recorded_at_the_engine_pin[harness]` fails locally and in CI. Compare the new key set with the old one: a request that loses its reply passes the suite and fails only when that test next runs live. The pytest shards replay the fixture, and `test_fixtures.py` refuses one stamped with another commit.
 

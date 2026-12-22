@@ -100,8 +100,12 @@ class OpResult:
             when the op refused and the refusal is the public tool's own or converted
             (`public_refusal`), else `None`.
         child: A child's refusal not yet converted, else `None`.
-        upstream_code: The upstream service's own code a converted child refusal
-            names, which the boundary states in `_meta` alone.
+        child_code: The code the child refused with, kept once its refusal is converted,
+            else `None`. The public refusal can state another
+            (`harness.public_mcp.ops.refusals.Row.sends`).
+        upstream_code: The code behind a converted child refusal, which the boundary
+            states in `_meta` alone: the child's own where the public refusal states
+            another, else the upstream service's the child names.
         frame_ref: The `{spec_id, content_version}` pair of the frame the op produced,
             `None` for an op that produced none or refused.
         meta: The `_meta` a success carried, such as its frame's moves.
@@ -119,6 +123,7 @@ class OpResult:
     content: Sequence[ContentBlock]
     refusal: Mapping[str, Any] | None = None
     child: ChildRefusal | None = None
+    child_code: str | None = None
     upstream_code: str | None = None
     frame_ref: Mapping[str, str] | None = None
     meta: Mapping[str, Any] | None = None
@@ -300,8 +305,8 @@ def _child_envelope(result: ToolResult) -> dict[str, Any]:
 
 def verb_handler(verb: str) -> OpHandler:
     """The handler of an analysis verb: one call to the child tool of its name. A
-    refusal is converted where the step is answered
-    (`harness.public_mcp.tools.steps.run.render_plan`)."""
+    refusal is converted when the step ends
+    (`harness.public_mcp.tools.steps.run.run_plan`)."""
 
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         return await executor.call(verb, arguments)

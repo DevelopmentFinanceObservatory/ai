@@ -33,10 +33,18 @@ The public refusal is built from that value alone (`public_envelope`):
 A row marked `Row.prevalidated` holds a code the public tool's own validation is meant
 to refuse before any child call. When one arrives from a child,
 `harness.public_mcp.ops.answers.public_refusal` logs it as a public seam gap. A row whose fault
-no corrected call mends states its own retry mode (`Row.retry_mode`) in place of the
-child's. A row with a `Row.minted` answers a child pointing at a value of the payload the
-caller's arguments set with itself, naming that argument, and a child pointing anywhere
-else, at a value DFO derived or into what the platform built, with `Row.minted`.
+no corrected call mends, or whose message calls for another mode than its child can state,
+states its own (`Row.retry_mode`) in place of the child's. A row with a `Row.minted`
+answers a child pointing at a value of the payload the caller's arguments set with itself,
+naming that argument, and a child pointing anywhere else, at a value DFO derived or into
+what the platform built, with `Row.minted`.
+
+A public refusal states only a code the code registry defines for a caller of a tool
+(`harness.public_mcp.codes.PublicCode`). A child's code whose definition speaks of
+the server's own request, such as `invalid_api_key`, is replaced by its row's
+(`Row.sends`), and a code with neither a row nor a definition by `sent_code`'s rule.
+`harness.public_mcp.ops.answers.public_refusal` keeps the child's own code as
+`upstream_code` in `_meta`.
 """
 
 from __future__ import annotations
@@ -65,6 +73,7 @@ from harness.public_mcp.catalogue import (
     PRESENTATION_TOOLS,
     VERBS,
 )
+from harness.public_mcp.codes import PublicCode, public_code
 
 logger = logging.getLogger(__name__)
 
@@ -111,8 +120,13 @@ class Row:
         arguments: The child tool's arguments the row tells a caller to set or leave out,
             by a data key or by its message. An op that runs the child answers with this
             row only when it takes every one of them (`row_of`).
-        retry_mode: The retry mode the public refusal states whatever the child's, for a
-            code whose fault no corrected call mends; `None` keeps the child's.
+        sends: The code the public refusal states in place of the child's, for a code
+            whose definition does not hold for a caller of a tool; `None` sends the
+            child's, which `PublicCode` then lists.
+        retry_mode: The retry mode the public refusal states whatever the child's: for a
+            fault no corrected call mends, and for a code whose child can state another
+            mode than the one the message and the code sent call for; `None` keeps the
+            child's.
         minted: The row answering instead when the child's pointer
             (`ChildRefusal.diagnostics`) is not at a value of the payload the caller's
             arguments set (`public_envelope`'s `sent`): a fault in a value DFO derived or
@@ -123,6 +137,7 @@ class Row:
     data: tuple[str, ...] = ()
     prevalidated: bool = False
     arguments: tuple[str, ...] = ()
+    sends: PublicCode | None = None
     retry_mode: RetryMode | None = None
     minted: Row | None = None
 
@@ -142,11 +157,38 @@ _DEFINITION = (
     "The data definition behind this call cannot be read as stated. Search again and "
     "pass a spec_id the new search returns."
 )
+# A definition that reads, over data dfo-apis serves to no caller.
+_UNSERVABLE = Row(
+    template=(
+        "The data behind this call cannot be served. Search again and pass a spec_id the "
+        "new search returns."
+    ),
+    sends="definition_not_servable",
+    retry_mode=RetryMode.CORRECT_AND_RETRY,
+)
+_UNHELD_DEFINITION = Row(
+    template=_DEFINITION, sends="definition_not_held", retry_mode=RetryMode.CORRECT_AND_RETRY
+)
 _LOST = f"The data behind a frame passed to {{name}} is no longer held. {_FETCH_AGAIN}"
+_UNHELD_FRAME = Row(template=_LOST, sends="frame_not_held", retry_mode=RetryMode.CORRECT_AND_RETRY)
 _BUSY = "The service behind {name} is busy or out of reach. {retry}"
-_UNVOUCHED = (
-    "The chart service did not accept this server's credentials for {name}. The fault is "
-    "on DFO's side, not in the call's arguments."
+_UNVOUCHED = Row(
+    template=(
+        "The chart service did not accept this server's credentials for {name}. The fault is "
+        "on DFO's side, not in the call's arguments."
+    ),
+    sends="internal_error",
+    retry_mode=RetryMode.DO_NOT_RETRY,
+)
+# A code that answers an edit, which a public chart never sends, so its arrival is DFO's
+# fault.
+_EDITED = Row(
+    template=(
+        "The chart service would not store the chart {name} sent. The fault is on DFO's side, "
+        "and repeating the call will not help."
+    ),
+    sends="internal_error",
+    retry_mode=RetryMode.DO_NOT_RETRY,
 )
 _NO_PAIRS = (
     "No member of one side pairs with a member of the other, so {name} has nothing to "
@@ -170,10 +212,7 @@ _COMMON: dict[str, str | Row] = {
         ),
         prevalidated=True,
     ),
-    "internal_error": (
-        "{name} failed on the server with an unexpected error. Repeating the same call "
-        "is unlikely to help."
-    ),
+    "internal_error": "{name} failed on the server with an unexpected error. {retry}",
     "service_unavailable": _BUSY,
     "transient_unavailable": _BUSY,
     "timeout": "{name} did not finish before its deadline. Repeat the call, or narrow it.",
@@ -466,10 +505,10 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "window's years."
     ),
     "artifact_expired": _LOST,
-    "snapshot_not_found": _LOST,
+    "snapshot_not_found": _UNHELD_FRAME,
     "snapshot_revoked": _LOST,
     "recipe_not_found": _LOST,
-    "spec_not_found": _LOST,
+    "spec_not_found": _UNHELD_FRAME,
     "recipe_frozen": f"A result passed to {{name}} can never be computed again. {_FETCH_AGAIN}",
     "recipe_not_migrated": ("A result passed to {name} cannot be computed again yet. {retry}"),
     "breakdown_label_ambiguous": Row(
@@ -481,14 +520,18 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "A frame passed to {name} names a dataset of several readings. Fetch one reading with "
         "get_data and pass that frame."
     ),
-    "verify_not_permitted": "{name} cannot run this check for this caller.",
+    "verify_not_permitted": Row(
+        template="{name} cannot run this check for this caller.",
+        sends="forbidden",
+        retry_mode=RetryMode.DO_NOT_RETRY,
+    ),
     "collection_probe_ceiling": _DEFINITION,
     "definition_not_reproducible": _DEFINITION,
-    "excluded_by_registry": _DEFINITION,
+    "excluded_by_registry": _UNSERVABLE,
     "facet_binding_unsupported": _DEFINITION,
     "identity_collision": _DEFINITION,
     "identity_quarantined": _DEFINITION,
-    "members_not_held": _DEFINITION,
+    "members_not_held": _UNSERVABLE,
     "rate_coverage_gap": _DEFINITION,
     "recipe_not_declared": _DEFINITION,
     "role_signature_incompatible": _DEFINITION,
@@ -499,12 +542,13 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     **_common(
         "service_unavailable",
         "transient_unavailable",
-        "timeout",
         "upstream_error",
         "frame_ref_incomplete",
         "frame_unavailable",
         "allowance_exhausted",
     ),
+    # A narrowed call is a changed one, which can store a second chart.
+    "timeout": "{name} did not finish before its deadline. Repeat the call unchanged.",
     # presentation-mcp's `spec_` frame no read is known to hold the rows of: its record
     # holds an option no read carries, or the frame is lost and cannot be built again.
     "rendering_not_recorded": (
@@ -515,7 +559,10 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     ),
     "not_found": "No component or frame is held under this id.",
     "method_not_allowed": Row(
-        template="{name} cannot reach the service that answers it.", prevalidated=True
+        template="{name} cannot reach the service that answers it.",
+        prevalidated=True,
+        sends="internal_error",
+        retry_mode=RetryMode.DO_NOT_RETRY,
     ),
     "binding_invalid": (
         "The chart names a column the frame does not hold, or a value the frame does not "
@@ -527,7 +574,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     ),
     # `edit_conflict` and `write_refused` answer a patch, which a public chart never
     # sends; the rows cover every code `write_component` emits.
-    "edit_conflict": "The chart changed while it was written.",
+    "edit_conflict": _EDITED,
     "release_mismatch": (
         "The chart was stored under a release this deployment does not read. Create it again."
     ),
@@ -546,50 +593,68 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
             "Correct the argument, or change the call, and repeat it."
         ),
         prevalidated=True,
+        sends="request_invalid",
         minted=Row(
             template=(
                 "The chart service could not store what {name} drew. The fault is on DFO's "
                 "side, not in the call's arguments, so the same call meets it again."
             ),
             prevalidated=True,
+            sends="internal_error",
             retry_mode=RetryMode.DO_NOT_RETRY,
         ),
     ),
-    "unsupported_schema_version": (
-        "The chart was stored in a form this deployment does not read. Create it again."
+    "unsupported_schema_version": Row(
+        template="The chart was stored in a form this deployment does not read. Create it again.",
+        sends="release_mismatch",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
     ),
-    "write_refused": "The chart service refused to store this chart.",
+    "write_refused": Row(
+        template="The chart service refused to store this chart.",
+        sends="forbidden",
+        retry_mode=RetryMode.DO_NOT_RETRY,
+    ),
     # The `/v2` component and version routes, which `V2_COMPONENTS_ENABLED` sends to: each
     # code their contract lists, and the codes presentation-mcp states for them itself.
     "version_expired": (
         f"The data behind a frame passed to {{name}} is no longer stored. {_FETCH_AGAIN}"
     ),
-    "version_replaced": (
-        f"The data behind a frame passed to {{name}} was withdrawn and a corrected version "
-        f"stands in its place. {_FETCH_AGAIN}"
+    # `version_withdrawn` states the action `stop`, where a corrected version stands.
+    "version_replaced": Row(
+        template=(
+            f"The data behind a frame passed to {{name}} was withdrawn and a corrected version "
+            f"stands in its place. {_FETCH_AGAIN}"
+        ),
+        sends="snapshot_revoked",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
     ),
     "version_withdrawn": (
         "The data behind a frame passed to {name} was withdrawn, so it cannot be drawn. "
         "Search again for another source of the data."
     ),
     "component_withdrawn": "This chart was withdrawn. Draw another one from the data.",
-    "dataset_unknown": _DEFINITION,
-    "dataset_not_carried_over": _DEFINITION,
+    "dataset_unknown": _UNHELD_DEFINITION,
+    "dataset_not_carried_over": _UNHELD_DEFINITION,
     "identity_quarantined": _DEFINITION,
     "select_limit_exceeded": (
         "The chart would draw more values, series or points than one chart holds. "
         "Narrow show, or filter the frame first."
     ),
-    "payload_too_large": (
-        "The call to {name} is too large to store. Shorten the title or narrow what it draws."
+    "payload_too_large": Row(
+        template=(
+            "The call to {name} is too large to store. Shorten the title or narrow what it draws."
+        ),
+        sends="chart_too_large",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
     ),
-    # The credential is this server's. presentation-mcp states these `do_not_retry`
-    # (`common.mcp.refusal.relayed_problem`), which the row keeps.
+    # The credential is this server's.
     "unauthenticated": _UNVOUCHED,
     "invalid_api_key": _UNVOUCHED,
     # A visitor's sign-in that moved to another account, which a public chart never sends.
-    "subject_inactive": (
-        "The sign-in behind this call is no longer in use, so {name} stored nothing."
+    "subject_inactive": Row(
+        template="The sign-in behind this call is no longer in use, so {name} stored nothing.",
+        sends="forbidden",
+        retry_mode=RetryMode.DO_NOT_RETRY,
     ),
     "forbidden": "This caller may not store or read this chart.",
     "rate_limited": "This caller has sent too many requests. {retry}",
@@ -597,17 +662,25 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     "upstream_unavailable": _BUSY,
     # `precondition_required` and `authentication_required` answer an edit or a signed-in
     # visitor's create, which a public chart never sends.
-    "precondition_required": "The chart changed while it was written.",
+    "precondition_required": _EDITED,
     "authentication_required": "Only the chart's owner can change it. Draw another chart.",
-    "idempotency_key_reused": (
-        "The chart service holds another chart for this call. Change the title or what the "
-        "chart draws, then repeat the call."
+    "idempotency_key_reused": Row(
+        template=(
+            "The chart service holds another chart for this call. Change the title or what the "
+            "chart draws, then repeat the call."
+        ),
+        sends="chart_call_conflict",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
     ),
     # POST /v2/components and the component PATCH answer 415 to a body sent under
     # another Content-Type, which presentation-mcp never sends.
-    "unsupported_media_type": (
-        "The chart service refused the form in which {name} sent the chart. The fault is on "
-        "DFO's side, and repeating the call is unlikely to help."
+    "unsupported_media_type": Row(
+        template=(
+            "The chart service refused the form in which {name} sent the chart. The fault is on "
+            "DFO's side, and repeating the call is unlikely to help."
+        ),
+        sends="internal_error",
+        retry_mode=RetryMode.DO_NOT_RETRY,
     ),
     # presentation-mcp's `stored_unread` and `stored_unnamed`: the write stands. The
     # caller's own component is named where its id is known, so the caller reads it. The
@@ -623,9 +696,8 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         data=("stored_component", "url"),
     ),
     "response_invalid": (
-        "The chart service answered {name} in a form it could not read, so the chart may or "
-        "may not be stored. The fault is on DFO's side, and repeating the call is unlikely "
-        "to help. A changed call may store a second chart."
+        "The chart service answered {name} in a form it could not read. The fault is on "
+        "DFO's side, and repeating the call is unlikely to help."
     ),
     "not_configured": (
         "This deployment is not set up to read charts, so {name} drew and stored nothing. "
@@ -810,7 +882,7 @@ _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
 CHART_WINDOW = "chart_window"
 
 # The codes dfo-apis states for a derived frame it does not serve and that trying again does
-# not mend, which `chart_window` answers as they are.
+# not mend, which `chart_window` words.
 WINDOW_UNREAD_CODES = frozenset(
     {
         "artifact_expired",
@@ -821,6 +893,11 @@ WINDOW_UNREAD_CODES = frozenset(
     }
 )
 
+# The codes of those that say the frame is not held, which go out as `frame_not_held`. No
+# search returns the id of the derived frame `chart_window` reads, so
+# `definition_not_held`, which sends a caller to one, does not hold.
+_WINDOW_UNHELD = frozenset({"snapshot_not_found", "spec_not_found"})
+
 # The rows of those refusals, each corrected by stating the window's years.
 _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
     **{
@@ -830,7 +907,9 @@ _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
                 "fetched for cannot be read. Name the window's years in place of a period "
                 "counted back from the latest data. Otherwise run the steps again on a new "
                 "get_data frame and pass the frame that returns."
-            )
+            ),
+            sends="frame_not_held" if code in _WINDOW_UNHELD else None,
+            retry_mode=RetryMode.CORRECT_AND_RETRY if code in _WINDOW_UNHELD else None,
         )
         for code in sorted(WINDOW_UNREAD_CODES)
     },
@@ -852,8 +931,8 @@ _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
     ),
     (CHART_WINDOW, "recipe_not_found"): Row(
         template=(
-            "dfo-apis holds no recipe of the result passed to {name}, so the period its data was "
-            "fetched for cannot be read. Name the window's years in place of a period counted "
+            "Nothing stored says how the result passed to {name} was made, so the period its data "
+            "was fetched for cannot be read. Name the window's years in place of a period counted "
             "back from the latest data. Otherwise run the steps again on a new get_data frame "
             "and pass the frame that returns."
         )
@@ -907,6 +986,28 @@ def row_of(child: str, code: str, *, name: str) -> Row | None:
     return OP_ROWS[(name, code)]
 
 
+def sent_code(
+    child: str, code: str, *, row: Row | None, mode: RetryMode
+) -> tuple[PublicCode, RetryMode]:
+    """The code and retry mode a public refusal states for the refusal `code`, in `mode`,
+    of the child tool `child`, which `row` answers: the row's own (`Row.sends`,
+    `Row.retry_mode`) where it states them, else the child's.
+
+    A code `PublicCode` does not list, and no row replaces, is logged as an error, so
+    that a row gets written. It goes out as `service_unavailable` when the child asks for
+    a wait, since `internal_error` is defined as not retryable, else as
+    `internal_error`, not to retry."""
+    if row is not None and row.retry_mode is not None:
+        mode = row.retry_mode
+    sends = row.sends if row is not None and row.sends is not None else public_code(code)
+    if sends is not None:
+        return sends, mode
+    logger.error("no public code stands for %s refusing %s", child, code)
+    if mode is RetryMode.RETRY_AFTER_DELAY:
+        return "service_unavailable", mode
+    return "internal_error", RetryMode.DO_NOT_RETRY
+
+
 def public_message(
     child: str,
     code: str,
@@ -916,12 +1017,13 @@ def public_message(
     retry_after_s: float | None = None,
 ) -> str:
     """The message `name`, a public tool or op, answers the refusal `code` of the
-    child tool `child` with: its row (`row_of`), else `UNMAPPED`, logged. A row that
-    defers to the retry mode states `mode` and `retry_after_s` in words (`retry_sentence`)."""
+    child tool `child` with: its row (`row_of`), else `UNMAPPED`, logged for a code
+    `PublicCode` lists, since `sent_code` logs any other. A row that defers to the retry
+    mode states `mode` and `retry_after_s` in words (`retry_sentence`)."""
     row = row_of(child, code, name=name)
     if row is None:
-        logger.warning("no public message for %s refusing %s", child, code)
-    if row is None:
+        if public_code(code) is not None:
+            logger.warning("no public message for %s refusing %s", child, code)
         return _worded(UNMAPPED, name=name, mode=mode, wait=retry_after_s)
     return row.worded(name=name, mode=mode, wait=retry_after_s)
 
@@ -1071,9 +1173,9 @@ def public_envelope(
     sent: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """The refusal envelope `name`, a public tool or op, answers `child` with:
-    `{code, retry_mode, retry_after_s?, message, fix}`, `fix` holding the row's data and
-    `argument`. A caller-given `argument` wins; the child's is used only when the child
-    is the verb `name` names.
+    `{code, retry_mode, retry_after_s?, message, fix}`, its code and mode `sent_code`'s,
+    `fix` holding the row's data and `argument`. A caller-given `argument` wins; the
+    child's is used only when the child is the verb `name` names.
 
     `sent` holds the top-level keys of the payload `name` sent the child whose value the
     caller's arguments set, each with the argument that set it; `None` when no payload is
@@ -1089,8 +1191,8 @@ def public_envelope(
             row = row.minted
         elif argument is None:
             argument = set_by
-    mode = row.retry_mode if row is not None and row.retry_mode is not None else child.retry_mode
-    envelope: dict[str, Any] = {"code": child.code, "retry_mode": mode.value}
+    code, mode = sent_code(child.tool, child.code, row=row, mode=child.retry_mode)
+    envelope: dict[str, Any] = {"code": code, "retry_mode": mode.value}
     # A wait means something only to a caller told to wait and repeat: under any other
     # mode, the row's or the child's, the envelope drops it, as the message never states it.
     if child.retry_after_s is not None and mode is RetryMode.RETRY_AFTER_DELAY:

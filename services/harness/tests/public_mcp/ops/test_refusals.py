@@ -67,6 +67,7 @@ from harness.public_mcp.catalogue import (
     Catalogue,
     read_catalogue,
 )
+from harness.public_mcp.codes import PUBLIC_CODES
 from harness.public_mcp.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.ops.answers import as_tool_result, public_refusal
 from harness.public_mcp.ops.executor import (
@@ -699,7 +700,7 @@ def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
     ("code", "mode", "retry_after_s"),
     [
         pytest.param("schema_invalid", "do_not_retry", None, id="row-states-another-mode"),
-        pytest.param("edit_conflict", "retry_after_delay", 5.0, id="no-row-mode"),
+        pytest.param("upstream_error", "retry_after_delay", 5.0, id="no-row-mode"),
     ],
 )
 def test_a_childs_wait_crosses_unless_the_row_states_another_mode(
@@ -950,25 +951,145 @@ def test_an_ambiguous_name_lists_its_candidates_whole_or_counts_them(
     assert ("Congo" in refusal["message"]) is (listed > 0)
 
 
-def test_a_code_outside_the_table_answers_the_unmapped_message() -> None:
-    refused = op_result(
-        "rank",
+def _refused(
+    tool: str,
+    code: str,
+    *,
+    mode: RetryMode,
+    retry_after_s: float | None = None,
+) -> OpResult:
+    """`tool`'s refusal of `code`, which names an upstream service's code of its own."""
+    return op_result(
+        tool,
         refusal_result(
             RefusalEnvelope(
-                code="new_runner_code",
-                retry_mode=RetryMode.DO_NOT_RETRY,
-                message="rank refused.",
+                code=code,
+                retry_mode=mode,
+                message="refused.",
                 fix={},
+                retry_after_s=retry_after_s,
+                upstream_code="upstream_gone",
             )
         ),
     )
 
-    served = public_refusal(refused, name="chart")
 
-    assert (served.refusal or {})["message"] == (
-        "chart could not complete this call. Repeating the call will not help."
-    )
-    assert served.code == "new_runner_code"
+@pytest.mark.parametrize(
+    ("code", "mode", "wait", "sent", "upstream"),
+    [
+        pytest.param(
+            "title_empty",
+            RetryMode.CORRECT_AND_RETRY,
+            None,
+            ("title_empty", "correct_and_retry", None),
+            "upstream_gone",
+            id="registered-for-tools",
+        ),
+        pytest.param(
+            "new_runner_code",
+            RetryMode.RETRY_AFTER_DELAY,
+            12.0,
+            ("service_unavailable", "retry_after_delay", 12.0),
+            "new_runner_code",
+            id="to-repeat-after-a-wait",
+        ),
+        pytest.param(
+            "new_runner_code",
+            RetryMode.CORRECT_AND_RETRY,
+            None,
+            ("internal_error", "do_not_retry", None),
+            "new_runner_code",
+            id="any-other-mode",
+        ),
+    ],
+)
+def test_a_code_outside_the_table_goes_out_only_when_registered_for_tools(
+    code: str,
+    mode: RetryMode,
+    wait: float | None,
+    sent: tuple[str, str, float | None],
+    upstream: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    refused = _refused("rank", code, mode=mode, retry_after_s=wait)
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
+        served = public_refusal(refused, name="chart")
+
+    refusal = served.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"], refusal.get("retry_after_s")) == sent
+    assert (served.child_code, served.upstream_code) == (code, upstream)
+    assert refusal["message"].startswith("chart could not complete this call.")
+    # One record names a code no row answers, an error when `/mcp` cannot send it.
+    levels = [r.levelno for r in caplog.records if "no public" in r.getMessage()]
+    assert levels == [logging.WARNING if sent[0] == code else logging.ERROR]
+
+
+_CALLERS = "correct_and_retry"
+_FOR_GOOD = "do_not_retry"
+# Each child code whose definition does not hold for a caller of a tool, with the code and
+# the retry mode that go out in its place.
+_REPLACED = {
+    ("write_component", "invalid_api_key"): ("internal_error", _FOR_GOOD),
+    ("write_component", "unauthenticated"): ("internal_error", _FOR_GOOD),
+    ("write_component", "unsupported_media_type"): ("internal_error", _FOR_GOOD),
+    ("write_component", "method_not_allowed"): ("internal_error", _FOR_GOOD),
+    ("write_component", "schema_invalid"): ("internal_error", _FOR_GOOD),
+    ("write_component", "edit_conflict"): ("internal_error", _FOR_GOOD),
+    ("write_component", "precondition_required"): ("internal_error", _FOR_GOOD),
+    ("write_component", "write_refused"): ("forbidden", _FOR_GOOD),
+    ("write_component", "subject_inactive"): ("forbidden", _FOR_GOOD),
+    ("rank", "verify_not_permitted"): ("forbidden", _FOR_GOOD),
+    ("write_component", "version_replaced"): ("snapshot_revoked", _CALLERS),
+    ("write_component", "unsupported_schema_version"): ("release_mismatch", _CALLERS),
+    ("write_component", "idempotency_key_reused"): ("chart_call_conflict", _CALLERS),
+    ("write_component", "payload_too_large"): ("chart_too_large", _CALLERS),
+    ("write_component", "dataset_unknown"): ("definition_not_held", _CALLERS),
+    ("write_component", "dataset_not_carried_over"): ("definition_not_held", _CALLERS),
+    ("rank", "excluded_by_registry"): ("definition_not_servable", _CALLERS),
+    ("rank", "members_not_held"): ("definition_not_servable", _CALLERS),
+    ("rank", "snapshot_not_found"): ("frame_not_held", _CALLERS),
+    ("rank", "spec_not_found"): ("frame_not_held", _CALLERS),
+    ("chart_window", "snapshot_not_found"): ("frame_not_held", _CALLERS),
+    ("chart_window", "spec_not_found"): ("frame_not_held", _CALLERS),
+}
+
+
+@pytest.mark.parametrize(("tool", "code"), sorted(_REPLACED))
+def test_a_child_code_not_defined_for_tools_is_replaced_and_kept_upstream(
+    tool: str, code: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The mode is the row's whatever the child states, and the child's own code takes the
+    place of the upstream service's, which is logged."""
+    refused = _refused(tool, code, mode=RetryMode.REFRESH_THEN_RETRY)
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.answers"):
+        served = public_refusal(refused, name="chart")
+
+    refusal = served.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"]) == _REPLACED[(tool, code)]
+    assert (served.child_code, served.upstream_code) == (code, code)
+    assert any("upstream_gone" in r.getMessage() for r in caplog.records)
+    wire = as_tool_result(served, tool=CHART, accepted=[])
+    assert (wire.structured_content or {})["code"] == refusal["code"]
+    assert (wire.meta or {})[REFUSAL_META_KEY] == {"code": refusal["code"], "upstream_code": code}
+
+
+def test_every_row_sends_a_code_registered_for_tools() -> None:
+    """A row either replaces its child's code or sends one the registry defines for a
+    caller of a tool, and the codes replaced are the ones `_REPLACED` lists."""
+    rows = {**PUBLIC_REFUSALS, **OP_ROWS}
+    answering = [
+        (code, one)
+        for (_, code), row in rows.items()
+        for one in (row, row.minted)
+        if one is not None
+    ]
+
+    assert {code for code, row in answering if (row.sends or code) not in PUBLIC_CODES} == set()
+    assert {code for code, row in answering if row.sends is not None} == {
+        code for _, code in _REPLACED
+    }
 
 
 @pytest.mark.parametrize(
@@ -1477,8 +1598,12 @@ async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_dat
                     # The upstream service's code reaches `_meta` with the child's own
                     # code, on a plan too.
                     stated = wire["_meta"][REFUSAL_META_KEY]
-                    if stated["code"] == code:
-                        assert stated.get("upstream_code") == "upstream_gone", (boundary, code)
+                    kept = "upstream_gone" if stated["code"] == code else code
+                    assert stated["code"] in PUBLIC_CODES, (boundary, code)
+                    assert stated.get("upstream_code") == kept, (boundary, code)
+                    assert (wire["structuredContent"] or stated)["code"] == stated["code"]
+                    for account in wire["_meta"].get(STEPS_META_KEY, []):
+                        assert account["code"] == stated["code"], (boundary, code)
                     wires.append(wire)
                     served += 1
                 first, second = wires

@@ -36,6 +36,17 @@ DESCRIBE = "describe"
 # data-mcp's `get_skill` as `/mcp` lists it.
 GET_METHODOLOGY = "get_methodology"
 
+# What `chart` adds to a refusal of a write whose outcome is unknown, and to one that came
+# after its write was stored. presentation-mcp keys a public create on the body it posts,
+# so the identical call answers the chart the first one stored.
+MAYBE_STORED = (
+    "The chart may already be stored. If it is, repeating the identical call answers the "
+    "same chart, and a changed call can store a second one."
+)
+# The same, after a refusal that asks for no repeat.
+MAYBE_STORED_FINAL = "The chart may already be stored, and a changed call can store a second one."
+STORED = "The chart this call drew is already stored, and a changed call stores a second one."
+
 # The op enum of `run_steps`. `get_data` is a tool of its own: a plan reads frames it
 # returned and never mints one.
 OPS = (*VERBS, *MACROS, CHART)

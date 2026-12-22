@@ -19,6 +19,7 @@ import gc
 import io
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -109,6 +110,9 @@ from harness.public_mcp import combined as combined_mcp
 from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE_SCHEMA,
+    MAYBE_STORED,
+    MAYBE_STORED_FINAL,
+    STORED,
     Catalogue,
     read_catalogue,
     recipe_caps,
@@ -117,7 +121,12 @@ from harness.public_mcp.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.ops import answers as answers_
 from harness.public_mcp.ops.answers import public_refusal, refused_op
 from harness.public_mcp.ops.executor import OpResult, op_result
-from harness.public_mcp.ops.refusals import LISTED_MOST, UNMAPPED, ChildRefusal, public_message
+from harness.public_mcp.ops.refusals import (
+    LISTED_MOST,
+    UNMAPPED,
+    ChildRefusal,
+    public_message,
+)
 from harness.public_mcp.server.admission import ExternalCallBudget, external_deadline_s
 from harness.public_mcp.server.middleware import public_tool, shape_result
 from harness.public_mcp.tools.chart import readers, words
@@ -1444,6 +1453,57 @@ async def test_a_show_value_no_select_can_name_is_refused_before_writing(
         assert result.ok, result.refusal
 
 
+@pytest.mark.parametrize(
+    ("code", "mode", "wait", "sent"),
+    [
+        pytest.param(
+            "snapshot_not_found",
+            RetryMode.CORRECT_AND_RETRY,
+            None,
+            ("internal_error", "do_not_retry", None),
+            id="unregistered",
+        ),
+        pytest.param(
+            "transient_unavailable",
+            RetryMode.RETRY_AFTER_DELAY,
+            7.0,
+            ("transient_unavailable", "retry_after_delay", 7.0),
+            id="to-repeat",
+        ),
+        pytest.param(
+            "frame_unavailable",
+            RetryMode.CORRECT_AND_RETRY,
+            None,
+            ("frame_unavailable", "correct_and_retry", None),
+            id="to-correct",
+        ),
+    ],
+)
+async def test_a_refused_read_of_a_truncated_dimension_is_the_charts_own_refusal(
+    code: str, mode: RetryMode, wait: float | None, sent: tuple[str, str, float | None]
+) -> None:
+    """A `show` value outside the listed part of a dimension is looked up in the whole of
+    it. `describe_frame`'s refusal of that read reaches the caller as its refusal of the
+    frame's own read does: worded, in the child's retry mode, with its wait."""
+    refused = refusal_result(
+        RefusalEnvelope(code=code, retry_mode=mode, message="gone.", fix={}, retry_after_s=wait)
+    )
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=True), refused],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "trend", "show": ["country/ZZZ"]}, executor
+    )
+
+    refusal = result.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"], refusal.get("retry_after_s")) == sent
+    assert refusal["message"]
+    assert refusal["fix"]["argument"] == "frame_ref"
+    assert executor.tools() == ["describe_frame", "describe_frame"]
+
+
 async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_fixed_year_chart() -> (
     None
 ):
@@ -1471,6 +1531,50 @@ async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_f
     assert result.refusal["message"] == public_message(
         "write_component", "frame_unavailable", name="chart"
     )
+
+
+_LATER, _FINAL = RetryMode.RETRY_AFTER_DELAY, RetryMode.DO_NOT_RETRY
+
+
+@pytest.mark.parametrize(
+    ("code", "mode", "step", "note"),
+    [
+        pytest.param("transient_unavailable", _LATER, False, MAYBE_STORED, id="lost-reply"),
+        pytest.param("timeout", _LATER, False, MAYBE_STORED, id="timeout"),
+        pytest.param("internal_error", _LATER, False, MAYBE_STORED, id="passing-error"),
+        pytest.param("internal_error", _FINAL, False, MAYBE_STORED_FINAL, id="unexpected-error"),
+        pytest.param("response_invalid", _FINAL, False, MAYBE_STORED_FINAL, id="unread-reply"),
+        pytest.param("binding_invalid", _LATER, False, None, id="refused-before-the-write"),
+        pytest.param("component_stored_unread", _LATER, False, None, id="its-row-says-it"),
+        pytest.param("transient_unavailable", _LATER, True, None, id="its-step-says-it"),
+    ],
+)
+async def test_a_write_whose_outcome_is_unknown_says_the_chart_may_be_stored(
+    code: str, mode: RetryMode, step: bool, note: str | None
+) -> None:
+    """A lost reply leaves the write stored or not. The identical call answers the same
+    chart and a changed one can store a second, so the refusal says so and advises no
+    narrower call, and one that asks for no repeat speaks of none. Neither a refusal
+    answered before the write nor one that says it already adds it, and a `run_steps`
+    entry says it itself."""
+    lost = refusal_result(RefusalEnvelope(code=code, retry_mode=mode, message="lost.", fix={}))
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[lost]
+    )
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "trend", "window": {"start": "2019", "end": "2022"}},
+        executor,
+        step=step,
+    )
+
+    assert result.refusal is not None
+    assert result.child_code == code
+    message = result.refusal["message"]
+    said = [text for text in (MAYBE_STORED, MAYBE_STORED_FINAL) if text in message]
+    assert said == ([note] if note else [])
+    assert not (note and "narrow" in message)
+    assert not (note is MAYBE_STORED and re.search("(not|unlikely to) help", message))
 
 
 # The 128 summed-variable gaps dfo-apis listed for the joined frame's card, of the 131
@@ -1524,7 +1628,7 @@ async def test_a_write_the_platform_finds_schema_invalid_refuses_for_good_and_lo
         result = await run_chart({"frame_ref": DEU, "recipe": "trend"}, executor)
 
     refusal = result.refusal or {}
-    assert (refusal["code"], refusal["retry_mode"]) == ("schema_invalid", "do_not_retry")
+    assert (refusal["code"], refusal["retry_mode"]) == ("internal_error", "do_not_retry")
     assert "pointer" not in refusal["fix"]
     [gap] = [r for r in caplog.records if "public seam gap" in r.getMessage()]
     assert gap.levelno == logging.WARNING
@@ -1637,7 +1741,9 @@ async def test_a_schema_invalid_write_is_the_callers_only_where_its_arguments_se
     if root in ("select", "order", "change"):
         assert root in _write_of(executor)["intent"], result.refusal
     refusal = result.refusal or {}
-    assert (refusal["code"], refusal["retry_mode"]) == ("schema_invalid", mode)
+    code = "internal_error" if argument is None else "request_invalid"
+    assert (refusal["code"], refusal["retry_mode"]) == (code, mode)
+    assert result.upstream_code == "schema_invalid"
     assert refusal["fix"].get("argument") == argument
     [gap] = [r for r in caplog.records if "public seam gap" in r.getMessage()]
     assert f" pointer={pointer!r}" in gap.getMessage()
@@ -2934,6 +3040,8 @@ async def test_a_headline_title_naming_a_period_the_platform_resolved_is_refused
         assert result.refusal is not None
         assert result.refusal["code"] == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
         assert result.refusal["fix"]["argument"] == "title"
+        # The write came first, so the caller learns that a new title stores a second chart.
+        assert result.refusal["message"].endswith(STORED)
     else:
         assert result.ok, result.text
 

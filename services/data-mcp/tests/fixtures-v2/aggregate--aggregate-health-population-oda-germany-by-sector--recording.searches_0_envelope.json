@@ -293,11 +293,6 @@
           "code": "role_scope_defaulted",
           "detail": "no recipient was named; the answer was resolved across the 76 recipients with data from Germany.",
           "severity": "warn"
-        },
-        {
-          "code": "skills_not_matchable",
-          "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
-          "severity": "warn"
         }
       ]
     }

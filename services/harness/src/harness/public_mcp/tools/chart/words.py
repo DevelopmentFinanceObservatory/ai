@@ -15,7 +15,8 @@ from common.reading.waits import wait_words
 from harness.cards.charts.facts import ChartRefusal, ChartType
 from harness.cards.charts.revise import DERIVED_SUFFIXES, NON_SERIES
 from harness.pipeline.contracts import HarnessCode
-from harness.public_mcp.ops.refusals import LISTED_MOST, retry_sentence
+from harness.public_mcp.codes import PublicCode
+from harness.public_mcp.ops.refusals import LISTED_MOST, retry_sentence, sent_code
 
 # Each recipe's presentation-mcp member type, one to one.
 MEMBER: dict[str, ChartType] = {
@@ -32,7 +33,7 @@ class ChartRefusalError(Exception):
 
     def __init__(
         self,
-        code: str,
+        code: PublicCode,
         message: str,
         fix: dict[str, Any] | None = None,
         *,
@@ -162,6 +163,16 @@ _SPAN_RECIPES = {
 }
 
 
+def decided_words(refusal: Mapping[str, Any]) -> ChartRefusalError:
+    """`decide`'s refusal in its own words, its code one `/mcp` can state
+    (`harness.public_mcp.ops.refusals.sent_code`)."""
+    mode = RetryMode(refusal.get("retry_mode", RetryMode.CORRECT_AND_RETRY))
+    code, mode = sent_code("decide", str(refusal.get("code")), row=None, mode=mode)
+    return ChartRefusalError(
+        code, str(refusal.get("message")), dict(refusal.get("fix") or {}), retry_mode=mode
+    )
+
+
 def one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     """A chart a frame of one span cannot draw, in the chart's arguments: a type
     refusal names `recipe` and the recipes that draw the frame; a window refusal
@@ -169,7 +180,7 @@ def one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Chart
     refusal = decided.refusal
     fix = dict(refusal.get("fix") or {})
     if fix.get("argument") != "type":
-        return ChartRefusalError(str(refusal.get("code")), str(refusal.get("message")), fix)
+        return decided_words(refusal)
     span = fix.get("span")
     recipes = [RECIPE_OF[one] for one in fix.get("types") or []]
     named = [_SPAN_RECIPES[one] for one in fix.get("types") or []]
@@ -180,7 +191,7 @@ def one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Chart
         else "of one series draws one bar"
     )
     return ChartRefusalError(
-        str(refusal.get("code")),
+        HarnessCode.FRAME_HOLDS_ONE_SPAN.value,
         f"Every row of this frame covers the one period {span}, so a {recipe} chart "
         f"{drawn}. Set recipe to {shown}.",
         {"argument": "recipe", "span": span, "recipes": recipes},
@@ -268,7 +279,7 @@ def transient_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Char
 
 def exhausted_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     return ChartRefusalError(
-        HarnessCode.CHART_NOT_DRAWN,
+        HarnessCode.CHART_NOT_DRAWN.value,
         "DFO could not place this chart on its frame. This is a fault inside DFO, not in "
         "the call's arguments: the same call meets the same fault.",
         retry_mode=RetryMode.DO_NOT_RETRY,

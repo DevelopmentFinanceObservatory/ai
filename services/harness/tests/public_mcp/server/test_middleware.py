@@ -3,9 +3,12 @@ keeps on a child's result."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Iterator
+from types import SimpleNamespace
+from typing import Any
 
 import httpx2
 import pytest
@@ -31,6 +34,8 @@ from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from fastmcp.tools.base import ToolResult
+from harness.public_mcp.catalogue import MAYBE_STORED
+from harness.public_mcp.server.admission import CallLimit
 from harness.public_mcp.server.middleware import PUBLIC_SOURCES_POINTER, shape_result
 from mcp.types import TextContent
 from testkit.stub_transport import StubTransport
@@ -69,6 +74,24 @@ def test_a_result_keeps_its_host_keys_and_drops_request_only_and_unknown_ones(
     assert [record.getMessage() for record in caplog.records if unknown in record.getMessage()] == [
         f"dropped an undeclared _meta key from a child's result: {unknown}"
     ]
+
+
+@pytest.mark.parametrize(("tool", "noted"), [("chart", True), ("search", False)])
+async def test_only_a_chart_stopped_at_the_call_limit_may_already_be_stored(
+    tool: str, noted: bool
+) -> None:
+    """The limit can stop a chart after it sent its write, and no other tool writes one."""
+
+    async def stalled(_: Any) -> ToolResult:
+        await asyncio.Event().wait()
+        raise AssertionError("the event is never set")
+
+    context: Any = SimpleNamespace(message=SimpleNamespace(name=tool))
+    stopped = await CallLimit(limit_s=0.01).on_call_tool(context, stalled)
+
+    [block] = stopped.content
+    assert isinstance(block, TextContent)
+    assert (MAYBE_STORED in block.text) is noted
 
 
 def test_the_moves_pass_to_the_next_line() -> None:

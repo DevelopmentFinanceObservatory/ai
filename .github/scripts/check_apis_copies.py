@@ -2,8 +2,8 @@
 
     uv run python .github/scripts/check_apis_copies.py
 
-The files are the two forms of the `/v2` contract, the chart count vectors and the scenario
-answers the harness tests read (`_COPIES`).
+The files are the two forms of the `/v2` contract, the version 2 identity schemas and
+vectors, the chart count vectors and the scenario answers the harness tests read (`_COPIES`).
 The rev is the `rev=` of the dfo-analysis-engine git source in `uv.lock`. The chart count
 vectors' `copied_from` key is a note about the copy and is left out of the comparison. A
 failed fetch fails the check.
@@ -20,6 +20,7 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 _ANSWERS = "services/harness/tests/fixtures/answers_v2"
+_IDENTITY = "packages/testkit/src/testkit/identity_v2"
 # The path of each copy's source in dfo-apis, by the copy.
 _COPIES = {
     "services/data-mcp/tests/contract-v2/openapi.strict.json": "contract/v2/openapi.strict.json",
@@ -27,6 +28,10 @@ _COPIES = {
     "services/harness/tests/fixtures/chart_count_vectors.json": (
         "tests/fixtures/chart_count_vectors.json"
     ),
+    **{
+        f"{_IDENTITY}/{name}": f"contract/identity-v2/{name}"
+        for name in ("definition.schema.json", "derived.schema.json", "vectors.json")
+    },
     **{
         str(answer.relative_to(_ROOT)): f"contract/client/scenarios-v2/{answer.name}"
         for answer in sorted((_ROOT / _ANSWERS).rglob("*.json"))
@@ -75,8 +80,9 @@ def check(rev: str, source: str, copy: str) -> int:
         print(f"could not fetch {url}: {error}", file=sys.stderr)
         return 2
     held = json.loads((_ROOT / copy).read_text())
-    held.pop("copied_from", None)
-    upstream.pop("copied_from", None)
+    for body in (held, upstream):
+        if isinstance(body, dict):
+            body.pop("copied_from", None)
     if found := first_difference(upstream, held):
         print(f"{copy} differs from dfo-apis at {rev}, first at {found}", file=sys.stderr)
         return 1

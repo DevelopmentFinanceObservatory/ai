@@ -116,15 +116,29 @@ def _fetched_years(
 def measure_of(conversation: ConversationState, spec_id: Any) -> str | None:
     """The measure a search in this conversation returned `spec_id` for,
     in the question's words: from this turn's readings, which a resumed
-    segment keeps, then earlier turns', newest first."""
+    segment keeps, then earlier turns', newest first. `None` where the
+    reading's words are themselves the id of a dataset the conversation
+    holds, as a dataset brought from Search by its id is stored."""
     turns = [conversation.turn.readings] + [
         turn.get("readings") or [] for turn in reversed(conversation.turns)
     ]
+    held = {
+        offered
+        for readings in turns
+        for reading in readings
+        for offered in _offered(reading)
+        if offered is not None
+    }
     for readings in turns:
         for reading in reversed(readings):
-            offered = [reading.get("spec_id")] + [
-                candidate.get("spec_id") for candidate in reading.get("candidates") or []
-            ]
-            if spec_id in offered and reading.get("text"):
-                return str(reading["text"])
+            text = reading.get("text")
+            if spec_id in _offered(reading) and text and text not in held:
+                return str(text)
     return None
+
+
+def _offered(reading: dict[str, Any]) -> list[Any]:
+    """The dataset ids `reading` offers: its own, then each candidate's."""
+    return [reading.get("spec_id")] + [
+        candidate.get("spec_id") for candidate in reading.get("candidates") or []
+    ]

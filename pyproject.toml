@@ -349,6 +349,7 @@ layers = [
     "ops",
     "server",
     "catalogue",
+    "codes",
 ]
 exhaustive = true
 

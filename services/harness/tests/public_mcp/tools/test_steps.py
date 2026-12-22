@@ -34,6 +34,7 @@ from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.ops.answers import refused_op
 from harness.public_mcp.ops.executor import OpExecutor, OpHandler, OpResult, note_write, op_result
+from harness.public_mcp.ops.refusals import narrowed
 from harness.public_mcp.server.admission import AdmissionCost, PublicLimits
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.chart import reply as chart_reply
@@ -664,22 +665,16 @@ def _writing(
     now: list[float],
     released: asyncio.Event,
     sent: bool,
-    refuse: str | None = None,
+    refuse: OpResult | None = None,
 ) -> OpHandler:
-    """A chart handler that sends a write when `sent` is set, then refuses with the code `refuse` names or, past the deadline it
-    moves the clock to, never answers, releasing the plan's other step."""
+    """A chart handler that sends a write when `sent` is set, then answers `refuse` or, past the deadline it moves the
+    clock to, never answers, releasing the plan's other step."""
 
     async def chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         if sent:
             note_write()
         if refuse is not None:
-            return refused_op(
-                "chart",
-                code=refuse,
-                retry_mode=RetryMode.RETRY_AFTER_DELAY,
-                message="Refused.",
-                fix={},
-            )
+            return refuse
         now[0] = 43.0
         released.set()
         await asyncio.Event().wait()
@@ -778,26 +773,77 @@ _REFUSED_FOR_GOOD = sorted(
     for code in route_codes("POST", "/v2/components") - {"not_found"}
     if problem_codes()[code][1] != "retry"
 )
+# Those that go out under another code or are not to retry: the code sent and `resend`.
+_SENT: dict[str, tuple[str, list[str]]] = {
+    "dataset_not_carried_over": ("definition_not_held", ["c"]),
+    "dataset_unknown": ("definition_not_held", ["c"]),
+    "idempotency_key_reused": ("chart_call_conflict", ["c"]),
+    "invalid_api_key": ("internal_error", []),
+    "method_not_allowed": ("internal_error", []),
+    "payload_too_large": ("chart_too_large", ["c"]),
+    "subject_inactive": ("forbidden", []),
+    "unauthenticated": ("internal_error", []),
+    "unsupported_media_type": ("internal_error", []),
+    "version_replaced": ("snapshot_revoked", ["c"]),
+}
 
 
+def _write_refused(code: str) -> OpResult:
+    """`write_component`'s refusal of `code`, not converted, to repeat after a delay."""
+    child = narrowed(
+        "write_component",
+        {"code": code, "retry_mode": RetryMode.RETRY_AFTER_DELAY.value, "fix": {}},
+        upstream_code=None,
+    )
+    return OpResult(op="write_component", content=[], child=child)
+
+
+# The chart's own refusal after its write was stored, with no child's behind it.
+_UNRESOLVED = refused_op(
+    "chart",
+    code="resolved_revision_unavailable",
+    retry_mode=RetryMode.CORRECT_AND_RETRY,
+    message="Refused.",
+    fix={},
+)
+
+
+# Each row: the write's refusal, whether another step refuses beside it, the step's
+# `may_have_written`, the code sent for it, and the top level's `resend`.
 @pytest.mark.parametrize(
-    ("code", "beside", "may_have_written"),
+    ("refused", "beside", "may_have_written", "public", "resend"),
     [
-        ("transient_unavailable", True, True),
-        ("transient_unavailable", False, True),
-        ("service_unavailable", False, True),
-        ("allowance_exhausted", False, None),
-        # What the native components route refuses for good, each before its write.
-        *((code, False, None) for code in _REFUSED_FOR_GOOD),
+        pytest.param(refused, beside, written, public, resend, id=f"{refused.code}-{beside}")
+        for refused, beside, written, public, resend in (
+            (_write_refused("transient_unavailable"), True, True, "transient_unavailable", ["a"]),
+            (_write_refused("transient_unavailable"), False, True, "transient_unavailable", []),
+            (_write_refused("service_unavailable"), False, True, "service_unavailable", []),
+            (_write_refused("allowance_exhausted"), False, None, "allowance_exhausted", []),
+            # A code no row answers says nothing of whether the chart was stored.
+            (_write_refused("new_platform_code"), False, True, "service_unavailable", []),
+            (_write_refused("write_refused"), False, None, "forbidden", []),
+            (_UNRESOLVED, False, True, "resolved_revision_unavailable", []),
+            # What the native components route refuses for good, each before its write.
+            *(
+                (_write_refused(code), False, None, *_SENT.get(code, (code, ["c"])))
+                for code in _REFUSED_FOR_GOOD
+            ),
+        )
     ],
 )
 async def test_a_refused_create_may_have_written_unless_refused_before_its_write(
-    code: str, beside: bool, may_have_written: Any, catalogue: Catalogue
+    refused: OpResult,
+    beside: bool,
+    may_have_written: Any,
+    public: str,
+    resend: list[str],
+    catalogue: Catalogue,
 ) -> None:
     """A create whose write was sent and then refused may have landed, unless its code
     is one the write's checks answer before it is stored. A step that may have written
     is left out of `fix.resend`, so beside another refusal the top level answers with
-    that step's code, and alone with its own code and `do_not_retry`."""
+    that step's code, and alone with its own code and `do_not_retry`. The child's code
+    decides, whatever code the public refusal states in its place."""
     held = _Held("a", refuse=frozenset({"a"}))
     held.release["a"].set()
     plan = {
@@ -812,7 +858,7 @@ async def test_a_refused_create_may_have_written_unless_refused_before_its_write
         catalogue=_NoteSchema.of(catalogue),
         handlers={
             "filter": held.handler(),
-            "chart": _writing(now=[0.0], released=asyncio.Event(), sent=True, refuse=code),
+            "chart": _writing(now=[0.0], released=asyncio.Event(), sent=True, refuse=refused),
         },
         executor=_NoExecutor(),
     )
@@ -820,16 +866,12 @@ async def test_a_refused_create_may_have_written_unless_refused_before_its_write
     envelope = _envelope(result)
     entries = {entry["id"]: entry for entry in envelope["steps"]}
     assert entries["c"].get("may_have_written") is may_have_written
-    if beside:
-        assert (envelope["code"], envelope["fix"]) == ("frame_not_held", {"resend": ["a"]})
-    elif may_have_written:
-        assert (envelope["code"], envelope["retry_mode"], envelope["fix"]) == (
-            code,
-            "do_not_retry",
-            {"resend": []},
-        )
-    else:
-        assert (envelope["code"], envelope["fix"]) == (code, {"resend": ["c"]})
+    assert envelope["code"] == ("frame_not_held" if beside else public)
+    assert envelope["fix"] == {"resend": resend}
+    if may_have_written and not beside:
+        assert envelope["retry_mode"] == "do_not_retry"
+    [account] = [a for a in (result.meta or {})[STEPS_META_KEY] if a["id"] == "c"]
+    assert account["code"] == public
 
 
 # The plan shapes the resend rule is checked over, each step with the step it reads, if

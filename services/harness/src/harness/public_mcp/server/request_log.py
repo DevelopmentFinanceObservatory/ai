@@ -192,9 +192,10 @@ def _refusal_level(code: str | None) -> EventLevel:
 
 def _record_refusal(span: RequestSpan, result: ToolResult) -> str:
     """Mark `span` with the refusal `result` carries and return its code, `error`
-    for a refusal with none. The code and the upstream service's own are read
-    from `result`'s `_meta` under `REFUSAL_META_KEY`. The status message is the
-    code, followed by `: <upstream_code>` when the refusal names one."""
+    for a refusal with none. The code and the `upstream_code`, a child's or an
+    upstream service's own, are read from `result`'s `_meta` under `REFUSAL_META_KEY`.
+    The status message is the code, followed by `: <upstream_code>` when the refusal
+    names one."""
     refusal = (result.meta or {}).get(REFUSAL_META_KEY) or {}
     raw_code = refusal.get("code")
     code = str(raw_code) if raw_code else None

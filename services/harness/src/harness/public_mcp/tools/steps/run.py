@@ -58,7 +58,7 @@ for a step that returned neither.
 The executor notes each write as it goes to the child
 (`harness.public_mcp.ops.executor.note_write`); every write `/mcp`'s ops send is a
 create. A step whose write's outcome nobody saw, cut by the deadline or refused with a
-code other than those answered before a write is stored (`_PRE_WRITE_CODES`), says so:
+code other than those answered before a write is stored (`PRE_WRITE_CODES`), says so:
 it `may_have_written`, since its chart may already exist. presentation-mcp keys a
 public create's write token on the body it posts, which dfo-apis
 `assembler.pipeline.write.write_component` replays on, but a step sent again can post
@@ -126,6 +126,7 @@ from presentation_mcp.tools import current_view_support
 from pydantic import PrivateAttr
 
 from harness.public_mcp.catalogue import VERBS, Catalogue
+from harness.public_mcp.codes import PublicCode
 from harness.public_mcp.ops.answers import public_refusal, refused_op
 from harness.public_mcp.ops.executor import (
     OpExecutor,
@@ -153,7 +154,8 @@ logger = logging.getLogger(__name__)
 # How many steps run at once, which is also the most in-flight slots a plan holds.
 CONCURRENCY = 2
 # The codes `write_component` answers only before a write is stored, so a refusal with
-# one of them wrote nothing. They are the rows of `refusals._PRESENTATION_MESSAGES`,
+# one of them wrote nothing. They are the child's own, which its public refusal can
+# replace. They are the rows of `refusals._PRESENTATION_MESSAGES`,
 # every code presentation-mcp's tools answer, less those a lost reply or a failing
 # service answers (`service_unavailable`, `transient_unavailable`, `timeout`,
 # `upstream_error`, `internal_error`, `capacity_exhausted`, `upstream_unavailable`,
@@ -167,7 +169,7 @@ CONCURRENCY = 2
 # `select_limit_exceeded` among them. For an owner its validator turns that answer into
 # `component_stored_unread`, which is not listed here. A caller with no sign-in gets no such
 # sign; the identical call then answers the stored chart, so none is stored twice.
-_PRE_WRITE_CODES = frozenset(
+PRE_WRITE_CODES = frozenset(
     {
         "request_invalid",
         "capability_unavailable",
@@ -350,12 +352,16 @@ class StepResult:
         """Whether a create the step sent may have landed, so its chart may already
         exist and sending the step again can write a second one: the deadline cut the
         step after it sent the write, or it refused with a code other than one answered
-        before a write is stored (`_PRE_WRITE_CODES`). A resent step can post another
-        body than the first, which presentation-mcp keys another token on."""
+        before a write is stored (`PRE_WRITE_CODES`). A resent step can post another
+        body than the first, which presentation-mcp keys another token on.
+
+        A child's refusal is judged by the child's own code (`OpResult.child_code`),
+        since the public one can state `internal_error` for a write refused before it
+        was stored."""
         if not self.wrote:
             return False
-        code = None if self.result is None else self.result.code
-        return self.state == "not_run" or (self.state == "refused" and code not in _PRE_WRITE_CODES)
+        code = None if self.result is None else self.result.child_code or self.result.code
+        return self.state == "not_run" or (self.state == "refused" and code not in PRE_WRITE_CODES)
 
     def note(self) -> None:
         """Record that the step's op is sending a write (`recording_writes`)."""
@@ -419,6 +425,9 @@ async def run_plan(
                 else:
                     with recording_writes(result.note):
                         outcome = await handlers[step["op"]](arguments, executor)
+            # A child's refusal is the op's own from here on, so the step's account, its
+            # entry and the plan's top level state one code.
+            outcome = public_refusal(outcome, name=result.op)
             result.result = outcome
             result.state = "ok" if outcome.ok else "refused"
             if outcome.ok and outcome.frame_ref is not None:
@@ -790,17 +799,16 @@ async def next_lines(
 
 
 def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] | None:
-    """The refusal a step that refused answers: its op's own, a child's converted
-    (`harness.public_mcp.ops.answers.public_refusal`), naming the op and its arguments
-    (`harness.public_mcp.ops.refusals.stamped`); `None` for a step that did not refuse."""
+    """The refusal a step that refused answers, its op's own, naming the op and its
+    arguments (`harness.public_mcp.ops.refusals.stamped`); `None` for a step that did not
+    refuse."""
     outcome = result.result
     if outcome is None or outcome.ok:
         return None
-    converted = public_refusal(outcome, name=result.op)
     accepted = (
         list(catalogue.op_schema(result.op)["properties"]) if result.op in catalogue.schemas else []
     )
-    return stamped(converted.refusal or {}, kind="op", name=result.op, accepted=accepted)
+    return stamped(outcome.refusal or {}, kind="op", name=result.op, accepted=accepted)
 
 
 def _ok_line(result: StepResult) -> str:
@@ -848,18 +856,16 @@ def _lead(outcome: OpResult) -> str:
     return f"{first}." if first else ""
 
 
-def _code_of(result: StepResult) -> str:
-    return (result.result.code if result.result is not None else None) or "internal_error"
+def _code_of(result: StepResult) -> PublicCode:
+    """The code of the public refusal `result`'s step ended with."""
+    refusal = None if result.result is None else result.result.refusal
+    return (refusal or {}).get("code") or "internal_error"
 
 
 def _upstream_code_of(result: StepResult) -> str | None:
-    """The upstream service's own code the step's refusal names, if any."""
-    outcome = result.result
-    if outcome is None:
-        return None
-    if outcome.upstream_code is not None:
-        return outcome.upstream_code
-    return outcome.child.upstream_code if outcome.child is not None else None
+    """The code behind the one the step's refusal states (`OpResult.upstream_code`), if
+    any."""
+    return None if result.result is None else result.result.upstream_code
 
 
 def _indexes(plan: Plan, index: int) -> list[int]:

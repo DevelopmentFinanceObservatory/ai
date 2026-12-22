@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
+  "approved_list_sha256": "3eba8a8b18fc5917bf40a1deb14684cd6286a9615f667ba913e2e62adcaedc70",
   "consumer": "ai",
-  "contract_sha256": "4d9e1e98fe99af3bf0375b157897def16c86ebb4eef80b615d188a754988adfc",
+  "contract_sha256": "94fba51996ac1c851b5f9b16827d2022287f35a357c853cb0af6801488127141",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
@@ -51,12 +51,37 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.severity",
+        "part": 0
       }
     ],
     "aggregate--aggregate-cumulative-debt-flows-china-kenya--recording.searches_1_envelope.json": [
       {
         "entry": "elected_count_in_detail",
         "name": "NoData.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -152,12 +177,37 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "aggregate--aggregate-health-population-oda-all-donors--recording.searches_3_envelope.json": [
       {
         "entry": "elected_count_in_detail",
         "name": "NoData.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.severity",
         "part": 0
       }
     ],
@@ -188,6 +238,16 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "aggregate--aggregate-health-population-oda-germany-by-sector--recording.searches_1_envelope.json": [
@@ -218,6 +278,21 @@
       {
         "entry": "elected_count_in_detail",
         "name": "NoData.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.severity",
         "part": 0
       }
     ],
@@ -1135,6 +1210,16 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "quotient_of--quotient-external-debt-gdp-kenya-nigeria--recording.searches_1_envelope.json": [
@@ -1157,6 +1242,26 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 1
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 1
       }
     ],
     "quotient_of--quotient-external-debt-gdp-kenya-nigeria--recording.searches_2_envelope.json": [
@@ -1179,6 +1284,16 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "quotient_of--quotient-gdp-per-person-every-country-2022--recording.searches_0_envelope.json": [
@@ -1435,6 +1550,16 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
       }
     ],
     "quotient_of--quotient-oda-per-person-malawi--answers--3323ddfd8558ab22.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -1972,6 +2097,21 @@
         "entry": "elected_count_in_detail",
         "name": "NoData.message",
         "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.severity",
+        "part": 0
       }
     ],
     "resolve_oda_congo_one.json": [
@@ -1983,6 +2123,21 @@
       {
         "entry": "time_text_stated_where_v1_states",
         "name": "ParsedPart.time_text",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.severity",
         "part": 0
       }
     ],
@@ -2135,6 +2290,21 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.severity",
+        "part": 0
       }
     ],
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_1_envelope.json": [
@@ -2258,6 +2428,21 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 1
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 1
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.severity",
+        "part": 1
       }
     ],
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_5_envelope.json": [
@@ -3402,6 +3587,21 @@
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.code",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.severity",
+        "part": 0
       }
     ],
     "sum_of--sum-bilateral-plus-imputed-france-guatemala--recording.searches_1_envelope.json": [
@@ -3599,17 +3799,31 @@
     "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
     "sources_at_the_cap": "Source options stop at the contract's six per axis: v1's first six, in v1's order.",
     "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
-    "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
+    "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence.",
+    "undeclared_warnings_left_out": "A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason.",
+    "undeclared_warnings_on_surfaces": "A warning whose code the v2 contract does not declare appears only in v1."
   },
   "format": 3,
   "may_differ": {
     "aggregate--aggregate-cumulative-debt-flows-china-kenya--recording.searches_0_envelope.json": [
       {
         "digest": {
-          "v1_only": {},
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
           "v2_only": {
             "departure:measure_not_recognised": "gap_departures"
           }
+        }
+      }
+    ],
+    "aggregate--aggregate-cumulative-debt-flows-china-kenya--recording.searches_1_envelope.json": [
+      {
+        "digest": {
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
+          "v2_only": {}
         }
       }
     ],
@@ -3656,11 +3870,23 @@
     "aggregate--aggregate-health-population-oda-all-donors--recording.searches_2_envelope.json": [
       {
         "digest": {
-          "v1_only": {},
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
           "v2_only": {
             "assumption:expanded_to_children": "flags_only_v2_states",
             "departure:measure_not_applied": "gap_departures"
           }
+        }
+      }
+    ],
+    "aggregate--aggregate-health-population-oda-all-donors--recording.searches_3_envelope.json": [
+      {
+        "digest": {
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
+          "v2_only": {}
         }
       }
     ],
@@ -3677,7 +3903,9 @@
     "aggregate--aggregate-health-population-oda-germany-by-sector--recording.searches_0_envelope.json": [
       {
         "digest": {
-          "v1_only": {},
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
           "v2_only": {
             "assumption:expanded_to_children": "flags_only_v2_states",
             "departure:measure_not_applied": "gap_departures"
@@ -3702,6 +3930,16 @@
           "v2_only": {
             "assumption:expanded_to_children": "flags_only_v2_states"
           }
+        }
+      }
+    ],
+    "aggregate--aggregate-health-population-oda-germany-by-sector--recording.searches_3_envelope.json": [
+      {
+        "digest": {
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
+          "v2_only": {}
         }
       }
     ],
@@ -3984,7 +4222,9 @@
     "quotient_of--quotient-external-debt-gdp-kenya-nigeria--recording.searches_0_envelope.json": [
       {
         "digest": {
-          "v1_only": {},
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
           "v2_only": {
             "departure:measure_not_recognised": "gap_departures"
           }
@@ -3994,13 +4234,22 @@
     "quotient_of--quotient-external-debt-gdp-kenya-nigeria--recording.searches_1_envelope.json": [
       {
         "digest": {
-          "v1_only": {},
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
           "v2_only": {
             "departure:measure_not_recognised": "gap_departures"
           }
         }
       },
-      {},
+      {
+        "digest": {
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
+          "v2_only": {}
+        }
+      },
       {
         "digest": {
           "v1_only": {},
@@ -4013,7 +4262,9 @@
     "quotient_of--quotient-external-debt-gdp-kenya-nigeria--recording.searches_2_envelope.json": [
       {
         "digest": {
-          "v1_only": {},
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
           "v2_only": {
             "departure:measure_not_recognised": "gap_departures"
           }
@@ -4066,7 +4317,14 @@
       {}
     ],
     "quotient_of--quotient-oda-per-person-france--recording.searches_0_envelope.json": [
-      {},
+      {
+        "digest": {
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
+          "v2_only": {}
+        }
+      },
       {
         "digest": {
           "v1_only": {},
@@ -4206,6 +4464,26 @@
         }
       }
     ],
+    "resolve_lighthouses_malawi.json": [
+      {
+        "digest": {
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
+          "v2_only": {}
+        }
+      }
+    ],
+    "resolve_oda_congo_one.json": [
+      {
+        "digest": {
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
+          "v2_only": {}
+        }
+      }
+    ],
     "resubmit_scope_switch.response.json": [
       {
         "digest": {
@@ -4267,7 +4545,9 @@
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_0_envelope.json": [
       {
         "digest": {
-          "v1_only": {},
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
           "v2_only": {
             "warning:sums_components": "component_flags_as_warnings"
           }
@@ -4324,7 +4604,14 @@
           }
         }
       },
-      {},
+      {
+        "digest": {
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
+          "v2_only": {}
+        }
+      },
       {
         "digest": {
           "v1_only": {},
@@ -4791,7 +5078,9 @@
     "sum_of--sum-bilateral-plus-imputed-france-guatemala--recording.searches_0_envelope.json": [
       {
         "digest": {
-          "v1_only": {},
+          "v1_only": {
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+          },
           "v2_only": {
             "departure:measure_not_applied": "gap_departures"
           }
@@ -6784,8 +7073,8 @@
       "member": "ResolvedSpec.stat_vars",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.stat_vars",
-      "v2_home": "parts[].coverage.series; parts[].members",
-      "v2_path": "parts[].coverage.series"
+      "v2_home": "parts[].members",
+      "v2_path": "parts[].members.count"
     },
     {
       "blocked": "",
