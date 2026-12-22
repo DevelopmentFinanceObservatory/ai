@@ -7,7 +7,8 @@ import asyncio
 from typing import Any
 
 import pytest
-from google.genai import types
+from common.service.logging import JSON_FIELDS
+from google.genai import errors, types
 from harness.agents.models import title as title_
 from harness.agents.models.title import (
     TITLE_AGENT_NAME,
@@ -113,19 +114,22 @@ async def test_an_error_that_quotes_the_request_leaves_no_text_on_the_span(
     assert QUESTION not in span.to_json()
 
 
-@pytest.mark.parametrize("fault", ["error", "hang"])
+@pytest.mark.parametrize("fault", ["error", "hang", "no title"])
 async def test_a_failed_call_is_made_once_more_on_the_fallback_model(
-    monkeypatch: pytest.MonkeyPatch, fault: str
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fault: str
 ) -> None:
     client: Any = FakeClient("Health aid to Uganda")
+    wordy: Any = FakeClient("x" * 81)
     answers, asked = client.aio.models.generate_content, []
 
     async def spent(*, model: str, **kwargs: Any) -> Any:
         asked.append(model)
         if model == "first" and fault == "hang":
             await asyncio.Event().wait()
+        if model == "first" and fault == "no title":
+            return await wordy.aio.models.generate_content(model=model, **kwargs)
         if model == "first":
-            raise RuntimeError("rate limit")
+            raise errors.ClientError(429, {"error": {"message": f"quota for {QUESTION}"}})
         return await answers(model=model, **kwargs)
 
     monkeypatch.setattr(client.aio.models, "generate_content", spent)
@@ -136,3 +140,32 @@ async def test_a_failed_call_is_made_once_more_on_the_fallback_model(
     )
 
     assert (title, asked) == ("Health aid to Uganda", ["first", "second"])
+    assert [getattr(record, JSON_FIELDS) for record in caplog.records] == {
+        "error": [{"model": "first", "error": "ClientError", "status": 429}],
+        "hang": [{"model": "first", "error": "TimeoutError"}],
+        "no title": [],
+    }[fault]
+    assert QUESTION not in caplog.text
+
+
+async def test_a_writer_cancelled_on_its_first_model_asks_no_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client: Any = FakeClient("Health aid to Uganda")
+    asked: list[str] = []
+    waiting = asyncio.Event()
+
+    async def hangs(*, model: str, **kwargs: Any) -> None:
+        asked.append(model)
+        waiting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(client.aio.models, "generate_content", hangs)
+    writer = TitleWriter(model_names=["first", "second"], client=lambda: client)
+    task = asyncio.create_task(writer(QUESTION, [], None))
+    await waiting.wait()
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert asked == ["first"]

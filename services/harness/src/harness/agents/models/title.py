@@ -2,10 +2,9 @@
 
 `TitleWriter` is one plain-text call on google.genai's async client: the
 user's latest question, the earlier ones and the current title in, one short
-line out. It runs
-beside the turn, outside the turn's budget (`harness.turn.budget`), and is
-bounded by `TITLE_LIMIT_S`. A call that fails is made once more, on the fallback
-model. Its `chat <model>` span carries the
+line out. It runs beside the turn, outside the turn's budget (`harness.turn.budget`), and is
+bounded by `TITLE_LIMIT_S`. A call that fails or gives no usable title is made
+once more, on the fallback model. Its `chat <model>` span carries the
 attributes the other model calls' spans do, and neither the span nor any log
 line holds the questions or the title.
 """
@@ -13,12 +12,13 @@ line holds the questions or the title.
 from __future__ import annotations
 
 import asyncio
-import contextlib
+import logging
 import re
 from collections.abc import Callable, Sequence
 from typing import Final
 
-from google.genai import Client, types
+from common.service.logging import JSON_FIELDS
+from google.genai import Client, errors, types
 from opentelemetry import trace
 
 from harness.agents.models.gemini_wire import record_response, surface_attributes
@@ -62,6 +62,8 @@ TITLE_INSTRUCTION: Final = (
 # A final word with a full stop inside it as well as after it, such as `U.S.`.
 _ABBREVIATION_END: Final = re.compile(r"\.\w+\.$")
 
+logger = logging.getLogger(__name__)
+
 _tracer = trace.get_tracer("harness.title")
 
 
@@ -97,9 +99,15 @@ def clean_title(reply: str) -> str | None:
     return line if usable else None
 
 
+def _fault(exc: Exception) -> dict[str, object]:
+    """The type of `exc`, and the HTTP status Gemini gave."""
+    status = {"status": exc.code} if isinstance(exc, errors.APIError) else {}
+    return {"error": type(exc).__name__, **status}
+
+
 class TitleWriter:
-    """Writes a session's title with the first of `model_names` that answers,
-    each asked once. `client` gives the genai client at each call, off the event
+    """Writes a session's title with the first of `model_names` that gives a
+    usable one, each asked once. `client` gives the genai client at each call, off the event
     loop since the first call builds it, so building a writer needs no key."""
 
     def __init__(self, *, model_names: Sequence[str], client: Callable[[], Client]) -> None:
@@ -110,15 +118,23 @@ class TitleWriter:
         self, question: str, earlier: Sequence[str], title: str | None
     ) -> str | None:
         """The title for `question`, read with the `earlier` ones and the
-        session's current `title`, or `None` when the reply holds no usable title
+        session's current `title`, or `None` when the last model's reply holds no usable title
         (`clean_title`). Raises what the last model's call raises, and
         `TimeoutError` when that one ran past `TITLE_LIMIT_S`."""
         contents = title_content(question, earlier, title)
         *first, last = self._model_names
         for model_name in first:
-            # A fault here, such as a spent rate limit, is on the call's span.
-            with contextlib.suppress(Exception):
-                return await self._written(contents, model_name=model_name)
+            try:
+                written = await self._written(contents, model_name=model_name)
+            except Exception as exc:
+                # The error's message can quote the request, so only its kind is logged.
+                logger.warning(
+                    "session title model failed",
+                    extra={JSON_FIELDS: {"model": model_name, **_fault(exc)}},
+                )
+            else:
+                if written is not None:
+                    return written
         return await self._written(contents, model_name=last)
 
     async def _written(self, contents: str, *, model_name: str) -> str | None:

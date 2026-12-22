@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import httpx2
@@ -21,11 +21,11 @@ from google.genai import errors, types
 from harness.agents.host.events import SessionTitled
 from harness.graph.nodes.expected_card import QUESTIONS
 from harness.graph.nodes.session_title import (
-    CHECK_QUESTIONS,
     SESSION_TITLE_LOG,
     TITLE_QUESTIONS,
     UNNAMED_TITLE,
     TitleSlot,
+    check_questions,
     current_title_slot,
     start_title,
 )
@@ -109,13 +109,17 @@ async def test_a_session_with_no_title_gets_one(
     caplog: pytest.LogCaptureFixture,
     earlier: list[str],
 ) -> None:
-    jev(title_scores())
-    writer = Writer()
+    bodies, writer = jev(title_scores()), Writer()
 
     events = await run_entry(_once_settled, write_title=writer, earlier_questions=earlier)
 
     assert _titles(events) == [TITLE]
     assert writer.asked == [(QUESTION, earlier, None)]
+    assert bodies[-1]["state"] == {
+        "session_title": TITLE,
+        "questions": [*earlier, QUESTION],
+        "title_before": "",
+    }
     [line] = _logged(caplog)
     assert (line["outcome"], line["had_title"], line["earlier_questions"]) == (
         "written",
@@ -152,8 +156,13 @@ async def test_a_stored_title_is_rewritten_when_the_topic_moved_or_it_names_no_m
     # newest three.
     read = earlier[1:]
     cards, check, title = bodies[:3]
-    assert check["questions"].keys() == {*CHECK_QUESTIONS, "hostile_before"}
-    assert check["state"] == {"user_query": QUESTION, "earlier_questions": earlier}
+    fields = {f"earlier_query_{index}": words for index, words in enumerate(earlier)}
+    assert check["state"] == {"user_query": QUESTION, **fields}
+    assert check["questions"] == check_questions("user_query") | {
+        f"{name}_{field}": asked
+        for field in fields
+        for name, asked in check_questions(field).items()
+    }
     assert cards["state"] == {"user_query": QUESTION, "earlier_questions": read}
     assert list(cards["questions"]) == list(QUESTIONS)
     assert title["questions"] == TITLE_QUESTIONS
@@ -174,10 +183,12 @@ async def test_a_stored_title_is_rewritten_when_the_topic_moved_or_it_names_no_m
     [
         ({"hostile": 0.5}, False, "unfit"),
         ({"chat": 0.7}, False, "unfit"),
+        ({"order": 0.7}, False, "unfit"),
         ({"hostile_title": 0.5}, True, "refused"),
         ({"names_topic": 0.4}, True, "refused"),
+        ({"invented": 0.55}, True, "refused"),
     ],
-    ids=["hostile", "small talk", "hostile title", "no title"],
+    ids=["hostile", "small talk", "order", "hostile title", "no title", "invented"],
 )
 @pytest.mark.parametrize(
     ("stored", "sent"),
@@ -205,19 +216,26 @@ async def test_a_question_or_title_that_fails_its_check_names_no_session(
     assert TITLE not in everything_logged(caplog)
 
 
-async def test_the_writer_reads_no_hostile_question_and_an_unnamed_session_gets_a_title(
+async def test_the_writer_reads_only_fit_questions_and_an_unnamed_session_gets_a_title(
     jev: Callable[[Answer], list[dict[str, Any]]],
 ) -> None:
-    jev(title_scores(hostile_before=0.5))
+    jev(
+        title_scores(
+            hostile_earlier_query_0=0.5, chat_earlier_query_2=0.7, order_earlier_query_3=0.7
+        )
+    )
     writer = Writer()
     slot = TitleSlot(UNNAMED_TITLE, written=False)
 
     events = await run_entry(
-        _once_settled, write_title=writer, slot=slot, earlier_questions=["An insult"]
+        _once_settled,
+        write_title=writer,
+        slot=slot,
+        earlier_questions=["An insult", "Aid", "A joke", "An order"],
     )
 
     assert _titles(events) == [TITLE]
-    assert writer.asked == [(QUESTION, [], None)]
+    assert writer.asked == [(QUESTION, ["Aid"], None)]
 
 
 @pytest.mark.parametrize("title", [None, STORED], ids=["untitled", "titled"])
@@ -249,7 +267,7 @@ async def test_a_turn_with_no_new_question_or_no_title_model_asks_nothing(
 
     assert _titles(events) == []
     assert writer.asked == []
-    assert not any(body["questions"].keys() & CHECK_QUESTIONS.keys() for body in bodies)
+    assert not any("hostile" in body["questions"] for body in bodies)
     assert _logged(caplog) == []
 
 
@@ -342,6 +360,48 @@ async def test_without_jevs_answer_no_title_is_written(
     assert events == unset
     assert writer.asked == []
     assert [line["outcome"] for line in _logged(caplog)] == [case]
+
+
+@pytest.mark.parametrize("case", ["in_flight_cap", "jev_error"])
+async def test_a_title_jev_could_not_check_is_not_sent(
+    jev: Callable[[Answer], list[dict[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    case: str,
+) -> None:
+    def answer(request: httpx2.Request) -> httpx2.Response | Awaitable[httpx2.Response]:
+        checks_title = b"hostile_title" in request.content
+        return _down(request) if checks_title else title_scores()(request)
+
+    class Capping(Writer):
+        async def __call__(self, *args: Any) -> str | None:
+            if case == "in_flight_cap":
+                monkeypatch.setattr(jev_, "JEV_MAX_IN_FLIGHT", 0)
+            return await super().__call__(*args)
+
+    jev(answer)
+    writer = Capping()
+
+    events = await run_entry(_once_settled, write_title=writer)
+
+    assert (_titles(events), len(writer.asked)) == ([], 1)
+    assert [line["outcome"] for line in _logged(caplog)] == [case]
+
+
+async def test_a_title_is_left_when_only_one_of_its_two_requests_starts(
+    jev: Callable[[Answer], list[dict[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    jev(title_scores())
+    # The cards' request and the check take both places.
+    monkeypatch.setattr(jev_, "JEV_MAX_IN_FLIGHT", 2)
+    writer = Writer()
+
+    events = await run_entry(_once_settled, write_title=writer, slot=_stored())
+
+    assert (_titles(events), writer.asked) == ([], [])
+    assert [line["outcome"] for line in _logged(caplog)] == ["in_flight_cap"]
 
 
 async def test_a_fault_in_starting_the_title_leaves_the_turn_unchanged(

@@ -62,15 +62,19 @@ def jev(monkeypatch: pytest.MonkeyPatch) -> Callable[[Answer], list[dict[str, An
 def title_scores(**scores: float) -> Answer:
     """Jev answering each question about a session's title with its score in
     `scores`, by default those of a fit question that has moved to a new topic and
-    of a good title, and failing any other request."""
-    given = {"hostile": 0.0, "chat": 0.0, "hostile_before": 0.0, "moved": 1.0, "measure": 1.0}
-    given |= {"hostile_title": 0.0, "names_topic": 1.0, **scores}
+    of a good title. The score of an earlier question ends in its field's name. Any
+    other request fails."""
+    given = {"hostile": 0.0, "chat": 0.0, "order": 0.0, "moved": 1.0, "measure": 1.0}
+    given |= {"hostile_title": 0.0, "names_topic": 1.0, "invented": 0.0, **scores}
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         asked = json.loads(request.content)["questions"]
-        if not asked.keys() <= given.keys():
+        known = {q: given.get(q, 0.0) for q in asked if q in given or "_earlier_query_" in q}
+        if asked.keys() != known.keys():
             return httpx2.Response(500, request=request)
-        return httpx2.Response(200, json={"answers": {q: {"noul": given[q]} for q in asked}})
+        return httpx2.Response(
+            200, json={"answers": {q: {"noul": score} for q, score in known.items()}}
+        )
 
     return answer
 

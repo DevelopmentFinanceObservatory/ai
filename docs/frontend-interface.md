@@ -889,7 +889,8 @@ stream ends (`done`, a pause, `error`) or drops. Ignore an entry of any other `t
 **The session's title**: `session.title` carries a short title written from
 the user's questions. It can land between any two frames of a `/turn` stream, or
 of the `/resume` stream that carries on a turn whose client left before it
-came, and many turns send none. Show it in place of the first question, and replace
+came, and many turns send none. It is `New session` until a question can name the
+session. Show it in place of the first question, and replace
 an earlier one with it. Ignore it once the user has named the session
 themselves, since the harness does not know that name.
 A turn's opening is every `running` `activity.step` with a `tool` that comes
