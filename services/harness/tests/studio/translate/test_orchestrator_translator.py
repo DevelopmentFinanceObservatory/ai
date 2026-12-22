@@ -1260,7 +1260,8 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
 
 async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a_resume():
     """A fetch in a resumed segment, or in a later turn, finds the measure in
-    the readings the conversation kept, a chosen candidate included."""
+    the readings the conversation kept, a chosen candidate included. A reading
+    stored under a dataset's id, its own or one a switch copied, names nothing."""
     conversation = ConversationState(conversation_id="c1")
     conversation.turns = [
         {
@@ -1268,6 +1269,8 @@ async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a
             "assistant": "a1",
             "readings": [
                 {"text": "GDP", "status": "definite", "spec_id": "spec_gdp"},
+                {"text": "spec_seeded", "status": "definite", "spec_id": "spec_seeded"},
+                {"text": "spec_seeded", "status": "definite", "spec_id": "spec_switched"},
             ],
         },
     ]
@@ -1287,6 +1290,8 @@ async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a
         types.FunctionCall(id="call_1", name="fetch", args={"spec_id": "spec_debt_gni"}),
         types.FunctionCall(id="call_2", name="fetch", args={"spec_id": "spec_gdp"}),
         types.FunctionCall(id="call_3", name="fetch", args={"spec_id": "spec_unknown"}),
+        types.FunctionCall(id="call_4", name="fetch", args={"spec_id": "spec_seeded"}),
+        types.FunctionCall(id="call_5", name="fetch", args={"spec_id": "spec_switched"}),
     ]
 
     frames = await _frames(resumed, _event(*(types.Part(function_call=call) for call in calls)))
@@ -1294,6 +1299,8 @@ async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a
     assert [f.label for f in frames if f.event == "activity.step"] == [
         "Fetching debt",
         "Fetching GDP",
+        "Fetching data",
+        "Fetching data",
         "Fetching data",
     ]
 
