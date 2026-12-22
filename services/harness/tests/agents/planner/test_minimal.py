@@ -1065,7 +1065,12 @@ def test_a_candidate_is_offered_for_ask_user_and_a_read_of_one_is_told_to_ask() 
                 "label": "ODA",
                 "warnings": ({"code": "observations_withdrawn"},),
             },
-            {"spec_id": "spec_b", "label": "OOF"},
+            {
+                "spec_id": "spec_b",
+                "label": "OOF",
+                "warnings": ({"code": "withdrawal_check_failed"}, {"code": "loose_match"}),
+            },
+            {"spec_id": "spec_c", "label": "grants"},
         ),
     ).model_dump(mode="json")
     state = {ORCHESTRATOR_BRIEF_KEY: "q", ORCHESTRATOR_SEARCHES_KEY: [reading]}
@@ -1076,8 +1081,10 @@ def test_a_candidate_is_offered_for_ask_user_and_a_read_of_one_is_told_to_ask() 
         lower(draft, Readings.from_state(state))
 
     assert (
-        '"aid to Kenya": candidates spec_a (ODA) | warnings observations_withdrawn; '
-        "spec_b (OOF), for ask_user options"
+        '"aid to Kenya": candidates '
+        "spec_a (ODA) | no figures to show, the data was withdrawn; "
+        "spec_b (OOF) | no figures to show now, the check for withdrawn data failed "
+        "| warnings loose_match; spec_c (grants), for ask_user options"
     ) in brief.text
     ((step, code, say),) = [(p.step, p.code, p.say) for p in raised.value.problems]
     assert (step, code) == ("oda", "unknown_spec") and "ask_user" in say

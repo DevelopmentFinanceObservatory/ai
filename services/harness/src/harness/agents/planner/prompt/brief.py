@@ -206,10 +206,20 @@ def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
     return " | ".join([*fields, *_warnings(reading)])
 
 
+# What the planner reads of a dataset whose figures Search left out (`WITHHELD_CODES`).
+_WITHHELD = {
+    "observations_withdrawn": "no figures to show, the data was withdrawn",
+    "withdrawal_check_failed": "no figures to show now, the check for withdrawn data failed",
+}
+
+
 def _warnings(entry: SearchReading | CandidateReading) -> list[str]:
-    """The field naming the warning codes of a reading or a candidate, if it has any."""
-    codes = ", ".join(warning.code for warning in entry.warnings)
-    return [f"warnings {codes}"] if codes else []
+    """The fields stating the warnings of a reading or a candidate, if it has any: why it has
+    no figures, in words, then the codes of the rest."""
+    codes = [warning.code for warning in entry.warnings]
+    fields = [words for code, words in _WITHHELD.items() if code in codes]
+    rest = ", ".join(code for code in codes if code not in _WITHHELD)
+    return [*fields, f"warnings {rest}"] if rest else fields
 
 
 def _skills(
