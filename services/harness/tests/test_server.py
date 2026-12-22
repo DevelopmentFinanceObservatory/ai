@@ -4,6 +4,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import traceback
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -776,7 +777,7 @@ async def test_a_migration_refusal_is_fatal_at_once(monkeypatch: pytest.MonkeyPa
 
     assert attempts == [1]
     assert refusal.value.sqlstate == "DFA04"
-    assert refusal.value.__cause__ is not None
+    assert refusal.value.__context__ is None
 
 
 async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_applied(
@@ -815,20 +816,27 @@ async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_appl
 
 
 async def test_any_other_migration_database_error_retries_until_the_budget_ends(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """What startup logs and raises states the SQLSTATE and never the error's own text,
+    which quotes the row a statement failed on."""
     attempts: list[int] = []
 
     async def failing_apply_pending(engine: object, **_: object) -> list[str]:
         attempts.append(len(attempts) + 1)
-        raise _postgres_error("55P03")
+        error = asyncpg.PostgresError("Failing row contains (a stored question)")
+        error.sqlstate = "55P03"
+        raise error
 
     monkeypatch.setattr(server_module, "apply_pending", failing_apply_pending)
     now, sleep = _fake_clock_and_sleep()
 
-    with pytest.raises(asyncpg.PostgresError):
+    with pytest.raises(server_module._MigrationFailedError) as failure:
         await server_module._apply_migrations_with_retries(
             cast(AsyncEngine, object()), budget_s=10.0, sleep=sleep, now=now
         )
 
     assert len(attempts) >= 2
+    for shown in (caplog.text, "".join(traceback.format_exception(failure.value))):
+        assert "SQLSTATE 55P03" in shown
+        assert "a stored question" not in shown

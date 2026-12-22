@@ -50,7 +50,6 @@ import secrets
 import shutil
 import sys
 import tempfile
-import traceback
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -58,6 +57,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Protocol, TextIO
 
+from common.service.job import StatedError, describe_failure, failure_names, job
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from google.api_core.exceptions import PreconditionFailed
 from google.cloud import storage
@@ -120,7 +120,7 @@ _DOCUMENT_ROWS: Final = 10
 _SEARCH_ROWS: Final = 50
 
 
-class ExportRefusedError(Exception):
+class ExportRefusedError(StatedError):
     """The run stopped on a check. The message holds names, ids and counts alone."""
 
 
@@ -792,8 +792,8 @@ async def run(
             failure["error"] = str(exc)
         else:
             # The message of any other error can quote a stored value or the database's address.
-            failure["sqlstate"] = getattr(exc, "sqlstate", None)
-            failure["traceback"] = "".join(traceback.format_tb(exc.__traceback__))
+            failure |= {"sqlstate": None, **failure_names(exc)}
+            failure["traceback"] = describe_failure(exc)
         print(json.dumps(failure), file=stderr)
         return 1
     print(json.dumps({"event": _JOB, "release": release, **summary, "sha256": digest}), file=stdout)
@@ -822,6 +822,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@job(_JOB)
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the export and print its summary. Returns the exit status."""
     arguments = _arguments(argv)

@@ -118,6 +118,7 @@ from enum import StrEnum
 from typing import Any, Final, TextIO
 
 import asyncpg
+from common.service.job import describe_failure, job
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -806,7 +807,7 @@ async def run(
                     await sa_conn.invalidate()
     except plan_rewrite.DATABASE_ERRORS as exc:
         print(
-            f"retire_legacy_plans: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc!r}",
+            f"retire_legacy_plans: refused: {describe_failure(exc)}",
             file=sys.stderr,
         )
         status = 1
@@ -1116,6 +1117,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@job("retire_legacy_plans")
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the chosen mode and print its report. Returns the exit status."""
     arguments = _arguments(argv)

@@ -28,7 +28,7 @@ SHA-256 of the bytes written.
 A row it cannot decode refuses the run: a card lineage whose members do not decode or whose pair
 names one member and not the other, a registry that is not a mapping or holds an entry that is
 not a mapping or names no frame, or a pair member that is not text. Every such row is printed to
-stderr by its table and database key, and nothing is written.
+stderr by its table and database key, with no stored value, and nothing is written.
 
 The module sits outside the harness layers, beside `harness.langfuse_export`, because it reads
 with the decoders of `harness.cards` and `harness.turn`, which `harness.db` sits below. It connects
@@ -52,6 +52,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Protocol, TextIO
 
+from common.service.job import job
 from google.cloud import storage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -141,7 +142,8 @@ def _pair(spec_id: object, content_version: object) -> Pair | None:
     if spec_id is None and content_version is None:
         return None
     if not isinstance(spec_id, str) or not isinstance(content_version, str):
-        raise _UndecodablePairError(f"pair ({spec_id!r}, {content_version!r}) is not two strings")
+        kinds = f"{type(spec_id).__name__}, {type(content_version).__name__}"
+        raise _UndecodablePairError(f"a pair of ({kinds}) is not two strings")
     return spec_id, content_version
 
 
@@ -159,7 +161,7 @@ def _served_pair(member: ProvenanceInput) -> Pair | None:
         try:
             served = member.served_ref
         except ValueError as exc:  # `RetrievedError`, or an id that is not a frame's
-            raise _UndecodablePairError(f"a version result does not parse: {exc}") from exc
+            raise _UndecodablePairError("a version result does not parse") from exc
         return _pair(served["spec_id"], served["content_version"])
     spec_id = version_1.manifest_spec_id(member.manifest)
     content_version = member.manifest.get("content_version")
@@ -184,6 +186,14 @@ def _member_pairs(members: object) -> list[Pair]:
     return pairs
 
 
+def _reason(exc: CardLineageDecodeError | _UndecodablePairError) -> str:
+    """Why a row does not decode, with no stored value: a decoder's own message can quote one."""
+    if isinstance(exc, _UndecodablePairError):
+        return str(exc)
+    behind = f" ({type(exc.__cause__).__name__})" if exc.__cause__ is not None else ""
+    return f"the stored lineage does not decode{behind}"
+
+
 def _add_card(collected: Collected, row: Any) -> None:
     where = (
         f"conversation_card_lineage conversation={row.conversation} "
@@ -194,7 +204,7 @@ def _add_card(collected: Collected, row: Any) -> None:
         requested = _pair(row.requested_spec_id, row.requested_content_version)
         members = _member_pairs(row.members)
     except (CardLineageDecodeError, _UndecodablePairError) as exc:
-        collected.refusals.append(f"{where}: {exc}")
+        collected.refusals.append(f"{where}: {_reason(exc)}")
         return
     seen = {"conversation": row.conversation, "at": row.created_at}
     if served is not None:
@@ -210,7 +220,7 @@ def _add_turn_lineage(collected: Collected, row: Any) -> None:
     try:
         members = _member_pairs(row.members)
     except (CardLineageDecodeError, _UndecodablePairError) as exc:
-        collected.refusals.append(f"{where}: {exc}")
+        collected.refusals.append(f"{where}: {_reason(exc)}")
         return
     seen = {"conversation": row.conversation, "at": row.updated_at}
     collected.note((row.spec_id, row.content_version), Role.FETCHED, **seen)
@@ -227,13 +237,15 @@ def _add_registry(collected: Collected, row: Any) -> None:
         collected.refusals.append(f"{where}: the registry is a {type(frames).__name__}")
         return
     keys = []
-    for frame_id, entry in frames.items():
+    for position, (frame_id, entry) in enumerate(frames.items()):
         named = frame_store_keys({ORCHESTRATOR_FRAMES_KEY: {frame_id: entry}})
         if named.skipped:
-            collected.refusals.append(f"{where}: entries that are not mappings: {named.skipped}")
+            collected.refusals.append(
+                f"{where}: entry {position} is a {type(entry).__name__}, not a mapping"
+            )
             return
         if not named.keys:
-            collected.refusals.append(f"{where}: entry {frame_id!r} names no frame")
+            collected.refusals.append(f"{where}: entry {position} names no frame")
             return
         keys.extend(named.keys)
     for pair in keys:
@@ -344,6 +356,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@job("cited_frames_export")
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the export and print where it went. Returns the exit status."""
     arguments = _arguments(argv)

@@ -154,6 +154,7 @@ import asyncpg
 import pydantic
 import rfc8785
 from common.canonical import canonical_digest
+from common.service.job import describe_failure, job
 from dfo_analysis_engine.spec.hashed_fields import revision_content
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -1824,7 +1825,7 @@ async def run(
                     await sa_conn.invalidate()
     except DATABASE_ERRORS as exc:
         print(
-            f"plan_rewrite: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc!r}",
+            f"plan_rewrite: refused: {describe_failure(exc)}",
             file=sys.stderr,
         )
         status = 1
@@ -2171,7 +2172,10 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
             _report(shared.out, line)
             if not ended:
                 continue
-            print(f"plan_rewrite: conversation {pk} ended the sweep: {cause!r}", file=sys.stderr)
+            print(
+                f"plan_rewrite: conversation {pk} ended the sweep: {describe_failure(cause)}",
+                file=sys.stderr,
+            )
             rest = list(pks[index + 1 :])
             summary.remainder[Reason.NOT_REACHED].extend(rest)
             for unreached in rest:
@@ -2346,6 +2350,7 @@ def _mode(arguments: argparse.Namespace) -> Mode:
     return Mode.DRY_RUN
 
 
+@job("plan_rewrite")
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the chosen mode and print its report. Returns the exit status."""
     arguments = _arguments(argv)

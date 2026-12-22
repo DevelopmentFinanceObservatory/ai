@@ -22,7 +22,6 @@ from google.cloud import bigquery
 from harness import langfuse_export
 from harness.langfuse_export import (
     BACKFILL_FLOOR,
-    ERROR_BODY_CHARS,
     MAX_RETRY_AFTER_S,
     METRICS_ATTEMPTS,
     RATE_LIMIT_BACKOFF_S,
@@ -712,9 +711,7 @@ def test_an_unreadable_count_answer_fails_like_a_failed_query(answer):
         )
 
     assert failure.value.status == 200
-    body = failure.value.body
-    assert body is not None
-    assert body == answer.text or json.loads(body) == answer.json()
+    assert answer.text not in str(failure.value)
     assert [destination for destination, _, _ in bq.loads] == [f"{TABLE_ID}$20261020"]
 
 
@@ -732,18 +729,17 @@ def test_an_unreadable_count_answer_fails_like_a_failed_query(answer):
         httpx2.Response(200, text="<html>bad gateway</html>"),
         httpx2.Response(200, json={"rows": []}),
         httpx2.Response(200, json={"data": [{"unexpected": 1}]}),
-        httpx2.Response(200, json={"data": [{"unexpected": "y" * ERROR_BODY_CHARS * 2}]}),
+        httpx2.Response(200, json={"data": [{"unexpected": "y" * 1000}]}),
     ],
 )
-def test_an_unreadable_metrics_answer_raises_langfuse_error_with_its_body(read, answer):
+def test_an_unreadable_metrics_answer_raises_langfuse_error_without_its_body(read, answer):
     reader = reader_for(StubTransport(lambda request: answer, apis=None))
 
     with pytest.raises(LangfuseError) as failure:
         read(reader)
 
     assert failure.value.status == 200
-    assert failure.value.body is not None
-    assert 0 < len(failure.value.body) <= ERROR_BODY_CHARS
+    assert answer.text not in str(failure.value)
 
 
 def test_a_4xx_other_than_429_fails_at_once():
@@ -905,7 +901,7 @@ def test_a_429_asking_to_wait_past_the_cap_fails_at_once(retry_after):
     assert clock.sleeps == []
 
 
-def test_persistent_429s_back_off_and_raise_with_the_body():
+def test_persistent_429s_back_off_and_raise_without_the_body():
     body = "rate limit exceeded; " * 50
     clock = FakeClock()
     reader = reader_for(
@@ -917,7 +913,7 @@ def test_persistent_429s_back_off_and_raise_with_the_body():
 
     assert clock.sleeps == [15.0, 30.0, 60.0, 60.0]
     assert failure.value.status == 429
-    assert failure.value.body == body[:ERROR_BODY_CHARS]
+    assert "rate limit exceeded" not in str(failure.value)
 
 
 def test_persistent_server_errors_raise():
@@ -978,8 +974,8 @@ def test_check_day_names_the_usage_measure_langfuse_refuses():
 
     # The refusal is wrapped in the error naming the measure.
     assert failure.value.status == 400
-    assert failure.value.body is not None
-    assert json.loads(failure.value.body) == {"message": "Invalid query"}
+    assert "usageByType" in str(failure.value)
+    assert "Invalid query" not in str(failure.value)
     assert isinstance(failure.value.__cause__, LangfuseError)
     assert failure.value.__cause__.status == 400
 

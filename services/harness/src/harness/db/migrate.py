@@ -38,6 +38,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+import asyncpg
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,16 @@ CREATE TABLE IF NOT EXISTS harness_schema_migrations (
 class MigrationChecksumError(RuntimeError):
     """An applied migration changed, or one this image should hold is
     missing. Fix forward with a new file."""
+
+
+def own_refusal(exc: BaseException) -> tuple[str, str] | None:
+    """The SQLSTATE and message of a refusal the harness's own SQL raises, `None` for any other error.
+    PostgreSQL raises no SQLSTATE beginning `DFA`, and each `RAISE` that does writes fixed
+    text, counts, object names, and the principal and id of conversations."""
+    sqlstate = getattr(exc, "sqlstate", None) or ""
+    if not isinstance(exc, asyncpg.PostgresError) or not sqlstate.startswith("DFA"):
+        return None
+    return sqlstate, getattr(exc, "message", None) or ""
 
 
 def sha256(path: Path) -> str:

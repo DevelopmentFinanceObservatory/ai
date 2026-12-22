@@ -102,6 +102,7 @@ from enum import StrEnum
 from typing import Any, Final, TextIO
 
 import asyncpg
+from common.service.job import describe_failure, failure_names, job
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db import plan_rewrite
@@ -607,7 +608,7 @@ async def run(
             finally:
                 await conn.execute("SELECT pg_advisory_unlock($1)", plan_rewrite.RUN_LOCK_KEY)
     except plan_rewrite.DATABASE_ERRORS as exc:
-        print(f"conversion_restore: refused: {exc!r}", file=sys.stderr)
+        print(f"conversion_restore: refused: {describe_failure(exc)}", file=sys.stderr)
         if triggers is not None:
             _report_verb(out, triggers, mode, {"outcome": "error", "error": type(exc).__name__})
         else:
@@ -645,7 +646,8 @@ async def _one(
         _report(
             out,
             {"conversation": pk, "conversation_id": public_id, "outcome": "error"}
-            | {"error": type(exc).__name__, "detail": str(exc)},
+            | {"error": type(exc).__name__}
+            | failure_names(exc),
         )
         return
     if outcome is Outcome.RESTORED and summary.mode is Mode.APPLY:
@@ -702,6 +704,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return arguments
 
 
+@job(TARGETS_NAME)
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the chosen mode and print its report. Returns the exit status."""
     arguments = _arguments(argv)
