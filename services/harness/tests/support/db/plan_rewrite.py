@@ -379,11 +379,26 @@ async def run_rewrite(
     engine: AsyncEngine, mode: Mode, *, targets: Targets = plan_rewrite.CURRENT_TARGETS, **kw: Any
 ) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
     """Run `mode`; returns its status, its summary line and its conversation lines."""
-    out = io.StringIO()
+    out, ids = io.StringIO(), io.StringIO() if mode is Mode.COUNT else None
     status = await plan_rewrite.run(
-        engine, mode=mode, targets=targets, time_sql=StoreClock.SQL, out=out, **kw
+        engine, mode=mode, targets=targets, time_sql=StoreClock.SQL, out=out, ids=ids, **kw
     )
-    lines = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert lines[0]["event"] == "plan_rewrite_start"
-    assert lines[0]["rewrite_id"] == lines[-1]["rewrite_id"]
-    return status, lines[-1], lines[1:-1]
+    start, summary, lines = job_lines(out, ids)
+    assert start["event"] == "plan_rewrite_start"
+    assert start["rewrite_id"] == summary["rewrite_id"]
+    return status, summary, lines
+
+
+def job_lines(
+    out: io.StringIO, ids: io.StringIO | None
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """A job's start line, its summary and its conversation lines, which a count
+    writes to `ids` alone. What it printed names no public id: each seeded one
+    starts `conversation-`."""
+    assert "conversation_id" not in out.getvalue()
+    assert "conversation-" not in out.getvalue()
+    start, *lines, summary = map(json.loads, out.getvalue().splitlines())
+    if ids is not None:
+        assert lines == []
+        lines = [json.loads(line) for line in ids.getvalue().splitlines()]
+    return start, summary, lines
