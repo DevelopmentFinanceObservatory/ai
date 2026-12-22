@@ -441,8 +441,9 @@ async def test_a_run_that_reads_the_answer_to_its_own_call_does_not_ask_jev_agai
     assert not any(isinstance(event, CardsExpected) for event in resumed)
 
 
-def test_jev_reads_the_start_of_a_pasted_document() -> None:
-    _, state = card_request("Aid to Kenya? " + "x" * 5000, [])
+@pytest.mark.parametrize("words", ["Aid to Kenya? " + "x" * 5000, "x" * 5000 + " Aid to Kenya?"])
+def test_jev_reads_the_question_on_either_side_of_a_long_text(words: str) -> None:
+    _, state = card_request(words, [])
 
-    assert str(state["user_query"]).startswith("Aid to Kenya?")
-    assert len(str(state["user_query"])) == USER_WORDS_MAX_CHARS
+    assert "Aid to Kenya?" in str(state["user_query"])
+    assert len(str(state["user_query"])) <= USER_WORDS_MAX_CHARS

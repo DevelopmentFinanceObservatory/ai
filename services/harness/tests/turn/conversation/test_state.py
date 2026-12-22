@@ -6151,4 +6151,4 @@ def test_a_pasted_document_is_cut_in_the_words_later_turns_read() -> None:
 
     [words] = state.earlier_user_words(3)
     assert words.startswith("Aid to Kenya?")
-    assert len(words) == USER_WORDS_MAX_CHARS
+    assert len(words) <= USER_WORDS_MAX_CHARS

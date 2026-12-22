@@ -27,7 +27,7 @@ from common.moves.jev import JevAnswers, JevQuestion, jev_settings, start_questi
 from common.service.logging import JSON_FIELDS
 
 from harness.agents.host.events import CardsExpected
-from harness.turn.conversation.state import USER_WORDS_MAX_CHARS
+from harness.turn.conversation.state import cut_words
 from harness.wire.frames import ExpectedCard
 
 logger = logging.getLogger(__name__)
@@ -164,10 +164,10 @@ type Unsent = Literal["no_key", "no_words", "in_flight_cap", "error", "late", "n
 def card_request(
     question: str, earlier: Sequence[str]
 ) -> tuple[Mapping[str, JevQuestion], dict[str, object]]:
-    """The questions and state Jev is sent for `question`, cut to
-    `USER_WORDS_MAX_CHARS`. With no `earlier` questions they are `QUESTIONS` about `user_query` alone. With some, each
+    """The questions and state Jev is sent for `question`, cut
+    by `cut_words`. With no `earlier` questions they are `QUESTIONS` about `user_query` alone. With some, each
     question is told to read `user_query` with them."""
-    question = question.strip()[:USER_WORDS_MAX_CHARS]
+    question = cut_words(question)
     if not earlier:
         return QUESTIONS, {"user_query": question}
     asked: dict[str, JevQuestion] = {

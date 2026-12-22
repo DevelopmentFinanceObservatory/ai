@@ -195,8 +195,21 @@ CARRIED_HISTORY_TOKEN_CAP = 60_000
 
 # The most characters of the user's words a turn record keeps in `user_words` and
 # the guess at a turn's cards reads (`harness.graph.nodes.expected_card`), so a
-# pasted document is not copied into the turns after it.
+# pasted document is not copied into the turns after it (`cut_words`).
 USER_WORDS_MAX_CHARS = 1000
+
+
+def cut_words(words: str) -> str:
+    """`words` stripped, and past `USER_WORDS_MAX_CHARS` only their two ends. The
+    question can sit at either: ahead of a pasted document, or after the recap
+    Studio opens a continued conversation's first message with."""
+    words = words.strip()
+    if len(words) <= USER_WORDS_MAX_CHARS:
+        return words
+    end = (USER_WORDS_MAX_CHARS - 3) // 2
+    return f"{words[:end]} … {words[-end:]}"
+
+
 # The chain reset a turn logs when the previous turn, on the `full` arm,
 # closed `done` and the write that would have stored its record and carry
 # failed (`harness.turn.conversation.store.writes.record_closed_turn`).
@@ -614,7 +627,7 @@ class ConversationState:
         return digest(window)
 
     def earlier_user_words(self, count: int) -> list[str]:
-        """`TurnDraft.user_words`, cut to `USER_WORDS_MAX_CHARS`, of the newest
+        """`TurnDraft.user_words`, cut by `cut_words`, of the newest
         `count` recorded turns that hold any, oldest first. A card change, a chip, a turn whose record is the
         minimal one (`close_turn`) and one stored without the field hold none."""
         return [words for turn in self.turns if (words := turn.get("user_words"))][-count:]
@@ -968,7 +981,7 @@ class ConversationState:
         # user's own words go in `user_words`. Only `earlier_user_words` reads
         # that field. No model-facing digest does.
         if words := self.turn.user_words.strip():
-            record["user_words"] = words[:USER_WORDS_MAX_CHARS]
+            record["user_words"] = cut_words(words)
         if match_notes:
             record["match_notes"] = match_notes
         if basis_line:
