@@ -403,6 +403,14 @@ class ComingCard(WireModel):
     title: str
 
 
+class ExpectedCard(WireModel):
+    """One card a turn is likely to draw (`ActivityStep.expected_cards`): its
+    `type`, in `ComingCard`'s names. A `table` is expected only when the user
+    asks for one by name."""
+
+    type: Literal["line_chart", "bar_chart", "stat_card", "table"]
+
+
 class ActivityStep(WireModel):
     """One execution step -- the only progress channel (Activity tab and the
     "2/3 complete" line). A step-scoped failure surfaces here as
@@ -430,6 +438,12 @@ class ActivityStep(WireModel):
     # (`ComingCard`). A placeholder ends when a card names it, when this line
     # closes, or when the stream ends.
     coming: list[ComingCard] | None = Field(default=None, min_length=1)
+    # The cards the turn is likely to draw, in order. It comes at most
+    # once each time `orchestrate` runs on the user's message, on a second
+    # running frame of the turn's first status line. It is a guess, so the turn
+    # may draw other cards, or nothing. It outlives its line and ends with the
+    # turn's first announced card, landed card or pause, or with the stream.
+    expected_cards: list[ExpectedCard] | None = Field(default=None, min_length=1, max_length=3)
     # The plan this line runs a step of and that step (`PlanStep.id`), both
     # or neither; absent on a line outside a plan. A replan reuses step ids,
     # so a step is named by the two together.

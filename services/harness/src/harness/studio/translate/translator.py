@@ -60,6 +60,7 @@ from pydantic import ValidationError
 
 from harness.agents.host.events import (
     AgentStatus,
+    CardsExpected,
     GraphEvent,
     PlannerStarted,
     SeedWritten,
@@ -155,6 +156,7 @@ from harness.wire.frames import (
     ComingCard,
     ComponentCreated,
     CompositionUpdated,
+    ExpectedCard,
     MessageDelta,
     PlanApproved,
     PlanLink,
@@ -243,9 +245,9 @@ class EventRecords:
         self._surface_recorder = surface_recorder
 
     def recorded(self, event: SegmentEvent) -> tuple[SegmentEvent, RecordMarks]:
-        """`event` with its marks: none for a plan step's progress report,
-        which takes no calls (`Translator._translate`)."""
-        if isinstance(event, StepProgress):
+        """`event` with its marks: none for a plan step's progress report or a
+        turn's expected cards, which take no calls (`Translator._translate`)."""
+        if isinstance(event, StepProgress | CardsExpected):
             return event, None
         conversation = current_conversation_id.get()
         surface = self._surface_recorder
@@ -308,7 +310,8 @@ class Translator:
       interim, and a run ends on its hand-off to the user or the planner,
       so no text of it sits above the question or the plan card;
     - an orchestrator node's own status line ("Reading your question") as a
-      running step until the next thing happens; a plan hand-back shows a
+      running step until the next thing happens, with a second running frame
+      carrying `expected_cards` when `CardsExpected` comes; a plan hand-back shows a
       failed step and then "Reading why no plan was made" when the planner
       made no plan, and "Reading the plan's results" when the plan ran,
       opened at the execute node's result so it covers `plan_done` too, with
@@ -469,6 +472,8 @@ class Translator:
         match event:
             case AgentStatus():
                 frames.extend(self._agent_status(event))
+            case CardsExpected(cards=cards):
+                frames.extend(self._cards_expected(cards))
             case TextDelta(text=text):
                 frames.extend(self._agent_text(text))
             case ModelResponded(parts=parts):
@@ -740,6 +745,16 @@ class Translator:
         self._status.note = None
         return [self._status_frame(self._status.detail or "")]
 
+    def _cards_expected(self, cards: Sequence[ExpectedCard]) -> list[ActivityStep]:
+        """A `running` frame on the open status line carrying the cards to
+        expect, with the note or detail the line shows, since Studio
+        blanks a line's summary when a frame has none. No frame when no status
+        line is open."""
+        if self._status is None:
+            return []
+        shown = self._status.detail if self._status.note is None else self._status.note
+        return [self._status_frame(shown, expected_cards=list(cards))]
+
     def _model_switched(self) -> list[ActivityStep]:
         """Say on the running status line that the request switched to a faster
         model (`MODEL_SWITCH_NOTE`), or open a line saying so
@@ -762,7 +777,9 @@ class Translator:
             return []
         return self._end_note()
 
-    def _status_frame(self, detail: str) -> ActivityStep:
+    def _status_frame(
+        self, detail: str | None, *, expected_cards: list[ExpectedCard] | None = None
+    ) -> ActivityStep:
         assert self._status is not None
         return ActivityStep(
             event="activity.step",
@@ -771,6 +788,7 @@ class Translator:
             label=self._status.label,
             status=StepStatus.RUNNING,
             detail=detail,
+            expected_cards=expected_cards,
         )
 
     def _wire_step_id(self, step: str | None, *, seq: int) -> str:

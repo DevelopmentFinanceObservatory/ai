@@ -103,6 +103,7 @@ EVENT_FIXTURES = {
     "event-22-plan-proposed-unit.json": PlanProposed,
     "event-23-component-card-changes.json": ComponentCreated,
     "event-24-activity-step-coming-cards.json": ActivityStep,
+    "event-25-activity-step-expected-cards.json": ActivityStep,
 }
 
 REQUEST_FIXTURES = {

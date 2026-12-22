@@ -28,7 +28,7 @@ class TurnDraft:
     # amendment and answer, and each switch on a plan card
     # (`ConversationState.add_to_turn`). `user_words` holds the user's own
     # words alone, the switches left out, and is what the turn's searches send
-    # Search as `user_message`.
+    # Search as `user_message`. The turn's record keeps `user_words` under the same name.
     user_message: str = ""
     user_words: str = ""
     final_text: str = ""
