@@ -24,10 +24,12 @@ from harness.graph.nodes.expected_card import (
     EXPECTED_CARD_LOG,
     QUESTIONS,
     _log_no_key,
+    card_request,
     expected_cards,
 )
 from harness.graph.nodes.orchestrate import orchestrate_node
 from harness.pipeline.surface.context import current_user_message
+from harness.turn.conversation.state import USER_WORDS_MAX_CHARS
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.transcript import Transcript
 from harness.wire.frames import ExpectedCard
@@ -437,3 +439,10 @@ async def test_a_run_that_reads_the_answer_to_its_own_call_does_not_ask_jev_agai
 
     assert len(bodies) == 1
     assert not any(isinstance(event, CardsExpected) for event in resumed)
+
+
+def test_jev_reads_the_start_of_a_pasted_document() -> None:
+    _, state = card_request("Aid to Kenya? " + "x" * 5000, [])
+
+    assert str(state["user_query"]).startswith("Aid to Kenya?")
+    assert len(str(state["user_query"])) == USER_WORDS_MAX_CHARS

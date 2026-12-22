@@ -192,6 +192,11 @@ _HISTORY_ANSWER_CAPS = (_HISTORY_TEXT_CAP, _HISTORY_TEXT_CAP // 2, 0)
 # (`harness.graph.nodes.orchestrate.carried_record`). Past it the next turn opens a
 # fresh chain from the digest (`carried_opening`).
 CARRIED_HISTORY_TOKEN_CAP = 60_000
+
+# The most characters of the user's words a turn record keeps in `user_words` and
+# the guess at a turn's cards reads (`harness.graph.nodes.expected_card`), so a
+# pasted document is not copied into the turns after it.
+USER_WORDS_MAX_CHARS = 1000
 # The chain reset a turn logs when the previous turn, on the `full` arm,
 # closed `done` and the write that would have stored its record and carry
 # failed (`harness.turn.conversation.store.writes.record_closed_turn`).
@@ -609,8 +614,8 @@ class ConversationState:
         return digest(window)
 
     def earlier_user_words(self, count: int) -> list[str]:
-        """`TurnDraft.user_words` of the newest `count` recorded turns that hold
-        any, oldest first. A card change, a chip, a turn whose record is the
+        """`TurnDraft.user_words`, cut to `USER_WORDS_MAX_CHARS`, of the newest
+        `count` recorded turns that hold any, oldest first. A card change, a chip, a turn whose record is the
         minimal one (`close_turn`) and one stored without the field hold none."""
         return [words for turn in self.turns if (words := turn.get("user_words"))][-count:]
 
@@ -962,8 +967,8 @@ class ConversationState:
         # `user` can hold text a card change or a chip wrote itself, so the
         # user's own words go in `user_words`. Only `earlier_user_words` reads
         # that field. No model-facing digest does.
-        if self.turn.user_words.strip():
-            record["user_words"] = self.turn.user_words
+        if words := self.turn.user_words.strip():
+            record["user_words"] = words[:USER_WORDS_MAX_CHARS]
         if match_notes:
             record["match_notes"] = match_notes
         if basis_line:

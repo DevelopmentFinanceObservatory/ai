@@ -245,7 +245,7 @@ class EventRecords:
         self._surface_recorder = surface_recorder
 
     def recorded(self, event: SegmentEvent) -> tuple[SegmentEvent, RecordMarks]:
-        """`event` with its marks: none for a plan step's progress report or an
+        """`event` with its marks: none for a plan step's progress report or a
         turn's expected cards, which take no calls (`Translator._translate`)."""
         if isinstance(event, StepProgress | CardsExpected):
             return event, None

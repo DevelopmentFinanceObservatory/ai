@@ -69,6 +69,7 @@ from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
 from harness.turn.conversation.state import (
     CANVAS_LISTING_MAX_BYTES,
     CANVAS_SUMMARY_MAX_BYTES,
+    USER_WORDS_MAX_CHARS,
     ConversationState,
     land_component,
     next_manifest,
@@ -6140,3 +6141,14 @@ def test_a_turns_record_keeps_the_users_words_apart_from_the_digest() -> None:
     for turn in state.turns:
         turn.pop("user_words", None)
     assert json.dumps(state.conversation_digest_state()) == with_words
+
+
+def test_a_pasted_document_is_cut_in_the_words_later_turns_read() -> None:
+    state = ConversationState(conversation_id="c1")
+    state.begin_turn()
+    state.turn.user_message = state.turn.user_words = "Aid to Kenya? " + "x" * 5000
+    state.close_turn(final_text="Done.")
+
+    [words] = state.earlier_user_words(3)
+    assert words.startswith("Aid to Kenya?")
+    assert len(words) == USER_WORDS_MAX_CHARS

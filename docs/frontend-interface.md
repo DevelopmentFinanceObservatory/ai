@@ -868,7 +868,8 @@ is the announced one. The card's title can be longer, since the server adds
 the period the card shows. A call draws at most the cards it lists, and
 may draw fewer.
 
-**The cards to expect**: on a `/turn` stream, a second `running` frame of
+**The cards to expect**: on a `/turn` stream, or a `/resume` that starts the
+question again, a second `running` frame of
 the first status line ("Reading your question", or the line for what the
 turn opens with) may carry `expected_cards`, `[{type}]`, the one to three
 cards the turn is likely to draw, in order. `type` is `"line_chart"`,
@@ -876,7 +877,8 @@ cards the turn is likely to draw, in order. `type` is `"line_chart"`,
 a table by name. Hold a place for each where the turn's cards
 will land. It is a guess, so the turn may draw other types, more cards,
 fewer, or none. On a question about one card, hold none when
-rows stand below that card's row.
+rows stand below that card's row. Hold none on a turn with `auto_add: false`,
+whose cards do not join the canvas.
 Keep them when the line closes. Drop them at the turn's first `coming`, whose
 cards take their places in order, at its first `component.created`, or when the
 stream ends (`done`, a pause, `error`) or drops. Ignore an entry of any other `type`.
