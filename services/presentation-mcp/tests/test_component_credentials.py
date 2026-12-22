@@ -1248,6 +1248,9 @@ async def test_a_create_refused_with_a_validator_is_stored(
 
     assert isinstance(created, Refusal)
     assert (created.error, created.retry) == ("component_stored_unread", retry)
+    asks_to_repeat = "identical write_component call" in f"{created.detail} {created.fix}"
+    assert asks_to_repeat is (retry is RetryMode.RETRY_AFTER_DELAY)
+    assert ("get_data" in str(created.fix)) is (code == "version_expired")
     assert sent == ["/v2/components"]
     assert [r.levelname for r in caplog.records if f"code={code}" in r.message] == ["WARNING"]
 

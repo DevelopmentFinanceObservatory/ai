@@ -174,7 +174,7 @@ async def test_v2_names_walk_groups_and_keep_near_matches_as_hints(
         if request.url.path == "/internal/graph/names":
             assert request.headers["x-dfo-principal"] == _PRINCIPAL
             assert request.url.params.get_list("name") == ["Region", "Typo", "Later", "Kosovo"]
-            return _lookup(
+            items = [
                 {
                     "name": "Region",
                     "status": "found",
@@ -187,6 +187,10 @@ async def test_v2_names_walk_groups_and_keep_near_matches_as_hints(
                 },
                 {"name": "Later", "status": "withdrawn", "near_matches": []},
                 {"name": "Kosovo", "status": "not_held", "node": unheld},
+            ]
+            return off_contract(
+                httpx2.Response(200, json={"mode": "lookup", "items": items}),
+                reason="a status the contract does not list, which reads as not_held",
             )
         assert request.url.path == "/v2/graph/node/members"
         assert "x-dfo-principal" not in request.headers

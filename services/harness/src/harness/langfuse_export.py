@@ -165,7 +165,9 @@ PARTITIONING = bigquery.TimePartitioning(
 class ExportSettings(BaseSettings):
     """The job's settings, read from the environment or `.env`."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
+    model_config = SettingsConfigDict(
+        env_file=".env", extra="ignore", case_sensitive=False, hide_input_in_errors=True
+    )
 
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None

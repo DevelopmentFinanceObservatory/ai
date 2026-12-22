@@ -15,6 +15,8 @@ from harness.plan.search.answer import (
     UNRESOLVED_REFUSALS,
     block_source,
     bound_rows,
+    joined_sources,
+    measure_label,
     offered_block_view,
     outcome_from_answer,
     served_years,
@@ -172,6 +174,34 @@ def test_a_part_that_serves_several_sources_names_no_single_one(
     assert source.published_tables == "OECD DAC2a and OECD DAC1"
     assert "provenance" not in block["resolved"]["facets"]
     assert block_dataset(block) == (None, "OECD DAC2a and OECD DAC1")
+
+
+def test_sources_a_part_was_only_asked_for_are_not_listed_as_served() -> None:
+    names = [_ASKED_DAC1, {**_ASKED_DAC1, "label": "CRS", "node": "dataset/CRS"}]
+
+    assert joined_sources({"names": names}) is None
+
+
+@pytest.mark.parametrize("backwards", [False, True], ids=["wire-order", "other-order"])
+@pytest.mark.parametrize(
+    ("names", "label"),
+    [
+        ([("net flows", "Net", "served"), ("grants", None, "asked")], "net flows"),
+        ([("net flows", "Net", "served"), ("grants", "Grant", "served")], None),
+        ([("net flows", None, "asked"), ("net flows", None, "served")], "net flows"),
+        ([("net flows", None, "asked"), ("grants", None, "asked")], None),
+    ],
+    ids=["held-beside-asked", "two-held", "one-label", "two-labels"],
+)
+def test_a_part_s_measure_is_the_one_it_holds_in_any_order(
+    names: list[tuple[str, str | None, str]], label: str | None, backwards: bool
+) -> None:
+    stated = [
+        {"kind": "measure", "label": said, "origin": origin, **({"node": node} if node else {})}
+        for said, node, origin in names
+    ]
+
+    assert measure_label({"names": stated[::-1] if backwards else stated}) == label
 
 
 def test_a_candidates_part_is_one_source_per_candidate() -> None:

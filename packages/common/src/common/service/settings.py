@@ -102,7 +102,11 @@ class BaseServiceSettings(BaseSettings):
     below `max_frame_rows`.
     """
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
+    # A failed startup prints its error to the log, and pydantic would quote the
+    # environment's raw values in it, secrets included.
+    model_config = SettingsConfigDict(
+        env_file=".env", extra="ignore", case_sensitive=False, hide_input_in_errors=True
+    )
 
     port: int = 8080
     model_name: str = "gemini-3.8-flash"

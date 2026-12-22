@@ -26,7 +26,7 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.stub_transport import StubTransport
+from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import check_body, problem_response, route_codes
 
 from ..support.upstream_client import SyncHandler, _client, _settings, text_of
@@ -85,12 +85,12 @@ STORED = httpx2.Response(302, headers={"Location": "https://storage.test/signed?
 def _v2_door(
     requests: list[httpx2.Request],
     *,
-    version: dict[str, Any] | None = None,
+    version: dict[str, Any] | httpx2.Response | None = None,
     retention: dict[str, Any] | None = None,
     file: httpx2.Response = STORED,
 ) -> SyncHandler:
     """dfo-apis serving the `/v2` version `VERSION` on routes 10 and 11, which answers
-    `version` on route 10, or its facts with the `retention` members given, and `file` on
+    `version` on route 10, a body or a whole reply, or its facts with the `retention` members given, and `file` on
     route 11. Every other request, the version list (route 9), the version request
     (route 8), the version 1 exports door and a storage URL included, fails the test."""
 
@@ -98,6 +98,8 @@ def _v2_door(
         requests.append(request)
         path = request.url.path
         if (request.method, path) == ("GET", VERSION_PATH):
+            if isinstance(version, httpx2.Response):
+                return version
             return httpx2.Response(
                 200, json=version or (_facts(**retention) if retention else _facts())
             )
@@ -360,7 +362,16 @@ async def test_the_link_line_states_how_long_the_version_keeps_the_file(
     requests: list[httpx2.Request] = []
     frame = {"spec_id": DATASET, "content_version": VERSION}
 
-    result = await _call(_v2_door(requests, retention=retention), {"frame_ref": frame})
+    unlisted = None
+    if retention["retention"] == "archived":
+        unlisted = off_contract(
+            httpx2.Response(200, json={**_facts(retention="kept"), **retention}),
+            reason="a retention the contract does not list, which reads as temporary",
+        )
+
+    result = await _call(
+        _v2_door(requests, version=unlisted, retention=retention), {"frame_ref": frame}
+    )
 
     assert not result.is_error, text_of(result)
     (link_line,) = [line for line in text_of(result).splitlines() if line.startswith("Link: ")]

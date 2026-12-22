@@ -611,14 +611,14 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     ),
     # presentation-mcp's `stored_unread` and `stored_unnamed`: the write stands. The
     # caller's own component is named where its id is known, so the caller reads it. The
-    # identical call answers the same chart (`Idempotency-Key`), and a changed one stores
-    # a second.
+    # identical call answers the same chart (`Idempotency-Key`) once it can be read, and a
+    # changed one stores a second.
     "component_stored_unread": Row(
         template=(
             "The chart {name} wrote is stored, but it could not be read back just now. If "
             "this message names the chart, pass it to describe as ref to read it. If not, "
-            "the identical {name} call answers the same chart. A changed call stores a "
-            "second one."
+            "the identical {name} call answers the same chart once it can be read, and a "
+            "changed call stores a second one."
         ),
         data=("stored_component", "url"),
     ),

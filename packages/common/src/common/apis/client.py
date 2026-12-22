@@ -47,7 +47,7 @@ Both carry no status.
 
 Every call returns the same answer on a repeat (a PUT of the same recipe, a
 refresh behind single-flight, a render that appends no revision), so transport
-failures and `retryable` 5xx, 408, 425 and 429 answers are retried up to `max_attempts`,
+failures and `retryable` 5xx, 408 and 429 answers are retried up to `max_attempts`,
 each after a jittered backoff. A `/v2` problem that names a wait is repeated no sooner, and
 not at all when the wait is longer than the backoff or than the time left in the call
 (`common.http.retry_pause_s`, `common.service.call_limit.current_call_deadline`): it is

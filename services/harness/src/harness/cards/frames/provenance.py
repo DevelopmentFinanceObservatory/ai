@@ -250,7 +250,7 @@ def lineage_from_json(members: Any) -> Lineage:
             ProvenanceInput(
                 member["spec_id"],
                 member["content_version"],
-                with_dataset_ref(member["manifest"]),
+                _stored_manifest(member["manifest"]),
                 requested
                 if isinstance(requested := member.get("requested_spec_id"), str)
                 else None,
@@ -260,6 +260,17 @@ def lineage_from_json(members: Any) -> Lineage:
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise CardLineageDecodeError(f"stored lineage members do not decode: {exc!r}") from exc
+
+
+def _stored_manifest(stored: object) -> dict[str, Any]:
+    """The `get_data` result a stored lineage member holds (`with_dataset_ref`).
+
+    Raises:
+        TypeError: `stored` is not a mapping.
+    """
+    if not isinstance(stored, Mapping):
+        raise TypeError(f"the manifest is a {type(stored).__name__}, not a mapping")
+    return with_dataset_ref(stored)
 
 
 def _stored_source_name(stored: object) -> SourceName | None:

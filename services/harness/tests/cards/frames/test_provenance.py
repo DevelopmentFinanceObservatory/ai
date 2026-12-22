@@ -17,6 +17,7 @@ import pytest
 from harness.cards.frames.provenance import (
     _MAX_CONVERSATIONS,
     _MAX_MANIFESTS_PER_CONVERSATION,
+    CardLineageDecodeError,
     Lineage,
     ProvenanceInput,
     ProvenanceStore,
@@ -410,6 +411,13 @@ def test_a_stored_body_that_is_not_a_version_result_is_refused(
 
     with pytest.raises(RetrievedError):
         read((known, stored))
+
+
+@pytest.mark.parametrize("manifest", [None, [], "body"], ids=["null", "list", "text"])
+def test_a_stored_member_whose_manifest_is_no_mapping_does_not_decode(manifest: object) -> None:
+    """The stores skip a row that raises this error, and fail the read on any other."""
+    with pytest.raises(CardLineageDecodeError):
+        lineage_from_json([{"spec_id": _SPEC_A, "content_version": "v1", "manifest": manifest}])
 
 
 def test_a_stored_version_naming_its_dataset_by_a_bare_id_reads_as_a_reference() -> None:

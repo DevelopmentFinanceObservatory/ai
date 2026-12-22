@@ -29,7 +29,7 @@ answers:
 - `FrameRevoked` when dfo-apis answers that the dataset version is taken down;
 - `NameUnread` when dfo-apis could not be reached, timed out, failed (status 500 and
   up), refused the token (401, logged as an error, since a held token can expire in
-  flight), or answered anything marked retryable (a bare 408, 425, 429 or 5xx included),
+  flight), or answered anything marked retryable (a bare 408, 429 or 5xx included),
   when the HTTP or auth layer raised (`httpx2.HTTPError`, `ApisAuthError`), when the
   call's deadline (`current_call_deadline`) leaves too little time to ask, or when the
   process has closed the lookup on shutdown. A retry may mend it.
@@ -420,7 +420,7 @@ async def _read(
 def _refused(ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger) -> NamedRecord:
     """What a refused or failed dfo-apis read says of the frame `ref`.
 
-    A transport failure or any answer marked retryable, a bare 408, 425, 429 or 5xx
+    A transport failure or any answer marked retryable, a bare 408, 429 or 5xx
     included, is unread for now. A failure no retry is marked to mend (status 500 and
     up, `identity_quarantined` among them) is unread too, logged as an error, and so is
     a refused token (401), which a held token that expired in flight earns and the next

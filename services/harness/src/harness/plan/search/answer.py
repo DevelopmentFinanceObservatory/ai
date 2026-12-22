@@ -341,10 +341,16 @@ def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
 
 
 def joined_sources(part: Mapping[str, object]) -> str | None:
-    """The labels of the sources `part` serves, joined in the order of their nodes ("OECD
-    DAC1 and OECD DAC2a"), where it serves several and so names no single one
-    (`named_facet`); `None` otherwise."""
-    labels = _facet_labels(part, "source")
+    """The labels of the sources `part` serves or reports from the provider, joined in the
+    order of their nodes ("OECD DAC1 and OECD DAC2a"), where it serves several and so names
+    no single one (`named_facet`); `None` otherwise. A source the part was only asked for
+    is none of them."""
+    served = [
+        name
+        for name in sequence(part.get("names"))
+        if name.get("origin") in ("served", "provider_reported")
+    ]
+    labels = _facet_labels({"names": served}, "source")
     return joined(list(dict.fromkeys(labels.values()))) if len(labels) > 1 else None
 
 
@@ -610,16 +616,20 @@ def answer_exact_codes(part: Mapping[str, object]) -> tuple[str, ...]:
 
 
 def measure_label(part: Mapping[str, object]) -> str | None:
-    """The label of `part`'s `measure` name, the measure it serves; `None` when no name
-    states the measure."""
-    return next(
-        (
-            text(name.get("label"))
-            for name in sequence(part.get("names"))
-            if name.get("kind") == "measure" and name.get("origin") != "excluded"
-        ),
-        None,
-    )
+    """The label of the measure `part` serves: the one label its `measure` names that state
+    a node hold, else the one its `measure` names hold. `None` when no name states the
+    measure, or several labels are left. A part that serves another measure than the one
+    asked names the asked one too, with no node, and its names come in no order."""
+    names = [
+        name
+        for name in sequence(part.get("names"))
+        if name.get("kind") == "measure"
+        and name.get("origin") != "excluded"
+        and text(name.get("label"))
+    ]
+    held = [name for name in names if text(name.get("node"))] or names
+    labels = {text(name.get("label")) for name in held}
+    return labels.pop() if len(labels) == 1 else None
 
 
 def measure_alternatives(part: Mapping[str, object]) -> tuple[MeasureAlternative, ...]:

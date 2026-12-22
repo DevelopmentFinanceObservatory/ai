@@ -242,7 +242,7 @@ async def test_a_version_s_own_pair_resolves_to_the_default_read(
         (_Apis(name=httpx2.Response(404, text="no such host")), NameOutsideContract(), _AS_GIVEN),
         (_Apis(name=httpx2.Response(502, text="bad gateway")), NameUnread(), _APIS_UNREAD),
         (_Apis(name=httpx2.Response(408, text="timed out")), NameUnread(), _APIS_UNREAD),
-        (_Apis(name=httpx2.Response(425, text="too early")), NameUnread(), _APIS_UNREAD),
+        (_Apis(name=httpx2.Response(425, text="too early")), NameOutsideContract(), _AS_GIVEN),
         (_Apis(name=httpx2.Response(429, text="slow down")), NameUnread(), _APIS_UNREAD),
         (
             _Apis(name=_named(artifact_rendering={**_FILE_RENDERING, "columns": "party_kind"})),

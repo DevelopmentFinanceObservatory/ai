@@ -526,9 +526,7 @@ async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
     def handle(request: httpx2.Request) -> httpx2.Response:
         if request.method == "GET":
             asked.append((request.method, request.url.path, None))
-            return httpx2.Response(
-                200, json={"id": candidate_id, "definition": definition, "status": "ready"}
-            )
+            return httpx2.Response(200, json={"id": candidate_id, "definition": definition})
         asked.append((request.method, request.url.path, json.loads(request.content)))
         return httpx2.Response(200, json=described)
 
