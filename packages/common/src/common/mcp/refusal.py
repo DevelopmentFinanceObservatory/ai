@@ -317,7 +317,7 @@ def _probe(probed: tuple[Any, ...]) -> tuple[str, ...]:
     return tuple(str(error["loc"][0]) for error in errors[:-1])
 
 
-def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
+def _location(model: object, loc: tuple[int | str, ...]) -> str:
     """`loc` as dotted text. A part renders as it is only when the model's
     annotations name it: a field or alias of a model on the path, the tag pydantic
     gives a union member (`_union_tags`), a list or tuple index, or the exact
@@ -414,11 +414,11 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
 
 def render_validation_errors_without_input(
     exc: ValidationError,
-    model: type[BaseModel],
+    model: object,
     *,
     cap: int | None = _MAX_RENDERED_VALIDATION_ERRORS,
 ) -> str:
-    """Render `exc`'s errors, raised validating `model`, as `location: type` pairs.
+    """Render `exc`'s errors, raised validating `model`, a model or a union of them, as `location: type` pairs.
 
     `location` is `_location`, with each key of the caller's payload as `<key>`.
     `type` is the error's type code (`missing`, `int_parsing`, `value_error`), which

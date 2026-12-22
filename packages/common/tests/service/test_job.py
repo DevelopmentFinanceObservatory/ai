@@ -64,6 +64,10 @@ def _logged_argument() -> None:
     own.warning("conversation %d failed on %s: %r", 7, MARKER, ValueError(MARKER))
 
 
+def _logged_malformed() -> None:
+    own.warning("conversation %(id)d of %(owner)s failed", {"owner": MARKER})
+
+
 def _logged_traceback() -> None:
     try:
         _json()
@@ -111,6 +115,7 @@ def _warned() -> None:
         (_grouped, 1, "caused by ValueError"),
         (_noted, 1, "ValueError"),
         (_logged_argument, 0, "conversation 7 failed on <str>: ValueError"),
+        (_logged_malformed, 0, "conversation %(id)d of %(owner)s failed"),
         (_logged_traceback, 0, "conversation 7 failed"),
         (_logged_by_a_library, 0, "ERROR somelibrary: message withheld"),
         (_logged_exception_as_message, 0, "message withheld"),

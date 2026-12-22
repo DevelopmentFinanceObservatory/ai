@@ -11,7 +11,6 @@ from datetime import UTC, datetime, timedelta
 
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import render_validation_errors_without_input
-from common.service.failure import error_text
 from pydantic import ValidationError
 
 from harness.pipeline.execution.classify import ExecutorCode, Jitter
@@ -518,7 +517,7 @@ async def _abandoned(run_id: str, code: str, reason: str, *, ledger: RunLedger) 
 
 def _defect(exc: BaseException) -> str:
     """The failure reason a run records for defect `exc`."""
-    return f"{type(exc).__name__}: {error_text(exc)}"
+    return f"{type(exc).__name__}: {exc}"
 
 
 async def _failed(
@@ -646,7 +645,8 @@ def approved_work(
             refused=Refused(
                 revision=plan_revision(plan),
                 refusal=RefusalKind.NOT_APPROVED,
-                detail=f"this plan's approval cannot be authorised: {exc}",
+                detail="this plan's approval cannot be authorised: "
+                + render_validation_errors_without_input(exc, PlanApproval),
             ),
         )
     return ApprovedWork(

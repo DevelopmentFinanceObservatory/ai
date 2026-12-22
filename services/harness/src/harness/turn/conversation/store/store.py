@@ -96,7 +96,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from common.service.caller import set_supplied_caller, set_supplied_end_caller
-from common.service.failure import error_text
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -1334,7 +1333,7 @@ class StudioStore:
                 if self._clock() + delay >= self._lease_deadline(entry):
                     raise DatabaseUnavailable(
                         f"conversation {conversation_id!r} could not be written before its "
-                        f"lease's deadline: {error_text(exc)}"
+                        f"lease's deadline: {exc}"
                     ) from exc
                 logger.warning(
                     "studio store: conversation %s write failed, retrying in %ss: %s",

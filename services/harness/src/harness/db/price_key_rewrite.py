@@ -135,6 +135,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db import plan_rewrite, version_1
 from harness.db.engine import DATABASE_NOW, run_job
+from harness.db.errors import driver_connection
 from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
 from harness.pipeline.evidence.units import (
@@ -1208,10 +1209,8 @@ async def convert_conversation(
 
     @asynccontextmanager
     async def connection() -> AsyncGenerator[Any]:
-        async with engine.connect() as sa_conn:
-            raw = await sa_conn.get_raw_connection()
-            assert raw.driver_connection is not None
-            yield raw.driver_connection
+        async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
+            yield conn
 
     return await converted_rewrite(
         connection,
@@ -1337,10 +1336,7 @@ async def run(
         {"event": "price_key_rewrite_start", "mode": mode.value, "rewrite_id": summary.rewrite_id},
     )
     try:
-        async with engine.connect() as sa_conn:
-            raw = await sa_conn.get_raw_connection()
-            conn = raw.driver_connection
-            assert conn is not None
+        async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
             if not await conn.fetchval(
                 "SELECT pg_try_advisory_lock($1)", plan_rewrite.RUN_LOCK_KEY
             ):

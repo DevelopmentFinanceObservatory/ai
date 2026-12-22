@@ -12,6 +12,7 @@ from pathlib import Path
 
 import asyncpg
 import pytest
+from harness.db import errors
 from harness.db.migrate import MIGRATIONS_DIR, apply_pending
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -128,7 +129,9 @@ async def _refused(engine: AsyncEngine, sqlstate: str = "DFA02") -> str:
     """The run raises `sqlstate` and applies nothing. Returns the error's
     message."""
     before = await _applied(engine)
-    with pytest.raises(asyncpg.PostgresError) as refusal:
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(asyncpg.PostgresError) as refusal:
+        # The message as the SQL writes it, before `withhold_text` takes the ids out of it.
+        patch.setattr(errors, "withhold_text", lambda _exc: None)
         await apply_pending(engine)
     assert refusal.value.sqlstate == sqlstate
     assert await _applied(engine) == before

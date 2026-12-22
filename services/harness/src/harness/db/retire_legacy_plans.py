@@ -136,6 +136,7 @@ from harness.db.conversation_lines import (
     with_ids,
 )
 from harness.db.engine import DATABASE_NOW, run_job
+from harness.db.errors import driver_connection
 from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
 from harness.db.plan_rewrite import (
@@ -776,10 +777,7 @@ async def run(
     )
     status: int | None = None
     try:
-        async with engine.connect() as sa_conn:
-            raw = await sa_conn.get_raw_connection()
-            conn = raw.driver_connection
-            assert conn is not None
+        async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
             if not await conn.fetchval(
                 "SELECT pg_try_advisory_lock($1)", plan_rewrite.RUN_LOCK_KEY
             ):

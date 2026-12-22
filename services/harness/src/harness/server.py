@@ -14,7 +14,6 @@ import uvicorn
 from analysis_mcp.server import mcp as analysis_mcp
 from common.service.auth import apply_gate
 from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
-from common.service.failure import describe_failure
 from common.service.lifecycle import LIFECYCLE
 from common.service.logging import configure_logging
 from common.telemetry.tracing import backend as telemetry_backend
@@ -42,7 +41,8 @@ from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
 from harness.db.engine import DatabaseHandle, build_database
-from harness.db.migrate import MigrationChecksumError, apply_pending, own_refusal
+from harness.db.errors import own_refusal
+from harness.db.migrate import MigrationChecksumError, apply_pending
 from harness.graph.workflow import studio_graph
 from harness.pipeline.early_mint import EarlyMints
 from harness.public_mcp.combined import build_combined_mcp
@@ -188,12 +188,6 @@ class _MigrationRefusedError(RuntimeError):
         self.ledger_present = ledger_present
 
 
-class _MigrationFailedError(RuntimeError):
-    """The startup migrations failed. The message is `describe_failure`'s, since a
-    database error's own text quotes the row a statement failed on, and startup's
-    traceback is logged."""
-
-
 async def _refuse_beside_adk_tables(engine: AsyncEngine) -> None:
     """Raise `_MigrationRefusedError` with `DFA05` while any of ADK's tables
     resolves on `search_path` under its own name with ADK's columns
@@ -256,25 +250,16 @@ async def _apply_migrations_with_retries(
     a transaction-level lock. Each attempt then runs
     `_refuse_beside_adk_tables`. A `MigrationChecksumError` is a fault in the
     files, and a refusal (a SQLSTATE beginning `DFA`) a fact about the
-    database, so each propagates at once. Any other failure is raised as
-    `_MigrationFailedError`, with no stored value in it."""
+    database, so each propagates at once."""
 
     async def attempt() -> None:
         try:
             await apply_pending(engine)
-            await _refuse_beside_adk_tables(engine)
-            return
-        except (MigrationChecksumError, _MigrationRefusedError):
-            raise
         except Exception as exc:
-            stated = own_refusal(exc)
-            failure = (
-                _MigrationRefusedError(*stated)
-                if stated is not None
-                else _MigrationFailedError(describe_failure(exc))
-            )
-        # Raised outside the handler, so a traceback of it holds no database error's text.
-        raise failure
+            if (stated := own_refusal(exc)) is not None:
+                raise _MigrationRefusedError(*stated) from exc
+            raise
+        await _refuse_beside_adk_tables(engine)
 
     await _retry_startup_step(
         "apply_pending",

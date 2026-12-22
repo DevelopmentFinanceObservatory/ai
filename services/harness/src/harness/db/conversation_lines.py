@@ -87,7 +87,11 @@ async def with_ids(
         else:
             _create(Path(ids_to), ids.getvalue())
     except Exception as exc:
-        print(f"{name}: --ids-to was not written: {type(exc).__name__}", file=sys.stderr)
+        print(
+            f"{name}: --ids-to was not written whole: {type(exc).__name__}. The target may "
+            "exist and hold public ids: check it, and delete it",
+            file=sys.stderr,
+        )
         return 1
     return status
 
@@ -102,4 +106,9 @@ def _upload(bucket: str, blob: str, text: str) -> None:
 def _create(path: Path, text: str) -> None:
     """Write `text` to `path`, which must be new, readable by its owner alone."""
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
-        file.write(text)
+        try:
+            file.write(text)
+            file.flush()
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise

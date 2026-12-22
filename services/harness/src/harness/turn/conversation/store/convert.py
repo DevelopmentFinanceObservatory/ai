@@ -113,6 +113,7 @@ from common.apis.edit import DatasetEdit
 from common.apis.errors import LiveApisError
 from common.apis.identity_view import identity_window
 from common.materialisation.records.record_lookup import record_lookup_client
+from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import ValidationError
 
 from harness.db import version_1
@@ -460,8 +461,13 @@ async def _drawn_card(  # noqa: PLR0911 -- one outcome per way a card draws no c
         if edit_body is None:
             return kept, str(spec_id), definition
         edit = DatasetEdit.model_validate({"base": spec_id, **edit_body})
-    except (ValueError, ValidationError) as exc:
-        logger.info("a converted card of %s keeps no change: %s", spec_id, exc)
+    except ValueError as exc:
+        why = (
+            render_validation_errors_without_input(exc, DatasetEdit)
+            if isinstance(exc, ValidationError)
+            else exc
+        )
+        logger.info("a converted card of %s keeps no change: %s", spec_id, why)
         return None
     client = record_lookup_client()
     if client is None:

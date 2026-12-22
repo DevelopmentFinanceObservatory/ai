@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from common.mcp.refusal import RetryMode, refusal_code
-from common.service.failure import error_text
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 
 from harness.agents.host.events import StepSettled
@@ -218,7 +217,7 @@ def _raised_refusal(exc: BaseException) -> dict[str, Any]:
         "code": HarnessCode.RAISED.value,
         "retry_mode": "retry_after_delay",
         "fix": None,
-        "message": f"{type(exc).__name__}: {error_text(exc)}"[:STEP_DETAIL_CAP],
+        "message": f"{type(exc).__name__}: {exc}"[:STEP_DETAIL_CAP],
     }
 
 

@@ -1106,8 +1106,7 @@ def use_request_span(name: str) -> Generator[RequestSpan]:
     message is the exception's class name. The SDK also records the exception
     itself on the span, text included, as an exception event and the span's
     OpenTelemetry status description, and the export cuts the credentials out
-    of any URI in that text, and withholds the text when a database error is behind
-    the exception, by the rules in `common.telemetry.uri_redaction`.
+    of any URI in that text by the rule in `common.telemetry.uri_redaction`.
     """
     from opentelemetry import trace
 

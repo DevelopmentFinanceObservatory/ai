@@ -38,8 +38,9 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import asyncpg
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+from harness.db.errors import driver_connection
 
 logger = logging.getLogger(__name__)
 
@@ -66,29 +67,9 @@ CREATE TABLE IF NOT EXISTS harness_schema_migrations (
 """
 
 
-# What `DFA02` prints, whose own message names conversations.
-_UNCLEARED_SESSIONS = (
-    "ledger sessions in ADK's `sessions` are neither imported nor kept as of their last ADK "
-    "write. deploy/README.md's DFA02 entry gives the query that lists them and the step for each."
-)
-
-
 class MigrationChecksumError(RuntimeError):
     """An applied migration changed, or one this image should hold is
     missing. Fix forward with a new file."""
-
-
-def own_refusal(exc: BaseException) -> tuple[str, str] | None:
-    """The SQLSTATE and message of a refusal the harness's own SQL raises, `None` for any other error.
-    PostgreSQL raises no SQLSTATE beginning `DFA`, and each `RAISE` that does writes fixed
-    text, counts and object names. The message of `DFA02` also holds conversations' public
-    ids, which open a guest's conversation, so `_UNCLEARED_SESSIONS` stands in for it."""
-    sqlstate = getattr(exc, "sqlstate", None) or ""
-    if not isinstance(exc, asyncpg.PostgresError) or not sqlstate.startswith("DFA"):
-        return None
-    if sqlstate == "DFA02":
-        return sqlstate, _UNCLEARED_SESSIONS
-    return sqlstate, getattr(exc, "message", None) or ""
 
 
 def sha256(path: Path) -> str:
@@ -146,10 +127,7 @@ async def apply_pending(
     """
     files = sorted(directory.glob("*.sql"))
     newest = files[-1].name if files else ""
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         wait = MIGRATION_CALL_TIMEOUT_S
         async with conn.transaction():
             await bound_and_lock(conn, timeout_s=timeout_s, lock_timeout_s=lock_timeout_s)

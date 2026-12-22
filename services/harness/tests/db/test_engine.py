@@ -245,11 +245,11 @@ def test_only_an_asyncpg_url_gets_the_command_timeout(
     lineage engine alike."""
     built: list[dict[str, Any]] = []
 
-    def create_async_engine(url: str, **kwargs: Any) -> Any:
+    def engine(url: str, **kwargs: Any) -> Any:
         built.append(kwargs)
         return SimpleNamespace(dispose=None)
 
-    monkeypatch.setattr(engine_module, "create_async_engine", create_async_engine)
+    monkeypatch.setattr(engine_module, "_engine", engine)
     engine_module.build_database(settings=Settings(database_url=url))
 
     lineage = dict.fromkeys(connect_args, engine_module._LINEAGE_COMMAND_TIMEOUT_S)

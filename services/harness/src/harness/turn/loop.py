@@ -56,7 +56,6 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, override
 
-from common.service.failure import error_text
 from common.service.lifecycle import LIFECYCLE
 
 from harness.pipeline.surface.context import ledger_conversation_id
@@ -264,7 +263,7 @@ def failure(node: str, error: Exception) -> dict[str, Any]:
     recorded: dict[str, Any] = {
         "node": node,
         "type": type(error).__name__,
-        "message": error_text(error),
+        "message": str(error),
         "transient": transient(error),
     }
     refusal = getattr(error, "refusal", None)
@@ -739,7 +738,7 @@ class _Closes(_Stops):
     """The turn closes with `status` and `error`."""
 
     def __init__(self, status: TurnStatus, error: Exception) -> None:
-        super().__init__(error_text(error))
+        super().__init__(str(error))
         self.status = status
         self.error = error
 

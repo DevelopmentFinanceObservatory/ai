@@ -65,6 +65,7 @@ from google.cloud import storage
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db.engine import run_job
+from harness.db.errors import driver_connection
 
 _JOB: Final = "identity_references_export"
 _CONTENT_TYPE: Final = "application/x-ndjson"
@@ -683,20 +684,21 @@ async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str
             "started_at": started.isoformat(),
         }
     )
-    async with engine.connect() as sa_conn:
-        conn = (await sa_conn.get_raw_connection()).driver_connection
-        assert conn is not None
-        async with conn.transaction(isolation="repeatable_read", readonly=True):
-            # Bytes cast to text keep their printable characters, so the search finds their ids.
-            await conn.execute("SET LOCAL bytea_output = 'escape'")
-            # A row policy would hide rows from every statement alike. This makes the read fail.
-            await conn.execute("SET LOCAL row_security = off")
-            home, searched = await _account(conn, part)
-            for source in SOURCES:
-                if source.name not in part.absent:
-                    await _collect_source(conn, part, home, source)
-            for table, columns in searched.items():
-                await _search(conn, part, table, columns)
+    async with (
+        engine.connect() as sa_conn,
+        driver_connection(sa_conn) as conn,
+        conn.transaction(isolation="repeatable_read", readonly=True),
+    ):
+        # Bytes cast to text keep their printable characters, so the search finds their ids.
+        await conn.execute("SET LOCAL bytea_output = 'escape'")
+        # A row policy would hide rows from every statement alike. This makes the read fail.
+        await conn.execute("SET LOCAL row_security = off")
+        home, searched = await _account(conn, part)
+        for source in SOURCES:
+            if source.name not in part.absent:
+                await _collect_source(conn, part, home, source)
+        for table, columns in searched.items():
+            await _search(conn, part, table, columns)
     # `Counter` keeps a zero, and the format leaves out a source with none.
     part.collections, part.other_ids = +part.collections, +part.other_ids
     trailer = part.trailer((started, datetime.now(UTC)))

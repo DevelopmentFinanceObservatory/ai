@@ -81,10 +81,10 @@ from common.service.job import job
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db.engine import run_job
+from harness.db.errors import driver_connection, own_refusal
 from harness.db.migrate import (
     MIGRATIONS_DIR,
     bound_and_lock,
-    own_refusal,
     record_applied,
     sha256,
 )
@@ -308,10 +308,7 @@ async def live_adk_tables(engine: AsyncEngine) -> list[str]:
     """The schema-qualified name of each of ADK's tables that resolves on
     `search_path` under its own name with ADK's columns, the tables an image
     that reads ADK's tables serves from."""
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         return await _adk_tables(conn)
 
 
@@ -321,10 +318,7 @@ async def archive_state(engine: AsyncEngine) -> tuple[list[str], list[str]]:
     the columns of the table they archived, the archive 0005 or `archive`
     left. `foreign` holds those without, tables of another service that
     `restore` and `drop-archive` refuse."""
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         archived: list[str] = []
         foreign: list[str] = []
         for name in ARCHIVED:
@@ -339,10 +333,7 @@ async def archive_state(engine: AsyncEngine) -> tuple[list[str], list[str]]:
 async def ledger_resolves(engine: AsyncEngine) -> bool:
     """Whether `adk_ledger_imports` resolves on `search_path` under its own
     name with the ledger's columns, as the import job needs it."""
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         return await conn.fetchval(_RESOLVED, "adk_ledger_imports") is not None and not (
             await conn.fetchval(_MISSING_COLUMNS, "adk_ledger_imports", list(_LEDGER_COLUMNS))
         )
@@ -558,10 +549,7 @@ async def run(
         if verb == "restore"
         else _VERBS[verb]
     )
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
+    async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
         transaction = conn.transaction()
         await transaction.start()
         try:

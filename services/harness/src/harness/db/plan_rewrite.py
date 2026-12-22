@@ -173,6 +173,7 @@ from harness.db.conversation_lines import (
     with_ids,
 )
 from harness.db.engine import DATABASE_NOW, run_job
+from harness.db.errors import driver_connection
 from harness.db.jsonb import to_json_param
 from harness.db.legacy_request_runs import legacy_graph_digest
 from harness.db.legacy_steps import (
@@ -1794,10 +1795,7 @@ async def run(
     )
     status: int | None = None
     try:
-        async with engine.connect() as sa_conn:
-            raw = await sa_conn.get_raw_connection()
-            conn = raw.driver_connection
-            assert conn is not None
+        async with engine.connect() as sa_conn, driver_connection(sa_conn) as conn:
             usable = True
             if not await conn.fetchval("SELECT pg_try_advisory_lock($1)", RUN_LOCK_KEY):
                 print("plan_rewrite: another run holds the lock", file=sys.stderr)

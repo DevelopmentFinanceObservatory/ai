@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import functools
 import logging
-import re
 import sys
 import threading
 import warnings
@@ -32,9 +31,10 @@ from datetime import date
 from enum import Enum
 from typing import Any, TextIO
 
-from common.service.failure import RecordFactory, Shown, describe_failure, headline
+from common.service.failure import Shown, describe_failure, headline
 
 type Main = Callable[..., int]
+type RecordFactory = Callable[..., logging.LogRecord]
 
 # The attribute `job` leaves on a `main`, holding the job's name.
 JOB_NAME = "__job_name__"
@@ -45,8 +45,6 @@ JOB_NAME = "__job_name__"
 _OWN_LOGGERS = frozenset(
     {"__main__", "analysis_mcp", "common", "data_mcp", "harness", "presentation_mcp"}
 )
-# An id this platform issues: a short prefix and hex digits.
-_ISSUED_ID = re.compile(r"[a-z]{1,8}_[0-9a-f]{6,64}")
 
 
 def job(name: str) -> Callable[[Main], Main]:
@@ -92,8 +90,8 @@ def _run(name: str, main: Main, argv: Sequence[str] | None) -> int:
 
 
 def _shown(value: object) -> object:
-    """`value` as a log line may print it: itself when it is a number, a date, a
-    `Shown` or an id this platform issues, an exception by its class, and anything else by
+    """`value` as a log line may print it: itself when it is a number, a date or a
+    `Shown`, an exception by its class, and anything else by
     its type, a conversation's public id included."""
     if value is None or isinstance(value, int | float | date | Shown):
         return value
@@ -101,8 +99,6 @@ def _shown(value: object) -> object:
         return Shown(value.value)
     if isinstance(value, BaseException):
         return headline(value)
-    if isinstance(value, str) and _ISSUED_ID.fullmatch(value):
-        return Shown(value)
     return Shown(f"<{type(value).__name__}>")
 
 
@@ -119,7 +115,7 @@ def _message(record: logging.LogRecord) -> str:
     )
     try:
         return template % safe
-    except (TypeError, ValueError):  # A number's format given a withheld value.
+    except Exception:  # A number's format given a withheld value, or a key `args` lacks.
         return template
 
 

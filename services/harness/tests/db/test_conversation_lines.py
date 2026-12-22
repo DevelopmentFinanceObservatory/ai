@@ -38,6 +38,17 @@ async def test_ids_go_to_a_new_file_only_its_owner_reads(
     assert await with_ids("job", str(tmp_path / "missing" / "ids"), _found) == 1
 
 
+async def test_ids_leave_no_part_of_a_file_that_could_not_be_written(tmp_path: Path) -> None:
+    async def unwritable(ids: TextIO | None) -> int:
+        assert ids is not None
+        ids.write("p/c1 \ud800\n")  # No encoding holds a lone surrogate.
+        return 0
+
+    path = tmp_path / "ids"
+    assert await with_ids("job", str(path), unwritable) == 1
+    assert not path.exists()
+
+
 @pytest.mark.parametrize("ids_to", ["/dev/stdout", "/dev/stderr", "gs://bucket", "gs:///name"])
 async def test_ids_to_refuses_a_stream_and_no_object_before_the_run(ids_to: str) -> None:
     async def never(ids: TextIO | None) -> int:
