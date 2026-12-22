@@ -5,6 +5,7 @@ import re
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from harness import server as server_module
@@ -263,6 +264,19 @@ def _restore_lacks(printed: str) -> list[list[str]]:
     return [[] if names == "none" else names.split(", ") for names in found]
 
 
+# The queries deploy/README.md gives for `DFA02` and `DFA07`.
+_README_QUERIES = re.findall(
+    r"^```sql\n(.*?)\n```$",
+    (Path(__file__).parents[4] / "deploy" / "README.md").read_text(),
+    re.M | re.S,
+)
+
+
+async def _rows(engine: AsyncEngine, query: str) -> list[tuple[Any, ...]]:
+    async with engine.connect() as conn:
+        return [tuple(row) for row in await conn.exec_driver_sql(query)]
+
+
 def _names(tables: tuple[str, ...]) -> set[str]:
     """The unqualified names of the schema-qualified `tables`."""
     return {table.rsplit(".", 1)[1] for table in tables}
@@ -312,15 +326,25 @@ async def test_after_restore_archive_refuses_until_sessions_are_imported_and_ope
     assert refusal.ledger_present is True
     assert await table_names(pg_empty_engine) == tables
     assert await _verb(pg_empty_engine, "archive") == 1
-    assert "SQLSTATE DFA02" in capsys.readouterr().err
+    refused = capsys.readouterr().err
+    assert "SQLSTATE DFA02" in refused
+    assert "c2" not in refused
+    uncleared, open_turns = _README_QUERIES
+    assert await _rows(pg_empty_engine, uncleared) == [("p/c2",)]
     assert await table_names(pg_empty_engine) == tables
 
     await execute(pg_empty_engine, imported("c2"), conversation("c2"))
+    assert await _rows(pg_empty_engine, uncleared) == []
     assert await _verb(pg_empty_engine, "archive", apply=False) == 1
     assert await _verb(pg_empty_engine, "archive") == 1
-    assert capsys.readouterr().err.count("SQLSTATE DFA07") == 2
+    refused = capsys.readouterr().err
+    assert refused.count("SQLSTATE DFA07") == refused.count(open_turns) == 2
+    assert refused.count("1 conversation(s)") == 2
+    assert "c2" not in refused
+    assert await _rows(pg_empty_engine, open_turns) == [("p/c2", "3")]
     assert await table_names(pg_empty_engine) == tables
     await execute(pg_empty_engine, close)
+    assert await _rows(pg_empty_engine, open_turns) == []
     assert await _verb(pg_empty_engine, "archive") == 0
     await _start(pg_empty_engine)
     assert {f"adk_archive_{table}" for table in ARCHIVED} <= await table_names(pg_empty_engine)

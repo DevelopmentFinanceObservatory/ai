@@ -1,18 +1,23 @@
-"""No one-off job of the harness prints a stored value when it fails."""
+"""No one-off job of the harness prints a stored value when it fails, nor, however it ends,
+a conversation's public id, which opens a guest's conversation."""
 
 from __future__ import annotations
 
 import ast
 import importlib
+import io
 import re
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import asyncpg
 import harness
+import httpx2
 import pytest
 from common.service.job import JOB_NAME, job
+from harness import cited_frames_export, identity_references_export, langfuse_export
 from harness.db import (
     adk_archive,
     conversion_restore,
@@ -23,6 +28,8 @@ from harness.db import (
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+from .test_langfuse_export import TABLE_ID, FakeBigQuery, reader_for, recorded_langfuse
 
 MARKER = "why_did_alices_clinic_close"
 SOURCE = Path(harness.__file__).parent
@@ -204,3 +211,139 @@ async def test_a_job_the_database_refuses_prints_the_sqlstate_and_no_row(
     assert "refused" in printed
     assert "SQLSTATE 22P02" in printed
     assert MARKER not in printed
+
+
+# A public id as the website makes one.
+PUBLIC_ID = "3b0e5c1e-7d52-4b60-9f6b-6a1f0c9d2e47"
+_NOW = datetime(2026, 10, 21, 12, 0, tzinfo=UTC)
+
+
+async def _stamped(*args: object, **kwargs: object) -> Any:
+    raise AssertionError("a busy conversation is not converted")
+
+
+async def _archive(engine: AsyncEngine, tmp_path: Path, out: TextIO) -> object:
+    """Refuses with DFA07, over a turn left open on ADK."""
+    async with engine.begin() as conn:
+        for table in (
+            "CREATE TABLE sessions (app_name text, user_id text, id text, state jsonb, "
+            "create_time timestamp, update_time timestamp)",
+            f"INSERT INTO sessions VALUES ('dfo_analyst_graph', 'p', '{PUBLIC_ID}#t1', '{{}}', "
+            "now(), now())",
+        ):
+            await conn.exec_driver_sql(table)
+    return await adk_archive.run(engine, verb="archive", apply=False)
+
+
+async def _export_langfuse(engine: AsyncEngine, tmp_path: Path, out: TextIO) -> object:
+    """Loads observations whose session is the conversation."""
+    recorded = recorded_langfuse([])
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        answer = recorded.handle_request(request).json()
+        for observation in answer["data"]:
+            observation["sessionId"] = PUBLIC_ID
+        return httpx2.Response(200, json=answer)
+
+    bq: Any = FakeBigQuery(latest=_NOW.date())
+    outcomes = langfuse_export.run_export(
+        reader=reader_for(httpx2.MockTransport(handle)),
+        bq=bq,
+        table_id=TABLE_ID,
+        today=_NOW.date(),
+    )
+    assert PUBLIC_ID in str(bq.loads)
+    return outcomes
+
+
+async def _export_references(engine: AsyncEngine, tmp_path: Path, out: TextIO) -> object:
+    return await identity_references_export.run(
+        engine, release="release", out=str(tmp_path / "part"), stdout=out, stderr=out
+    )
+
+
+# The jobs' default streams are the ones `sys` held at import, which `capsys` does not see.
+# Each job run over a database holding a conversation, and whether it prints a line about it.
+_RUNS: dict[str, tuple[Callable[[AsyncEngine, Path, TextIO], Awaitable[object]], bool]] = {
+    "harness.db.plan_rewrite": (
+        lambda engine, _, out: plan_rewrite.run(engine, mode=plan_rewrite.Mode.DRY_RUN, out=out),
+        True,
+    ),
+    "harness.db.retire_legacy_plans": (
+        lambda engine, _, out: retire_legacy_plans.run(
+            engine, mode=retire_legacy_plans.Mode.DRY_RUN, out=out
+        ),
+        True,
+    ),
+    "harness.db.price_key_rewrite": (
+        lambda engine, _, out: price_key_rewrite.run(
+            engine,
+            mode=price_key_rewrite.Mode.DRY_RUN,
+            new_key=lambda *_: None,
+            convert=_stamped,
+            out=out,
+        ),
+        True,
+    ),
+    "harness.db.conversion_restore": (
+        lambda engine, _, out: conversion_restore.run(
+            engine, mode=conversion_restore.Mode.DRY_RUN, out=out
+        ),
+        True,
+    ),
+    "harness.db.adk_archive": (_archive, False),
+    "harness.cited_frames_export": (
+        lambda engine, _, out: cited_frames_export.run(
+            engine, bucket=_NoBucket(), now=_NOW, out=out, err=out
+        ),
+        True,
+    ),
+    "harness.identity_references_export": (_export_references, False),
+    "harness.langfuse_export": (_export_langfuse, False),
+}
+
+
+class _NoBucket:
+    name = "bucket"
+
+    def blob(self, name: str) -> Any:
+        raise AssertionError("a refused export writes nothing")
+
+
+@pytest.mark.parametrize("name", JOBS)
+async def test_no_job_prints_a_public_id(
+    name: str,
+    pg_engine: AsyncEngine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The conversation is busy, holds an open turn, and has a card lineage that does not
+    decode, so each job that names conversations names it."""
+    run, names_it = _RUNS[name]
+    async with pg_engine.begin() as conn:
+        pk = (
+            await conn.execute(
+                text(
+                    "INSERT INTO conversations (principal, conversation_id, turn_state, "
+                    "lease_segment_id, lease_owner, lease_expires_at) VALUES ('p', :id, "
+                    "CAST(:state AS jsonb), 'segment', 'owner', 1e12) RETURNING id"
+                ),
+                {"id": PUBLIC_ID, "state": '{"turn_index": 1}'},
+            )
+        ).scalar_one()
+        await conn.execute(
+            text(
+                "INSERT INTO conversation_card_lineage (conversation, component_id, members, "
+                "created_at) VALUES (:pk, 'card', '\"none\"', now())"
+            ),
+            {"pk": pk},
+        )
+
+    out = io.StringIO()
+    await run(pg_engine, tmp_path, out)
+
+    printed = out.getvalue() + "".join(capsys.readouterr()) + caplog.text
+    assert printed
+    assert not names_it or re.search(rf"conversation\W+{pk}\b", printed), printed
+    assert PUBLIC_ID not in printed

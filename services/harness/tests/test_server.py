@@ -795,7 +795,7 @@ async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_appl
         )
         await conn.execute(
             text(
-                "INSERT INTO sessions VALUES ('dfo_analyst_graph.ledger', 'p', 'c1', '{}', "
+                "INSERT INTO sessions VALUES ('dfo_analyst_graph.ledger', 'p', 'a-public-id', '{}', "
                 "now(), now())"
             )
         )
@@ -807,6 +807,8 @@ async def test_an_uncleared_adk_ledger_session_refuses_startup_with_nothing_appl
         )
 
     assert refusal.value.sqlstate == "DFA02"
+    assert "DFA02 entry" in str(refusal.value)
+    assert "a-public-id" not in str(refusal.value)
     async with pg_empty_engine.connect() as conn:
         applied = (
             await conn.execute(text("SELECT count(*) FROM harness_schema_migrations"))

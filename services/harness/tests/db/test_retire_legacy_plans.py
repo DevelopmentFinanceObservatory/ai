@@ -38,6 +38,7 @@ from ..support.db.plan_rewrite import (
     APPROVED_AT,
     MOVED,
     entry_naming,
+    job_lines,
     plan_snapshot,
     seed,
 )
@@ -62,14 +63,14 @@ async def _retire(
     engine: AsyncEngine, mode: Mode, **kw: Any
 ) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
     """Run `mode`; returns its status, its summary line and its conversation lines."""
-    out = io.StringIO()
+    out, ids = io.StringIO(), io.StringIO() if mode is Mode.COUNT else None
     status = await retire_legacy_plans.run(
-        engine, mode=mode, time_sql=StoreClock.SQL, out=out, **kw
+        engine, mode=mode, time_sql=StoreClock.SQL, out=out, ids=ids, **kw
     )
-    lines = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert lines[0]["event"] == "retire_legacy_plans_start"
-    assert lines[-1]["event"] == "retire_legacy_plans_summary"
-    return status, lines[-1], lines[1:-1]
+    start, summary, lines = job_lines(out, ids)
+    assert start["event"] == "retire_legacy_plans_start"
+    assert summary["event"] == "retire_legacy_plans_summary"
+    return status, summary, lines
 
 
 async def _rows(engine: AsyncEngine) -> dict[str, dict[str, _Json]]:
@@ -109,9 +110,9 @@ async def test_a_legacy_conversation_is_retired_and_every_other_byte_stays(
         assert (status, summary["retiring"], summary["committed"]) == (0, 1, False)
         assert summary["causes"][cause] == 1
         assert sum(summary["causes"].values()) == 1
-        assert [(line["conversation_id"], line["outcome"]) for line in lines] == [
-            (seeded.conversation_id, "would_retire")
-        ]
+        assert [
+            (line["conversation"], line.get("conversation_id"), line["outcome"]) for line in lines
+        ] == [(seeded.pk, seeded.conversation_id if mode is Mode.COUNT else None, "would_retire")]
         assert (lines[0]["causes"], lines[0]["retired"]) == (
             {cause: sum(retired.values())},
             retired,
@@ -462,9 +463,9 @@ async def test_a_run_scoped_past_a_paused_card_retires_the_rest(
 
     status, summary, lines = await _retire(pg_engine, Mode.COUNT)
 
-    assert status == 1
-    assert summary["candidates"] == [first.pk, second.pk]
-    assert summary["blocking"] == [{"conversation": paused.pk, "reason": "in_card", "paused": True}]
+    assert (status, summary["retiring"], summary["remainder"]) == (1, 2, {"in_card": 1})
+    assert "candidates" not in summary
+    assert summary["blocking"] == [{"reason": "in_card", "paused": True, "conversations": 1}]
     (left,) = [line for line in lines if line["outcome"] == "skipped"]
     assert {(d["column"], d["status"]) for d in left["details"]} == {
         ("node_input", "paused"),
@@ -473,6 +474,8 @@ async def test_a_run_scoped_past_a_paused_card_retires_the_rest(
 
     status, summary, _ = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 2})
     assert (status, summary["committed"]) == (1, False)
+    assert summary["candidates"] == [first.pk, second.pk]
+    assert summary["blocking"] == [{"conversation": paused.pk, "reason": "in_card", "paused": True}]
     assert await _rows(pg_engine) == before
 
     arguments = retire_legacy_plans._arguments(
@@ -501,9 +504,11 @@ async def test_a_run_scoped_past_a_paused_card_retires_the_rest(
 @pytest.mark.parametrize(
     ("failing", "failure", "unread"),
     [
-        pytest.param("rows", asyncpg.QueryCanceledError("timeout"), False, id="read refused"),
+        pytest.param(
+            "rows", asyncpg.QueryCanceledError("conversation-2"), False, id="read refused"
+        ),
         pytest.param("select", ValueError("broken"), False, id="selection raised"),
-        pytest.param("rows", asyncpg.InterfaceError("lost"), True, id="connection lost"),
+        pytest.param("rows", asyncpg.InterfaceError("conversation-2"), True, id="connection lost"),
     ],
 )
 async def test_a_survey_lists_each_conversation_it_failed_to_read(
@@ -536,7 +541,7 @@ async def test_a_survey_lists_each_conversation_it_failed_to_read(
     else:
         monkeypatch.setattr(retire_legacy_plans, "select", select_failing)
 
-    status, summary, _ = await _retire(pg_engine, Mode.COUNT)
+    status, summary, _ = await _retire(pg_engine, Mode.DRY_RUN)
 
     errors = [failed.pk, last.pk] if unread else [failed.pk]
     assert status == 1
@@ -544,7 +549,9 @@ async def test_a_survey_lists_each_conversation_it_failed_to_read(
     assert summary["blocking"] == [
         {"conversation": pk, "reason": "error", "paused": None} for pk in errors
     ]
-    assert ("refused" in capsys.readouterr().err) is unread
+    err = capsys.readouterr().err
+    assert ("InterfaceError" in err) is unread
+    assert "conversation-" not in err
 
 
 async def _clear_the_legacy_rows(engine: AsyncEngine, pk: int) -> None:
@@ -744,7 +751,7 @@ async def test_a_failed_unlock_after_a_commit_keeps_the_runs_status(
 
     async def unlock_fails(self: Any, query: str, *args: Any, **kwargs: Any) -> Any:
         if query.startswith("SELECT pg_advisory_unlock"):
-            raise asyncpg.InterfaceError("gone")
+            raise asyncpg.InterfaceError("conversation-1")
         return await execute(self, query, *args, **kwargs)
 
     with monkeypatch.context() as patched:
@@ -752,7 +759,9 @@ async def test_a_failed_unlock_after_a_commit_keeps_the_runs_status(
         status, summary, _ = await _retire(pg_engine, Mode.APPLY, expect={"bound_refs_map": 1})
 
     assert (status, summary["committed"]) == (0, True)
-    assert "the unlock failed" in caplog.text
+    (logged,) = [r for r in caplog.records if r.name == retire_legacy_plans.__name__]
+    assert "InterfaceError" in logged.getMessage()
+    assert "conversation-" not in logged.getMessage()
 
 
 @pytest.mark.parametrize(

@@ -45,6 +45,16 @@ _NAMES = {
 }
 
 
+class Shown(str):
+    """Text free of stored values. A log argument prints as it under `%s` and `%r` alike,
+    and a job's log line keeps it."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return str(self)
+
+
 class StatedError(RuntimeError):
     """An error whose message holds fixed text, names, counts and ids alone, so a job
     prints it. A message built from a stored value, from an answer's body or from
@@ -116,7 +126,7 @@ def _names(exc: BaseException) -> dict[str, str]:
     return found
 
 
-def headline(exc: BaseException) -> str:
+def headline(exc: BaseException) -> Shown:
     """The class of `exc`, the names a database error gives, and a `StatedError`'s message."""
     kind = type(exc)
     line = f"{kind.__module__}.{kind.__qualname__}".removeprefix("builtins.")
@@ -124,7 +134,7 @@ def headline(exc: BaseException) -> str:
         line += " (" + ", ".join(f"{_label(key)} {value}" for key, value in names.items()) + ")"
     if isinstance(exc, StatedError):
         line += f": {exc}"
-    return line
+    return Shown(line)
 
 
 def _label(key: str) -> str:
@@ -148,15 +158,6 @@ def _from_the_database(exc: BaseException) -> bool:
 class DatabaseFailure(StatedError):  # noqa: N818 -- stands in for an error, and is never raised
     """What a log record carries in place of an exception with a database error behind
     it. The message is that exception's `describe_failure`."""
-
-
-class Shown(str):
-    """Text a log argument prints as, under `%s` and `%r` alike."""
-
-    __slots__ = ()
-
-    def __repr__(self) -> str:
-        return str(self)
 
 
 def safe_record(make: RecordFactory) -> RecordFactory:

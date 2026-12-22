@@ -66,6 +66,13 @@ CREATE TABLE IF NOT EXISTS harness_schema_migrations (
 """
 
 
+# What `DFA02` prints, whose own message names conversations.
+_UNCLEARED_SESSIONS = (
+    "ledger sessions in ADK's `sessions` are neither imported nor kept as of their last ADK "
+    "write. deploy/README.md's DFA02 entry gives the query that lists them and the step for each."
+)
+
+
 class MigrationChecksumError(RuntimeError):
     """An applied migration changed, or one this image should hold is
     missing. Fix forward with a new file."""
@@ -74,10 +81,13 @@ class MigrationChecksumError(RuntimeError):
 def own_refusal(exc: BaseException) -> tuple[str, str] | None:
     """The SQLSTATE and message of a refusal the harness's own SQL raises, `None` for any other error.
     PostgreSQL raises no SQLSTATE beginning `DFA`, and each `RAISE` that does writes fixed
-    text, counts, object names, and the principal and id of conversations."""
+    text, counts and object names. The message of `DFA02` also holds conversations' public
+    ids, which open a guest's conversation, so `_UNCLEARED_SESSIONS` stands in for it."""
     sqlstate = getattr(exc, "sqlstate", None) or ""
     if not isinstance(exc, asyncpg.PostgresError) or not sqlstate.startswith("DFA"):
         return None
+    if sqlstate == "DFA02":
+        return sqlstate, _UNCLEARED_SESSIONS
     return sqlstate, getattr(exc, "message", None) or ""
 
 

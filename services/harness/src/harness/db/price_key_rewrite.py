@@ -78,7 +78,7 @@ written between the run and the release.
 Modes: the default dry run does every write and rolls back. `--apply` commits.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
-conversation with a change or a problem, naming its row id and public id, the
+conversation with a change or a problem, naming its row id, the
 keys moved, the datasets converted and refused, and up to 20 keys of each
 problem, and one summary line counting the conversations converted, those of them
 whose conversion refused a dataset (`converted_with_refusals`), the readings
@@ -86,7 +86,8 @@ refused by code and the conversations left `transient`. A conversation's
 `transient_datasets` holds dataset ids and the component keys of cards whose
 conversion failed transiently. A run that converted any conversation with
 refusals prints, before the summary, one line of its own
-(`price_key_rewrite_refusals`) with their count and row ids. Exit status: 0 when
+(`price_key_rewrite_refusals`) with their count and row ids. No line holds a public id
+(`conversations.conversation_id`), which opens a guest's conversation. Exit status: 0 when
 nothing is left over, conversions with refusals included, 1 when a conversation is
 refused or errs, or the database refused, 3 when only `busy` or `transient` conversations remain, 2 on a usage
 error or with no database configured.
@@ -1290,12 +1291,11 @@ def _summarise(out: TextIO, summary: Summary) -> None:
 
 def _line(
     pk: int,
-    public_id: str | None,
     outcome: str,
     plan: KeyRewrite | None = None,
     conversion: Conversion | None = None,
 ) -> Json:
-    line: Json = {"conversation": pk, "conversation_id": public_id, "outcome": outcome}
+    line: Json = {"conversation": pk, "outcome": outcome}
     if conversion is not None and conversion.outcome is not ConversionOutcome.STAMPED:
         line["conversion"] = conversion.outcome.value
         for name, held in (
@@ -1350,22 +1350,17 @@ async def run(
             try:
                 named = list(dict.fromkeys(conversations))
                 records = await conn.fetch(
-                    "SELECT id, conversation_id FROM conversations "
+                    "SELECT id FROM conversations "
                     "WHERE cardinality($1::bigint[]) = 0 OR id = ANY($1::bigint[]) ORDER BY id",
                     named,
                 )
-                public = {record["id"]: record["conversation_id"] for record in records}
-                pks = named or list(public)
+                pks = named or [record["id"] for record in records]
                 for index, pk in enumerate(pks):
                     try:
-                        await _one(
-                            conn, summary, pk, public.get(pk), new_key, convert, time_sql, out
-                        )
+                        await _one(conn, summary, pk, new_key, convert, time_sql, out)
                     except plan_rewrite.DATABASE_ERRORS as exc:
                         summary.left["error"].append(pk)
-                        _report(
-                            out, {**_line(pk, public.get(pk), "error"), "error": type(exc).__name__}
-                        )
+                        _report(out, {**_line(pk, "error"), "error": type(exc).__name__})
                         if plan_rewrite.lost(conn, exc):
                             usable = False
                             summary.left["not_reached"].extend(pks[index + 1 :])
@@ -1387,7 +1382,6 @@ async def _one(
     conn: Any,
     summary: Summary,
     pk: int,
-    public_id: str | None,
     new_key: NewKey,
     convert: Convert,
     time_sql: str,
@@ -1414,7 +1408,7 @@ async def _one(
     outcome = rewritten.outcome
     if outcome in {Outcome.BUSY, Outcome.GONE, Outcome.TRANSIENT, Outcome.REFUSED}:
         summary.left[outcome.value].append(pk)
-        _report(out, _line(pk, public_id, outcome.value, plan, conversion))
+        _report(out, _line(pk, outcome.value, plan, conversion))
         return
     if conversion is not None and conversion.outcome is ConversionOutcome.CONVERTED:
         summary.converted += 1
@@ -1423,13 +1417,13 @@ async def _one(
         summary.refused.update(conversion.refused.values())
     if outcome is Outcome.UNCHANGED:
         if plan is not None and plan.problems:
-            _report(out, _line(pk, public_id, "unchanged", plan, conversion))
+            _report(out, _line(pk, "unchanged", plan, conversion))
         return
     summary.keys_moved += len(plan.moves) if plan is not None else 0
     summary.rewritten += 1
     _report(
         out,
-        _line(pk, public_id, "rewritten" if commit else "would_rewrite", plan, conversion),
+        _line(pk, "rewritten" if commit else "would_rewrite", plan, conversion),
     )
 
 

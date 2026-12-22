@@ -78,7 +78,9 @@ record table:
   takes this transaction's id), and a restore then leaves it `written_since`.
 
 Output: a start line naming the mode and the `restore_id`, one JSON line per
-conversation with a change or a problem, and one summary line counting each outcome.
+conversation with a change or a problem, naming its row id, and one summary line
+counting each outcome. No line holds a public id (`conversations.conversation_id`), which
+opens a guest's conversation.
 A trigger verb prints the start line and one line naming its outcome instead.
 Exit status: 0 when nothing is left, 1 when a conversation errs or the database
 refused, 3 when only `busy` conversations remain, 2 on a usage error or with no
@@ -599,13 +601,12 @@ async def run(
                 backup_held = await _backup_held(conn)
                 named = list(dict.fromkeys(conversations))
                 records = await conn.fetch(
-                    "SELECT id, conversation_id FROM conversations "
+                    "SELECT id FROM conversations "
                     "WHERE cardinality($1::bigint[]) = 0 OR id = ANY($1::bigint[]) ORDER BY id",
                     named,
                 )
-                public = {record["id"]: record["conversation_id"] for record in records}
-                for pk in named or list(public):
-                    await _one(conn, summary, pk, public.get(pk), time_sql, out, backup_held)
+                for pk in named or [record["id"] for record in records]:
+                    await _one(conn, summary, pk, time_sql, out, backup_held)
             finally:
                 await conn.execute("SELECT pg_advisory_unlock($1)", plan_rewrite.RUN_LOCK_KEY)
     except plan_rewrite.DATABASE_ERRORS as exc:
@@ -623,7 +624,6 @@ async def _one(
     conn: Any,
     summary: Summary,
     pk: int,
-    public_id: str | None,
     time_sql: str,
     out: TextIO,
     backup_held: bool,
@@ -646,7 +646,7 @@ async def _one(
         summary.left["error"].append(pk)
         _report(
             out,
-            {"conversation": pk, "conversation_id": public_id, "outcome": "error"}
+            {"conversation": pk, "outcome": "error"}
             | {"error": type(exc).__name__}
             | failure_names(exc),
         )
@@ -664,7 +664,7 @@ async def _one(
             if outcome is Outcome.RESTORED and summary.mode is Mode.DRY_RUN
             else outcome.value
         )
-        _report(out, {"conversation": pk, "conversation_id": public_id, "outcome": shown})
+        _report(out, {"conversation": pk, "outcome": shown})
 
 
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:

@@ -31,7 +31,6 @@ from contextlib import contextmanager
 from datetime import date
 from enum import Enum
 from typing import Any, TextIO
-from uuid import UUID
 
 from common.service.failure import RecordFactory, Shown, describe_failure, headline
 
@@ -93,14 +92,15 @@ def _run(name: str, main: Main, argv: Sequence[str] | None) -> int:
 
 
 def _shown(value: object) -> object:
-    """`value` as a log line may print it: itself when it is a number, a date or an id,
-    an exception by its class, and anything else by its type."""
-    if value is None or isinstance(value, int | float | date | UUID):
+    """`value` as a log line may print it: itself when it is a number, a date, a
+    `Shown` or an id this platform issues, an exception by its class, and anything else by
+    its type, a conversation's public id included."""
+    if value is None or isinstance(value, int | float | date | Shown):
         return value
     if isinstance(value, Enum):  # A member is a constant of the code.
         return Shown(value.value)
     if isinstance(value, BaseException):
-        return Shown(headline(value))
+        return headline(value)
     if isinstance(value, str) and _ISSUED_ID.fullmatch(value):
         return Shown(value)
     return Shown(f"<{type(value).__name__}>")

@@ -173,9 +173,7 @@ DECLARE
     sessions_table regclass := to_regclass('sessions');
     ids bigint[];
     turns numeric[];
-    keys text[];
     open_turns bigint;
-    open_keys text[];
 BEGIN
     IF sessions_table IS NULL OR to_regclass('conversations') IS NULL OR EXISTS (
         SELECT 1 FROM unnest(ARRAY[
@@ -194,38 +192,46 @@ BEGIN
         '    THEN (c.turn_state ->> ''turn_index'')::numeric END AS turn_index '
         '  FROM conversations c '
         '  WHERE coalesce(c.turn_state -> ''turn_recorded'', ''false''::jsonb) <> ''true''::jsonb) '
-        'SELECT array_agg(o.id ORDER BY o.principal, o.conversation_id), '
-        '  array_agg(o.turn_index ORDER BY o.principal, o.conversation_id), '
-        '  array_agg(o.principal || ''/'' || o.conversation_id ORDER BY o.principal, o.conversation_id) '
+        'SELECT array_agg(o.id ORDER BY o.id), array_agg(o.turn_index ORDER BY o.id) '
         'FROM open o WHERE o.turn_index > 0 '
         'AND EXISTS (SELECT 1 FROM %s s WHERE s.app_name::text = %L '
         '  AND s.user_id::text = o.principal '
         '  AND s.id::text = o.conversation_id || ''#t'' || o.turn_index::text)',
         sessions_table, 'dfo_analyst_graph')
-    INTO ids, turns, keys;
+    INTO ids, turns;
     IF ids IS NULL THEN
         RETURN;
     END IF;
     IF to_regclass('turn_cursors') IS NULL THEN
         open_turns := cardinality(ids);
-        open_keys := keys[1:10];
     ELSE
-        SELECT count(*), (array_agg(u.key ORDER BY u.key))[1:10]
-        INTO open_turns, open_keys
-        FROM unnest(ids, turns, keys) AS u(id, turn_index, key)
+        SELECT count(*) INTO open_turns
+        FROM unnest(ids, turns) AS u(id, turn_index)
         WHERE NOT EXISTS (
             SELECT 1 FROM turn_cursors t
             WHERE t.conversation = u.id AND t.turn_index = u.turn_index);
     END IF;
     IF open_turns > 0 THEN
         RAISE EXCEPTION USING ERRCODE = 'DFA07', MESSAGE = format(
-            '%s conversation(s) hold a turn left open on ADK that `python -m harness.adk_import close-open-turns` closes, and archiving ADK''s tables would lose its source blocks: %s%s. Run that job''s guarded `close-open-turns --apply` until it exits 0, as deploy/README.md gives it for restored history (DFA05), then run `archive` again.',
-            open_turns, array_to_string(open_keys, ', '),
-            CASE WHEN open_turns > 10 THEN ', ...' ELSE '' END);
+            '%s conversation(s) hold a turn left open on ADK that `python -m harness.adk_import close-open-turns` closes, and archiving ADK''s tables would lose its source blocks. The query below lists them; run it in a SQL session, since a job''s output is kept in a log. Run that job''s guarded `close-open-turns --apply` until it exits 0, as deploy/README.md gives it for restored history (DFA05), then run `archive` again.',
+            open_turns);
     END IF;
 END
 $$;
 """
+# Lists the conversations `_OPEN_TURNS_ON_ADK` counts, by the keys the import job takes.
+# `archive` prints it with the count, since a public id opens a guest's conversation. The
+# database holds `turn_cursors` whenever the harness's migrations ran.
+OPEN_TURNS_QUERY = """\
+SELECT c.principal || '/' || c.conversation_id AS conversation, c.turn_state ->> 'turn_index' AS turn
+FROM conversations c
+JOIN sessions s ON s.app_name = 'dfo_analyst_graph' AND s.user_id = c.principal
+  AND s.id = c.conversation_id || '#t' || (c.turn_state ->> 'turn_index')
+WHERE coalesce(c.turn_state -> 'turn_recorded', 'false') <> 'true'
+  AND c.turn_state ->> 'turn_index' <> '0'
+  AND NOT EXISTS (SELECT 1 FROM turn_cursors t
+    WHERE t.conversation = c.id AND t.turn_index::text = c.turn_state ->> 'turn_index')
+ORDER BY 1;"""
 _OPEN_TURNS_UNREADABLE = (
     "archive renames nothing, because its check for turns left open on ADK cannot read what it "
     "needs. Grant the user that runs archive SELECT on these columns, or run archive as a user "
@@ -570,6 +576,8 @@ async def run(
             stated = own_refusal(exc)
             why = "SQLSTATE {}: {}".format(*stated) if stated else describe_failure(exc)
             print(f"adk_archive {verb}: refused, {why}", file=sys.stderr)
+            if stated and stated[0] == "DFA07":
+                print(OPEN_TURNS_QUERY, file=sys.stderr)
             return 1
         except BaseException:
             await transaction.rollback()
