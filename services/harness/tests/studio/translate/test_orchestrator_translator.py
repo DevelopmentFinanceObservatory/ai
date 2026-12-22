@@ -1926,6 +1926,12 @@ async def test_a_search_line_carries_the_limits_its_result_states_in_words():
             },
             {"variable": "maternal deaths", "status": "no_data", "reason": "no_series"},
             {"variable": "aid per person", "status": "unsupported"},
+            {
+                "variable": "climate finance",
+                "status": "unsupported",
+                "reason": "no_observations",
+                "departures": [{"code": "year_unavailable", "text": "Data ends in 2024."}],
+            },
         ],
     }
 
@@ -1938,7 +1944,8 @@ async def test_a_search_line_carries_the_limits_its_result_states_in_words():
             "Reading what the search found",
             StepStatus.RUNNING,
             "Health aid to Kenya, 2000\u20132023; debt: 2 possible readings; "
-            "no data for maternal deaths; no supported dataset for aid per person",
+            "no data for maternal deaths; no supported dataset for aid per person; "
+            "no data for climate finance in the years asked",
         )
     ]
 
