@@ -387,6 +387,15 @@ async def test_the_part_of_a_database_the_stores_wrote(
         f"{_spec(1)}@{_cv(4)}",
         f"{_spec(4)}@{_cv(8)}",
     ]
+    assert {
+        entry: [column.split(".", 1)[1] for column in columns]
+        for entry, columns in trailer["version_columns"].items()
+    } == {
+        _cv(9): ["conversation_components.entry"],
+        _cv(22): ["conversation_components.entry"],
+        f"{_spec(1)}@{_cv(4)}": ["conversation_card_lineage.warnings"],
+        f"{_spec(4)}@{_cv(8)}": ["conversation_components.entry"],
+    }
     assert trailer["definitions_withheld"] == [_spec(4)]
     assert trailer["absent"] == {}
     for secret in _SECRETS:

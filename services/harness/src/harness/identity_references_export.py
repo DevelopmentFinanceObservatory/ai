@@ -454,6 +454,7 @@ class _Part:
         self.named.add(spec_id)
 
     def trailer(self, read_at: tuple[datetime, datetime]) -> dict[str, Any]:
+        unnamed = sorted(set().union(*self.versions.values()) - self.named_versions)
         return {
             "counts": self.counts,
             "collections": dict(self.collections),
@@ -469,9 +470,11 @@ class _Part:
                 }
                 for column, ids in self.ids.items()
             },
-            "unextracted_versions": sorted(
-                set().union(*self.versions.values()) - self.named_versions
-            ),
+            "unextracted_versions": unnamed,
+            "version_columns": {
+                entry: sorted(column for column, held in self.versions.items() if entry in held)
+                for entry in unnamed
+            },
             "definitions_withheld": sorted(self.described - self.defined),
             "read_at": {"ai": [moment.isoformat() for moment in read_at]},
         }
