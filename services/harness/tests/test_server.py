@@ -59,6 +59,29 @@ def test_create_app_refuses_a_missing_or_non_postgres_database(database_url: str
         create_app(settings=Settings(database_url=database_url))
 
 
+@pytest.mark.parametrize(("model", "writes"), [("gemma-4-31b-it", True), ("", False)])
+def test_create_app_builds_the_title_writer_with_no_key(
+    monkeypatch: pytest.MonkeyPatch, model: str, writes: bool
+) -> None:
+    """The writer reaches the graph without a genai client being built, and a
+    blank model leaves titles off."""
+    for key in ("GOOGLE_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("STUDIO_TITLE_MODEL", model)
+    built: list[object] = []
+    graph = server_module.studio_graph
+
+    def recorded(**kwargs: Any) -> Any:
+        built.append(kwargs["write_title"])
+        return graph(**kwargs)
+
+    monkeypatch.setattr(server_module, "studio_graph", recorded)
+
+    create_app(settings=Settings(database_url="postgresql+asyncpg://localhost/unused"))
+
+    assert [writer is not None for writer in built] == [writes]
+
+
 async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_the_database(
     pg_database_url: str,
 ) -> None:

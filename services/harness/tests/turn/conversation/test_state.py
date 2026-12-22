@@ -2669,6 +2669,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
         "spec_b": [{"part": "spec_a", "unit": None, "sibling": None, "facets": None}]
     }
     state.timed_out_calls = {"get_data:call_a", "get_data:call_b"}
+    state.title = "Aid to Kenya"
     state.plan_version_ids = {1: "plan_a", 2: "plan_b"}
     state.latest_plan_version = 2
     state.pending["int_1"] = PendingInterrupt(
@@ -2730,6 +2731,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.turn.price_decisions == state.turn.price_decisions
     assert loaded.turn.unit_defaults == state.turn.unit_defaults
     assert loaded.timed_out_calls == state.timed_out_calls
+    assert loaded.title == "Aid to Kenya"
     assert loaded.plan_version_ids == {1: "plan_a", 2: "plan_b"}
     assert loaded.latest_plan_version == 2
     pending = loaded.pending["int_1"]

@@ -25,6 +25,7 @@ from harness.agents.host.answers import content_on_spans
 from harness.agents.models.gemini_model import gemini_model
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.frames.provenance import ProvenanceStore
+from harness.graph.nodes.session_title import WriteTitle
 from harness.graph.workflow import studio_graph
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.stated_scope import StatedScopeReader
@@ -134,6 +135,7 @@ def orchestrator_app(
     provenance: ProvenanceStore | None = None,
     history: HistorySettings | None = None,
     model_name: str = MODEL,
+    write_title: WriteTitle | None = None,
 ) -> tuple[FastAPI, ScriptLlm]:
     """The studio routes on the turn graph, and the agent's model client.
 
@@ -164,7 +166,7 @@ def orchestrator_app(
     and admission, none by default. Every turn begins under `history`, read
     from the environment as the app is built by default, as the server reads
     it at startup. The orchestrator runs the model `model_name`, `MODEL` by
-    default.
+    default. `write_title` writes the session's title, none by default.
     """
     if store is None:
         if engine is None:
@@ -205,6 +207,7 @@ def orchestrator_app(
             fetch_series_stats=scripted_fetch_series_stats,
             early_mints=early_mints,
             stated_scope=stated_scope,
+            write_title=write_title,
         )
 
     studio = StudioRunner(

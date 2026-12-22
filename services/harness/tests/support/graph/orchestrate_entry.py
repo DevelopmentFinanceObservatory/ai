@@ -1,0 +1,112 @@
+"""One entry of the `orchestrate` node on its own, for the tests of what it asks
+Jev beside the agent's first model call.
+
+`run_entry` runs the node over a scripted Gemini client, and `jev` answers
+Jev's calls through `httpx2.MockTransport`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import httpx2
+import pytest
+from common.moves import jev as jev_
+from common.moves.jev import JevSettings
+from harness.graph.nodes.orchestrate import orchestrate_node
+from harness.graph.nodes.session_title import WriteTitle
+from harness.pipeline.surface.context import current_user_message
+from harness.turn.node import NodeCtx, StopScope, TurnKey
+from harness.turn.transcript import Transcript
+from testkit.harness.scripted_genai import Reply, Request, Step, reply, text_part
+from testkit.harness.scripted_tools import scripted_orchestrator
+from testkit.harness.turn_driver import scripted_models
+
+from .graph_turns import no_carried
+
+QUESTION = "How has aid to Kenya changed since 2015?"
+
+
+type Answer = Callable[[httpx2.Request], httpx2.Response | Awaitable[httpx2.Response]]
+
+
+@pytest.fixture
+def jev(monkeypatch: pytest.MonkeyPatch) -> Callable[[Answer], list[dict[str, Any]]]:
+    """Called with a function, set a Jev key, answer Jev's calls with it, and return
+    the bodies Jev was sent."""
+
+    def answering(answer: Answer) -> list[dict[str, Any]]:
+        jev_.jev_settings.set(JevSettings(dfo_jev_api_key="k"))
+        bodies: list[dict[str, Any]] = []
+
+        async def handle(request: httpx2.Request) -> httpx2.Response:
+            bodies.append(json.loads(request.content))
+            answered = answer(request)
+            return answered if isinstance(answered, httpx2.Response) else await answered
+
+        client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+
+        async def shared() -> httpx2.AsyncClient:
+            return client
+
+        monkeypatch.setattr(jev_, "_shared_client", shared)
+        return bodies
+
+    return answering
+
+
+async def once_jev_ended(request: Request) -> Reply:
+    """The agent's reply, held until every Jev exchange has ended and been read."""
+    del request
+    await asyncio.gather(*jev_._exchanges, return_exceptions=True)
+    await asyncio.sleep(0)
+    return REPLY
+
+
+REPLY = reply(text_part("Aid to Kenya rose."))
+
+
+async def run_entry(
+    step: Step,
+    *,
+    node_input: dict[str, Any] | None = None,
+    events: list[Any] | None = None,
+    state: dict[str, Any] | None = None,
+    words: str | None = QUESTION,
+    write_title: WriteTitle | None = None,
+    **inputs: Any,
+) -> list[Any]:
+    """The events of one `orchestrate` entry on `QUESTION`, of which the user wrote
+    `words`, the model answering with `step`. They go to `events` as they come when
+    it is given, and the entry reads and writes `state`. `write_title` writes the
+    session's title, none by default."""
+    heard: list[Any] = [] if events is None else events
+    models = scripted_models(orchestrator=[step])
+    node = orchestrate_node(
+        orchestrator=scripted_orchestrator(),
+        model=models.orchestrator_model,
+        carried=no_carried,
+        write_title=write_title,
+    )
+    ctx = NodeCtx(
+        key=TurnKey("user-1", "conv", 1),
+        inputs={"message": QUESTION, **inputs},
+        state={} if state is None else state,
+        transcript=Transcript(),
+        emit=heard.append,
+        stop=StopScope(),
+    )
+    token = current_user_message.set(words)
+    try:
+        await node.run(ctx, node_input)
+    finally:
+        current_user_message.reset(token)
+    return heard
+
+
+def everything_logged(caplog: pytest.LogCaptureFixture) -> str:
+    """Every record's message, arguments, traceback and extra fields."""
+    return caplog.text + repr([vars(record) for record in caplog.records])

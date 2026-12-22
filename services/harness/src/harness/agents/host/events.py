@@ -5,7 +5,8 @@
 agent's run as they happen (`harness.agents.orchestrator.run`): answer text as
 it streams, each whole model response, and each response's tool answers. On
 a turn's first run it may emit the cards to expect (`CardsExpected`)
-before the run's first event.
+before the run's first event, and at any time while the segment runs the
+session's new title (`SessionTitled`).
 `planner` emits `PlannerStarted` as each entry starts, then each model response
 (`PlannerResponse`) and each response's tool answers (`PlannerAnswers`) of its
 run as they happen (`harness.agents.planner.pydantic_run`). `execute` emits
@@ -56,6 +57,13 @@ class CardsExpected:
     (`harness.graph.nodes.expected_card`)."""
 
     cards: tuple[ExpectedCard, ...]
+
+
+@dataclass(frozen=True)
+class SessionTitled:
+    """A new title for the session (`harness.graph.nodes.session_title`)."""
+
+    title: str
 
 
 @dataclass(frozen=True)
@@ -115,6 +123,7 @@ class SeedWritten:
 type GraphEvent = (
     AgentStatus
     | CardsExpected
+    | SessionTitled
     | TextDelta
     | ModelResponded
     | ToolsAnswered

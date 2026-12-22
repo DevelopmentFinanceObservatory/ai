@@ -51,6 +51,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.scripted import ScriptedSurface
 from testkit.harness.scripted_tools import (
     CannedSearch,
+    ask_user_call,
     chart,
     definite_envelope,
     fetch_call,
@@ -1153,6 +1154,53 @@ async def test_a_stop_naming_an_earlier_turn_leaves_the_latest_one_open(
     assert (kept["index"], kept["status"]) == (2, "paused")
     assert stopped.status_code == 204
     assert (ended["index"], ended["status"]) == (2, "cancelled")
+
+
+@pytest.mark.parametrize("ending", ["done", "paused", "failed", "stopped"])
+async def test_a_title_is_sent_and_stored_however_the_turn_ends(
+    pg_engine: AsyncEngine, ending: str
+) -> None:
+    """The next instance reads the title from the conversation's row, and its
+    turn, which has no Jev key to ask with, keeps it and writes none."""
+    written = asyncio.Event()
+    asked: list[str] = []
+
+    async def write_title(question: str, earlier: Any) -> str:
+        asked.append(question)
+        written.set()
+        return "Health aid to Kenya"
+
+    async def step(request: Any) -> Any:
+        await written.wait()
+        match ending:
+            case "paused":
+                return ask_user_call("Which?", "A", "B")
+            case "failed":
+                raise ValueError("refused")
+            case "stopped":
+                await asyncio.Event().wait()
+        return _text("Done.")
+
+    app, _ = orchestrator_app(step, engine=pg_engine, write_title=write_title)
+    async with studio_client(app) as client:
+        turn = asyncio.create_task(stream(client, "/api/studio/turn", turn_body("Health aid?")))
+        if ending == "stopped":
+            await asyncio.wait_for(written.wait(), timeout=5)
+            stopped = await client.post("/api/studio/cancel", json=_CANCEL, headers=AUTH)
+            assert stopped.status_code == 204
+        frames = await asyncio.wait_for(turn, timeout=10)
+
+    assert [f["title"] for f in frames if f["event"] == "session.title"] == ["Health aid to Kenya"]
+    assert frames[-1]["event"] == {"done": "done", "paused": "elicitation.request"}.get(
+        ending, "error"
+    )
+    other, _ = orchestrator_app(_text("More."), engine=pg_engine, write_title=write_title)
+    async with studio_client(other) as client:
+        assert (await _state(client)).json()["title"] == "Health aid to Kenya"
+        following = await stream(client, "/api/studio/turn", turn_body("And Uganda?"))
+        assert (await _state(client)).json()["title"] == "Health aid to Kenya"
+    assert "session.title" not in _events(following)
+    assert asked == ["Health aid?"]
 
 
 async def test_a_stop_naming_an_earlier_turn_leaves_a_streaming_turn_running(

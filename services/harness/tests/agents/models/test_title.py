@@ -1,0 +1,101 @@
+"""The title's model call: what it sends, how its reply is cleaned, and how it
+ends. The genai client is faked throughout."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from google.genai import types
+from harness.agents.models import title as title_
+from harness.agents.models.title import TITLE_AGENT_NAME, TitleWriter, clean_title
+from harness.pipeline.surface.context import ModelCall, current_model_usage
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+from ...support.studio.generative_edit import FakeClient
+
+QUESTION = "and for Uganda?"
+
+
+@pytest.mark.parametrize(
+    ("reply", "title"),
+    [
+        ("Health aid to Kenya", "Health aid to Kenya"),
+        ("  Health aid to Kenya.\nSecond line", "Health aid to Kenya"),
+        ('"Health aid to Kenya."', "Health aid to Kenya"),
+        ("\u201cHealth aid to Kenya\u201d.", "Health aid to Kenya"),
+        ("'Kenya's debt'", "Kenya's debt"),
+        ('"Leave no one behind" spending', '"Leave no one behind" spending'),
+        ("x" * 80, "x" * 80),
+        ("x" * 81, None),
+        ("", None),
+        (' "." ', None),
+    ],
+)
+def test_a_reply_is_cut_to_one_clean_line_or_dropped(reply: str, title: str | None) -> None:
+    assert clean_title(reply) == title
+
+
+async def test_the_call_sets_the_latest_question_apart_and_reports_its_usage(
+    exported_spans: InMemorySpanExporter,
+) -> None:
+    usage = types.GenerateContentResponseUsageMetadata(
+        prompt_token_count=100, candidates_token_count=6
+    )
+    client: Any = FakeClient("Health aid to Uganda.", usage)
+    heard: list[ModelCall] = []
+    token = current_model_usage.set(heard.append)
+    try:
+        title = await TitleWriter(model_name="test-model", client=lambda: client)(
+            QUESTION, ["Health aid to Kenya", "Since 2015"]
+        )
+    finally:
+        current_model_usage.reset(token)
+
+    assert title == "Health aid to Uganda"
+    assert client.aio.models.contents == [
+        "Earlier questions, oldest first:\n- Health aid to Kenya\n- Since 2015\n\n"
+        f"Latest question:\n{QUESTION}"
+    ]
+    [config] = client.aio.models.configs
+    assert config.http_options.retry_options.attempts == 1
+    # Gemini refuses a request whose deadline is under 10 s.
+    assert config.http_options.timeout >= 10_000
+    assert heard == [ModelCall(role="title", model="test-model", usage=usage)]
+    [span] = [s for s in exported_spans.get_finished_spans() if s.name == "chat test-model"]
+    attributes = dict(span.attributes or {})
+    assert attributes["gen_ai.agent.name"] == TITLE_AGENT_NAME
+    assert attributes["gen_ai.usage.output_tokens"] == 6
+    assert "Uganda" not in repr(attributes)
+
+
+async def test_a_call_past_its_limit_is_cut(
+    monkeypatch: pytest.MonkeyPatch, exported_spans: InMemorySpanExporter
+) -> None:
+    client: Any = FakeClient("")
+
+    async def hangs(**kwargs: Any) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(client.aio.models, "generate_content", hangs)
+    monkeypatch.setattr(title_, "TITLE_LIMIT_S", 0.01)
+
+    with pytest.raises(TimeoutError):
+        await TitleWriter(model_name="test-model", client=lambda: client)(QUESTION, [])
+
+    [span] = [s for s in exported_spans.get_finished_spans() if s.name == "chat test-model"]
+    assert dict(span.attributes or {})["dfo.model.error"] == "TimeoutError"
+
+
+async def test_an_error_that_quotes_the_request_leaves_no_text_on_the_span(
+    exported_spans: InMemorySpanExporter,
+) -> None:
+    def keyless() -> Any:
+        raise ValueError(f"refused: {QUESTION}")
+
+    with pytest.raises(ValueError, match="refused"):
+        await TitleWriter(model_name="test-model", client=keyless)(QUESTION, [])
+
+    [span] = [s for s in exported_spans.get_finished_spans() if s.name == "chat test-model"]
+    assert QUESTION not in span.to_json()

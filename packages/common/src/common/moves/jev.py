@@ -50,8 +50,9 @@ JEV_URL = "https://api.typesafe.ai/v1/systemone"
 # the exchange instead closes the connection, since the answer is still owed on it.
 JEV_EXCHANGE_LIMIT_S = 5.0
 # The most Jev exchanges one process keeps outstanding, shared by the `Next:` line and
-# the cards a Studio turn is likely to draw (`start_questions`, asked by
-# `harness.graph.nodes.expected_card`). Past it a line takes the fixed order and a turn
+# the cards a Studio turn is likely to draw and the check on its session's title
+# (`start_questions`, asked by `harness.graph.nodes.expected_card` and
+# `harness.graph.nodes.session_title`). Past it a line takes the fixed order and a turn
 # asks nothing. Jev answers in about 0.2 s, so 16 serves some 80 exchanges a second,
 # far past what one instance asks for, and bounds the exchanges a slow Jev leaves
 # running for `JEV_EXCHANGE_LIMIT_S` to 16 connections.

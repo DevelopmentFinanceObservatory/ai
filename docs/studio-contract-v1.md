@@ -145,7 +145,7 @@ union). `GET /api/studio/state` takes query parameters and no body.
 ## The SSE stream
 
 Frames are SSE `data:` lines, one JSON object per frame, discriminated on
-`event` (`STUDIO_FRAME_ADAPTER`). Thirteen frame types; at least one fixture
+`event` (`STUDIO_FRAME_ADAPTER`). Fourteen frame types; at least one fixture
 each in `wire_fixtures/studio/` (elicitation has three: the plain
 question, the skippable free-text question, and two questions in one
 pause; `plan.proposed` has a second showing a failed switch).
@@ -163,6 +163,7 @@ pause; `plan.proposed` has a second showing a failed switch).
 | `composition.updated` | the authoritative canvas manifest                                                                                                                                                                                                    |
 | `elicitation.request` | one to three clarifying questions; **pauses and ends the stream**                                                                                                                                                                    |
 | `suggestions`         | follow-up chips (may be empty)                                                                                                                                                                                                       |
+| `session.title`       | a new title for the session, at most once and at any time before the stream ends (see "The session's title")                                                                                                                         |
 | `error`               | stream-fatal tool error                                                                                                                                                                                                              |
 | `done`                | turn complete: `trace_id` + final composition or null, and `new_question`                                                                                                                                                            |
 
@@ -618,6 +619,7 @@ Every stream, from `/turn`, `/interrupt` and `/resume`, names the index of the t
 | `closed_total` | how many closed turns the conversation holds, which is the index of the last one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `pause`        | when `turn.status` is `paused`: the `interrupt_id` to answer, its `kind` (`plan` or `elicitation`), and `frames`, the frames the pause was sent as, its `plan.proposed` or `elicitation.request` last, each with the `seq` it went out with                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `manifest`     | the composition manifest; absent when the conversation has no canvas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `title`        | the last title the harness wrote for the session; absent until it wrote one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 `user_message` is the turn's record. It holds the message, with a `(then: ...)` line for each amendment, answer or switch on the turn's cards.
 
@@ -929,6 +931,18 @@ A turn shows nothing new on the canvas until it announces its first card. The ha
 - A turn's cards land in a new last row, so places held there move nothing. On a turn with `auto_add: false` the cards do not join the canvas, so a page holds none. The cards of a question asked about one card land after that card's row. When rows stand below it, a page holds none, since they would push them down.
 
 `event-25-activity-step-expected-cards.json` shows the frame.
+
+## The session's title
+
+The harness names a session from the user's own questions, so a page can show a short title in place of the first question.
+
+- `session.title` carries `title`, one line of 1 to 80 characters. A `/turn` stream sends it at most once, at any time before the frame that ends the stream, often between two unrelated frames. It belongs to no step and no message.
+- The first turn with a message the user wrote gets a title about a second after it starts. A later turn gets a new one only when the user has moved to a topic the title does not cover, or when the title names no measure, such as "Data on Kenya". A chip (`apply_choice`), a card change and an answer to a question or a plan card send none.
+- Nothing in the turn waits for it (`harness.graph.nodes.session_title`). A stream that ends first carries none, and neither does one whose model call fails. The session then keeps the title it has, and one without a title tries again on its next turn.
+- `GET /api/studio/state` answers the last title as `title`. The harness stores it with the turn's closing write, however the turn ends.
+- The harness knows only the titles it wrote. A page that lets the user name the session ignores the frame and the state read's `title` once they have.
+
+`event-26-session-title.json` shows the frame.
 
 ## Sample fixture values
 

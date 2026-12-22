@@ -21,6 +21,7 @@ from harness.agents.host.events import (
     AgentStatus,
     CardsExpected,
     PlannerStarted,
+    SessionTitled,
     StepProgress,
     StepSettled,
 )
@@ -58,6 +59,7 @@ from harness.turn.conversation.state import (
     next_manifest,
     remove_cards,
 )
+from harness.turn.conversation.store.serialize import apply_delta, serialize_durable
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.events import NodeDone, Paused
 from harness.turn.segment import wire_id
@@ -2190,12 +2192,37 @@ async def test_expected_cards_go_out_on_the_open_line_with_the_note_it_shows(bef
     assert (frame.expected_cards, frame.detail) == (list(cards), shown)
 
 
-def test_expected_cards_are_marked_with_no_calls():
-    """They come from Jev's answer, so the calls recorded by then go to the run's next event."""
+@pytest.mark.parametrize(
+    "event",
+    [CardsExpected((ExpectedCard(type="line_chart"),)), SessionTitled("Health aid to Kenya")],
+    ids=["cards", "title"],
+)
+def test_expected_cards_and_a_title_are_marked_with_no_calls(event):
+    """They come from work beside the run, so the calls recorded by then go to the run's next event."""
     marks = EventRecords(RecordingExecutor(_no_executor, store=unconnected_store()))
-    event = CardsExpected((ExpectedCard(type="line_chart"),))
 
     assert marks.recorded(event) == (event, None)
+
+
+async def test_a_session_title_goes_out_as_its_frame_and_is_kept_to_be_stored():
+    translator = _translator()
+
+    (frame,) = await translated(translator, SessionTitled("Health aid to Kenya"))
+
+    assert frame.model_dump(mode="json") == {
+        "event": "session.title",
+        "seq": frame.seq,
+        "title": "Health aid to Kenya",
+    }
+    stored = serialize_durable(translator._conversation)
+    loaded = ConversationState(conversation_id="c")
+    apply_delta(loaded, stored)
+    assert loaded.title == "Health aid to Kenya"
+    # A row stored before sessions had titles holds no such key.
+    del stored["title"]
+    untitled = ConversationState(conversation_id="c")
+    apply_delta(untitled, stored)
+    assert untitled.title is None
 
 
 async def test_expected_cards_with_no_line_open_sends_nothing():

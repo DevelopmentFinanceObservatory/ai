@@ -283,6 +283,7 @@ def _conversation_read(
         )
     return ConversationRead(
         conversation_id=state.conversation_id,
+        title=state.title,
         turn=turn,
         closed_since=closed,
         closed_total=len(state.turns),

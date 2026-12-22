@@ -22,6 +22,7 @@ _FIELDS = (
     "EXECUTOR_MAX_CONCURRENT_STEPS",
     "COMBINED_MCP_MAX_IN_FLIGHT",
     "STUDIO_FALLBACK_MODEL",
+    "STUDIO_TITLE_MODEL",
 )
 
 
@@ -44,6 +45,7 @@ def test_defaults_without_env() -> None:
     assert settings.executor_max_concurrent_steps == 4
     assert settings.combined_mcp_max_in_flight == 16
     assert settings.studio_fallback_model == "gemini-3.8-flash"
+    assert settings.studio_title_model == "gemma-4-31b-it"
 
 
 def test_mcp_timeouts_read_from_env(monkeypatch) -> None:
@@ -76,8 +78,9 @@ def test_defaults_the_inherited_port_and_its_own_model() -> None:
     [
         ("STUDIO_API_TOKEN", "studio_api_token", "s3cret"),
         ("STUDIO_FALLBACK_MODEL", "studio_fallback_model", "gemini-3.8-flash"),
+        ("STUDIO_TITLE_MODEL", "studio_title_model", "gemma-4-26b-a4b-it"),
     ],
-    ids=["studio-api-token", "studio-fallback-model"],
+    ids=["studio-api-token", "studio-fallback-model", "studio-title-model"],
 )
 def test_a_blank_optional_setting_is_unset(monkeypatch, variable, field, value) -> None:
     monkeypatch.setenv(variable, "")

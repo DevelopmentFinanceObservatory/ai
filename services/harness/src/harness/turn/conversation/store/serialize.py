@@ -66,6 +66,7 @@ KEY_AUTO_ADD = "auto_add"
 KEY_CLIENT_FEATURES = "client_features"
 KEY_TIMED_OUT_CALLS = "timed_out_calls"
 KEY_LICENCE = "licence"
+KEY_TITLE = "title"
 KEY_CARRIED_HISTORY = "carried_history"
 KEY_HISTORY_ASSIGNMENT = "history_assignment"
 # The history arms a stored assignment or turn usage may name.
@@ -973,6 +974,7 @@ _DURABLE: tuple[_Durable, ...] = (
     ),
     _field(KEY_TIMED_OUT_CALLS, "timed_out_calls", dump=sorted, load=set),
     _field(KEY_LICENCE, "licence", load=lambda value: dict(value) if value else None),
+    _field(KEY_TITLE, "title"),
     _field(
         KEY_CARRIED_HISTORY, "carried_history", load=lambda value: dict(value) if value else None
     ),

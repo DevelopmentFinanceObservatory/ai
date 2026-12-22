@@ -39,6 +39,7 @@ from harness.agents.host.surface import build_studio_surface
 from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.settings import AgentSettings
 from harness.agents.models.surface import check_studio_models, resolved_model_name
+from harness.agents.models.title import TitleWriter
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
@@ -563,6 +564,14 @@ def create_app(
             passes_text=True,
         )
 
+    title_model = resolved_settings.studio_title_model
+    write_title = (
+        TitleWriter(model_name=title_model, client=genai_client)
+        if title_model is not None
+        else None
+    )
+    logger.info("session title model: %s", title_model or "off")
+
     # Runs are kept in the conversation's `runs` table, and a run completes
     # once its derived results are published with their replay recipes.
     run_ledger = StudioRunLedger(store)
@@ -621,6 +630,7 @@ def create_app(
             max_concurrent_steps=resolved_settings.executor_max_concurrent_steps,
             early_mints=early_mints,
             stated_scope=stated_scope,
+            write_title=write_title,
         )
 
     studio = StudioRunner(

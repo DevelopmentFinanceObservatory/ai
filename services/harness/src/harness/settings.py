@@ -31,6 +31,11 @@ DEFAULT_ORCHESTRATOR_THINKING_LEVEL: ThinkingLevelName = "LOW"
 # patch needs.
 DEFAULT_EDIT_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
+# The model that writes a session's title (`harness.agents.models.title.TitleWriter`).
+# It is free on the Gemini API, up to 30 requests a minute per project, and
+# answers in 1.1 s at the median.
+DEFAULT_STUDIO_TITLE_MODEL = "gemma-4-31b-it"
+
 # How a follow-up turn's orchestrator reads the earlier turns, the turn's
 # history arm: `digest`, the conversation digest rendered afresh in each turn's
 # opening, or `full`, the previous turn's orchestrator messages carried whole,
@@ -319,6 +324,9 @@ class Settings(BaseServiceSettings):
     turn_wall_s: float = Field(default=600.0, gt=0, allow_inf_nan=False)
     model_first_chunk_s: float = Field(default=10.0, gt=0, allow_inf_nan=False)
     studio_fallback_model: str | None = "gemini-3.8-flash"
+    # The model that writes a session's title (`STUDIO_TITLE_MODEL`). Blank writes
+    # none.
+    studio_title_model: str | None = DEFAULT_STUDIO_TITLE_MODEL
 
     @field_validator(
         "mcp_call_timeout_s",
@@ -335,10 +343,14 @@ class Settings(BaseServiceSettings):
         return value
 
     # A blank `STUDIO_API_TOKEN=` or `LIVE_REFRESH_PRINCIPAL=` in an env file
-    # leaves the setting unset, and a blank `STUDIO_FALLBACK_MODEL=` turns the
-    # fallback off.
+    # leaves the setting unset, and a blank `STUDIO_FALLBACK_MODEL=` or
+    # `STUDIO_TITLE_MODEL=` turns the fallback or the titles off.
     _blank_token_is_unset = field_validator(
-        "studio_api_token", "live_refresh_principal", "studio_fallback_model", mode="before"
+        "studio_api_token",
+        "live_refresh_principal",
+        "studio_fallback_model",
+        "studio_title_model",
+        mode="before",
     )(blank_is_unset)
 
     @field_validator("orchestrator_thinking_level", "edit_thinking_level", mode="before")

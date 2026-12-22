@@ -40,6 +40,7 @@ from harness.wire.frames import (
     PlanRequirement,
     PlanStep,
     PlanVersioned,
+    SessionTitle,
     Suggestions,
     component_fault,
 )
@@ -104,6 +105,7 @@ EVENT_FIXTURES = {
     "event-23-component-card-changes.json": ComponentCreated,
     "event-24-activity-step-coming-cards.json": ActivityStep,
     "event-25-activity-step-expected-cards.json": ActivityStep,
+    "event-26-session-title.json": SessionTitle,
 }
 
 REQUEST_FIXTURES = {

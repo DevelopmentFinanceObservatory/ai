@@ -194,8 +194,9 @@ _HISTORY_ANSWER_CAPS = (_HISTORY_TEXT_CAP, _HISTORY_TEXT_CAP // 2, 0)
 CARRIED_HISTORY_TOKEN_CAP = 60_000
 
 # The most characters of the user's words a turn record keeps in `user_words` and
-# the guess at a turn's cards reads (`harness.graph.nodes.expected_card`), so a
-# pasted document is not copied into the turns after it (`cut_words`).
+# the guess at a turn's cards (`harness.graph.nodes.expected_card`) and the
+# session's title (`harness.graph.nodes.session_title`) read, so a pasted
+# document is not copied into the turns after it (`cut_words`).
 USER_WORDS_MAX_CHARS = 1000
 
 
@@ -388,6 +389,11 @@ class ConversationState:
     # `harness.turn.conversation.store.writes.keep_turn_records` copies it back here. No
     # model reads it.
     licence: dict[str, Any] | None = None
+    # The session's title as the harness last wrote it
+    # (`harness.graph.nodes.session_title`), `None` until it has written one. A
+    # name the reader types is the client's and is not known here. The Studio
+    # translator sets it, and each turn's inputs carry it. No agent reads it.
+    title: str | None = None
     # On the `full` history arm, the orchestrator's conversation as the
     # latest closed turn's reply left it: `{"turn", "history", "tokens", "model"}`,
     # where `turn` is the turn's number and the rest is the turn's
