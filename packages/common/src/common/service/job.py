@@ -1,11 +1,9 @@
 """Failure output of the command-line jobs that work on stored user data.
 
 A database error quotes the row it failed on, and a parser's error the text it could
-not read, so a job's own output never carries an exception's message. `job` runs a
-job's `main` under that rule, and `describe_failure` states what a failure may print:
-the class of each exception of its chain, the SQLSTATE and the schema, table, column
-and constraint a database error names, and each stack as file, line and function.
-A `StatedError`, whose message is fixed text, counts and ids, prints its message too.
+not read, so a job's own output never carries an exception's message, whatever its
+class. `job` runs a job's `main` under that rule, and prints of a failure what
+`common.service.failure.describe_failure` states.
 
 Under `job`:
 
@@ -27,15 +25,15 @@ import logging
 import re
 import sys
 import threading
-import traceback
 import warnings
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date
 from enum import Enum
-from types import TracebackType
 from typing import Any, TextIO
 from uuid import UUID
+
+from common.service.failure import RecordFactory, Shown, describe_failure, headline
 
 type Main = Callable[..., int]
 
@@ -48,41 +46,8 @@ JOB_NAME = "__job_name__"
 _OWN_LOGGERS = frozenset(
     {"__main__", "analysis_mcp", "common", "data_mcp", "harness", "presentation_mcp"}
 )
-_SQLSTATE = re.compile(r"[0-9A-Z]{5}")
 # An id this platform issues: a short prefix and hex digits.
 _ISSUED_ID = re.compile(r"[a-z]{1,8}_[0-9a-f]{6,64}")
-# The names a database error gives, by the attribute asyncpg holds each in.
-_NAMES = {
-    "schema": "schema_name",
-    "table": "table_name",
-    "column": "column_name",
-    "constraint": "constraint_name",
-}
-
-
-class StatedError(RuntimeError):
-    """An error whose message holds fixed text, names, counts and ids alone, so a job
-    prints it. A message built from a stored value, from an answer's body or from
-    another exception's text belongs in no `StatedError`."""
-
-
-def failure_names(exc: BaseException) -> dict[str, str]:
-    """The `sqlstate` of the first database error in `exc`'s chain and the `schema`,
-    `table`, `column` and `constraint` it names; empty when the chain holds none."""
-    for one in _chain(exc):
-        if names := _names(one):
-            return names
-    return {}
-
-
-def describe_failure(exc: BaseException) -> str:
-    """`exc` and the exceptions behind it, in as many lines as they need, with no
-    message but a `StatedError`'s."""
-    lines: list[str] = []
-    for one in _chain(exc):
-        lines.append(("caused by " if lines else "") + _headline(one))
-        lines += _stack(one.__traceback__)
-    return "\n".join(lines)
 
 
 def job(name: str) -> Callable[[Main], Main]:
@@ -124,66 +89,7 @@ def _run(name: str, main: Main, argv: Sequence[str] | None) -> int:
     return 1
 
 
-def _chain(exc: BaseException) -> Iterator[BaseException]:
-    """`exc`, the members of a group, and each exception behind them, once each, as a
-    traceback would show them."""
-    seen: set[int] = set()
-    waiting = [exc]
-    while waiting:
-        one = waiting.pop(0)
-        if id(one) in seen:
-            continue
-        seen.add(id(one))
-        yield one
-        if isinstance(one, BaseExceptionGroup):
-            waiting += one.exceptions
-        behind = one.__cause__ or (None if one.__suppress_context__ else one.__context__)
-        if behind is not None:
-            waiting.append(behind)
-
-
-def _names(exc: BaseException) -> dict[str, str]:
-    sqlstate = getattr(exc, "sqlstate", None)
-    if not isinstance(sqlstate, str) or not _SQLSTATE.fullmatch(sqlstate):
-        return {}
-    found = {"sqlstate": sqlstate}
-    for label, attribute in _NAMES.items():
-        if isinstance(name := getattr(exc, attribute, None), str):
-            found[label] = name
-    return found
-
-
-def _headline(exc: BaseException) -> str:
-    kind = type(exc)
-    line = f"{kind.__module__}.{kind.__qualname__}".removeprefix("builtins.")
-    if names := _names(exc):
-        line += " (" + ", ".join(f"{_label(key)} {value}" for key, value in names.items()) + ")"
-    if isinstance(exc, StatedError):
-        line += f": {exc}"
-    return line
-
-
-def _label(key: str) -> str:
-    return "SQLSTATE" if key == "sqlstate" else key
-
-
-def _stack(tb: TracebackType | None) -> list[str]:
-    return [
-        f"  {frame.f_code.co_filename}:{line} in {frame.f_code.co_name}"
-        for frame, line in traceback.walk_tb(tb)
-    ]
-
-
 # --- logging, warnings and hooks -----------------------------------------------------
-
-
-class _Shown(str):
-    """Text a log argument prints as, under `%s` and `%r` alike."""
-
-    __slots__ = ()
-
-    def __repr__(self) -> str:
-        return str(self)
 
 
 def _shown(value: object) -> object:
@@ -192,12 +98,12 @@ def _shown(value: object) -> object:
     if value is None or isinstance(value, int | float | date | UUID):
         return value
     if isinstance(value, Enum):  # A member is a constant of the code.
-        return _Shown(value.value)
+        return Shown(value.value)
     if isinstance(value, BaseException):
-        return _Shown(_headline(value))
+        return Shown(headline(value))
     if isinstance(value, str) and _ISSUED_ID.fullmatch(value):
-        return _Shown(value)
-    return _Shown(f"<{type(value).__name__}>")
+        return Shown(value)
+    return Shown(f"<{type(value).__name__}>")
 
 
 def _message(record: logging.LogRecord) -> str:
@@ -217,9 +123,7 @@ def _message(record: logging.LogRecord) -> str:
         return template
 
 
-def _safe_record(
-    make: Callable[..., logging.LogRecord],
-) -> Callable[..., logging.LogRecord]:
+def _safe_record(make: RecordFactory) -> RecordFactory:
     """A log record factory over `make` whose records hold no stored value."""
 
     def record_of(*args: Any, **kwargs: Any) -> logging.LogRecord:

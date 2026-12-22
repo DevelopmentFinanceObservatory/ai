@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.refusal import render_validation_errors_without_input
+from common.service.failure import error_text
 from pydantic import ValidationError
 
 from harness.pipeline.execution.classify import ExecutorCode, Jitter
@@ -231,7 +233,10 @@ async def load_submission(ledger: RunLedger, run_id: str) -> Submission:
     try:
         return Submission.model_validate(raw)
     except ValidationError as exc:
-        raise UnreadableRunError(f"run {run_id}'s stored submission is unreadable: {exc}") from exc
+        fields = render_validation_errors_without_input(exc, Submission)
+        raise UnreadableRunError(
+            f"run {run_id}'s stored submission is unreadable: {fields}"
+        ) from None
 
 
 async def resume_run(
@@ -513,7 +518,7 @@ async def _abandoned(run_id: str, code: str, reason: str, *, ledger: RunLedger) 
 
 def _defect(exc: BaseException) -> str:
     """The failure reason a run records for defect `exc`."""
-    return f"{type(exc).__name__}: {exc}"
+    return f"{type(exc).__name__}: {error_text(exc)}"
 
 
 async def _failed(

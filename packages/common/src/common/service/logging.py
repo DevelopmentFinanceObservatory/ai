@@ -12,6 +12,9 @@ text even on Cloud Run.
 A record logged with `extra={JSON_FIELDS: {...}}` carries those fields as
 top-level members of its JSON entry, so Cloud Logging stores each as a
 `jsonPayload` field beside `message`. Text output shows the message alone.
+
+No record carries the text of a database error, which can quote a stored row
+(`common.service.failure.safe_record`).
 """
 
 from __future__ import annotations
@@ -20,6 +23,8 @@ import json
 import logging
 import os
 from collections.abc import Mapping
+
+from common.service.failure import safe_record
 
 # The `extra` key whose mapping `_CloudRunFormatter` writes into the entry.
 JSON_FIELDS = "json_fields"
@@ -110,6 +115,7 @@ def configure_logging(*, level: int = logging.INFO) -> None:
         return
     configured = True
 
+    logging.setLogRecordFactory(safe_record(logging.getLogRecordFactory()))
     handler = logging.StreamHandler()
     handler.setFormatter(_CloudRunFormatter() if _use_json() else logging.Formatter(_TEXT_FORMAT))
 

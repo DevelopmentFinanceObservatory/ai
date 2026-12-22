@@ -57,7 +57,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Protocol, TextIO
 
-from common.service.job import StatedError, describe_failure, failure_names, job
+from common.service.failure import StatedError, describe_failure, failure_names
+from common.service.job import job
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from google.api_core.exceptions import PreconditionFailed
 from google.cloud import storage

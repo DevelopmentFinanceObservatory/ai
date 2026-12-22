@@ -14,7 +14,7 @@ import uvicorn
 from analysis_mcp.server import mcp as analysis_mcp
 from common.service.auth import apply_gate
 from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
-from common.service.job import describe_failure
+from common.service.failure import describe_failure
 from common.service.lifecycle import LIFECYCLE
 from common.service.logging import configure_logging
 from common.telemetry.tracing import backend as telemetry_backend

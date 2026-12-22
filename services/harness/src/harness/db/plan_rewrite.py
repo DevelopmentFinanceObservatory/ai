@@ -154,7 +154,8 @@ import asyncpg
 import pydantic
 import rfc8785
 from common.canonical import canonical_digest
-from common.service.job import describe_failure, job
+from common.service.failure import describe_failure
+from common.service.job import job
 from dfo_analysis_engine.spec.hashed_fields import revision_content
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine

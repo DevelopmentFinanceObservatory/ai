@@ -102,7 +102,8 @@ from enum import StrEnum
 from typing import Any, Final, TextIO
 
 import asyncpg
-from common.service.job import describe_failure, failure_names, job
+from common.service.failure import describe_failure, failure_names
+from common.service.job import job
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db import plan_rewrite

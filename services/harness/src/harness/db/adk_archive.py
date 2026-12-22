@@ -76,7 +76,8 @@ from dataclasses import dataclass
 from typing import Any
 
 import asyncpg
-from common.service.job import describe_failure, job
+from common.service.failure import describe_failure
+from common.service.job import job
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db.engine import run_job

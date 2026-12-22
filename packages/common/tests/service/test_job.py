@@ -13,7 +13,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
-from common.service.job import StatedError, job
+from common.service.failure import StatedError
+from common.service.job import job
 from pydantic import BaseModel
 
 MARKER = "Why did Alice's clinic close?"

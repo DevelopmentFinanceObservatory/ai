@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from common.materialisation.frame_ref import FrameRef
+from common.service.failure import error_text
 
 from harness.pipeline.execution.classify import (
     MAX_RETRY_AFTER_SECONDS,
@@ -160,7 +161,7 @@ async def _answer(frame: FrameRef, *, publisher: ResultPublisher) -> FramePublis
         logger.exception("completion: publishing %s raised", frame.spec_id)
         return PublishFault(
             code=ExecutorCode.PUBLICATION_ERROR.value,
-            reason=f"{type(exc).__name__}: {exc}",
+            reason=f"{type(exc).__name__}: {error_text(exc)}",
             retryable=False,
         )
 

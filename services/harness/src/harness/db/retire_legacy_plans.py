@@ -118,7 +118,8 @@ from enum import StrEnum
 from typing import Any, Final, TextIO
 
 import asyncpg
-from common.service.job import describe_failure, job
+from common.service.failure import describe_failure
+from common.service.job import job
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
 

@@ -546,7 +546,7 @@ The harness admits the chart limits that dfo-apis' `/api/presentation/release` s
 
 ## What a failed job prints
 
-The one-off jobs (`python -m harness...`) and the startup migrations print no error message of the database or of a library, since it can quote a stored row. A failure prints the class of each exception in its chain, the SQLSTATE and the schema, table, column and constraint a database error names, and each stack as file, line and function (`common.service.job.describe_failure`). A job's own refusals print their full text, and so do the migrations' refusals, whose SQLSTATE begins `DFA`. A log line of a job keeps its fixed text, numbers and ids and shows any other value as its type, such as `<str>`, and a library's log line shows only its logger and the place it was written.
+The one-off jobs (`python -m harness...`) and the startup migrations print no error message of the database or of a library, since it can quote a stored row. A failure prints the class of each exception in its chain, the SQLSTATE and the schema, table, column and constraint a database error names, and each stack as file, line and function (`common.service.failure.describe_failure`). A job's own refusals print their full text, and so do the migrations' refusals, whose SQLSTATE begins `DFA`. A log line of a job keeps its fixed text, numbers and ids and shows any other value as its type, such as `<str>`, and a library's log line shows only its logger and the place it was written. The service's own log and traces describe a failure this way when a database error is behind it, and keep the message of every other exception.
 
 ## Plan rewrite job
 

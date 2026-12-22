@@ -127,7 +127,8 @@ from common.materialisation.records.record_lookup import (
     aclose_record_lookup,
     install_record_lookup,
 )
-from common.service.job import describe_failure, job
+from common.service.failure import describe_failure
+from common.service.job import job
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
 

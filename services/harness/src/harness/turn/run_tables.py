@@ -15,6 +15,7 @@ import logging
 from datetime import datetime
 from typing import Any
 
+from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import JsonValue, ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -85,10 +86,10 @@ async def end_unfinished(conn: AsyncConnection, conversation: int, *, now: datet
         try:
             run = stored_run(raw)
         except ValidationError as exc:
-            logger.error("run ledger: stored run %s is unreadable: %s", run_id, exc)
-            await put_record(
-                conn, conversation, run_id, unreadable(raw, f"the stored run is unreadable: {exc}")
-            )
+            fields = render_validation_errors_without_input(exc, RunRecord)
+            logger.error("run ledger: stored run %s is unreadable: %s", run_id, fields)
+            reason = f"the stored run is unreadable: {fields}"
+            await put_record(conn, conversation, run_id, unreadable(raw, reason))
             continue
         ended = advance(
             run, Fail(ExecutorCode.CANCELLED, "the turn running it was stopped"), now=now
@@ -154,8 +155,9 @@ async def admit_on(
             try:
                 existing = stored_run(raw)
             except ValidationError as exc:
-                logger.error("run ledger: stored run %s is unreadable: %s", held_id, exc)
-                reason = f"the stored run is unreadable: {exc}"
+                fields = render_validation_errors_without_input(exc, RunRecord)
+                logger.error("run ledger: stored run %s is unreadable: %s", held_id, fields)
+                reason = f"the stored run is unreadable: {fields}"
                 await put_record(conn, pk, held_id, unreadable(raw, reason))
     admission = admit_against(existing, candidate, now=now)
     if admission.resumed:

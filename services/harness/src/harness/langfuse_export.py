@@ -95,7 +95,8 @@ from enum import StrEnum
 from typing import Any
 
 import httpx2
-from common.service.job import StatedError, job
+from common.service.failure import StatedError
+from common.service.job import job
 from google.cloud import bigquery
 from pydantic_settings import BaseSettings, SettingsConfigDict
 

@@ -57,6 +57,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from common.service.failure import error_text
+
 from harness.agents.host.events import GraphEvent
 from harness.cards.plan_card.display import change_inputs
 from harness.cards.plan_card.populations import share_wholes
@@ -280,7 +282,8 @@ async def _failed(ledger: RunLedger, run_id: str, exc: Exception) -> dict[str, A
         run = await ledger.get(run_id)
         if run is not None and run.status not in TERMINAL_STATUSES:
             run = await ledger.record(
-                run_id, Fail(HarnessCode.RESUME_FAILED.value, f"{type(exc).__name__}: {exc}")
+                run_id,
+                Fail(HarnessCode.RESUME_FAILED.value, f"{type(exc).__name__}: {error_text(exc)}"),
             )
     except Exception:
         logger.exception("resume: run %s could not be recorded failed", run_id)

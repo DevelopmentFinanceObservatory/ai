@@ -55,6 +55,8 @@ from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import Status
 from opentelemetry.util.types import Attributes, AttributeValue
 
+from common.service.failure import DATABASE_PACKAGES
+
 _SEPARATOR = r"(?P<separator>:(?://|\\/\\/))"
 _AUTHORITY = r"(?P<authority>[^\s'\"\\)\]>/?#]*)"
 _JSON_ESCAPES = r"\\(?:/|u0026|u003[dDfF]|u0023)"
@@ -153,7 +155,9 @@ def _to_path(match: re.Match[str]) -> str:
 
 class UriRedactingExporter(SpanExporter):
     """Hands `exporter` each span with every credential URI in its name, status
-    description, attributes and event attributes cut by `redact_uris`. It redacts at
+    description, attributes and event attributes cut by `redact_uris`, and with the text
+    of a database error, which can quote a stored row, left out of its exception events
+    and status description (`_without_rows`). It redacts at
     export because fastmcp adds a read's URI to its request span after the span starts,
     which `on_start` never sees, and an ended span is read-only."""
 
@@ -173,8 +177,46 @@ class UriRedactingExporter(SpanExporter):
         return self._exporter.force_flush(timeout_millis)
 
 
+# The attributes the SDK writes an exception's text in (`Span.record_exception`).
+EXCEPTION_MESSAGE = "exception.message"
+EXCEPTION_STACKTRACE = "exception.stacktrace"
+# The first line of a database error in a formatted traceback, as an exception group
+# indents it too.
+_DATABASE_ERROR = re.compile(
+    rf"^[\s|]*(?:{'|'.join(DATABASE_PACKAGES)})\.[\w.]+(?::|$)", re.MULTILINE
+)
+_WITHHELD = "withheld: a database error can quote a stored row"
+
+
+def _quotes_a_row(event: Event) -> bool:
+    return bool(
+        event.attributes
+        and _DATABASE_ERROR.search(str(event.attributes.get(EXCEPTION_STACKTRACE, "")))
+    )
+
+
+def _without_rows(event: Event) -> Attributes:
+    """`event`'s attributes, with the message and traceback of an exception a database
+    error is behind withheld. The type stays, and the log line of the same trace holds the
+    stack."""
+    if not _quotes_a_row(event):
+        return event.attributes
+    return {
+        **(event.attributes or {}),
+        EXCEPTION_MESSAGE: _WITHHELD,
+        EXCEPTION_STACKTRACE: _WITHHELD,
+    }
+
+
+def _description(span: ReadableSpan) -> str | None:
+    """`span`'s status description, which the SDK writes from the exception's text."""
+    if span.status.description and any(_quotes_a_row(event) for event in span.events):
+        return _WITHHELD
+    return span.status.description
+
+
 def _redacted(span: ReadableSpan) -> ReadableSpan:
-    status = span.status
+    description = _description(span)
     return ReadableSpan(
         name=redact_uris(span.name),
         context=span.context,
@@ -182,14 +224,14 @@ def _redacted(span: ReadableSpan) -> ReadableSpan:
         resource=span.resource,
         attributes=_redacted_attributes(span.attributes),
         events=[
-            Event(event.name, _redacted_attributes(event.attributes), event.timestamp)
+            Event(event.name, _redacted_attributes(_without_rows(event)), event.timestamp)
             for event in span.events
         ],
         links=span.links,
         kind=span.kind,
         status=Status(
-            status.status_code,
-            redact_uris(status.description) if status.description else status.description,
+            span.status.status_code,
+            redact_uris(description) if description else description,
         ),
         start_time=span.start_time,
         end_time=span.end_time,
