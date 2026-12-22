@@ -1,0 +1,113 @@
+{
+  "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01MADP2C0TAHD58059P97ZDSH4, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01MADP2C0TAHD58059P97ZDSH4.",
+  "catalog_version": "2026.12.5",
+  "changed": [],
+  "component_id": "cmp_01MADP2C0TAHD58059P97ZDSH4",
+  "composition_id": null,
+  "composition_revision": null,
+  "fact_summary": {
+    "change": {
+      "basis": [
+        "2021",
+        "2024"
+      ],
+      "derivation": "percent_change",
+      "value": -74.09114247345778
+    },
+    "changed": [],
+    "defaults": [],
+    "order": null,
+    "series": [
+      {
+        "coordinates": {
+          "financingProvider": "country/FRA",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "1.9e+07",
+        "id": "s_f1547146db804fbf",
+        "label": "France / Kenya",
+        "last_value": "1.9e+07",
+        "point_count": 1
+      }
+    ],
+    "series_cut": 0,
+    "source_refs": null,
+    "unit": "US Dollar",
+    "window": null
+  },
+  "latest_periods": null,
+  "period_end": "2024",
+  "period_grain": "year",
+  "period_mode": "rolling",
+  "period_start": "2021",
+  "resolved_payload": {
+    "catalog_version": "2026.12.5",
+    "component": {
+      "change": {
+        "basis": [
+          "2021",
+          "2024"
+        ],
+        "derivation": "percent_change",
+        "value": -74.09114247345778
+      },
+      "label": "France / Kenya",
+      "period": "2024",
+      "title": {
+        "authorship": "model",
+        "text": "Aid by donor"
+      },
+      "type": "stat_card",
+      "unit": "US Dollar",
+      "value": 18955229
+    },
+    "component_id": "cmp_01MADP2C0TAHD58059P97ZDSH4",
+    "provenance": {
+      "citation": "provenance/ONEDAC2aBilateral (2026), processed by the Development Finance Observatory",
+      "execution_ref": null,
+      "freshness": {
+        "data_through": "2024",
+        "last_refreshed": null,
+        "next_expected": null,
+        "partial_period": false
+      },
+      "generated_at": "2026-12-22T01:32:47.561681Z",
+      "inputs": [
+        {
+          "content_version": "cv_720ea0ce60a70a68a4dd14a3e661e6d9",
+          "spec_id": "spec_8c851d498d3e806d71b21abb3f785f47"
+        }
+      ],
+      "refreshed_from": null,
+      "sources": [
+        {
+          "id": "src_provenance_onedac2abilateral_c7d1299e",
+          "licence": "Not stated",
+          "name": "provenance/ONEDAC2aBilateral",
+          "ref": "provenance/ONEDAC2aBilateral",
+          "retrieved": "2026-12-22",
+          "url": ""
+        }
+      ],
+      "warnings": [
+        {
+          "code": "official_donors_read",
+          "detail": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+          "kind": "coverage_gap"
+        }
+      ]
+    },
+    "revision": 1,
+    "schema_version": 1
+  },
+  "retention": {
+    "held_until": "2027-01-21T01:07:34.379445Z",
+    "pinned": false
+  },
+  "revision": 1,
+  "write_token": "cmw_recorded"
+}

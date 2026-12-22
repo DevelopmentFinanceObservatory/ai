@@ -30,6 +30,142 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "params": {
+      "unit": {
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "current"
+      }
+     },
+     "relation": "scope",
+     "settled_by": "assumed"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_cb5baa4161de718f18583060674dbca6",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_cb5baa4161de718f18583060674dbca6",
+      "set": {
+       "unit": {
+        "currency": "NGN",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Nigerian naira",
+     "params": {
+      "unit": {
+       "currency": "NGN",
+       "noun": "Nigerian naira",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_cb5baa4161de718f18583060674dbca6",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "NGN",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Nigerian naira",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "NGN",
+       "noun": "Nigerian naira",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_cb5baa4161de718f18583060674dbca6",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "params": {
+      "unit": {
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_cb5baa4161de718f18583060674dbca6",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "source",
      "label": "OECD Creditor Reporting System (CRS)",
      "node": "provenance/OECDCreditorReportingSystem",
@@ -104,7 +240,8 @@
    "members": {
     "count": 1,
     "digest": "9fd3643bbde505d9542fd3d090ddd549349765d12b6bad95b17271cbf297ea8c",
-    "exact": true
+    "exact": true,
+    "served": 21
    },
    "names": [
     {

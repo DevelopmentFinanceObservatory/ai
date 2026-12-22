@@ -6,6 +6,142 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "params": {
+      "unit": {
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "current"
+      }
+     },
+     "relation": "scope",
+     "settled_by": "assumed"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "currency": "KES",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Kenyan shillings",
+     "params": {
+      "unit": {
+       "currency": "KES",
+       "noun": "Kenyan shillings",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "KES",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Kenyan shillings",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "KES",
+       "noun": "Kenyan shillings",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "params": {
+      "unit": {
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "sector",
      "id": "sector:110+120+130",
      "label": "education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)",
@@ -293,7 +429,8 @@
    "members": {
     "count": 123,
     "digest": "5c91c0a8d90f4619a1ff7122cacdc8b0bc48b22c70516d7673aec42caf6da0d4",
-    "exact": true
+    "exact": true,
+    "served": 634
    },
    "names": [
     {
@@ -346,6 +483,7 @@
     {
      "axis": "crsTypeOfFinance",
      "distinct": 2,
+     "summable": true,
      "unstated": 0,
      "values": [
       {
@@ -361,6 +499,7 @@
     {
      "axis": "crsCooperationModality",
      "distinct": 7,
+     "summable": true,
      "unstated": 22,
      "values": [
       {
@@ -494,6 +633,142 @@
   },
   {
    "alternatives": [
+    {
+     "active": true,
+     "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "params": {
+      "unit": {
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "current"
+      }
+     },
+     "relation": "scope",
+     "settled_by": "assumed"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "currency": "KES",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Kenyan shillings",
+     "params": {
+      "unit": {
+       "currency": "KES",
+       "noun": "Kenyan shillings",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "KES",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Kenyan shillings",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "KES",
+       "noun": "Kenyan shillings",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "params": {
+      "unit": {
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
     {
      "active": true,
      "available": true,
@@ -784,7 +1059,8 @@
    "members": {
     "count": 123,
     "digest": "5c91c0a8d90f4619a1ff7122cacdc8b0bc48b22c70516d7673aec42caf6da0d4",
-    "exact": true
+    "exact": true,
+    "served": 634
    },
    "names": [
     {
@@ -837,6 +1113,7 @@
     {
      "axis": "crsTypeOfFinance",
      "distinct": 2,
+     "summable": true,
      "unstated": 0,
      "values": [
       {
@@ -852,6 +1129,7 @@
     {
      "axis": "crsCooperationModality",
      "distinct": 7,
+     "summable": true,
      "unstated": 22,
      "values": [
       {
@@ -1054,7 +1332,8 @@
    "members": {
     "count": 41,
     "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
-    "exact": false
+    "exact": false,
+    "served": 1
    },
    "names": [
     {

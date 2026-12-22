@@ -30,6 +30,94 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "params": {
+      "unit": {
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "current"
+      }
+     },
+     "relation": "scope",
+     "settled_by": "assumed"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_4d055a2c0022b49448ed04fcfecad003",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_4d055a2c0022b49448ed04fcfecad003",
+      "set": {
+       "unit": {
+        "currency": "KES",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Kenyan shillings",
+     "params": {
+      "unit": {
+       "currency": "KES",
+       "noun": "Kenyan shillings",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_4d055a2c0022b49448ed04fcfecad003",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "KES",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Kenyan shillings",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "KES",
+       "noun": "Kenyan shillings",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "source",
      "label": "OECD Creditor Reporting System (CRS)",
      "node": "provenance/OECDCreditorReportingSystem",
@@ -48,6 +136,10 @@
      "active": false,
      "available": true,
      "axis": "source",
+     "dataset": {
+      "href": "/v2/datasets/spec_c3692368282d16983a7cd13fbef96e01",
+      "id": "spec_c3692368282d16983a7cd13fbef96e01"
+     },
      "label": "OECD DAC2a",
      "node": "provenance/OECDDAC2A",
      "relation": "scope"
@@ -69,6 +161,10 @@
      "caveats": [
       "overlapping_reporters"
      ],
+     "dataset": {
+      "href": "/v2/datasets/spec_802c4523feb670661a34d51989b31caa",
+      "id": "spec_802c4523feb670661a34d51989b31caa"
+     },
      "label": "IATI",
      "node": "dataset/InternationalAidTransparencyInitiative",
      "relation": "scope"
@@ -107,6 +203,12 @@
     "href": "/v2/datasets/spec_4d055a2c0022b49448ed04fcfecad003",
     "id": "spec_4d055a2c0022b49448ed04fcfecad003"
    },
+   "entity_axes": [
+    {
+     "members": 74,
+     "role": "provider"
+    }
+   ],
    "index": 0,
    "licence": {
     "label": "OECD Terms and Conditions",
@@ -115,7 +217,8 @@
    "members": {
     "count": 643,
     "digest": "067b8a53f9206cf5ddcb59bffaf0e6c2999e27ea5fe4f4dd21f2f457b8b8970f",
-    "exact": true
+    "exact": true,
+    "served": 3783
    },
    "names": [
     {
@@ -161,6 +264,7 @@
     {
      "axis": "crsPurpose",
      "distinct": 191,
+     "summable": true,
      "unstated": 0,
      "values": [
       {
@@ -208,6 +312,7 @@
     {
      "axis": "crsTypeOfFinance",
      "distinct": 6,
+     "summable": true,
      "unstated": 0,
      "values": [
       {
@@ -239,6 +344,7 @@
     {
      "axis": "crsCooperationModality",
      "distinct": 15,
+     "summable": true,
      "unstated": 2,
      "values": [
       {

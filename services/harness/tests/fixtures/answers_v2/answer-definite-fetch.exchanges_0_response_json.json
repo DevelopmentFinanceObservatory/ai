@@ -6,6 +6,142 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "params": {
+      "unit": {
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "current"
+      }
+     },
+     "relation": "scope",
+     "settled_by": "assumed"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_774d6c001a6250aa67ca676ab067895e",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_774d6c001a6250aa67ca676ab067895e",
+      "set": {
+       "unit": {
+        "currency": "NGN",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Nigerian naira",
+     "params": {
+      "unit": {
+       "currency": "NGN",
+       "noun": "Nigerian naira",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_774d6c001a6250aa67ca676ab067895e",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "NGN",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Nigerian naira",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "NGN",
+       "noun": "Nigerian naira",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_774d6c001a6250aa67ca676ab067895e",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "params": {
+      "unit": {
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_774d6c001a6250aa67ca676ab067895e",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "sector",
      "id": "sector:12220",
      "label": "basic health care (CRS 12220)",
@@ -167,7 +303,8 @@
    "members": {
     "count": 5,
     "digest": "9fd3643bbde505d9542fd3d090ddd549349765d12b6bad95b17271cbf297ea8c",
-    "exact": true
+    "exact": true,
+    "served": 21
    },
    "names": [
     {
@@ -221,6 +358,7 @@
     {
      "axis": "crsCooperationModality",
      "distinct": 4,
+     "summable": true,
      "unstated": 1,
      "values": [
       {

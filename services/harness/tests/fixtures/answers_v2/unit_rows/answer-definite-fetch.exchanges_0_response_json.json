@@ -15,7 +15,8 @@
        "prices": "current"
       }
      },
-     "relation": "scope"
+     "relation": "scope",
+     "settled_by": "assumed"
     },
     {
      "active": false,
@@ -209,12 +210,28 @@
     },
     {
      "active": false,
-     "available": false,
+     "available": true,
      "axis": "provider",
+     "edit": {
+      "base": "spec_774d6c001a6250aa67ca676ab067895e",
+      "options": [
+       "provider:inclusive"
+      ]
+     },
      "id": "provider:inclusive",
      "label": "bilateral plus imputed multilateral, 2020 to 2024",
-     "reason": "provider_not_offered",
-     "relation": "scope"
+     "reason": "imputed_coverage",
+     "relation": "scope",
+     "years": [
+      [
+       2011,
+       2016
+      ],
+      [
+       2020,
+       2024
+      ]
+     ]
     },
     {
      "active": true,
