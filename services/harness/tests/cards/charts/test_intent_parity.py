@@ -12,7 +12,7 @@ select as the series it draws, window, order and change, or the code it refused 
 An agreeing row asserts the code it expects (`Row.expect`, `_WRITTEN` for a card
 written) and then that both outcomes are equal.
 
-The frames are dev's, minted through Studio's `fetch`, and `/mcp` charts the pair Studio's
+The frames are the v2 environment's, minted through Studio's `fetch`, and `/mcp` charts the pair Studio's
 frame is served under:
 
 - `open`: DAC2a net ODA to Kenya from every provider over every year (143 providers,
@@ -33,7 +33,7 @@ equal. It is then marked xfail with the rule that closes it, so a change to eith
 surface's rule fails it until the row is moved to agreement.
 
 Rows on a rolling frame that narrow its members are absent: they replay the frame's
-recipe, which sends dfo-apis the datasets principal, and recording did not hold dev's.
+recipe, which sends dfo-apis the datasets principal, and the recording does not hold it.
 """
 
 from __future__ import annotations

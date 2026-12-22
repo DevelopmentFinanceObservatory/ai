@@ -1205,7 +1205,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     ),
     "component_stored_unread": FailureText(
         "This card was saved but could not be read back just now",
-        "so asking for it again may show it",
+        "so asking for it again would save a second one",
     ),
     HarnessCode.STORED_CARD_UNREADABLE: FailureText(
         "A card was saved but could not be read back, so it is not shown",

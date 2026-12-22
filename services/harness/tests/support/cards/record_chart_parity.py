@@ -13,7 +13,9 @@ from another dfo-apis origin, such as a local dfo-apis on a free port.
 
 Every reply is held to the pinned `/v2` contract, so the origin must serve it. The frames'
 datasets are stored there first through route 5's restore, which keeps their ids and
-changes nothing where one is stored. The recording also creates the cards it asks for.
+changes nothing where one is stored. The recording also stores the closed-window dataset
+through `POST /v2/datasets`, builds a version of each dataset it fetches, and creates the
+cards it asks for, so it writes to the origin it records from.
 """
 
 from __future__ import annotations

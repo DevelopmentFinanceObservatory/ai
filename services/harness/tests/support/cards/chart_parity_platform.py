@@ -90,7 +90,15 @@ _MINTED = {("POST", "/api/presentation/components"): frozenset({"write_token"})}
 # request these tests send is a poll today.
 _POLLED: frozenset[tuple[str, str]] = frozenset()
 # The `x-dfo-` headers that carry a secret, keyed by presence alone.
-_SECRET_HEADERS = frozenset({"x-dfo-principal", "x-dfo-caller-principal", "x-dfo-write-token"})
+_SECRET_HEADERS = frozenset(
+    {
+        "x-dfo-principal",
+        "x-dfo-caller-principal",
+        "x-dfo-write-token",
+        "x-dfo-service-token",
+        "x-dfo-visitor-token",
+    }
+)
 # The object store dfo-apis' artifact links redirect to: its signed query is a
 # credential until it expires, so it is neither kept nor keyed.
 _SIGNED_HOST = "storage.googleapis.com"
