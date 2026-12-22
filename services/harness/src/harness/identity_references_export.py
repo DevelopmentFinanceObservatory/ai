@@ -661,6 +661,8 @@ async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str
         async with conn.transaction(isolation="repeatable_read", readonly=True):
             # Bytes cast to text keep their printable characters, so the search finds their ids.
             await conn.execute("SET LOCAL bytea_output = 'escape'")
+            # A row policy would hide rows from every statement alike. This makes the read fail.
+            await conn.execute("SET LOCAL row_security = off")
             home, searched = await _account(conn, part)
             for source in SOURCES:
                 await _collect_source(conn, part, home, source)

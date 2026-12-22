@@ -424,27 +424,54 @@ async def test_a_table_of_another_schema_stops_the_run(
         assert f"{other}.conversations" in await _refusal(pg_engine, tmp_path)
 
 
-async def test_a_column_the_role_cannot_read_stops_the_run(
-    pg_engine: AsyncEngine, tmp_path: Path
-) -> None:
-    async with pg_engine.connect() as conn:
+@asynccontextmanager
+async def _reader(engine: AsyncEngine) -> AsyncIterator[tuple[AsyncEngine, str]]:
+    """An engine connected as a role that can read every table and owns none, and the role."""
+    async with engine.connect() as conn:
         schema = (await conn.execute(text("SELECT current_schema()"))).scalar_one()
     role = f"{schema}_reader"
     await execute(
-        pg_engine,
+        engine,
         f"CREATE ROLE {role}",
         f"GRANT USAGE ON SCHEMA {schema} TO {role}",
         f"GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {role}",
-        f"REVOKE SELECT ON run_keys FROM {role}",
     )
     reader = create_async_engine(
-        pg_engine.url, connect_args={"server_settings": {"search_path": schema, "role": role}}
+        engine.url, connect_args={"server_settings": {"search_path": schema, "role": role}}
     )
     try:
-        assert f"{schema}.run_keys.run_id" in await _refusal(reader, tmp_path)
+        yield reader, role
     finally:
         await reader.dispose()
-        await execute(pg_engine, f"DROP OWNED BY {role}", f"DROP ROLE {role}")
+        await execute(engine, f"DROP OWNED BY {role}", f"DROP ROLE {role}")
+
+
+async def test_a_column_the_role_cannot_read_stops_the_run(
+    pg_engine: AsyncEngine, tmp_path: Path
+) -> None:
+    """A missing grant on the table, and one on the schema of a table the role may read."""
+    async with _other_schema(pg_engine) as other, _reader(pg_engine) as (reader, role):
+        await execute(
+            pg_engine,
+            f"REVOKE SELECT ON run_keys FROM {role}",
+            f"CREATE TABLE {other}.adk_archive_app_states (state jsonb)",
+            f"GRANT SELECT ON {other}.adk_archive_app_states TO {role}",
+        )
+
+        refusal = await _refusal(reader, tmp_path)
+
+    assert "run_keys.run_id" in refusal
+    assert f"{other}.adk_archive_app_states.state" in refusal
+
+
+async def test_a_row_policy_stops_the_run(pg_engine: AsyncEngine, tmp_path: Path) -> None:
+    out = tmp_path / "ai.jsonl"
+    async with _reader(pg_engine) as (reader, _):
+        await execute(pg_engine, "ALTER TABLE runs ENABLE ROW LEVEL SECURITY")
+
+        status, line, _ = await _run(reader, out)
+
+    assert (status, line["sqlstate"], out.exists()) == (1, "42501", False)
 
 
 async def test_an_id_the_extraction_misses_stops_the_run(
