@@ -37,9 +37,9 @@ materialisation or definition store (the servers' lifespans install fresh ones),
 series statistics held, no runner client and no data-mcp client, so the requests a test
 sends do not hang on which tests ran before it in its process.
 
-To record, run `record_chart_parity.py` with dfo-apis reachable at
-`http://localhost:8083` (`gcloud run services proxy`), or at the origin
-`CHART_PARITY_APIS_URL` names. It runs the tests serially with
+To record, run `record_chart_parity.py --origin` with the dfo-apis to record from, which
+it passes on as `CHART_PARITY_APIS_URL`; recording without that variable is refused, and a
+replay stands in `http://localhost:8083`. It runs the tests serially with
 `CHART_PARITY_RECORD=1`: a send past a key's recorded replies goes to dfo-apis and its reply
 joins them, and the fixture is written again at the end of each test. Recording under
 xdist is refused, since each worker would write its own fixture.
@@ -78,9 +78,8 @@ _BODIES = "bodies"
 # `check-added-large-files` admits.
 _PLAIN_LIMIT = 4_000_000
 RECORD_ENV = "CHART_PARITY_RECORD"
-# dfo-apis' origin as every service's settings default it, which recording reaches dfo-apis
-# through and the key leaves out. `CHART_PARITY_APIS_URL` names another origin, such as a
-# local dfo-apis on a free port; keys do not change with it.
+# dfo-apis' origin, which keys leave out. Recording takes it from `CHART_PARITY_APIS_URL`;
+# a replay sends nothing, and stands in the origin every service's settings default to.
 APIS_URL_ENV = "CHART_PARITY_APIS_URL"
 _APIS_ORIGIN = os.environ.get(APIS_URL_ENV, "http://localhost:8083").rstrip("/")
 # The members a client draws afresh for each send, by the route it sends them to:
@@ -348,6 +347,10 @@ def session_platform() -> Platform:
         record = bool(os.environ.get(RECORD_ENV))
         if record and os.environ.get("PYTEST_XDIST_WORKER"):
             pytest.fail(f"{RECORD_ENV} records serially; run without xdist (-n 0)")
+        if record and not os.environ.get(APIS_URL_ENV):
+            pytest.fail(
+                f"{RECORD_ENV} writes to the dfo-apis it records; name it in {APIS_URL_ENV}"
+            )
         _SESSION = Platform(record=record)
     return _SESSION
 
