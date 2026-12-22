@@ -212,10 +212,7 @@ _COMMON: dict[str, str | Row] = {
         ),
         prevalidated=True,
     ),
-    "internal_error": (
-        "{name} failed on the server with an unexpected error. Repeating the same call "
-        "is unlikely to help."
-    ),
+    "internal_error": "{name} failed on the server with an unexpected error. {retry}",
     "service_unavailable": _BUSY,
     "transient_unavailable": _BUSY,
     "timeout": "{name} did not finish before its deadline. Repeat the call, or narrow it.",

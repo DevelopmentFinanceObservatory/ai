@@ -1540,6 +1540,7 @@ _LATER, _FINAL = RetryMode.RETRY_AFTER_DELAY, RetryMode.DO_NOT_RETRY
     [
         pytest.param("transient_unavailable", _LATER, False, MAYBE_STORED, id="lost-reply"),
         pytest.param("timeout", _LATER, False, MAYBE_STORED, id="timeout"),
+        pytest.param("internal_error", _LATER, False, MAYBE_STORED, id="passing-error"),
         pytest.param("internal_error", _FINAL, False, MAYBE_STORED_FINAL, id="unexpected-error"),
         pytest.param("response_invalid", _FINAL, False, MAYBE_STORED_FINAL, id="unread-reply"),
         pytest.param("binding_invalid", _LATER, False, None, id="refused-before-the-write"),
@@ -1552,8 +1553,9 @@ async def test_a_write_whose_outcome_is_unknown_says_the_chart_may_be_stored(
 ) -> None:
     """A lost reply leaves the write stored or not. The identical call answers the same
     chart and a changed one can store a second, so the refusal says so and advises no
-    narrower call, and one that asks for no repeat speaks of none. Neither a refusal answered before the write nor one that says it already
-    adds it, and a `run_steps` entry says it itself."""
+    narrower call, and one that asks for no repeat speaks of none. Neither a refusal
+    answered before the write nor one that says it already adds it, and a `run_steps`
+    entry says it itself."""
     lost = refusal_result(RefusalEnvelope(code=code, retry_mode=mode, message="lost.", fix={}))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[lost]
@@ -1571,6 +1573,7 @@ async def test_a_write_whose_outcome_is_unknown_says_the_chart_may_be_stored(
     said = [text for text in (MAYBE_STORED, MAYBE_STORED_FINAL) if text in message]
     assert said == ([note] if note else [])
     assert not (note and "narrow" in message)
+    assert not (note is MAYBE_STORED and re.search("(not|unlikely to) help", message))
 
 
 # The 128 summed-variable gaps dfo-apis listed for the joined frame's card, of the 131
