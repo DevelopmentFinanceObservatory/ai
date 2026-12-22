@@ -26,7 +26,7 @@ dependencies = [
     "pydantic-ai-slim[google]==2.77.0",
     # harness.langfuse_export loads observation rows into BigQuery.
     "google-cloud-bigquery>=3.46",
-    # harness.cited_frames_export writes its export to the frame bucket.
+    # harness.cited_frames_export and harness.identity_references_export write to buckets.
     "google-cloud-storage>=2.18",
     # harness.pipeline.surface.tool_surface, harness.pipeline.execution.statistics, harness.tools.fetch
     # and harness.tools.budgets classify httpx2 transport errors, and harness.langfuse_export

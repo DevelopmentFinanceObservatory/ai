@@ -2303,6 +2303,9 @@ class _LateFirstCommit:
 
     async def _commit_once_waited(self, conn: Any, transaction: Any) -> None:
         async with self._side.connect() as watch:
+            # A transaction keeps the `pg_stat_activity` it first read, which lacks a
+            # connection made later.
+            await watch.execution_options(isolation_level="AUTOCOMMIT")
             for _ in range(500):
                 waiting = await watch.execute(
                     text(
@@ -2313,6 +2316,10 @@ class _LateFirstCommit:
                 if self._asked.is_set() or waiting.scalar():
                     break
                 await asyncio.sleep(0.01)
+            else:
+                await transaction.rollback()
+                await conn.close()
+                raise AssertionError("nothing read the turn back while the write was committing")
         await transaction.commit()
         await conn.close()
 

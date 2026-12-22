@@ -32,9 +32,15 @@ _RESOLVED_READERS = frozenset({"harness/db/version_1.py"})
 # Each module reading a block's `definition.identity`, by its path under `src`.
 # `price_key_rewrite.py` reads a recorded identity and a `/v2` definition beside it
 # for the frozen part key the stored price decisions were written under.
+# `identity_references_export.py` lists every stored definition for the move to `/v2` ids.
 # `wire/seed.py` reads an older page's spec block seed, which route 5 imports.
 _IDENTITY_READERS = frozenset(
-    {"harness/db/price_key_rewrite.py", "harness/db/version_1.py", "harness/wire/seed.py"}
+    {
+        "harness/db/price_key_rewrite.py",
+        "harness/db/version_1.py",
+        "harness/identity_references_export.py",
+        "harness/wire/seed.py",
+    }
 )
 
 

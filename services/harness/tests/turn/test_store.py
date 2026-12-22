@@ -212,11 +212,13 @@ async def test_a_write_racing_a_held_fence_waits_for_it_and_never_deadlocks(
     and Postgres aborts one with deadlock_detected (40P01). Under the
     FOR NO KEY UPDATE fence B waits at the fence until A commits and then
     raises CursorStale, since A moved the cursor. The lock watch runs on its own
-    engine, for A and B take both of `pg_engine`'s two pooled connections."""
+    engine, for A and B take both of `pg_engine`'s two pooled connections. It commits
+    after each look: a transaction keeps the `pg_stat_activity` it first read, which
+    lacks B when B connects later."""
     conversation = await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     opened = await _open(store)
-    watcher = create_async_engine(pg_engine.url)
+    watcher = create_async_engine(pg_engine.url, isolation_level="AUTOCOMMIT")
     async with (
         contextlib.AsyncExitStack() as stack,
         pg_engine.connect() as holder,
@@ -247,9 +249,9 @@ async def test_a_write_racing_a_held_fence_waits_for_it_and_never_deadlocks(
             )
             if waiting:
                 break
-            # Postgres holds the activity a transaction first read until it ends, so a
-            # poll in the same one never sees B connect.
-            await watch.rollback()
+            if advancing.done():
+                await advancing  # raises what ended the write
+                raise AssertionError("the second write ended without waiting on a lock")
             await asyncio.sleep(0.01)
         else:
             await holder.rollback()
