@@ -63,9 +63,11 @@ class CardsExpected:
 @dataclass(frozen=True)
 class QuestionsJudged:
     """The questions the open turn brought that are fit to name the session, each
-    with the index of its turn, 0 for one asked before the session began."""
+    with the index of its turn, 0 for one asked before the session began.
+    With `alone`, the ones kept from the turns before are dropped."""
 
     fit: tuple[tuple[int, str], ...]
+    alone: bool = False
 
 
 @dataclass(frozen=True)

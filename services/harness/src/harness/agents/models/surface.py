@@ -31,9 +31,9 @@ STUDIO_MODEL = "gemini-helium"
 # The model a late call to `STUDIO_MODEL` is resent to, by the same name.
 STUDIO_FALLBACK_MODEL = "gemini-3.8-flash"
 
-# The models whose titles and whose thinking level `MINIMAL`, which the call that
-# writes a session's title sends (`harness.agents.models.title.TitleWriter`), were
-# tried. Gemini refuses the level on a model without it.
+# The models tried for writing titles at thinking level `MINIMAL`, which the title
+# call sends (`harness.agents.models.title.TitleWriter`). Gemini refuses the level
+# on a model that lacks it.
 TITLE_MODELS = frozenset({"gemma-4-31b-it", "gemini-3.5-flash-lite"})
 
 # The names Gemini serves: its own models, Gemma 4 and later, the model
@@ -68,8 +68,7 @@ class ModelNameRefusedError(RuntimeError):
 
 class SurfaceRefusedError(RuntimeError):
     """A model setting names a model other than `STUDIO_MODEL`, a fallback other
-    than `STUDIO_FALLBACK_MODEL`, or a title model outside
-    `TITLE_MODELS`."""
+    than `STUDIO_FALLBACK_MODEL`, or a title model outside `TITLE_MODELS`."""
 
 
 def resolved_model_name(name: str, *, setting: str = "MODEL_NAME") -> str:

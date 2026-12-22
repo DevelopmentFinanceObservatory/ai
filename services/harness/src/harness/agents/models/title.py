@@ -5,9 +5,9 @@ user's latest question, the earlier ones and the current title in, one short
 line out. It runs beside the turn, outside the turn's budget
 (`harness.turn.budget`), and is bounded by `TITLE_LIMIT_S`. A call that fails or
 gives no usable title is made once more, on the fallback model, unless Gemini
-blocked the prompt. Its `chat <model>` span carries the
-attributes the other model calls' spans do, and neither the span nor any log
-line holds the questions or the title.
+blocked the prompt. Its `chat <model>` span carries the attributes the other
+model calls' spans do, and neither the span nor any log line holds the questions
+or the title.
 """
 
 from __future__ import annotations
@@ -45,6 +45,9 @@ _MAX_OUTPUT_TOKENS: Final = 60
 _QUOTES: Final = frozenset(
     {('"', '"'), ("'", "'"), ("\u201c", "\u201d"), ("\u2018", "\u2019"), ("`", "`")}
 )
+
+# The zero-width characters that Persian and Hindi spelling needs.
+_JOINERS: Final = "\u200c\u200d"
 
 TITLE_INSTRUCTION: Final = (
     "You name research sessions about development finance and economic data. Reply with the "
@@ -90,14 +93,15 @@ def _without_stop(line: str) -> str:
 
 def clean_title(reply: str) -> str | None:
     """The title in the model's `reply`: its first line without wrapping
-    quotation marks or a final full stop (`_without_stop`), or `None` when that is
-    empty, longer than `SESSION_TITLE_MAX_CHARS`, or holds a character that is not
-    printable. Postgres refuses a NUL in the turn's closing write."""
-    line = _without_stop(reply.strip().partition("\n")[0].strip())
+    quotation marks or a final full stop (`_without_stop`), each space a plain one,
+    or `None` when that is empty, longer than `SESSION_TITLE_MAX_CHARS`, or holds a
+    character that is neither printable nor one of `_JOINERS`. Postgres refuses a NUL
+    in the turn's closing write."""
+    line = _without_stop(" ".join(reply.strip().partition("\n")[0].split()))
     if len(line) > 1 and (line[0], line[-1]) in _QUOTES:
         line = _without_stop(line[1:-1].strip())
-    usable = 0 < len(line) <= SESSION_TITLE_MAX_CHARS and line.isprintable()
-    return line if usable else None
+    usable = 0 < len(line) <= SESSION_TITLE_MAX_CHARS
+    return line if usable and all(c.isprintable() or c in _JOINERS for c in line) else None
 
 
 class PromptBlockedError(Exception):
@@ -113,14 +117,13 @@ def _fault(exc: Exception) -> dict[str, object]:
 class TitleWriter:
     """Writes a session's title with the first of `model_names` that gives a
     usable one, each asked once. The first call builds the one genai client with
-    `client`, off the event loop, so building a writer needs no key, and `aclose`
-    closes it."""
+    `client`, off the event loop, so building a writer needs no key. `aclose`
+    closes the client."""
 
     def __init__(self, *, model_names: Sequence[str], client: Callable[[], Client]) -> None:
         self._model_names = tuple(model_names)
         self._build = client
-        self._client: Client | None = None
-        self._building = asyncio.Lock()
+        self._client: asyncio.Task[Client] | None = None
 
     async def __call__(
         self, question: str, earlier: Sequence[str], title: str | None
@@ -154,15 +157,20 @@ class TitleWriter:
 
     async def aclose(self) -> None:
         """Close the client, when a call built one. No call may be running."""
-        if self._client is not None:
-            await self._client.aio.aclose()
-            self._client.close()
+        if self._client is None:
+            return
+        [client] = await asyncio.gather(self._client, return_exceptions=True)
+        if not isinstance(client, BaseException):
+            await client.aio.aclose()
+            client.close()
 
     async def _shared_client(self) -> Client:
-        async with self._building:
-            if self._client is None:
-                self._client = await asyncio.to_thread(self._build)
-            return self._client
+        """The one client. A cancelled call leaves its build running for the next
+        call, and a build that failed is tried again."""
+        built = self._client
+        if built is None or (built.done() and (built.cancelled() or built.exception())):
+            built = self._client = asyncio.create_task(asyncio.to_thread(self._build))
+        return await asyncio.shield(built)
 
     async def _written(self, contents: str, *, model_name: str) -> str | None:
         """The usable title in `model_name`'s reply to `contents`, or `None` when it

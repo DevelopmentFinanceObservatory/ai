@@ -340,7 +340,12 @@ class SegmentWork:
         taken, marks = event
         self._failed = self._failed or isinstance(taken, TurnFailed)
         frames = await self._translator.translate_recorded(taken, marks)
-        if self._title is not None and isinstance(taken, SessionTitled):
+        # A paused segment translates nothing more, so its title is not stored.
+        if (
+            self._title is not None
+            and isinstance(taken, SessionTitled)
+            and self._conversation.title_turn == self._conversation.turn_index
+        ):
             self._title.translated.set()
         return frames
 

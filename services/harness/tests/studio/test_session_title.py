@@ -160,7 +160,7 @@ async def test_a_stored_title_is_rewritten_when_the_topic_moved_or_it_names_no_m
     measure: float,
     rewritten: bool,
 ) -> None:
-    """The questions of ten earlier turns are not judged again: a title that is kept
+    """The questions of ten earlier turns are not judged again. A title that is kept
     costs two requests and five scores."""
     bodies, writer = jev(title_scores(moved=moved, measure=measure)), Writer()
     history = [f"Remittances to country {number}?" for number in range(10)]
@@ -279,7 +279,7 @@ async def test_a_turn_carried_on_judges_a_forks_questions_once_more_and_reads_no
     """The first segment's verdict was stored and its writer cut."""
     jev(title_scores())
     writer, conversation = Writer(), _conversation()
-    conversation.keep_title_questions([(0, "Aid"), (1, "And now?")])
+    conversation.keep_title_questions([(0, "Aid"), (1, "And now?")], alone=False)
 
     events = await _run(
         writer, conversation, "Recap", authored_message="And now?", authored_earlier=["Aid"]
@@ -349,11 +349,17 @@ async def test_a_failing_model_leaves_the_verdict_and_finishes_nothing(
 async def test_a_question_whose_prompt_is_blocked_finishes_the_title_and_is_kept_from_the_next(
     jev: Jev, caplog: pytest.LogCaptureFixture, title: str | None, turn: int, sent: str | None
 ) -> None:
+    """The questions before it are dropped too, since Gemini may have blocked any
+    of them."""
     jev(title_scores())
+    conversation = _conversation(title=title, turn=turn)
+    conversation.title_questions = [{"turn": 1, "words": "Aid"}]
 
-    events = await _run(Writer(fault=PromptBlockedError()), _conversation(title=title, turn=turn))
+    events = await _run(Writer(fault=PromptBlockedError()), conversation)
 
-    assert events[-2:] == [QuestionsJudged(()), SessionTitled(sent)]
+    assert events[-2:] == [QuestionsJudged((), alone=True), SessionTitled(sent)]
+    conversation.keep_title_questions(events[-2].fit, alone=events[-2].alone)
+    assert conversation.title_questions == []
     assert [line["outcome"] for line in _logged(caplog)] == ["blocked"]
 
 
@@ -404,7 +410,7 @@ async def test_a_title_jev_could_not_check_is_not_sent(
     assert [line["outcome"] for line in _logged(caplog)] == [case]
 
 
-async def test_a_title_is_left_when_only_one_of_its_two_requests_starts(
+async def test_a_question_is_judged_when_only_its_check_starts(
     jev: Jev, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     jev(title_scores())
@@ -413,7 +419,7 @@ async def test_a_title_is_left_when_only_one_of_its_two_requests_starts(
 
     events = await _run(writer, _conversation(title=STORED, turn=2))
 
-    assert (events, writer.asked) == ([], [])
+    assert (events, writer.asked) == ([QuestionsJudged(((2, QUESTION),))], [])
     assert [line["outcome"] for line in _logged(caplog)] == ["in_flight_cap"]
 
 

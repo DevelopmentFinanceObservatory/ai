@@ -182,9 +182,8 @@ class TurnRequest(WireModel):
 
     `client_features` names the question forms the client renders, and whether it
     shows the session's title (`ClientFeature`); a value the harness does not know
-    is ignored. The
-    conversation keeps the set the latest request carrying the field
-    declared, and every question the turn asks, before and after a resume,
+    is ignored. The conversation keeps the set the latest request carrying the
+    field declared, and every question the turn asks, before and after a resume,
     takes the forms it holds. A request without the field leaves the set
     as it was, empty on a new conversation. A unit question becomes a `single_select` over whole units when
     `unit_question` is missing, a `multi_select` one a `single_select` when

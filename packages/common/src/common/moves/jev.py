@@ -10,7 +10,8 @@ The logs name the two orders tier one (the fixed order) and tier two (Jev's orde
 scores each move as a noul, its probability that the move answers the goal.
 
 `start_questions` asks Jev a caller's own questions, yes/no (noul) or choice, over the
-same client, key, pinned model, exchange limit and in-flight cap.
+same client, key, pinned model and exchange limit. Those about a session's title have an
+in-flight cap of their own.
 """
 
 from __future__ import annotations
@@ -50,12 +51,12 @@ JEV_URL = "https://api.typesafe.ai/v1/systemone"
 JEV_EXCHANGE_LIMIT_S = 5.0
 # The most Jev exchanges one process keeps outstanding, shared by the `Next:` line and
 # the cards a Studio turn is likely to draw (`harness.graph.nodes.expected_card`). Past
-# it a line takes the fixed order and a turn asks nothing. Jev answers in about 0.2 s, so 16 serves some 80 exchanges a second,
-# far past what one instance asks for, and bounds the exchanges a slow Jev leaves
-# running for `JEV_EXCHANGE_LIMIT_S` to 16 connections.
+# it a line takes the fixed order and a turn asks nothing. Jev answers in about 0.2 s, so
+# 16 serves some 80 exchanges a second, far past what one instance asks for, and bounds
+# the exchanges a slow Jev leaves running for `JEV_EXCHANGE_LIMIT_S` to 16 connections.
 JEV_MAX_IN_FLIGHT = 16
 # The most exchanges about session titles (`harness.studio.session_title`), counted
-# apart, so titles waiting on a slow Jev leave the line and the cards all of theirs.
+# apart, so titles waiting on a slow Jev take none of the line's and the cards' places.
 JEV_TITLES_IN_FLIGHT = 8
 # How long an idle connection to Jev stays open. Public traffic can leave minutes between
 # calls, and a new connection's TCP and TLS handshakes spend much of `JEV_TIMEOUT_S`.
@@ -225,8 +226,8 @@ def start_questions(
 ) -> asyncio.Task[JevAnswers] | None:
     """Start one Jev exchange asking `questions` about `state`, and return the task that
     ends with the answer to each, or `None`, asking nothing, without a key
-    (`jev_settings`) or while the process has its most exchanges outstanding:
-    `JEV_TITLES_IN_FLIGHT` of those started `for_title`, `JEV_MAX_IN_FLIGHT` of the rest.
+    (`jev_settings`) or while the process is at its limit of outstanding exchanges,
+    `JEV_TITLES_IN_FLIGHT` for those started `for_title` and `JEV_MAX_IN_FLIGHT` for the rest.
 
     The exchange runs on to `JEV_EXCHANGE_LIMIT_S` whether or not the caller waits.
     Leave it running when its answer is not wanted, since a cancel closes its pooled
@@ -430,7 +431,7 @@ class _MalformedAnswerError(Exception):
 
 
 def _score(value: object) -> float:
-    """`value` as a score: a JSON number from 0 to 1, which leaves out `true`."""
+    """`value` as a score. Only a JSON number from 0 to 1 is one, and `true` is not."""
     if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= 1:
         raise _MalformedAnswerError
     return float(value)
@@ -448,9 +449,8 @@ def _in_background(
     running: set[asyncio.Task[JevAnswers]] = _exchanges,
 ) -> asyncio.Task[JevAnswers]:
     """`exchange` as a task that runs to its end whether or not its caller waits, one of
-    `running` until it ends. The
-    process lifecycle keeps it too, so the shutdown ends it before the Jev client
-    closes."""
+    `running` until it ends. The process lifecycle keeps it too, so the shutdown ends it
+    before the Jev client closes."""
     task = LIFECYCLE.keep(asyncio.ensure_future(exchange))
     running.add(task)
     task.add_done_callback(running.discard)

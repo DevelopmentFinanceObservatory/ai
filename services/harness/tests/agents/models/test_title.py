@@ -43,6 +43,9 @@ QUESTION = "and for Uganda?"
         ("Aid from the U.S.", "Aid from the U.S."),
         ('"Aid from the U.S.".', "Aid from the U.S."),
         ("Aid\x00to Kenya", None),
+        ("Aide \u00e0 la sant\u00e9\u00a0: Kenya", "Aide \u00e0 la sant\u00e9 : Kenya"),
+        ("\u06a9\u0645\u06a9\u200c\u0647\u0627", "\u06a9\u0645\u06a9\u200c\u0647\u0627"),
+        ("Aid to \u202eKenya", None),
     ],
 )
 def test_a_reply_is_cut_to_one_clean_line_or_dropped(reply: str, title: str | None) -> None:
@@ -152,8 +155,8 @@ async def test_a_failed_call_is_made_once_more_on_the_fallback_model(
 
 
 def _replies(client: Any, monkeypatch: pytest.MonkeyPatch, first: dict[str, Any]) -> list[str]:
-    """Have `client` answer the model `first` with a response of the fields `first`
-    and any other as before, and return the models asked, in order."""
+    """Have `client` answer the model `first` with a response built from the fields
+    in `first` and any other model as before, and return the models asked, in order."""
     answers, asked = client.aio.models.generate_content, []
 
     async def generate(*, model: str, **kwargs: Any) -> Any:
@@ -221,12 +224,33 @@ async def test_first_calls_at_once_build_one_client_off_the_loop_and_aclose_clos
     await writer.aclose()
     assert closed == []
 
+    # A call cut while the client is built leaves it to the others.
+    cut = asyncio.create_task(writer(QUESTION, [], None))
+    await asyncio.sleep(0.005)
+    cut.cancel()
     await asyncio.gather(*(writer(QUESTION, [], None) for _ in range(3)))
     await writer.aclose()
 
     assert len(built) == 1
     assert built != [threading.get_ident()]
     assert closed == ["aio", "sync"]
+
+
+async def test_a_client_that_failed_to_build_is_built_again() -> None:
+    client: Any = FakeClient("Health aid to Uganda")
+    builds = iter([OSError("no key"), client])
+
+    def build() -> Any:
+        built = next(builds)
+        if isinstance(built, Exception):
+            raise built
+        return built
+
+    writer = TitleWriter(model_names=["test-model"], client=build)
+
+    with pytest.raises(OSError, match="no key"):
+        await writer(QUESTION, [], None)
+    assert await writer(QUESTION, [], None) == "Health aid to Uganda"
 
 
 async def test_a_writer_cancelled_on_its_first_model_asks_no_other(

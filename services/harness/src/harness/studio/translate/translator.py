@@ -478,8 +478,8 @@ class Translator:
                 frames.extend(self._agent_status(event))
             case CardsExpected(cards=cards):
                 frames.extend(self._cards_expected(cards))
-            case QuestionsJudged(fit=fit):
-                self._conversation.keep_title_questions(fit)
+            case QuestionsJudged(fit=fit, alone=alone):
+                self._conversation.keep_title_questions(fit, alone=alone)
             case SessionTitled(title=title):
                 # The segment's closing write stores both.
                 self._conversation.title_turn = self._conversation.turn_index

@@ -4,11 +4,11 @@
 title is written for the turn's opening question, as the turn's inputs hold it
 (`harness.turn.slots.asks.TurnInput`), whichever segment of the turn runs. Jev
 checks that question first (`check_questions`): a hostile one, small talk or an
-order to the assistant names no session. A session with no title gets one, and
-for one that has a title Jev is also asked whether the user has moved to a topic
-it does not cover and whether it names a measure at all (`needs_title`). The
-writer reads the questions of the turns before that passed the same check
-(`ConversationState.title_questions`), and Jev checks what it wrote
+order to the assistant names no session. A session with no title gets one. For a
+session that has a title, Jev is also asked whether the user has moved to a topic
+the title does not cover and whether the title names a measure at all
+(`needs_title`). The writer reads the earlier turns' questions that passed the
+same check (`ConversationState.title_questions`), and Jev checks what it wrote
 (`RESULT_QUESTIONS`) before anyone sees it.
 
 The work changes no state. It emits `QuestionsJudged` once the check answers, and
@@ -17,10 +17,11 @@ one it has. The Studio translator stores both and sends the title. A first turn
 whose question cannot name the session titles it `UNNAMED_TITLE`, so a page does
 not head it with the question.
 
-Nothing waits for Jev or the model, and no fault in either reaches the turn. Work
-that fails or is cut finishes nothing, so the turn's next segment tries again,
-and after it the next turn. It ends with its segment. Each segment that starts a
-title writes one `SESSION_TITLE_LOG` line, which holds no question and no title.
+Nothing waits for Jev or the model, and no fault in either reaches the turn. The
+work ends with its segment. Work that fails or is cut finishes nothing, so the
+turn's next segment tries again, and after it the next turn. Each segment that
+starts a title writes one `SESSION_TITLE_LOG` line, which holds no question and
+no title.
 """
 
 from __future__ import annotations
@@ -53,12 +54,12 @@ SESSION_TITLE_LOG: Final = "session title"
 # (`harness.agents.models.title.TitleWriter`).
 type WriteTitle = Callable[[str, Sequence[str], str | None], Awaitable[str | None]]
 
-# How many of the questions before it Jev reads with the one it judges against
-# the title, the newest ones. `MOVED_THRESHOLD` was set on this many.
+# How many earlier questions, the newest ones, Jev reads beside the one it judges
+# against the title. `MOVED_THRESHOLD` was set on this many.
 TOPIC_EARLIER_QUESTIONS: Final = 3
 
 # At this `moved` score or above, the title is written again. On 44 recorded
-# follow-ups it found 7 of 9 changes of topic and raised no false alarm.
+# follow-ups it found 7 of 9 changes of topic and raised one false alarm.
 MOVED_THRESHOLD: Final = 0.5
 
 # Below this `measure` score, the title is written again, since it names no
@@ -282,6 +283,15 @@ def _fit(scores: Mapping[str, float], *, suffix: str = "") -> bool:
     )
 
 
+def _passes(result: Mapping[str, float]) -> bool:
+    """Whether a written title, scored on `RESULT_QUESTIONS`, may be shown."""
+    return (
+        result["hostile_title"] < HOSTILE_THRESHOLD
+        and result["names_topic"] >= NAMES_TOPIC_THRESHOLD
+        and result["invented"] < INVENTED_THRESHOLD
+    )
+
+
 def start_title(
     write: WriteTitle | None,
     emit: Callable[[QuestionsJudged | SessionTitled], None],
@@ -345,7 +355,8 @@ def _asked(
     asked: _Request,
 ) -> tuple[asyncio.Task[JevAnswers], asyncio.Task[JevAnswers] | None] | None:
     """Jev's exchange that checks the questions of `asked`, and the one on the
-    session's title when it has one, or `None` when either could not start."""
+    session's title when it has one and the exchange could start. `None` when the
+    check could not."""
     checks = check_questions("user_query")
     state: dict[str, object] = {"user_query": asked.question}
     for index, words in enumerate(asked.brought):
@@ -358,8 +369,7 @@ def _asked(
     state = {"session_title": asked.title, "user_query": asked.question}
     if asked.history:
         state["earlier_questions"] = asked.history[-TOPIC_EARLIER_QUESTIONS:]
-    comparing = start_questions(TITLE_QUESTIONS, state=state, for_title=True)
-    return None if comparing is None else (checking, comparing)
+    return checking, start_questions(TITLE_QUESTIONS, state=state, for_title=True)
 
 
 async def _scores(exchange: asyncio.Task[JevAnswers]) -> Mapping[str, float]:
@@ -408,11 +418,14 @@ async def _titled(
             outcome = "unfit"
             await finish(unfit_title)
             return
-        if comparing is not None:
+        if asked.title is not None:
+            if comparing is None:
+                outcome = "in_flight_cap"
+                return
             scores = await _scores(comparing)
             rounded |= {name: round(score, 3) for name, score in scores.items()}
         line["jev_ms"] = _ms_since(started)
-        if comparing is not None and not needs_title(scores):
+        if asked.title is not None and not needs_title(scores):
             outcome = "kept"
             await finish(None)
             return
@@ -421,9 +434,10 @@ async def _titled(
         try:
             new = await write(asked.question, read, asked.title)
         except PromptBlockedError:
-            # Kept, the question would have every later title's prompt blocked too.
+            # Gemini does not say which question it blocked. Kept, that one would
+            # have every later title's prompt blocked too, so none is.
             outcome = "blocked"
-            emit(QuestionsJudged(fork))
+            emit(QuestionsJudged((), alone=True))
             await finish(unfit_title)
             return
         if new is None:
@@ -444,16 +458,8 @@ async def _titled(
             return
         result = await _scores(checking)
         rounded |= {name: round(score, 3) for name, score in result.items()}
-        if (
-            result["hostile_title"] >= HOSTILE_THRESHOLD
-            or result["names_topic"] < NAMES_TOPIC_THRESHOLD
-            or result["invented"] >= INVENTED_THRESHOLD
-        ):
-            outcome = "refused"
-            await finish(unfit_title)
-            return
-        outcome = "written"
-        await finish(new)
+        outcome = "written" if _passes(result) else "refused"
+        await finish(new if _passes(result) else unfit_title)
     except asyncio.CancelledError:
         if not translated.is_set():
             outcome = "late"
@@ -473,7 +479,7 @@ def _ms_since(started: float) -> float:
 
 
 def _log(line: Mapping[str, object], *, outcome: str, **fields: object) -> None:
-    """Write the segment's one line: `outcome`, `written` or why no title was, the
-    time taken, Jev's part of it before the writing and its scores, and an error's type and
-    HTTP status."""
+    """Write the segment's one line: `outcome` (`written`, or why no title was),
+    the time taken, Jev's part of it before the writing, Jev's scores, and an
+    error's type and HTTP status."""
     logger.info(SESSION_TITLE_LOG, extra={JSON_FIELDS: {"outcome": outcome, **line, **fields}})

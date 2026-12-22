@@ -195,13 +195,13 @@ CARRIED_HISTORY_TOKEN_CAP = 60_000
 
 # The most characters of the user's words a turn record keeps in `user_words` and
 # the guess at a turn's cards (`harness.graph.nodes.expected_card`) and the
-# session's title (`harness.studio.session_title`) read, so a pasted
-# document is not copied into the turns after it (`cut_words`).
+# session's title (`harness.studio.session_title`) read, so a pasted document is
+# not copied into the turns after it (`cut_words`).
 USER_WORDS_MAX_CHARS = 1000
 
 # The most questions a conversation keeps for its title to be written from
-# (`ConversationState.title_questions`). One can point back past the few before
-# it, as "go back to the first one" does.
+# (`ConversationState.title_questions`). A question can point back further than
+# the few before it, as "go back to the first one" does.
 TITLE_QUESTIONS_KEPT = 10
 
 
@@ -651,11 +651,12 @@ class ConversationState:
             return []
         return [entry for entry in self.title_questions if entry["turn"] < self.turn_index]
 
-    def keep_title_questions(self, fit: Iterable[tuple[int, str]]) -> None:
-        """Make `fit`, each a turn's index and a question, the `title_questions` the
-        open turn judged."""
+    def keep_title_questions(self, fit: Iterable[tuple[int, str]], *, alone: bool) -> None:
+        """Add `fit`, the questions the open turn judged fit, each with its turn's
+        index, to the `title_questions` of the turns before, in place of any the
+        open turn kept earlier. With `alone`, keep only `fit`."""
         judged = [{"turn": turn, "words": words} for turn, words in fit]
-        kept = [*self.earlier_title_questions(), *judged]
+        kept = [*([] if alone else self.earlier_title_questions()), *judged]
         self.title_questions = kept[-TITLE_QUESTIONS_KEPT:]
 
     def earlier_user_words(self, count: int) -> list[str]:
