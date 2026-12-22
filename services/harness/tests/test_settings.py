@@ -64,7 +64,8 @@ def test_a_failed_startup_s_error_holds_no_part_of_a_secret(
     for name, value in failing.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("PRESENTATION_PUBLIC_URL", "https://ai.example/mcp/presentation")
-    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "")
+    # Its absence is what fails a service with a v2 surface on.
+    monkeypatch.delenv("LIVE_REFRESH_PRINCIPAL", raising=False)
     secrets.pop("live_refresh_principal", None)
 
     if not failing:  # A class with no check of its own to fail.

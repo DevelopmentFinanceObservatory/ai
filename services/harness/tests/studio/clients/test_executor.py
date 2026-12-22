@@ -2367,7 +2367,11 @@ async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
     ("answer", "outcome"),
     [
         (
-            httpx2.Response(202, json={"id": "job_" + "0" * 26, "status": "queued", "done": False}),
+            httpx2.Response(
+                202,
+                json=v2_contract.job("queued"),
+                headers={"location": f"/v2/jobs/{v2_contract.JOB_ID}", "retry-after": "1"},
+            ),
             "queued",
         ),
         (
@@ -2396,10 +2400,9 @@ async def test_a_background_get_data_asks_for_the_version_without_waiting_once(
         if request.method == "GET":
             # The run's own call reads the job, which ends failed.
             failed = v2_contract.problem("not_found")
-            job = {"id": "job_" + "0" * 26, "status": "failed", "done": True, "problem": failed}
             return httpx2.Response(
                 200,
-                json=job,
+                json=v2_contract.job("failed", done=True, problem=failed),
                 headers={"Preference-Applied": "wait"},
             )
         return answer

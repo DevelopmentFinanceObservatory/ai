@@ -258,8 +258,8 @@ V2_DATASET_EDIT = DatasetEdit.model_validate(V2_EDIT)
 
 
 async def test_post_dataset_edit_posts_the_answers_edit_as_it_is() -> None:
-    stored = {"id": V2_PART["dataset"]["id"], "kind": "base"}
-    calls = Calls(ok(stored, status=201))
+    created = v2_contract.dataset_created(V2_PART["dataset"]["id"])
+    calls = Calls(created)
 
     async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
         dataset = await client.post_dataset_edit(edit=V2_DATASET_EDIT)
@@ -268,12 +268,15 @@ async def test_post_dataset_edit_posts_the_answers_edit_as_it_is() -> None:
     assert (request.method, request.url.path) == ("POST", "/v2/datasets")
     assert body_of(request) == V2_EDIT
     assert PRINCIPAL_HEADER not in request.headers
-    assert dataset == stored
+    assert dataset == created.json()
 
 
 @pytest.mark.parametrize(
     "answer",
-    [ok({"kind": "base"}), off_contract(ok([]), reason=_REFUSED_BODY)],
+    [
+        off_contract(ok({"kind": "base"}), reason=_REFUSED_BODY),
+        off_contract(ok([]), reason=_REFUSED_BODY),
+    ],
     ids=["no-id", "not-an-object"],
 )
 async def test_post_dataset_edit_answer_that_names_no_dataset_is_invalid(
@@ -303,8 +306,8 @@ _MINTED_WHOLE = {
 
 
 async def test_post_dataset_whole_posts_the_base_and_axis_alone() -> None:
-    stored = {"id": SPEC, "kind": "base", "whole": _MINTED_WHOLE}
-    calls = Calls(ok(stored, status=201))
+    created = v2_contract.dataset_created("spec_" + "c" * 32, whole=_MINTED_WHOLE)
+    calls = Calls(created)
 
     async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
         dataset = await client.post_dataset_whole(base=V2_PART["dataset"]["id"], whole=_V2_WHOLE)
@@ -312,18 +315,21 @@ async def test_post_dataset_whole_posts_the_base_and_axis_alone() -> None:
     (request,) = calls.requests
     assert (request.method, request.url.path) == ("POST", "/v2/datasets")
     assert body_of(request) == {"base": V2_PART["dataset"]["id"], "whole": _V2_WHOLE}
-    assert dataset == stored
+    assert dataset == created.json()
 
 
 @pytest.mark.parametrize(
     "answer",
-    [{"kind": "base", "whole": _MINTED_WHOLE}, {"id": SPEC, "kind": "base"}],
+    [
+        off_contract(ok({"kind": "base", "whole": _MINTED_WHOLE}), reason=_REFUSED_BODY),
+        ok(v2_contract.dataset("spec_" + "c" * 32)),
+    ],
     ids=["no-id", "no-whole"],
 )
 async def test_post_dataset_whole_answer_without_its_id_or_whole_is_invalid(
-    answer: object,
+    answer: httpx2.Response,
 ) -> None:
-    async with make_client(Calls(ok(answer))) as client:
+    async with make_client(Calls(answer)) as client:
         with pytest.raises(LiveApisError) as raised:
             await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
 
@@ -462,7 +468,13 @@ async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page
 async def test_an_options_page_repeating_a_page_token_is_invalid() -> None:
     # Calls repeats its last answer, so a client reading on would never stop.
     calls = Calls(
-        ok(_option_page("base_year", {"id": "2015", "label": "2015"}, next_page_token="t"))
+        ok(
+            _option_page(
+                "base_year",
+                {"id": "2015", "label": "2015", "active": True},
+                next_page_token="t",
+            )
+        )
     )
 
     async with make_client(calls) as client:
@@ -1661,14 +1673,13 @@ async def test_native_render_refuses_a_version_the_selected_revision_does_not_dr
         assert dict(request.url.params) == {"revision": "1"}
         assert request.headers[PRINCIPAL_HEADER] == LIVE_PRINCIPAL
         assert request.headers[SERVICE_TOKEN_HEADER] == "a.b.c"
-        body = {
-            "id": component_id,
-            "kind": "line",
-            "revision": 1,
-            "source": {"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}},
-            "revisions": [{"version": held, "revision": 1}],
-        }
-        v2_contract.check_body("ComponentDrawing", body)
+        body = v2_contract.component(
+            component_id,
+            kind="line",
+            schema="ComponentDrawing",
+            source={"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}},
+            revisions=[{"version": held, "revision": 1, "created_at": "2026-12-15T00:00:00Z"}],
+        )
         return httpx2.Response(200, json=body)
 
     async with LiveApisClient(

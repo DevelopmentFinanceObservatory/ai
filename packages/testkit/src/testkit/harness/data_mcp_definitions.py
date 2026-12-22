@@ -43,7 +43,7 @@ from mcp.types import TextContent
 from pydantic import ValidationError
 
 from testkit.stub_transport import Handler, StubTransport, off_contract
-from testkit.v2_contract import RELEASE, check_body, search_answer
+from testkit.v2_contract import RELEASE, check_body, dataset, dataset_created, search_answer
 
 _RECORDED = Path(__file__).parent / "recorded_v2"
 # dfo-apis' route 5 answer to `{"import": definition}` for every version 1 definition the
@@ -195,10 +195,14 @@ def _option_page(items: list[dict[str, Any]]) -> httpx2.Response:
 
 
 def _problem_response(body: Mapping[str, Any]) -> httpx2.Response:
+    """`body` as a response, with the `Retry-After` the contract requires of a 429 and a
+    503."""
+    status = int(body["status"])
+    wait = {"retry-after": "1"} if status in (429, 503) else {}
     return httpx2.Response(
-        int(body["status"]),
+        status,
         json=dict(body),
-        headers={"content-type": "application/problem+json"},
+        headers={"content-type": "application/problem+json", **wait},
     )
 
 
@@ -256,8 +260,8 @@ class SearchStub:
         self.imported: list[str] = []
         self.options: list[tuple[str, str | None]] = []
         self._made: dict[str, str] = {}
-        for dataset in datasets:
-            self.hold(dataset)
+        for held in datasets:
+            self.hold(held)
         self._questions = list(questions)
         self._answer = dict(answer or {})
         self._malformed = dict(malformed or {})
@@ -334,16 +338,8 @@ class SearchStub:
             return _problem_response(held)
         status = 200 if held.id in self.datasets else 201
         self.hold(held)
-        return httpx2.Response(
-            status,
-            json={
-                "id": held.id,
-                "kind": "base",
-                "definition": dict(held.definition),
-                "latest_version": None,
-                "links": {"versions": f"{DATASETS_PATH}/{held.id}/versions"},
-            },
-        )
+        created = dataset_created(held.id, definition=dict(held.definition))
+        return created if status == 201 else httpx2.Response(200, json=created.json())
 
     def _options(self, dataset_id: str, axis: str | None, currency: str | None) -> httpx2.Response:
         self.options.append((dataset_id, axis))
@@ -454,24 +450,21 @@ class SearchStub:
                     f"The dataset {base} does not offer this edit.",
                 )
             )
-        return httpx2.Response(201, json={"id": made, "kind": "base"})
+        return dataset_created(made)
 
     def _stored(self, dataset_id: str) -> httpx2.Response:
         self.read.append(dataset_id)
         if dataset_id in self._refuse:
             return self._marked(dataset_id, _problem_response(self._refuse[dataset_id]))
-        dataset = self.datasets.get(dataset_id)
-        if dataset is None:
+        held = self.datasets.get(dataset_id)
+        if held is None:
             return _problem_response(dataset_unknown(dataset_id))
-        return httpx2.Response(
-            200,
-            json={
-                "id": dataset_id,
-                "kind": "base",
-                "sentence": dataset.part.get("sentence"),
-                "definition": dict(dataset.definition),
-            },
+        stored = dataset(
+            dataset_id,
+            sentence=held.part.get("sentence"),
+            definition=dict(held.definition),
         )
+        return httpx2.Response(200, json=stored)
 
 
 @asynccontextmanager

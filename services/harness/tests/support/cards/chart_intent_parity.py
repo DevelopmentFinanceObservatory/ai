@@ -214,12 +214,11 @@ ROWS: dict[str, Row] = {
 
 
 # Why a row fails today on /v2, as the open defects that close it name it.
-# dfo-apis' analysis door (`POST /api/datasets/analysis`, `/analysis/anchor`) reads
-# version 1 snapshots only, so growth, share and the rolling anchor over a /v2 version
-# answer `snapshot_not_found`.
+# analysis-mcp refuses a verb over a `/v2` version (`derived_dataset_unavailable`), since
+# dfo-apis' analysis door reads version 1 snapshots only.
 ANALYSIS_READS_NO_V2_VERSION = (
-    "dfo-apis' analysis door reads version 1 snapshots only and answers snapshot_not_found "
-    "for a /v2 version, so no growth, share or rolling anchor is derived from it"
+    "analysis-mcp derives nothing from a /v2 version, since dfo-apis' analysis door reads "
+    "version 1 snapshots only, so there is no growth, share or rolling frame to chart"
 )
 # Each row that fails today, with the defect that closes it.
 FAILING: dict[str, str] = dict.fromkeys(

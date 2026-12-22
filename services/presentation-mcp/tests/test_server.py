@@ -115,7 +115,7 @@ from pydantic import SecretStr
 from starlette.applications import Starlette
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import check_body
+from testkit.v2_contract import component
 
 from .support.stub_assembler import StubAssembler, load_release, resolved_revision
 
@@ -1017,11 +1017,13 @@ async def test_describe_native_component_draws_its_saved_revision(
             "provenance": {},
             "schema_version": 1,
         }
-        drawing = {
-            "id": component_id,
-            "kind": "line",
-            "revision": revision,
-            "payload": {
+        drawing = component(
+            component_id,
+            kind="line",
+            revision=revision,
+            schema="ComponentDrawing",
+            payload={
+                "rows": [],
                 "chart": {
                     "catalog_version": RELEASE["catalog_version"],
                     "resolved_payload": payload,
@@ -1032,10 +1034,9 @@ async def test_describe_native_component_draws_its_saved_revision(
                     "period_end": None,
                     "period_grain": None,
                     "latest_periods": None,
-                }
+                },
             },
-        }
-        check_body("ComponentDrawing", drawing)
+        )
         return httpx2.Response(200, json=drawing)
 
     def wire(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:

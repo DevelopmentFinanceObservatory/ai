@@ -2,23 +2,29 @@
 
 from __future__ import annotations
 
-import copy
 import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import httpx2
 import pytest
-from testkit import v2_contract
 from testkit.refusals import taken_refusals
-from testkit.stub_transport import AUDIT_ENV, REPORT_ENV, StubTransport, off_contract
-from testkit.v2_contract import problem, version_facts
+from testkit.stub_transport import (
+    AUDIT_ENV,
+    REPORT_ENV,
+    StubTransport,
+    checked_body,
+    off_contract,
+)
+from testkit.v2_contract import component, dataset, problem, version_facts
 
-_DATASET = "/v2/datasets/spec_" + "0" * 32
+_ID = "spec_" + "0" * 32
+_DATASET = f"/v2/datasets/{_ID}"
 _COMPONENT = "/v2/components/comp_" + "0" * 26
 _VERSION = "cv_" + "0" * 32
 _VERSIONS = f"{_DATASET}/versions"
 _JSON = {"content-type": "application/json"}
+_TAGGED = {"etag": '"0a1b"'}
 _PROBLEM = {"content-type": "application/problem+json"}
 
 
@@ -33,17 +39,28 @@ def _enforcing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def _component(**members: object) -> dict[str, object]:
-    return {"id": "comp_" + "0" * 26, "kind": "note", "revision": 1, **members}
+    """A note, with `members` over the ones the contract admits."""
+    return {**component("comp_" + "0" * 26, kind="note"), **members}
 
 
 def _versions(**members: object) -> dict[str, object]:
     """A page of one version, with `members` over the ones a version states."""
-    listed = {"id": _VERSION, "retention": "temporary", "expires_at": "2027-01-15T00:00:00Z"}
+    listed = {
+        "id": _VERSION,
+        "retention": "temporary",
+        "expires_at": "2027-01-15T00:00:00Z",
+        "built_at": "2026-12-15T00:00:00Z",
+        "href": f"{_VERSIONS}/{_VERSION}",
+    }
     return {"items": [{**listed, **members}]}
 
 
 def _facts() -> dict[str, object]:
     return version_facts("spec_" + "0" * 32, _VERSION)
+
+
+def _busy_with_no_wait() -> httpx2.Response:
+    return httpx2.Response(503, json=problem("service_unavailable"), headers=_PROBLEM)
 
 
 def _served(
@@ -62,7 +79,7 @@ def _served(
     ("path", "reply"),
     [
         (_DATASET, lambda: httpx2.Response(404, json=problem("not_found"), headers=_PROBLEM)),
-        (_COMPONENT, lambda: httpx2.Response(200, json=_component())),
+        (_COMPONENT, lambda: httpx2.Response(200, json=_component(), headers=_TAGGED)),
         (_VERSIONS, lambda: httpx2.Response(200, json=_versions())),
         (f"{_VERSIONS}/{_VERSION}", lambda: httpx2.Response(200, json=_facts())),
         ("/api/presentation/release", lambda: httpx2.Response(200, json={"any": "body"})),
@@ -109,16 +126,25 @@ def test_a_reply_the_contract_admits_is_served(
             "GET",
         ),
         (_DATASET, lambda: httpx2.Response(308), "GET"),
-        (_COMPONENT, lambda: httpx2.Response(200, json=_component(cite={})), "GET"),
+        (_COMPONENT, lambda: httpx2.Response(200, json=_component()), "GET"),
+        ("/v2/datasets", lambda: httpx2.Response(201, json=dataset(_ID)), "POST"),
+        (_DATASET, _busy_with_no_wait, "GET"),
         (
             _COMPONENT,
-            lambda: httpx2.Response(200, json=_component(payload={"chart": {}})),
+            lambda: httpx2.Response(200, json=_component(cite={}), headers=_TAGGED),
+            "GET",
+        ),
+        (
+            _COMPONENT,
+            lambda: httpx2.Response(
+                200, json=_component(payload={"rows": [], "chart": {}}), headers=_TAGGED
+            ),
             "GET",
         ),
         (_VERSIONS, lambda: httpx2.Response(200, json=_versions(kept=False)), "GET"),
         (
             _VERSIONS,
-            lambda: httpx2.Response(200, json={"items": [{"id": _VERSION, "retention": "held"}]}),
+            lambda: httpx2.Response(200, json=_versions(retention="held")),
             "GET",
         ),
         (
@@ -141,6 +167,9 @@ def test_a_reply_the_contract_admits_is_served(
         "problem-status-differs",
         "code-off-the-route",
         "no-location",
+        "no-etag",
+        "no-location-of-a-201",
+        "no-retry-after",
         "removed-cite",
         "removed-payload-chart",
         "member-the-contract-lacks",
@@ -164,7 +193,7 @@ def test_a_reply_the_contract_refuses_fails_the_test(
 
 
 def test_one_reply_is_held_to_each_route_it_is_served_on() -> None:
-    shared = httpx2.Response(200, json={"id": "spec_" + "0" * 32})
+    shared = httpx2.Response(200, json=dataset(_ID))
     assert _served(_DATASET, lambda: shared) == 200
     assert _served(_DATASET, lambda: shared) == 200
     with pytest.raises(AssertionError):
@@ -178,19 +207,10 @@ def test_a_refused_reply_is_refused_each_time_it_is_served() -> None:
             _served(_DATASET, lambda: shared)
 
 
-def test_a_reply_without_a_header_its_status_requires_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def busy(**headers: str) -> httpx2.Response:
-        return v2_contract.problem_response("service_unavailable", headers=headers)
-
-    assert _served(_DATASET, busy) == 503
-    required = copy.deepcopy(v2_contract.contract())
-    required["components"]["headers"]["RetryAfter"]["required"] = True
-    monkeypatch.setattr(v2_contract, "contract", lambda: required)
-    assert _served(_DATASET, lambda: busy(**{"retry-after": "5"})) == 503
-    with pytest.raises(AssertionError, match="retry-after"):
-        _served(_DATASET, busy)
+def test_a_body_served_alone_is_asked_for_no_header() -> None:
+    assert checked_body("POST", "/v2/datasets", 201, dataset(_ID)) == dataset(_ID)
+    with pytest.raises(AssertionError, match="'links' is a required property"):
+        checked_body("POST", "/v2/datasets", 201, {"id": _ID, "kind": "base"})
 
 
 def test_a_head_is_answered_with_no_body() -> None:

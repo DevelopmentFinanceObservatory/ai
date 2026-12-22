@@ -44,7 +44,7 @@ from testkit.harness.data_mcp_definitions import (
 from testkit.harness.scripted_genai import text_part
 from testkit.harness.scripted_tools import chart, fetch_call, make_charts_call, search_call
 from testkit.harness.turn_driver import CONVERSATION
-from testkit.v2_contract import problem_response, search_answer
+from testkit.v2_contract import dataset, dataset_created, problem_response, search_answer
 
 from ..graph.orchestrate_ask import FK_DEFINITION
 from ..pipeline.version_results import version_facts, version_result
@@ -928,7 +928,7 @@ class WindowCopies:
             copied = "spec_" + digest[:32]
             self._edits[copied] = body
             WINDOW_COPIES[copied] = (str(body["base"]), _edit_scope(edit_set))
-            return httpx2.Response(201, json={"id": copied, "kind": "base"})
+            return dataset_created(copied)
         if request.method == "POST" and path == ANSWER_PATH:
             copied = str(json.loads(request.content).get("base"))
             if copied not in self._edits:
@@ -942,11 +942,11 @@ class WindowCopies:
             return httpx2.Response(200, json=described)
         if request.method == "GET" and path.startswith("/v2/datasets/"):
             # Route 7 lists US dollars for each dataset.
-            dataset = path.removeprefix("/v2/datasets/").removesuffix("/options")
+            asked = path.removeprefix("/v2/datasets/").removesuffix("/options")
             served = (
-                {"items": [{"kind": "currency", **usd_currency(dataset)}], "partial": False}
+                {"items": [{"kind": "currency", **usd_currency(asked)}], "partial": False}
                 if path.endswith("/options")
-                else {"id": dataset, "kind": "base", "definition": self._held(dataset)}
+                else dataset(asked, definition=dict(self._held(asked)))
             )
             return httpx2.Response(200, json=served)
         return problem_response("not_found")

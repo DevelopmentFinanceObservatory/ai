@@ -25,6 +25,7 @@ from data_mcp.frames import parse
 from data_mcp.get_data import version_path
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from testkit.stub_transport import StubTransport
+from testkit.v2_contract import version_facts
 
 _STORAGE = "https://storage.test/working"
 
@@ -69,24 +70,20 @@ class StoredVersions:
             self.files[f"{_STORAGE}/{spec_id}/{cv}.{file_format}"] = data
             files[file_format] = {
                 "href": f"{version_path.ROWS_ROUTE.format(id=spec_id, cv=cv)}?format={file_format}",
+                "bytes": len(data),
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "state": "stored",
             }
-        self.facts[spec_id] = {
-            "id": cv,
-            "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
-            "retention": "temporary",
-            "expires_at": "2027-01-15T00:00:00Z",
-            "built_at": "2026-12-14T10:00:00Z",
+        stated = {
             "sentence": f"Retrieved dataset {spec_id}.",
             "rows_sha256": rows_sha256,
             "coverage": {"rows": frame.num_rows},
-            "series": [],
             "series_total": 0,
             "citation": [{"source": source} for source in citation],
             "files": files,
             **facts,
         }
+        self.facts[spec_id] = version_facts(spec_id, cv, **stated)
         return cv
 
     def answer(self, request: httpx2.Request) -> httpx2.Response | None:

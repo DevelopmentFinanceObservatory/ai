@@ -37,7 +37,6 @@ from types import MappingProxyType
 from typing import Any
 
 import httpx2
-import presentation_mcp
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
@@ -103,6 +102,7 @@ from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 from testkit.v2_contract import route_codes
 
+from ...support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
 from ...support.public_mcp.public_mcp_macros import stated_move_facts
 from ...support.public_mcp.public_mcp_server import recorded_release_platform
 from ...support.public_mcp.refusal_leaves import unstated
@@ -159,10 +159,6 @@ _V2_ROUTES = (
 
 
 def _presentation_codes() -> set[str]:
-    source = Path(presentation_mcp.__file__).parent
-    built = set().union(
-        *(_keyword_strings(path, call="Refusal", keyword="error") for path in source.rglob("*.py"))
-    )
     passed = {
         entry.code
         for entry in REGISTRY
@@ -171,7 +167,11 @@ def _presentation_codes() -> set[str]:
     }
     # `/v2/components` and its frame views answer these under `V2_COMPONENTS_ENABLED`.
     # A rebuild's refusal reaches the caller under one of them.
-    return built | passed | set().union(*(route_codes(*route) for route in _V2_ROUTES))
+    return (
+        presentation_refusal_codes()
+        | passed
+        | set().union(*(route_codes(*route) for route in _V2_ROUTES))
+    )
 
 
 def _emitted() -> dict[str, set[str]]:

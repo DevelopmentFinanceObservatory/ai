@@ -58,7 +58,7 @@ from harness.studio.refresh import (
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import check_body, problem_response
+from testkit.v2_contract import component, problem_response
 
 from ..support.replay_support import (
     FIRST,
@@ -1545,14 +1545,14 @@ async def test_native_refresh_reads_the_requested_live_drawing(
         assert request.headers["x-dfo-principal"] == NATIVE_PRINCIPAL
         return httpx2.Response(200, json=_native_drawing)
 
-    _native_drawing = {
-        "id": component_id,
-        "kind": "line",
-        "revision": 1,
-        "source": {"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}},
-        "drawn_on": {"version": drawn},
-        "revisions": [{"version": saved, "revision": 1}],
-        "payload": {
+    _native_drawing = component(
+        component_id,
+        kind="line",
+        schema="ComponentDrawing",
+        source={"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}},
+        drawn_on={"version": drawn},
+        revisions=[{"version": saved, "revision": 1, "created_at": "2026-12-15T00:00:00Z"}],
+        payload={
             "chart": {
                 "catalog_version": "test-catalogue",
                 "stored_intent": {},
@@ -1570,10 +1570,10 @@ async def test_native_refresh_reads_the_requested_live_drawing(
                 "period_end": None,
                 "period_grain": None,
                 "latest_periods": None,
-            }
+            },
+            "rows": [],
         },
-    }
-    check_body("ComponentDrawing", _native_drawing)
+    )
 
     settings = SETTINGS.model_copy(update={"v2_components_enabled": enabled})
     async with LiveApisClient(

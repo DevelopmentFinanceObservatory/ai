@@ -33,6 +33,16 @@ from presentation_mcp.assembler.contract import Caller, Refusal, WriteReply
 from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import SecretStr
 from testkit.stub_transport import StubTransport
+from testkit.v2_contract import component
+
+
+def _created() -> httpx2.Response:
+    component_id = "comp_" + "7" * 26
+    return httpx2.Response(
+        201,
+        json=component(component_id, kind="note"),
+        headers={"location": f"/v2/components/{component_id}", "etag": '"0000000000000001"'},
+    )
 
 
 def _token(ttl: int, tier: str = "user") -> str:
@@ -125,7 +135,7 @@ async def test_only_a_request_that_sends_no_sign_in_makes_a_component_with_no_ow
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         posted.append(request)
-        return httpx2.Response(201, json={"id": "comp_" + "7" * 26, "kind": "note", "revision": 1})
+        return _created()
 
     async def turn() -> WriteReply | Refusal:
         name_visitor(values or None, None, settings=Settings(studio_api_token="internal"))
@@ -181,7 +191,7 @@ async def test_studio_component_uses_address_only_for_a_visitor_with_no_sign_in(
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         observed.append(request)
-        return httpx2.Response(201, json={"id": "comp_" + "7" * 26, "kind": "note", "revision": 1})
+        return _created()
 
     async def probe(_store: object, principal: str, conversation_id: str) -> JSONResponse:
         turn_route.name_callers(principal, conversation_id, account if enforced else None)

@@ -43,19 +43,27 @@ def _facts(**overrides: Any) -> dict[str, Any]:
     """Version facts as dfo-apis' route 10 answers them, held to the contract's
     `VersionFacts`."""
     files: dict[str, dict[str, Any]] = {
-        "csv": {"href": f"{VERSION_PATH}/data?format=csv", "bytes": 1895, "sha256": "a" * 64},
+        "csv": {
+            "href": f"{VERSION_PATH}/data?format=csv",
+            "bytes": 1895,
+            "sha256": "a" * 64,
+            "state": "stored",
+        },
         "parquet": {
             "href": f"{VERSION_PATH}/data?format=parquet",
             "bytes": 4201,
             "sha256": "b" * 64,
+            "state": "stored",
         },
-        "xlsx": {"href": f"{VERSION_PATH}/data?format=xlsx"},
-        "bundle": {"href": f"{VERSION_PATH}/data?format=bundle"},
+        "xlsx": {"href": f"{VERSION_PATH}/data?format=xlsx", "state": "pending"},
+        "bundle": {"href": f"{VERSION_PATH}/data?format=bundle", "state": "pending"},
     }
     facts = {
         "id": VERSION,
         "dataset": {"id": DATASET, "href": f"/v2/datasets/{DATASET}"},
         "built_at": "2026-12-16T11:00:41Z",
+        "facts_format": 1,
+        "cite_as": f"https://data.example/v/{VERSION}",
         "coverage": {"to": 2022, "from": 2018, "rows": 5, "places": 1, "series": 1},
         "citation": [
             {

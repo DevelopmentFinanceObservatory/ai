@@ -311,6 +311,7 @@ async def _stored_app(
         files={
             file_format: {
                 "href": f"{rows}?format={file_format}",
+                "bytes": len(data),
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "state": "stored",
             }

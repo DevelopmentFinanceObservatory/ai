@@ -35,6 +35,7 @@ _ANSWER = {
     "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
     "question": "aid",
     "status": "definite",
+    "as_of": "2026-12-15",
     "parts": [
         {
             "index": 0,

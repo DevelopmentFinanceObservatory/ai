@@ -32,7 +32,6 @@ from common.apis.components import (
     COMPONENT_ID,
     COMPONENT_PATH,
     DATASET_ID,
-    REDIRECT_REFUSED,
     STRONG_ETAG,
     VERSION_DRAWING,
     VERSION_ID,
@@ -188,7 +187,7 @@ def _cause_code(problem: Mapping[str, Any]) -> str | None:
 
 def _redirect_refused(detail: str) -> PlatformError:
     """The refusal of a version drawing's 308 this client does not follow (`_version_drawing`)."""
-    return PlatformError(status=308, code=REDIRECT_REFUSED, retryable=False, detail=detail)
+    return PlatformError(status=308, code="response_invalid", retryable=False, detail=detail)
 
 
 def _log_unread(write: str, component_id: str | None, exc: PlatformError) -> None:
@@ -1447,7 +1446,7 @@ class PlatformAssembler:
         `request` adds.
 
         Raises:
-            PlatformError: `redirect_refused` for a 308 to another origin, to a path that is
+            PlatformError: `response_invalid` for a 308 to another origin, to a path that is
                 no version drawing, or answered by a second 308; else the read's own refusal.
         """
         route = _VERSION_DRAWING_ROUTE

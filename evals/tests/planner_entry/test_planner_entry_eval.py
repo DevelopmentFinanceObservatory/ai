@@ -62,7 +62,7 @@ from harness.plan.search.answer import spec_block_view
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
 from pydantic import ValidationError
-from testkit.v2_contract import problem
+from testkit.v2_contract import dataset_created, problem
 
 # Translation's discovery search answers another dataset than the one the plan pins, the
 # one the orchestrator's search settled on (aggregate-health-oda-kenya-ghana pins
@@ -773,20 +773,21 @@ async def test_an_entry_over_a_recorded_surface_serves_its_dfo_apis_exchanges() 
     task = _task("series-gdp-ghana")
     recording = recordings_.load_recording(task.recording_id)
     whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "donor"}}
-    minted = {
-        "id": "spec_" + "b" * 32,
-        "kind": "base",
-        "whole": {
+    created = dataset_created(
+        "spec_" + "b" * 32,
+        whole={
             "axis": "donor",
             "kind": "sum_of_members",
             "option": {"id": "donor:every", "label": "every donor"},
         },
-    }
+    )
+    minted = created.json()
+    exchange = {"status": 201, "location": created.headers["location"], "body": minted}
     held = {
         **recording,
         "tools": {
             **recording["tools"],
-            entry.apis_key("POST", "/v2/datasets", whole): {"status": 201, "body": minted},
+            entry.apis_key("POST", "/v2/datasets", whole): exchange,
         },
     }
     surface = entry.recorded_surface(held, schemas=await validate.tool_schemas())

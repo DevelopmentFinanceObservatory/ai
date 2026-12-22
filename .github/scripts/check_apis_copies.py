@@ -1,15 +1,16 @@
-"""Fail when a fixture copied from dfo-apis differs from dfo-apis at the pinned rev.
+"""Fail when a file copied from dfo-apis differs from dfo-apis at the pinned rev.
 
-    uv run python .github/scripts/check_apis_copies.py [--copy PATH]
+    uv run python .github/scripts/check_apis_copies.py
 
-The rev is the `rev=` of the dfo-analysis-engine git source in `uv.lock`. The copy's
-`copied_from` key is a note about the copy and is left out of the comparison. A failed
-fetch fails the check.
+The files are the two forms of the `/v2` contract, the chart count vectors and the scenario
+answers the harness tests read (`_COPIES`).
+The rev is the `rev=` of the dfo-analysis-engine git source in `uv.lock`. The chart count
+vectors' `copied_from` key is a note about the copy and is left out of the comparison. A
+failed fetch fails the check.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import sys
@@ -18,8 +19,19 @@ import urllib.request
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
-_COPY = _ROOT / "services/harness/tests/fixtures/chart_count_vectors.json"
-_SOURCE_PATH = "tests/fixtures/chart_count_vectors.json"
+_ANSWERS = "services/harness/tests/fixtures/answers_v2"
+# The path of each copy's source in dfo-apis, by the copy.
+_COPIES = {
+    "services/data-mcp/tests/contract-v2/openapi.strict.json": "contract/v2/openapi.strict.json",
+    "services/data-mcp/tests/contract-v2/openapi.json": "src/dfo_apis/v2/openapi.json",
+    "services/harness/tests/fixtures/chart_count_vectors.json": (
+        "tests/fixtures/chart_count_vectors.json"
+    ),
+    **{
+        str(answer.relative_to(_ROOT)): f"contract/client/scenarios-v2/{answer.name}"
+        for answer in sorted((_ROOT / _ANSWERS).rglob("*.json"))
+    },
+}
 _RAW = "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/apis/{rev}/{path}"
 _MISSING = "<absent>"
 _REV = re.compile(r'name = "dfo-analysis-engine", git = "[^"]*[?&]rev=([0-9a-f]{40})"')
@@ -52,26 +64,29 @@ def first_difference(left: object, right: object, path: str = "$") -> str | None
     return None
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--copy", type=Path, default=_COPY, help="the copy to check")
-    args = parser.parse_args()
-    rev = pinned_rev(_ROOT / "uv.lock")
-    url = _RAW.format(rev=rev, path=_SOURCE_PATH)
+def check(rev: str, source: str, copy: str) -> int:
+    """0 when `copy` matches dfo-apis' `source` at `rev`, 1 when it differs and 2 when the
+    source cannot be read."""
+    url = _RAW.format(rev=rev, path=source)
     try:
         with urllib.request.urlopen(url, timeout=30) as answer:
             upstream = json.load(answer)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
         print(f"could not fetch {url}: {error}", file=sys.stderr)
         return 2
-    copy = json.loads(args.copy.read_text())
-    copy.pop("copied_from", None)
+    held = json.loads((_ROOT / copy).read_text())
+    held.pop("copied_from", None)
     upstream.pop("copied_from", None)
-    if found := first_difference(upstream, copy):
-        print(f"{args.copy} differs from dfo-apis at {rev}, first at {found}", file=sys.stderr)
+    if found := first_difference(upstream, held):
+        print(f"{copy} differs from dfo-apis at {rev}, first at {found}", file=sys.stderr)
         return 1
-    print(f"{args.copy.name} matches dfo-apis at {rev}")
+    print(f"{copy} matches dfo-apis at {rev}")
     return 0
+
+
+def main() -> int:
+    rev = pinned_rev(_ROOT / "uv.lock")
+    return max(check(rev, source, copy) for copy, source in _COPIES.items())
 
 
 if __name__ == "__main__":

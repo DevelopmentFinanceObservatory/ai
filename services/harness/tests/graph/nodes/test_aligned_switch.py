@@ -143,7 +143,7 @@ class _Route5:
         copied = json.loads(json.dumps(block))
         self.served.wholes[copied["spec_id"]] = copied
         self.served.definitions[copied["spec_id"]] = definition_of(copied)
-        return httpx2.Response(201, json={"id": copied["spec_id"], "kind": "base"})
+        return v2_contract.dataset_created(copied["spec_id"])
 
 
 @asynccontextmanager

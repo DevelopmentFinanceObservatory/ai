@@ -60,6 +60,7 @@ from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.turn_driver import unconnected_store
 from testkit.stub_transport import StubTransport, checked_body
+from testkit.v2_contract import dataset
 
 from ...support.pipeline.version_results import version_facts, version_result
 
@@ -1291,7 +1292,7 @@ async def test_the_picker_and_a_change_of_places_read_one_dataset(
     class Apis:
         async def post_dataset_edit(self, *, edit: DatasetEdit) -> dict[str, Any]:
             posted.append(edit)
-            return checked_body("POST", "/v2/datasets", 201, {"id": _PINNED, "kind": "base"})
+            return checked_body("POST", "/v2/datasets", 201, dataset(_PINNED))
 
     monkeypatch.setattr(place_options, "record_lookup_client", Apis)
     asked: list[str] = []

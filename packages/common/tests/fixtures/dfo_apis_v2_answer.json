@@ -221,6 +221,7 @@
     {
      "axis": "crsCooperationModality",
      "distinct": 4,
+     "summable": true,
      "unstated": 1,
      "values": [
       {

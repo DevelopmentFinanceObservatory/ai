@@ -62,7 +62,7 @@ from mcp.types import TextContent
 from pydantic import ValidationError
 from starlette.requests import Request
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import check_body, problem_response, version_facts
+from testkit.v2_contract import check_body, dataset, problem_response, version_facts
 
 from ..runner_record.bounded_summaries import CASES as BOUNDED_CASES
 from ..runner_record.bounded_summaries import _root_ref
@@ -143,7 +143,7 @@ class _Runner:
             if self.v2_answer is not None:
                 return self.v2_answer
             if dataset_id in self.v2_datasets:
-                return httpx2.Response(200, json={"id": dataset_id})
+                return httpx2.Response(200, json=dataset(dataset_id))
             return problem_response("dataset_unknown")
         self.requests.append(request)
         if isinstance(self.answer, httpx2.Response):

@@ -15,7 +15,7 @@ from common.materialisation.records.record_lookup import reset_record_lookup, se
 from harness.pipeline.window_copy import read_as_stored
 from testkit import identity_v2
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import problem, search_answer
+from testkit.v2_contract import dataset, dataset_created, problem, search_answer
 
 _SPEC = f"spec_{'a' * 32}"
 _COPY = f"spec_{'c' * 32}"
@@ -46,6 +46,8 @@ def _copy_part() -> dict[str, Any]:
 
 def _refusal(refused: dict[str, Any]) -> httpx2.Response:
     headers = {"content-type": "application/problem+json"}
+    if refused["status"] == 503:
+        headers["retry-after"] = "1"
     response = httpx2.Response(refused["status"], json=refused, headers=headers)
     if refused["code"] == "not_found":
         return off_contract(response, reason="an unmounted route group's 404")
@@ -70,11 +72,11 @@ class _Apis:
         if request.url.path == "/v2/datasets":
             if self.edit_refused is not None:
                 return _refusal(self.edit_refused)
-            return httpx2.Response(201, json={"id": _COPY, "definition": _KENYA_DEFINITION})
+            return dataset_created(_COPY, definition=_KENYA_DEFINITION)
         if request.method == "GET":
             if self.definition_refused is not None:
                 return _refusal(self.definition_refused)
-            return httpx2.Response(200, json={"id": _COPY, "definition": _KENYA_DEFINITION})
+            return httpx2.Response(200, json=dataset(_COPY, definition=_KENYA_DEFINITION))
         return httpx2.Response(200, json=search_answer(_copy_part()))
 
 
@@ -245,9 +247,9 @@ class _Route5:
         body = json.loads(request.content) if request.content else None
         self.requests.append((request.method, request.url.path, body))
         if request.method == "GET":
-            return httpx2.Response(200, json={"id": _COPY, "definition": _DEFINITION})
+            return httpx2.Response(200, json=dataset(_COPY, definition=_DEFINITION))
         if request.url.path == "/v2/datasets":
-            return httpx2.Response(201, json={"id": _COPY, "kind": "base"})
+            return dataset_created(_COPY)
         return httpx2.Response(200, json=search_answer(_PART))
 
 

@@ -52,6 +52,7 @@ def searched_answer(
             {"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}}
             for dataset in (HEALTH, TOTAL)
         ],
+        "candidates_total": 2,
     }
     return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: described_answer(answered)})
 

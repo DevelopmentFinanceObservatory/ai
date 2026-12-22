@@ -22,7 +22,7 @@ from harness.plan.search.dataset_edit import (
     edited_answer,
 )
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import problem_response
+from testkit.v2_contract import dataset_created, problem_response
 
 _ANSWERS = Path(__file__).parents[2] / "fixtures" / "answers_v2"
 
@@ -41,11 +41,10 @@ def edit_and_describe(
     route 5 with the dataset `after`'s one part names, route 4 with `after`."""
     option = part_alternatives(before["parts"][0]).option(option_id)
     assert option is not None and option.edit is not None
-    stored = {"id": after["parts"][0]["dataset"]["id"], "kind": "base"}
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/v2/datasets":
-            return httpx2.Response(201, json=stored)
+            return dataset_created(after["parts"][0]["dataset"]["id"])
         return httpx2.Response(200, json=after)
 
     return option.edit, answer

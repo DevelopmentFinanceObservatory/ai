@@ -29,7 +29,7 @@ from data_mcp.upstream.resolution import (
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import check_body, contract, problem, problem_response, service_document
 
-from ..support.resolve_results import resolved_result
+from ..support.resolve_results import resolve_result, resolved_result
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "upstream"
 _PRINCIPAL = "live-refresh-principal"
@@ -174,22 +174,39 @@ async def test_v2_names_walk_groups_and_keep_near_matches_as_hints(
         if request.url.path == "/internal/graph/names":
             assert request.headers["x-dfo-principal"] == _PRINCIPAL
             assert request.url.params.get_list("name") == ["Region", "Typo", "Later", "Kosovo"]
-            items = [
+            linked = resolved_result(
+                "Region",
+                "geoId/002",
+                "continent",
+                projection="countries",
+                member_count=2,
+                members="/v2/graph/node/members?id=geoId/002&relation=includes",
+            )
+            region, typo, kosovo = _lookup(
                 {
                     "name": "Region",
                     "status": "found",
                     "node": {**africa, "entity_kind": "continent"},
+                    "resolution": _resolution(linked, "found"),
                 },
                 {
                     "name": "Typo",
                     "status": "not_held",
                     "near_matches": [{"id": "country/KEN", "label": "Kenya"}],
+                    "resolution": resolve_result("Typo", "not_found"),
                 },
-                {"name": "Later", "status": "withdrawn", "near_matches": []},
-                {"name": "Kosovo", "status": "not_held", "node": unheld},
-            ]
+                {
+                    "name": "Kosovo",
+                    "status": "not_held",
+                    "node": unheld,
+                    "resolution": resolve_result("Kosovo", "not_found"),
+                },
+            ).json()["items"]
+            later = {"name": "Later", "status": "withdrawn", "near_matches": []}
             return off_contract(
-                httpx2.Response(200, json={"mode": "lookup", "items": items}),
+                httpx2.Response(
+                    200, json={"mode": "lookup", "items": [region, typo, later, kosovo]}
+                ),
                 reason="a status the contract does not list, which reads as not_held",
             )
         assert request.url.path == "/v2/graph/node/members"

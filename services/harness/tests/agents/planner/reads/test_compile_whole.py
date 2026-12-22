@@ -223,12 +223,13 @@ class _Route5:
         if request.method == "GET" and self.definition_refused is not None:
             return self.definition_refused
         if request.method == "GET":
-            dataset = request.url.path.removeprefix("/v2/datasets/")
-            return httpx2.Response(200, json={"id": dataset, "definition": _DEFINITION})
+            dataset_id = request.url.path.removeprefix("/v2/datasets/")
+            stored = v2_contract.dataset(dataset_id, definition=_DEFINITION)
+            return httpx2.Response(200, json=stored)
         if request.url.path == "/v2/datasets":
             if self.refused is not None:
                 return self.refused
-            return httpx2.Response(201, json={"id": _WHOLE_ID, "kind": "base", "whole": _MINTED})
+            return v2_contract.dataset_created(_WHOLE_ID, whole=_MINTED)
         return httpx2.Response(200, json=v2_contract.search_answer(self.part, release=_RELEASE))
 
 

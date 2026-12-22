@@ -521,6 +521,9 @@ class RecordedSurface:
 def _apis_response(answer: Mapping[str, Any]) -> httpx2.Response:
     """The response `answer`, a dfo-apis exchange as a recording keeps it, states."""
     headers = {"location": answer["location"]} if answer.get("location") else {}
+    if answer["status"] in (429, 503):
+        # The contract requires the header, which a recording leaves out.
+        headers["retry-after"] = "1"
     if answer.get("body") is None:
         return httpx2.Response(answer["status"], headers=headers)
     if answer["status"] >= 400:

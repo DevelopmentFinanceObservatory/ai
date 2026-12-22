@@ -42,7 +42,7 @@ from testkit import identity_v2
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import check_body, problem, problem_response
+from testkit.v2_contract import check_body, dataset, problem, problem_response
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
 from ..support.upstream_client import _client, _settings, text_of
@@ -83,6 +83,8 @@ def _facts(**overrides: Any) -> dict[str, Any]:
         "id": _CV,
         "dataset": _ref(_DATASET),
         "built_at": "2026-12-14T10:00:00Z",
+        "facts_format": 1,
+        "cite_as": f"https://data.example/v/{_CV}",
         "sentence": "Aid to Kenya and Uganda in 2023.",
         "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_PARQUET)),
         "coverage": {"places": 2, "from": 2023, "to": 2023, "series": 2, "rows": 2},
@@ -92,10 +94,11 @@ def _facts(**overrides: Any) -> dict[str, Any]:
         "warnings": [
             {"code": "not_kept", "severity": "info", "detail": "This version is not kept."}
         ],
-        "trace": {"release": "e" * 64},
+        "trace": {"release": "e" * 64, "sources": [], "facets": []},
         "files": {
             "parquet": {
                 "href": f"{_ROWS}?format=parquet",
+                "bytes": len(_PARQUET),
                 "sha256": hashlib.sha256(_PARQUET).hexdigest(),
                 "state": "stored",
             }
@@ -120,10 +123,27 @@ def _job(status: str, *, done: bool | None = None, **members: Any) -> dict[str, 
         "status": status,
         "done": status in ("succeeded", "failed") if done is None else done,
         "dataset": _ref(_DATASET),
+        "progress": {"rows_written": 0, "rows_estimated": None},
+        "created_at": "2026-12-14T10:00:00Z",
         **members,
     }
     check_body("Job", job)
     return job
+
+
+def _accepted(job: dict[str, Any], *, retry_after: int = 1) -> httpx2.Response:
+    """Route 8's 202, which links the build `job`."""
+    return httpx2.Response(
+        202,
+        json=job,
+        headers={"Location": f"/v2/jobs/{_JOB}", "Retry-After": str(retry_after)},
+    )
+
+
+def _built(facts: dict[str, Any]) -> httpx2.Response:
+    """Route 8's 201, which links the version of `facts` it built."""
+    location = f"{facts['dataset']['href']}/versions/{facts['id']}"
+    return httpx2.Response(201, json=facts, headers={"Location": location})
 
 
 def _problem(code: str, **extra: Any) -> httpx2.Response:
@@ -277,13 +297,7 @@ async def test_a_version_built_by_a_job_is_followed_to_its_file(
     applied = {"Preference-Applied": "wait=20"}
     apis = _apis(
         {
-            ("POST", _VERSIONS): [
-                httpx2.Response(
-                    202,
-                    json=_job("queued"),
-                    headers={"Location": f"/v2/jobs/{_JOB}"},
-                )
-            ],
+            ("POST", _VERSIONS): [_accepted(_job("queued"))],
             ("GET", f"/v2/jobs/{_JOB}"): [
                 httpx2.Response(200, json=waiting, headers=applied),
                 httpx2.Response(200, json=ended, headers=applied),
@@ -314,7 +328,7 @@ async def test_a_held_read_waits_past_the_hold_it_asks_for(
     timeout outlasts that hold, whatever the client's own read timeout (1 s here)."""
     apis = _apis(
         {
-            ("POST", _VERSIONS): [httpx2.Response(202, json=_job("queued"))],
+            ("POST", _VERSIONS): [_accepted(_job("queued"))],
             ("GET", f"/v2/jobs/{_JOB}"): [
                 httpx2.Response(
                     200,
@@ -345,9 +359,7 @@ async def test_a_succeeded_job_is_read_at_the_version_its_href_links(
     dataset's version, whatever `dataset` member it states."""
     apis = _apis(
         {
-            ("POST", f"/v2/datasets/{_OLD_ID}/versions"): [
-                httpx2.Response(202, json=_job("queued"))
-            ],
+            ("POST", f"/v2/datasets/{_OLD_ID}/versions"): [_accepted(_job("queued"))],
             ("GET", f"/v2/jobs/{_JOB}"): [
                 httpx2.Response(
                     200,
@@ -472,7 +484,7 @@ async def test_a_job_outlasting_the_deadline_refuses_still_processing(
         clock.now = 165.0 - 30.0
 
     apis = _apis(
-        {("POST", _VERSIONS): [httpx2.Response(202, json=_job("running"))]},
+        {("POST", _VERSIONS): [_accepted(_job("running"))]},
         on_call=spend_the_deadline,
     )
 
@@ -489,7 +501,7 @@ async def test_a_job_outlasting_the_deadline_refuses_still_processing(
 async def test_a_job_read_that_asks_for_a_long_wait_is_not_read_again() -> None:
     apis = _apis(
         {
-            ("POST", _VERSIONS): [httpx2.Response(202, json=_job("running"))],
+            ("POST", _VERSIONS): [_accepted(_job("running"))],
             ("GET", f"/v2/jobs/{_JOB}"): [_problem("rate_limited", retry_after=600)],
         }
     )
@@ -520,7 +532,7 @@ async def test_a_job_read_with_no_problem_body_is_read_by_its_status(
 ) -> None:
     apis = _apis(
         {
-            ("POST", _VERSIONS): [httpx2.Response(202, json=_job("running"))],
+            ("POST", _VERSIONS): [_accepted(_job("running"))],
             # A second read, which neither answer calls for, ends the poll.
             ("GET", f"/v2/jobs/{_JOB}"): [
                 off_contract(answer, reason="a proxy's answer"),
@@ -541,7 +553,7 @@ async def test_a_job_read_with_no_problem_body_is_read_by_its_status(
 async def test_an_ended_job_that_built_no_version_is_refused_unread() -> None:
     built = {"kind": "export", "href": f"{_VERSIONS}/{_CV}"}
     job = off_contract(
-        httpx2.Response(202, json=_job("succeeded", result=_RESULT) | {"result": built}),
+        _accepted(_job("succeeded", result=_RESULT) | {"result": built}),
         reason="a result of a kind this client does not read",
     )
     apis = _apis({("POST", _VERSIONS): [job]})
@@ -554,7 +566,7 @@ async def test_an_ended_job_that_built_no_version_is_refused_unread() -> None:
 
 
 _FAILED_JOB = {
-    ("POST", _VERSIONS): [httpx2.Response(202, json=_job("queued"))],
+    ("POST", _VERSIONS): [_accepted(_job("queued"))],
     ("GET", f"/v2/jobs/{_JOB}"): [
         httpx2.Response(
             200,
@@ -612,7 +624,7 @@ _FAILED_JOB = {
         ),
         pytest.param(
             {
-                ("POST", _VERSIONS): [httpx2.Response(202, json=_job("queued"))],
+                ("POST", _VERSIONS): [_accepted(_job("queued"))],
                 ("GET", f"/v2/jobs/{_JOB}"): [_problem("not_found")],
             },
             "service_unavailable",
@@ -670,7 +682,7 @@ async def test_a_problem_maps_by_its_code_onto_a_get_data_refusal(
     assert fix.items() <= refusal["fix"].items()
 
 
-_QUEUED = httpx2.Response(202, json=_job("queued"))
+_QUEUED = _accepted(_job("queued"))
 _SUCCEEDED = httpx2.Response(
     200,
     json=_job("succeeded", result=_RESULT),
@@ -812,11 +824,13 @@ def _flow_apis(csv_bytes: bytes, *, pinned: bool = False) -> _Apis:
         files={
             "parquet": {
                 "href": f"{_ROWS}?format=parquet",
+                "bytes": len(_FLOW_PARQUET),
                 "sha256": hashlib.sha256(_FLOW_PARQUET).hexdigest(),
                 "state": "stored",
             },
             "csv": {
                 "href": f"{_ROWS}?format=csv",
+                "bytes": len(csv_bytes),
                 "sha256": hashlib.sha256(csv_bytes).hexdigest(),
                 "state": "stored",
             },
@@ -1212,7 +1226,7 @@ async def test_a_call_asking_for_a_derived_dataset_refuses_before_any_request(
     ("answer", "outcome"),
     [
         (httpx2.Response(200, json=_facts()), "minted"),
-        (httpx2.Response(202, json=_job("queued")), "queued"),
+        (_accepted(_job("queued")), "queued"),
     ],
     ids=["stored", "building"],
 )
@@ -1324,13 +1338,7 @@ async def test_a_recorded_root_with_type_columns_is_read_with_the_places_types(
 
 
 async def test_a_recorded_root_whose_version_is_building_answers_pending_at_once() -> None:
-    apis = _apis(
-        {
-            ("POST", _VERSIONS): [
-                httpx2.Response(202, json=_job("running"), headers={"Retry-After": "7"})
-            ]
-        }
-    )
+    apis = _apis({("POST", _VERSIONS): [_accepted(_job("running"), retry_after=7)]})
 
     read = await _read_root(_record(), apis)
 
@@ -1470,7 +1478,13 @@ def _rank() -> dict[str, Any]:
 
 def _created() -> dict[str, Any]:
     definition = identity_v2.edited("groupby-level", **_rank())
-    return {"id": _DATASET, "kind": "derived", "definition": definition}
+    return dataset(_DATASET, kind="derived", definition=definition)
+
+
+def _stored(created: dict[str, Any], *, new: bool = True) -> httpx2.Response:
+    """Route 5's answer to a derive: 201 with the dataset's link when `new`, else 200."""
+    headers = {"Location": created["links"]["versions"].removesuffix("/versions")} if new else {}
+    return httpx2.Response(201 if new else 200, json=created, headers=headers)
 
 
 @pytest.mark.parametrize("queued", [False, True])
@@ -1482,10 +1496,8 @@ async def test_derived_dataset_builds_from_the_fetched_version(
     done = _job("succeeded", result=_RESULT)
     apis = _apis(
         {
-            ("POST", "/v2/datasets"): [httpx2.Response(200 if queued else 201, json=_created())],
-            ("POST", _VERSIONS): [
-                httpx2.Response(202, json=job) if queued else httpx2.Response(201, json=facts)
-            ],
+            ("POST", "/v2/datasets"): [_stored(_created(), new=not queued)],
+            ("POST", _VERSIONS): [_accepted(job) if queued else _built(facts)],
             ("GET", f"/v2/jobs/{_JOB}"): [httpx2.Response(200, json=done)],
             ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=facts)],
             **_STORED_FILE,
@@ -1550,9 +1562,7 @@ async def test_derived_dataset_refuses_before_reading_or_saving_the_wrong_file(
     apis = _apis(
         {
             ("POST", "/v2/datasets"): [
-                _problem("version_withdrawn")
-                if failure == "withdrawn"
-                else httpx2.Response(201, json=created)
+                _problem("version_withdrawn") if failure == "withdrawn" else _stored(created)
             ],
             ("POST", _VERSIONS): [httpx2.Response(200, json=facts)],
         }

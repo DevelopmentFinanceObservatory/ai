@@ -625,7 +625,11 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     "response_invalid": (
         "The chart service answered {name} in a form it could not read, so the chart may or "
         "may not be stored. The fault is on DFO's side, and repeating the call is unlikely "
-        "to help."
+        "to help. A changed call may store a second chart."
+    ),
+    "not_configured": (
+        "This deployment is not set up to read charts, so {name} drew and stored nothing. "
+        "Repeating or changing the call will not help."
     ),
 }
 

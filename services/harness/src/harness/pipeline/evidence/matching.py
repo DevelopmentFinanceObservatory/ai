@@ -215,7 +215,7 @@ def source_issues(
                     code=EvidenceIssueCode.SOURCE_UNVERIFIED,
                     severity=Severity.WARNING,
                     requirement_id=requirement.id,
-                    detail="the source states no provenance, so the requirement's stated source cannot be confirmed",
+                    detail="the evidence names no single source, so the requirement's stated source cannot be confirmed",
                     required=requirement.source,
                 )
             )

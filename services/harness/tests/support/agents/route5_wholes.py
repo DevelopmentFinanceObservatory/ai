@@ -150,14 +150,18 @@ class Route5Wholes:
         dataset = request.url.path.removeprefix("/v2/datasets/")
         if request.method == "GET" and dataset in self.wholes:
             definition = self.definitions.get(dataset) or stored_definition(self.wholes[dataset])
-            return httpx2.Response(200, json={"id": dataset, "definition": definition})
+            return httpx2.Response(200, json=v2_contract.dataset(dataset, definition=definition))
         compiled = getattr(self.surface, "definitions", None)
         if request.method == "GET" and isinstance(compiled, Mapping) and dataset in compiled:
-            return httpx2.Response(200, json={"id": dataset, "definition": compiled[dataset]})
+            return httpx2.Response(
+                200, json=v2_contract.dataset(dataset, definition=compiled[dataset])
+            )
         if request.method == "GET" and dataset in self.edited:
             definition = self._definition_of(dataset)
             if definition is not None:
-                return httpx2.Response(200, json={"id": dataset, "definition": definition})
+                return httpx2.Response(
+                    200, json=v2_contract.dataset(dataset, definition=definition)
+                )
         return None
 
     async def _edited(self, base: str, options: Sequence[str]) -> httpx2.Response:
@@ -187,7 +191,7 @@ class Route5Wholes:
             # dfo-apis' ids are content-addressed: the edit stores a dataset it holds.
             part = self._part_of(held) or _reidentified(part, held)
         self.edited[held] = part
-        return httpx2.Response(201, json={"id": held, "kind": "base"})
+        return v2_contract.dataset_created(held)
 
     def _windowed(self, base: str, window: Mapping[str, Any]) -> httpx2.Response:
         """Route 5's answer to the edit setting the window of `base` to `window`: the
@@ -209,7 +213,7 @@ class Route5Wholes:
         copy["definition"]["identity"]["requested_window"] = requested_window(window)
         self.wholes.setdefault(spec_id, copy)
         self.definitions.setdefault(spec_id, definition)
-        return httpx2.Response(201, json={"id": spec_id, "kind": "base"})
+        return v2_contract.dataset_created(spec_id)
 
     def _known(self) -> dict[str, Mapping[str, Any]]:
         """Each dataset's block this double can describe: the session's held blocks,
@@ -317,12 +321,10 @@ class Route5Wholes:
             return _problem("placement_error")
         if not isinstance(derived, Mapping):
             # An answer stating no derived whole, as route 5 answering with no `whole`.
-            return httpx2.Response(201, json={"id": spec["spec_id"], "kind": "base"})
+            return v2_contract.dataset_created(spec["spec_id"])
         held = self._known().get(base) or {}
         self.wholes[spec["spec_id"]] = _with_provider(spec, held, derived)
-        return httpx2.Response(
-            201, json={"id": spec["spec_id"], "kind": "base", "whole": minted(spec, derived)}
-        )
+        return v2_contract.dataset_created(spec["spec_id"], whole=minted(spec, derived))
 
 
 def described_answer(part: Mapping[str, Any]) -> dict[str, Any]:
@@ -483,6 +485,8 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
     return {
         **part,
         "dataset": {"id": block["spec_id"], "href": f"/v2/datasets/{block['spec_id']}"},
+        # Route 4 counts the members of every part, which a version 1 block may not state.
+        "members": {"count": part["members"].get("served", 1), **part["members"]},
         "coverage": {
             **part["coverage"],
             "from": window.get("start_year"),

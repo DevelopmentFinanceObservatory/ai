@@ -239,6 +239,7 @@ def _candidates(*spec_ids: str) -> dict[str, Any]:
         "status": "candidates",
         "question": "the United Kingdom's total ODA",
         "candidates": [_candidate(spec_id) for spec_id in spec_ids],
+        "candidates_total": len(spec_ids),
         "names": [],
         "alternatives": [],
     }

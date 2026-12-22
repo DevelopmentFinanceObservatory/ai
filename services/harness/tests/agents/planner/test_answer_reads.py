@@ -57,7 +57,8 @@ from harness.plan.terms.workflow import BoundEntity
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, serving_apis
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import search_answer
+from testkit.v2_contract import dataset as v2_dataset
+from testkit.v2_contract import dataset_created, search_answer
 
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_agent import _FakeToolContext
@@ -411,9 +412,9 @@ async def test_an_alignment_on_a_v2_pin_posts_the_options_edit_and_pins_the_desc
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         if request.method == "GET":
-            return httpx2.Response(200, json={"id": "spec_" + "e" * 32, "definition": stored})
+            return httpx2.Response(200, json=v2_dataset("spec_" + "e" * 32, definition=stored))
         if request.url.path == "/v2/datasets":
-            return httpx2.Response(201, json={"id": "spec_" + "e" * 32, "kind": "base"})
+            return dataset_created("spec_" + "e" * 32)
         return httpx2.Response(200, json=described)
 
     set_record_lookup(
@@ -526,7 +527,7 @@ async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
     def handle(request: httpx2.Request) -> httpx2.Response:
         if request.method == "GET":
             asked.append((request.method, request.url.path, None))
-            return httpx2.Response(200, json={"id": candidate_id, "definition": definition})
+            return httpx2.Response(200, json=v2_dataset(candidate_id, definition=definition))
         asked.append((request.method, request.url.path, json.loads(request.content)))
         return httpx2.Response(200, json=described)
 

@@ -37,6 +37,7 @@ from harness.agents.planner.draft.model import Readings
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
+from testkit.v2_contract import dataset_created, search_answer
 
 TASK = "share-health-oda-kenya"
 # Its draft reads a skill, and its translation makes a call, so each stage reads dev.
@@ -1093,17 +1094,18 @@ async def test_a_recording_answers_the_dfo_apis_exchanges_it_holds_and_makes_the
     kept; replaying, it misses and answers as an apis that did not answer, so the planner
     retries no edit it cannot see. The client installed before the block stands after it."""
     whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "donor"}}
-    minted = {
-        "id": "spec_" + "b" * 32,
-        "kind": "base",
-        "whole": {
+    created = dataset_created(
+        "spec_" + "b" * 32,
+        whole={
             "axis": "donor",
             "kind": "sum_of_members",
             "option": {"id": "donor:every", "label": "every donor"},
         },
-    }
-    described = {"release": "0" * 64, "question": "the dataset", "status": "no_data", "parts": []}
-    tools = {apis_key("POST", "/v2/datasets", whole): {"status": 201, "body": minted}}
+    )
+    minted = created.json()
+    described = search_answer(question="the dataset")
+    exchange = {"status": 201, "location": created.headers["location"], "body": minted}
+    tools = {apis_key("POST", "/v2/datasets", whole): exchange}
     asked: list[tuple[str, str, Any]] = []
 
     async def live(method: str, path: str, body: Any) -> dict[str, Any]:

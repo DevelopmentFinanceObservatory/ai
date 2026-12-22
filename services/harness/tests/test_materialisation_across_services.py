@@ -83,6 +83,7 @@ def _version_facts() -> dict[str, Any]:
         files={
             "parquet": {
                 "href": f"{_ROWS}?format=parquet",
+                "bytes": len(_parquet_bytes()),
                 "sha256": hashlib.sha256(_parquet_bytes()).hexdigest(),
                 "state": "stored",
             }

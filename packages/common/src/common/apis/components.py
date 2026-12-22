@@ -18,8 +18,6 @@ DATASET_ID = re.compile(r"spec_[0-9a-f]{32}")
 VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
 STRONG_ETAG = re.compile(r'"[\x21\x23-\x7e]*"')
 
-# The code a client refuses a first-party drawing's redirect with (`drawing_redirect`).
-REDIRECT_REFUSED = "redirect_refused"
 # The version drawing, the one first-party drawing a 308 may send a read on to.
 VERSION_DRAWING = re.compile(
     r"/internal/presentation/datasets/(?P<dataset>[^/]+)/versions/(?P<version>[^/]+)/drawing"

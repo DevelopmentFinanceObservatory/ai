@@ -84,10 +84,12 @@ async def checked_reply(request: httpx2.Request, response: httpx2.Response) -> N
     hold_reply(request, response)
 
 
-def hold_reply(request: httpx2.Request, response: httpx2.Response) -> httpx2.Response:
+def hold_reply(
+    request: httpx2.Request, response: httpx2.Response, *, body_alone: bool = False
+) -> httpx2.Response:
     """`response`, which dfo-apis answers `request` with, held to the contract, unless it was
     held to it for that method and path already. The caller reads the body of a
-    JSON `response` first.
+    JSON `response` first. `body_alone` is `reply_refusal`'s.
 
     Raises:
         AssertionError: the operation does not admit `response`, and nothing marks it
@@ -106,9 +108,13 @@ def hold_reply(request: httpx2.Request, response: httpx2.Response) -> httpx2.Res
         "status": response.status_code,
     }
     if audit := os.environ.get(AUDIT_ENV):
-        refusal = reply_refusal(request.method, path, response)
+        refusal = reply_refusal(request.method, path, response, body_alone=body_alone)
         _append(audit, {**line, "mark": mark, "error": refusal and refusal[:600]})
-    elif mark is None and (refusal := reply_refusal(request.method, path, response)) is not None:
+    elif (
+        mark is None
+        and (refusal := reply_refusal(request.method, path, response, body_alone=body_alone))
+        is not None
+    ):
         if not (report := os.environ.get(REPORT_ENV)):
             refuse(refusal)
         _append(report, {**line, "error": refusal[:600]})
@@ -168,5 +174,5 @@ def checked_body[T](
     response = httpx2.Response(status, json=body, headers={"content-type": media})
     if off_contract_reason is not None:
         off_contract(response, reason=off_contract_reason)
-    hold_reply(request, response)
+    hold_reply(request, response, body_alone=True)
     return body

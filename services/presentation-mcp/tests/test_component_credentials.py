@@ -49,8 +49,9 @@ from testkit.v2_contract import (
     check_body,
     check_header,
     check_reply,
+    component,
     contract,
-    operation,
+    dataset,
     problem_codes,
     problem_response,
     route_codes,
@@ -63,10 +64,21 @@ _DATASET = "spec_" + "1" * 32
 _DATASET_REF = {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"}
 _VERSION = "cv_" + "2" * 32
 _COMPONENT_PATH = f"/v2/components/{_COMPONENT}"
-# A component's ETag as the contract copy writes it.
-_ETAG = '"0a1"'
+# The validator of a component's stored state, as its problems and a 204 state it. The
+# doubles of a read state it alone too.
+_ETAG = '"' + "0a1b2c3d" * 2 + '"'
+# The validator the component has after another write.
+_NEW_ETAG = '"' + "0b2c3d4e" * 2 + '"'
 # A build dfo-apis has queued, as a version request's 202 answers it.
-_QUEUED = {"id": "job_" + "0" * 26, "status": "queued", "done": False}
+_QUEUED = {
+    "id": "job_" + "0" * 26,
+    "kind": "build",
+    "status": "queued",
+    "done": False,
+    "dataset": _DATASET_REF,
+    "progress": {"rows_written": 0, "rows_estimated": None},
+    "created_at": "2026-12-15T00:00:00Z",
+}
 _FRAME = {"spec_id": _DATASET, "content_version": _VERSION}
 _INTENT = {
     "type": "line_chart",
@@ -147,34 +159,49 @@ def _client(
 
 def _chart(*, revision: int = 1) -> dict[str, Any]:
     """A chart component as a public read, a create and a revise answer it: no drawing."""
-    body = {
-        "id": _COMPONENT,
-        "kind": "line",
-        "revision": revision,
-        "title": _INTENT["title"],
-        "source": {"dataset": _DATASET_REF, "version": _VERSION},
-        "select": {"intent": {"select": _INTENT["select"], "window": _INTENT["window"]}},
+    return component(
+        _COMPONENT,
+        kind="line",
+        revision=revision,
+        title=_INTENT["title"],
+        source={"dataset": _DATASET_REF, "version": _VERSION},
+        select={"intent": {"select": _INTENT["select"], "window": _INTENT["window"]}},
+    )
+
+
+def _created(*, status: int = 201) -> httpx2.Response:
+    """What a chart create answers: `_chart` with its ETag, and its link when new."""
+    headers = {"ETag": _ETAG, **({"Location": _COMPONENT_PATH} if status == 201 else {})}
+    return httpx2.Response(status, json=_chart(), headers=headers)
+
+
+def _queued() -> httpx2.Response:
+    """What a version request answers while its build waits."""
+    headers = {"Location": f"/v2/jobs/{_QUEUED['id']}", "Retry-After": "7"}
+    return httpx2.Response(202, json=_QUEUED, headers=headers)
+
+
+def _stored_dataset() -> dict[str, Any]:
+    """`_DATASET` as route 6 serves it, with `_VERSION` its latest version."""
+    latest = {
+        "id": _VERSION,
+        "retention": "kept",
+        "built_at": "2026-12-15T00:00:00Z",
+        "href": f"/v2/datasets/{_DATASET}/versions/{_VERSION}",
     }
-    check_body("Component", body)
-    return body
+    return dataset(_DATASET, latest_version=latest)
 
 
 def _version_drawing(version: str, presentation: dict[str, Any]) -> dict[str, Any]:
     """The drawing of `_DATASET`'s `version`: its facts with the frame view `presentation`."""
     path = f"/v2/datasets/{_DATASET}/versions/{version}"
-    body = {
-        "id": version,
-        "dataset": _DATASET_REF,
-        "built_at": "2026-12-16T11:00:41Z",
-        "coverage": {"to": 2022, "from": 2018, "rows": 5, "places": 1, "series": 1},
-        "citation": [],
-        "rows_sha256": "c" * 64,
-        "series": [],
-        "series_total": 1,
-        "files": {"csv": {"href": f"{path}/data?format=csv"}},
-        "retention": "kept",
-        "presentation": presentation,
-    }
+    facts = version_facts(
+        _DATASET,
+        version,
+        retention="kept",
+        files={"csv": {"href": f"{path}/data?format=csv", "state": "pending"}},
+    )
+    body = {**facts, "presentation": presentation}
     check_body("VersionDrawing", body)
     return body
 
@@ -228,7 +255,7 @@ async def test_chart_writes_keep_intent_under_the_visitor_they_serve(tier: str |
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx2.Response(201, json=_chart())
+        return _created()
 
     async with _client(reply, drawings=drawings) as client:
         set_supplied_caller("conversation:" + "4" * 32)
@@ -288,7 +315,7 @@ async def test_a_create_under_a_sign_in_that_cannot_be_sent_refuses_before_any_c
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx2.Response(201, json=_chart())
+        return _created()
 
     async with _client(reply) as client:
         with _visitor(credential):
@@ -320,7 +347,7 @@ async def test_edit_uses_one_strong_plain_get_validator_and_never_retries_confli
         assert request.headers["if-match"] == etag
         assert request.headers["content-type"] == "application/merge-patch+json"
         assert json.loads(request.content) == {"title": None}
-        return problem_response("edit_conflict", current='"newer"')
+        return problem_response("edit_conflict", headers={"ETag": _NEW_ETAG}, current=_NEW_ETAG)
 
     drawings: list[httpx2.Request] = []
     async with _client(reply, drawings=drawings) as client:
@@ -353,7 +380,7 @@ async def test_tokenless_public_chart_uses_the_end_caller_address() -> None:
         assert request.headers["x-dfo-caller"] == "ip:" + "a" * 32
         assert "authorization" not in request.headers
         assert "x-dfo-principal" not in request.headers
-        return httpx2.Response(201, json=_chart())
+        return _created()
 
     async with _client(reply, drawings=[]) as client:
         set_supplied_caller("ip:" + "a" * 32)
@@ -378,9 +405,7 @@ async def test_native_reads_use_the_saved_revision_and_the_exact_frame_projectio
     def reply(request: httpx2.Request) -> httpx2.Response:
         sent.append(request)
         if request.url.path == f"/v2/datasets/{_DATASET}":
-            dataset = {"latest_version": {"id": _VERSION, "retention": "kept"}}
-            check_body("Dataset", dataset)
-            return httpx2.Response(200, json=dataset)
+            return httpx2.Response(200, json=_stored_dataset())
         assert request.url.path == drawing
         assert dict(request.url.params) == {"dimension": "provider", "q": "Ken"}
         assert request.headers["x-dfo-principal"] == _LIVE_PRINCIPAL
@@ -436,8 +461,7 @@ async def test_a_version_drawing_refusal_reaches_the_caller_as_itself(
     def reply(request: httpx2.Request) -> httpx2.Response:
         sent.append(request.url.path)
         if request.url.path == f"/v2/datasets/{_DATASET}":
-            dataset = {"latest_version": {"id": _VERSION, "retention": "kept"}}
-            return httpx2.Response(200, json=dataset)
+            return httpx2.Response(200, json=_stored_dataset())
         return problem_response(code, retry_after=1)
 
     async with _client(reply) as client:
@@ -461,9 +485,7 @@ async def test_a_version_drawing_follows_one_redirect_to_the_kept_version(origin
     def reply(request: httpx2.Request) -> httpx2.Response:
         sent.append(request)
         if request.url.path == f"/v2/datasets/{_DATASET}":
-            dataset = {"latest_version": {"id": _VERSION, "retention": "kept"}}
-            check_body("Dataset", dataset)
-            return httpx2.Response(200, json=dataset)
+            return httpx2.Response(200, json=_stored_dataset())
         assert request.headers["x-dfo-principal"] == _LIVE_PRINCIPAL
         assert request.headers["x-dfo-service-token"] == _WORKLOAD
         if request.url.path == old:
@@ -475,7 +497,7 @@ async def test_a_version_drawing_follows_one_redirect_to_the_kept_version(origin
 
     if origin:
         assert isinstance(frame, Refusal)
-        assert frame.error == "redirect_refused"
+        assert frame.error == "response_invalid"
         assert "elsewhere" not in frame.detail
         assert [r.url.path for r in sent] == [f"/v2/datasets/{_DATASET}", old]
         return
@@ -606,7 +628,7 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
             assert request.headers["authorization"] == f"Bearer {visitor}"
             assert "x-dfo-service-token" not in request.headers
             assert "x-dfo-principal" not in request.headers
-            return httpx2.Response(200, json=_chart())
+            return httpx2.Response(200, json=_chart(), headers={"ETag": _ETAG})
         assert request.headers["x-dfo-service-token"] == invoker
         assert "authorization" not in request.headers
         if request.url.path == _COMPONENTS_ROUTE:
@@ -681,7 +703,7 @@ async def _public_creates(
         if (answered := answer(request)) is not None:
             return answered
         if request.url.path == "/v2/components":
-            return httpx2.Response(201 if len(requests) == 1 else 200, json=_chart())
+            return _created(status=201 if len(requests) == 1 else 200)
         return httpx2.Response(
             201, json={"component_id": "cmp_old", "revision": 1, "fact_summary": {}}
         )
@@ -792,7 +814,7 @@ async def test_a_create_whose_reply_was_lost_is_repeated_under_its_own_key(
             raise httpx2.ReadError("reset")
         if len(requests) == 2:
             return problem_response("service_unavailable")
-        return httpx2.Response(201, json=_chart())
+        return _created()
 
     async def no_wait(_seconds: float) -> None:
         return None
@@ -831,7 +853,7 @@ async def test_a_studio_create_keys_on_its_conversation_and_turn(
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx2.Response(201, json=_chart())
+        return _created()
 
     async with _client(reply, drawings=[]) as client:
         with _visitor(_jwt("user", 120)):
@@ -902,7 +924,11 @@ def _expired_until_rebuilt(
 async def test_a_public_chart_on_an_expired_version_draws_the_version_built_again(
     version: str,
 ) -> None:
-    facts = httpx2.Response(201, json=version_facts(_DATASET, version))
+    facts = httpx2.Response(
+        201,
+        json=version_facts(_DATASET, version),
+        headers={"Location": f"{_VERSIONS}/{version}"},
+    )
     requests, (drawn,) = await _public_creates(_INTENT, answer=_expired_until_rebuilt(facts))
 
     assert [request.url.path for request in requests] == [
@@ -940,7 +966,7 @@ async def test_a_public_frame_view_of_an_expired_version_reads_the_one_built_aga
     ("rebuild", "code", "retry"),
     [
         pytest.param(
-            httpx2.Response(202, json=_QUEUED, headers={"Retry-After": "7"}),
+            _queued(),
             "transient_unavailable",
             RetryMode.RETRY_AFTER_DELAY,
             id="building",
@@ -997,7 +1023,7 @@ async def test_a_rebuild_is_held_no_longer_than_the_call_that_asks(
         if request.url.path != _VERSIONS:
             return problem_response("version_expired", next=_REBUILD_NEXT)
         held.append(request.headers["prefer"])
-        return httpx2.Response(202, json=_QUEUED, headers={"Retry-After": "7"})
+        return _queued()
 
     # The clock stands a moment short of the deadline, so each wait rounds down.
     deadline = None if left_s is None else CallDeadline(expires_at=left_s, clock=lambda: 0.1)
@@ -1168,13 +1194,6 @@ async def test_a_patch_is_sent_as_the_contract_takes_it(
     assert body == sent
 
 
-# PATCH /v2/components/{id} answers 204 with an ETag and no body once the pin moves to
-# the API batch head; the contract copy at today's pin does not declare it. Drop this
-# exception at the pin move and hold the 204 doubles below to the contract (check_reply).
-_UNDECLARED_PATCH_204 = "204"
-_NEW_ETAG = '"o2.opaque-tag"'
-
-
 def _stored_unread_envelope(
     refused: object, *, tool: str, site: str | None = _SITE
 ) -> dict[str, Any]:
@@ -1200,7 +1219,7 @@ async def test_a_chart_create_whose_drawing_cannot_be_read_names_the_stored_comp
     def reply(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == _DRAWING_PATH:
             return problem_response("not_found", detail="No drawing.")
-        return httpx2.Response(201, json=_chart())
+        return _created()
 
     async with _client(reply, site_origin=site) as client:
         set_supplied_caller("ip:" + "a" * 32)
@@ -1234,10 +1253,7 @@ async def test_a_create_refused_with_a_validator_is_stored(
         sent.append(request.url.path)
         if stated == "current":
             return problem_response(code, current=_ETAG)
-        return off_contract(
-            problem_response(code, headers={"ETag": _ETAG}),
-            reason="a stored create's ETag, which the contract copy declares at the pin move",
-        )
+        return problem_response(code, headers={"ETag": _ETAG})
 
     async with _client(reply) as client:
         client._max_attempts = 1
@@ -1259,7 +1275,6 @@ async def test_a_create_refused_with_a_validator_is_stored(
 async def test_a_patch_answered_204_is_a_stored_change_read_back(
     read_after: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    assert _UNDECLARED_PATCH_204 not in route_codes_of_patch()
     sent: list[tuple[str, str, dict[str, str]]] = []
 
     def reply(request: httpx2.Request) -> httpx2.Response:
@@ -1269,10 +1284,7 @@ async def test_a_patch_answered_204_is_a_stored_change_read_back(
                 return problem_response("not_found", detail="No drawing.")
             return httpx2.Response(200, json=_drawing(revision=2))
         if request.method == "PATCH":
-            return off_contract(
-                httpx2.Response(204, headers={"ETag": _NEW_ETAG}),
-                reason="a PATCH 204 with its ETag, which the contract copy declares at the pin move",
-            )
+            return httpx2.Response(204, headers={"ETag": _NEW_ETAG})
         revision = 2 if any(method == "PATCH" for method, _, _ in sent) else 1
         return httpx2.Response(200, json=_chart(revision=revision), headers={"ETag": _ETAG})
 
@@ -1314,10 +1326,7 @@ async def test_a_204_that_leaves_a_chart_with_no_intent_reads_no_drawing() -> No
     def reply(request: httpx2.Request) -> httpx2.Response:
         sent.append((request.method, request.url.path))
         if request.method == "PATCH":
-            return off_contract(
-                httpx2.Response(204, headers={"ETag": _NEW_ETAG}),
-                reason="a PATCH 204 with its ETag, which the contract copy declares at the pin move",
-            )
+            return httpx2.Response(204, headers={"ETag": _NEW_ETAG})
         body = _chart() if len(sent) == 1 else after
         return httpx2.Response(200, json=body, headers={"ETag": _ETAG})
 
@@ -1413,14 +1422,9 @@ async def test_an_answer_with_no_problem_body_is_read_by_its_status(
     assert refused.retry_after_s == (1.0 if attempts == 2 else None)
 
 
-def route_codes_of_patch() -> frozenset[str]:
-    """The statuses the contract copy declares for a component PATCH."""
-    return frozenset(operation("PATCH", _COMPONENT_PATH)[1]["responses"])
-
-
 async def test_a_null_selection_leaves_a_note_as_it_is() -> None:
     bodies = []
-    note = {"id": _COMPONENT, "kind": "note", "revision": 1, "text": "A note"}
+    note = component(_COMPONENT, kind="note", text="A note")
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         if request.method == "PATCH":
@@ -1482,7 +1486,7 @@ async def test_a_native_create_posts_a_body_the_contract_takes(intent: dict[str,
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         bodies.append(json.loads(request.content))
-        return httpx2.Response(201, json=_chart())
+        return _created()
 
     async with _client(reply, drawings=[]) as client:
         created = await client.create_component(intent=intent, caller=Caller.FIRST_PARTY)

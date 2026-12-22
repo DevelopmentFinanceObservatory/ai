@@ -6078,10 +6078,7 @@ async def _count_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
         )
     )
     # The gross count's part offers the net count as another measure.
-    gross = spec_part()
-    gross["names"].append(
-        {"kind": "measure", "label": "gross disbursements", "node": "amount", "origin": "assumed"}
-    )
+    gross = spec_part(measure="gross disbursements")
     gross["alternatives"].append(
         {
             "relation": "measure",

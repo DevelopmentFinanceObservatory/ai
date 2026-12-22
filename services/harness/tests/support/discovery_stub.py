@@ -426,6 +426,7 @@ def make_discovery() -> FastMCP:
                         "question": variable,
                         "names": [],
                         "candidates": candidates,
+                        "candidates_total": len(candidates),
                     }
                 )
         return answer_result(answer, descriptions={})

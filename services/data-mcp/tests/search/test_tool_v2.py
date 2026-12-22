@@ -279,6 +279,7 @@ _DEFINITE = {
     "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
     "question": "aid",
     "status": "definite",
+    "as_of": "2026-12-15",
     "parts": [
         {
             "index": 0,
@@ -438,9 +439,7 @@ async def test_a_problem_refuses_as_the_v1_path_refuses_the_same_code(
     )
 
     def v2(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            status, json=v2_problem, headers={"content-type": "application/problem+json"}
-        )
+        return problem_response(code, detail="because", **extra)
 
     v2_result = await _call(v2, [{"variable": "aid", "source_code": "X"}])
 

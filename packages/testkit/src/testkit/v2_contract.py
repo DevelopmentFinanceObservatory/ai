@@ -91,67 +91,15 @@ def check_body(schema: str, body: object) -> None:
     assert errors == [], f"outside {schema}: {errors}"
 
 
-# The reply headers dfo-ai reads, by their lower-case name.
+# The reply headers dfo-ai reads from a route the contract states, by their lower-case name.
+# The contract also requires `Cache-Control` on every reply, which dfo-ai reads only from
+# dfo-apis' version 1 routes, so a double may leave it out.
 _READ_HEADERS = ("location", "retry-after", "etag", "vary")
 # The statuses whose declared `Location` a client follows, so the reply must carry one.
 _LOCATED = frozenset({302, 303, 307, 308})
 # The statuses every route may answer with `Retry-After` (`ProblemRetry`), on a route that
 # reaches them through its `default` response.
 _RETRIED = frozenset({429, 503})
-
-
-# Members the pinned contract removed from three public schemas its strict document leaves
-# open, since other schemas extend them (`Component`, `Node`, `VersionFacts`), so a reply is
-# refused for one by name. A name goes when the pin's strict document closes its schema.
-_REMOVED_COMPONENT_MEMBERS = ("cite",)
-_REMOVED_PAYLOAD_MEMBERS = ("chart",)
-_REMOVED_NODE_MEMBERS = ("detail",)
-_REMOVED_VERSION_MEMBERS = ("kept", "permanent")
-_VERSION_ROUTES = ("/v2/datasets/{id}/versions", "/v2/datasets/{id}/versions/{cv}")
-
-
-def _removed_members(template: str, body: object) -> list[str]:
-    """The removed members `body`, served on public route `template`, still carries."""
-    found: list[str] = []
-    if template.startswith("/v2/components"):
-        # A component states its `id`; a `ComponentPage` holds them under `items`.
-        items = body.get("items") if isinstance(body, dict) and "id" not in body else [body]
-        for at, component in enumerate(items if isinstance(items, list) else []):
-            if not isinstance(component, dict):
-                continue
-            found += [
-                f"component {at}: {name}"
-                for name in _REMOVED_COMPONENT_MEMBERS
-                if name in component
-            ]
-            payload = component.get("payload")
-            if isinstance(payload, dict):
-                found += [
-                    f"component {at}: payload.{name}"
-                    for name in _REMOVED_PAYLOAD_MEMBERS
-                    if name in payload
-                ]
-    if template.startswith("/v2/graph/"):
-        found += [
-            f"node {node.get('id')}: {name}"
-            for node in _nodes(body)
-            for name in _REMOVED_NODE_MEMBERS
-            if name in node
-        ]
-    if template in _VERSION_ROUTES and isinstance(body, dict):
-        found += [f"version: {name}" for name in _REMOVED_VERSION_MEMBERS if name in body]
-    return found
-
-
-def _nodes(body: object) -> list[dict[str, Any]]:
-    """Each object in `body` a public graph read names a node by: one with `id`, `kind` and
-    `label`."""
-    if isinstance(body, list):
-        return [node for item in body for node in _nodes(item)]
-    if not isinstance(body, dict):
-        return []
-    own = [body] if {"id", "kind", "label"} <= body.keys() else []
-    return own + [node for value in body.values() for node in _nodes(value)]
 
 
 @cache
@@ -191,9 +139,9 @@ def _schema_validator(template: str, method: str, status: str, media: str) -> Va
 
 def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
     """Hold `reply`, served for `method path`, to the operation it answers: a status the
-    operation lists, a media type the status lists and a body its schema admits, each header
-    the status requires (`Location` where the status is followed), the read headers it
-    declares and, on a problem, a `code` the route lists or every route raises with `status`
+    operation lists, a media type the status lists and a body its schema admits, each read
+    header (`_READ_HEADERS`) the status requires (`Location` where the status is followed),
+    the ones it declares and, on a problem, a `code` the route lists or every route raises with `status`
     equal to the HTTP status. A status that declares a body is served with one. A HEAD is
     held to its GET's status and headers, with no body.
 
@@ -205,16 +153,20 @@ def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
         refuse(refusal)
 
 
-def reply_refusal(method: str, path: str, reply: httpx2.Response) -> str | None:
-    """What `check_reply` refuses `reply` for, or `None` where the contract admits it."""
+def reply_refusal(
+    method: str, path: str, reply: httpx2.Response, *, body_alone: bool = False
+) -> str | None:
+    """What `check_reply` refuses `reply` for, or `None` where the contract admits it. With
+    `body_alone`, `reply` stands for a parsed body, so the headers its status requires are
+    not asked of it."""
     try:
-        _hold(method, path, reply)
+        _hold(method, path, reply, body_alone=body_alone)
     except AssertionError as refused:
         return str(refused)
     return None
 
 
-def _hold(method: str, path: str, reply: httpx2.Response) -> None:
+def _hold(method: str, path: str, reply: httpx2.Response, *, body_alone: bool) -> None:
     template, found = operation("GET" if method.upper() == "HEAD" else method, path)
     where = f"{method} {template} {reply.status_code}"
     responses = found["responses"]
@@ -232,7 +184,9 @@ def _hold(method: str, path: str, reply: httpx2.Response) -> None:
     missing = [
         name
         for name, header in declared.items()
-        if name not in reply.headers
+        if not body_alone
+        and name in _READ_HEADERS
+        and name not in reply.headers
         and (header.get("required") or (name == "location" and reply.status_code in _LOCATED))
     ]
     assert missing == [], f"{where}: without the {missing} the status requires"
@@ -266,7 +220,6 @@ def _hold(method: str, path: str, reply: httpx2.Response) -> None:
         raise AssertionError(f"{where}: a body that is not JSON: {malformed}") from malformed
     validator = _schema_validator(template, method.lower(), status, media)
     errors = [_told(error) for error in validator.iter_errors(body)]
-    errors += _removed_members(template, body)
     assert errors == [], f"{where}: {errors}"
     if reply.status_code >= 400 and isinstance(body, dict):
         assert body.get("status") == reply.status_code, (
@@ -307,6 +260,7 @@ def search_answer(
         "release": release,
         "question": question,
         "status": statuses.pop() if len(statuses) == 1 else "mixed",
+        "as_of": "2026-12-15",
         "parts": [dict(part) for part in parts],
         **members,
     }
@@ -315,24 +269,107 @@ def search_answer(
 
 
 def service_document(**members: Any) -> dict[str, Any]:
-    """The `GET /v2` service document of a preview deployment with no caps, limits or
-    deprecations stated, with `members` set beside or over them, held to the contract's
+    """The `GET /v2` service document of a preview deployment with no caps or deprecations
+    stated and the limits the contract requires, with `members` set beside or over them, held to the contract's
     `ServiceDocument`."""
-    document = {"stability": "preview", "caps": {}, "limits": {}, "deprecations": [], **members}
+    document = {
+        "stability": "preview",
+        "formats": ["csv", "parquet"],
+        "caps": {},
+        "limits": {"answer_parts": 8, "series_page": 200, "scope_option_id": "opaque"},
+        "deprecations": [],
+        **members,
+    }
     check_body("ServiceDocument", document)
+    return document
+
+
+# The retention of a version no component keeps.
+_EXPIRES = {"retention": "temporary", "expires_at": "2027-01-15T00:00:00Z"}
+
+
+def dataset(dataset_id: str, **members: Any) -> dict[str, Any]:
+    """The base dataset routes 5 and 6 serve for `dataset_id`, with no version built, with
+    `members` set beside or over its own, held to the contract's `Dataset`."""
+    document = {
+        "id": dataset_id,
+        "kind": "base",
+        "latest_version": None,
+        "links": {"versions": f"/v2/datasets/{dataset_id}/versions"},
+        **members,
+    }
+    check_body("Dataset", document)
+    return document
+
+
+def dataset_created(dataset_id: str, **members: Any) -> httpx2.Response:
+    """Route 5's 201: `dataset(dataset_id, **members)` with the link to it."""
+    return httpx2.Response(
+        201,
+        json=dataset(dataset_id, **members),
+        headers={"location": f"/v2/datasets/{dataset_id}"},
+    )
+
+
+JOB_ID = "job_" + "0" * 26
+
+
+def job(status: str, *, done: bool = False, **members: Any) -> dict[str, Any]:
+    """The build job dfo-apis serves for `JOB_ID` in `status`, with `members` set beside or
+    over its own, held to the contract's `Job`."""
+    dataset_id = "spec_" + "1" * 32
+    document = {
+        "id": JOB_ID,
+        "kind": "build",
+        "status": status,
+        "done": done,
+        "dataset": {"id": dataset_id, "href": f"/v2/datasets/{dataset_id}"},
+        "progress": {"rows_written": 0, "rows_estimated": None},
+        "created_at": "2026-12-15T00:00:00Z",
+        **members,
+    }
+    check_body("Job", document)
+    return document
+
+
+def component(
+    component_id: str,
+    *,
+    kind: str,
+    revision: int = 1,
+    schema: str = "Component",
+    **members: Any,
+) -> dict[str, Any]:
+    """The unpublished component dfo-apis serves for `component_id` at `revision`, with
+    `members` set beside or over its own, held to `schema`: `Component`, or
+    `ComponentDrawing` for the body the drawing route serves."""
+    created_at = "2026-12-15T00:00:00Z"
+    document = {
+        "id": component_id,
+        "kind": kind,
+        "revision": revision,
+        "revisions": [{"revision": n, "created_at": created_at} for n in range(1, revision + 1)],
+        "published": False,
+        "listed": False,
+        "created_at": created_at,
+        **members,
+    }
+    check_body(schema, document)
     return document
 
 
 def version_facts(dataset_id: str, version_id: str, **members: Any) -> dict[str, Any]:
     """The facts route 8 and route 10 serve for `version_id` of `dataset_id`: a temporary
     version of one place and year with no series listed and no file, with `members` set
-    beside or over them, held to the contract's `VersionFacts`."""
+    beside or over them, held to the contract's `VersionFacts`. It expires unless `members`
+    states another retention."""
     facts = {
         "id": version_id,
         "dataset": {"id": dataset_id, "href": f"/v2/datasets/{dataset_id}"},
-        "retention": "temporary",
-        "expires_at": "2027-01-15T00:00:00Z",
+        **({} if "retention" in members else _EXPIRES),
         "built_at": "2026-12-15T00:00:00Z",
+        "facts_format": 1,
+        "cite_as": f"https://data.example/v/{version_id}",
         "rows_sha256": "0" * 64,
         "coverage": {"places": 1, "from": 2023, "to": 2023, "series": 1, "rows": 1},
         "series": [],
@@ -364,10 +401,12 @@ def problem(code: str, **members: Any) -> dict[str, Any]:
 def problem_response(
     code: str, *, headers: Mapping[str, str] | None = None, **members: Any
 ) -> httpx2.Response:
-    """`problem(code, **members)` as the response dfo-apis sends."""
+    """`problem(code, **members)` as the response dfo-apis sends, with the `Retry-After` the
+    contract requires of a 429 and a 503: `headers`' own, else the body's `retry_after`,
+    else one second."""
     document = problem(code, **members)
-    return httpx2.Response(
-        document["status"],
-        content=json.dumps(document).encode(),
-        headers={"content-type": "application/problem+json", **(headers or {})},
-    )
+    sent = httpx2.Headers({"content-type": "application/problem+json"})
+    if document["status"] in _RETRIED:
+        sent["retry-after"] = str(document.get("retry_after", 1))
+    sent.update(headers or {})
+    return httpx2.Response(document["status"], content=json.dumps(document).encode(), headers=sent)

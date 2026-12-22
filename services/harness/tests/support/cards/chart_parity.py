@@ -1,4 +1,4 @@
-"""Studio's and `/mcp`'s chart paths, each run end to end in process on frames dev minted.
+"""Studio's and `/mcp`'s chart paths, each run end to end in process on frames dfo-apis minted.
 
 `Surfaces` holds what the harness server builds (`harness.server.create_app`): one
 `LiveRefresh`, whose replay both surfaces share; Studio's `McpExecutor`, which calls its

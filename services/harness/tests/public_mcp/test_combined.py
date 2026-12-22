@@ -155,8 +155,18 @@ from testkit.harness.data_mcp_definitions import (
     recorded_import,
 )
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import check_body, check_header, problem_response, version_facts
+from testkit.v2_contract import (
+    check_body,
+    check_header,
+    component,
+    problem_codes,
+    problem_response,
+    version_facts,
+)
+from testkit.v2_contract import dataset as v2_dataset
+from testkit.v2_contract import job as v2_job
 
+from ..support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
 from ..support.public_mcp.public_mcp_server import (
     COMBINED,
     STUB_RELEASE,
@@ -655,6 +665,7 @@ _STORED_FACTS = version_facts(
             "href": f"{_STORED_ROWS}?format={file_format}",
             "sha256": hashlib.sha256(data).hexdigest(),
             "state": "stored",
+            "bytes": len(data),
         }
         for file_format, data in _STORED_FILES.items()
     },
@@ -1857,11 +1868,22 @@ class _NativeComponents(_CardUnits):
                 "period_grain": None,
                 "latest_periods": None,
             }
-            body = {"id": component_id, "kind": "line", "revision": 1, "select": {"intent": intent}}
-            self.minted[key] = (None, body)
+            select = {"intent": intent}
+            self.minted[key] = (None, component(component_id, kind="line", select=select))
             path = f"/internal/presentation/components/{component_id}/drawing"
-            self.drawings[path] = {**body, "payload": {"chart": chart}}
-        return httpx2.Response(200 if replayed else 201, json=self.minted[key][1])
+            self.drawings[path] = component(
+                component_id,
+                kind="line",
+                schema="ComponentDrawing",
+                select=select,
+                payload={"chart": chart, "rows": []},
+            )
+        stored = self.minted[key][1]
+        headers = {"etag": '"0000000000000001"'}
+        if replayed:
+            return httpx2.Response(200, json=stored, headers=headers)
+        headers["location"] = f"/v2/components/{stored['id']}"
+        return httpx2.Response(201, json=stored, headers=headers)
 
 
 @pytest.mark.parametrize(
@@ -2055,6 +2077,14 @@ async def _bare_call_client(
             yield client
 
 
+def _dataset_or_empty(request: httpx2.Request) -> httpx2.Response:
+    """Route 6's dataset for the id `request` reads, and an empty object for any other
+    route."""
+    dataset_id = request.url.path.removeprefix("/v2/datasets/")
+    found = dataset_id != request.url.path
+    return httpx2.Response(200, json=v2_dataset(dataset_id) if found else {})
+
+
 def _names(request: httpx2.Request) -> str:
     """Everything `request` sends that can name a dataset: its URL and its body."""
     return f"{request.url} {request.content.decode()}"
@@ -2072,7 +2102,7 @@ async def test_a_bare_version_1_spec_runs_on_the_v2_dataset_dfo_apis_imports_it_
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx2.Response(200, json={})
+        return _dataset_or_empty(request)
 
     async with _bare_call_client(handler, monkeypatch, search) as client:
         await _call_public(client, name, arguments)
@@ -2156,7 +2186,7 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_import(
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx2.Response(200, json={})
+        return _dataset_or_empty(request)
 
     async with _bare_call_client(handler, monkeypatch, search) as client:
         result = await client.call_tool(name, arguments, raise_on_error=False)
@@ -2195,14 +2225,11 @@ async def test_an_import_dfo_apis_did_not_answer_refuses_the_call_to_retry(
 async def test_each_bare_id_imports_once_in_a_process(monkeypatch: pytest.MonkeyPatch) -> None:
     search = SearchStub()
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json={})
-
     arguments = {
         "frame_ref": {"spec_id": _SEARCHED_SPEC},
         "right_frame_ref": {"spec_id": _SEARCHED_SPEC},
     }
-    async with _bare_call_client(handler, monkeypatch, search) as client:
+    async with _bare_call_client(_dataset_or_empty, monkeypatch, search) as client:
         await _call_public(client, "compare", arguments)
         await _call_public(client, "compare", arguments)
 
@@ -2788,14 +2815,15 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
     limit_s = 1.5
     clock = _JumpingClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
-    job = {"id": "job_" + "0" * 26, "status": "running", "done": False}
+    job = v2_job("running")
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == f"/v2/datasets/{_UNSTORED_SPEC}/versions":
             # `Prefer: wait` is the call's time left, less one second, in whole seconds.
             waited = int(request.headers["Prefer"].removeprefix("wait="))
             clock.offset += waited + 1 - poll_time_left_s
-            return httpx2.Response(202, json=job)
+            sent = {"location": f"/v2/jobs/{job['id']}", "retry-after": "1"}
+            return httpx2.Response(202, json=job, headers=sent)
         assert request.url.path == f"/v2/jobs/{job['id']}"
         return httpx2.Response(200, json=job)
 
@@ -4659,14 +4687,12 @@ async def test_the_guard_passes_an_mcp_error_and_hides_any_other_exception() -> 
     _assert_no_secret(raised.value.message)
 
 
-def _keyword_string_literals(source: str, *, keyword: str, callee: str | None = None) -> set[str]:
-    """The string literals passed as `keyword=` in the calls `source` makes, to
-    `callee` only when one is named."""
+def _keyword_string_literals(source: str, *, keyword: str) -> set[str]:
+    """The string literals passed as `keyword=` in the calls `source` makes."""
     return {
         argument.value.value
         for call in ast.walk(ast.parse(source))
         if isinstance(call, ast.Call)
-        and (callee is None or (isinstance(call.func, ast.Name) and call.func.id == callee))
         for argument in call.keywords
         if argument.arg == keyword
         and isinstance(argument.value, ast.Constant)
@@ -4674,17 +4700,11 @@ def _keyword_string_literals(source: str, *, keyword: str, callee: str | None = 
     }
 
 
-def _presentation_refusal_codes() -> set[str]:
-    """Every literal `error=` of a `Refusal(...)` in presentation-mcp. A code
-    taken from an apis problem document (`error=exc.code`) is not a literal and
-    is left to the platform that wrote it."""
-    package = Path(server.__file__).parent
-    return set().union(
-        *(
-            _keyword_string_literals(path.read_text(), keyword="error", callee="Refusal")
-            for path in package.rglob("*.py")
-        )
-    )
+def _presentation_codes() -> set[str]:
+    """The codes presentation-mcp states for itself. A `PlatformError` it raises in the
+    platform's place may state a code of the `/v2` problems, which the platform registers."""
+    raised = presentation_refusal_codes("PlatformError") - set(problem_codes())
+    return presentation_refusal_codes("Refusal") | raised
 
 
 def _combined_refusal_codes() -> set[str]:
@@ -4701,7 +4721,7 @@ def _combined_refusal_codes() -> set[str]:
     [
         pytest.param({code.value for code in refusals_codes.ToolErrorCode}, id="data-mcp"),
         pytest.param({code.value for code in errors_codes.ToolErrorCode}, id="analysis-mcp"),
-        pytest.param(_presentation_refusal_codes(), id="presentation-mcp"),
+        pytest.param(_presentation_codes(), id="presentation-mcp"),
         pytest.param(_combined_refusal_codes(), id="combined-mcp"),
     ],
 )
