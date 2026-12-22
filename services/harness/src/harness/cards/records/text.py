@@ -142,10 +142,14 @@ class DepartureReading(StrictModel):
 
 
 class CandidateReading(StrictModel):
-    """One spec a `candidates` part offers."""
+    """One spec a `candidates` part offers. `warnings` are those about it alone: that its
+    figures are withheld."""
 
     spec_id: str
     label: str
+    warnings: tuple[WarningReading, ...] = Field(
+        default=(), exclude_if=lambda warnings: not warnings
+    )
 
 
 class SiblingReading(StrictModel):
@@ -379,6 +383,13 @@ class SearchReading(StrictModel):
         link = self.sibling_of
         return link.spec_id if link is not None and link.axis == "what" else None
 
+    def warnings_of(self, spec_id: str) -> tuple[WarningReading, ...]:
+        """The reading's warnings, and those of its candidate `spec_id`."""
+        return (
+            *self.warnings,
+            *(w for c in self.candidates if c.spec_id == spec_id for w in c.warnings),
+        )
+
     @classmethod
     def from_part(
         cls,
@@ -407,21 +418,17 @@ class SearchReading(StrictModel):
             separate=part.get("separate") is True,
             spec_id=str_or_none(part.get("spec_id")),
             sentence=str_or_none(part.get(SENTENCE_KEY)),
-            warnings=tuple(
-                WarningReading(
-                    code=warning_code(warning),
-                    severity=str_or_none(warning.get("severity")),
-                    message=str_or_none(warning.get("message")),
-                )
-                for warning in part.get("warnings") or ()
-                if isinstance(warning, Mapping)
-            ),
+            warnings=_warnings(part),
             departures=tuple(
                 DepartureReading.model_validate(departure)
                 for departure in part.get("departures") or ()
             ),
             candidates=tuple(
-                CandidateReading(spec_id=str(c["spec_id"]), label=str(c.get("label") or ""))
+                CandidateReading(
+                    spec_id=str(c["spec_id"]),
+                    label=str(c.get("label") or ""),
+                    warnings=_warnings(c),
+                )
                 for c in part.get("candidates") or ()
                 if isinstance(c, Mapping) and c.get("spec_id")
             ),
@@ -500,6 +507,19 @@ class SearchReading(StrictModel):
                 ),
             )
         return self.model_copy(update={"fetch": fetched})
+
+
+def _warnings(entry: Mapping[str, Any]) -> tuple[WarningReading, ...]:
+    """The warnings a part summary, or one of its candidates, holds."""
+    return tuple(
+        WarningReading(
+            code=warning_code(warning),
+            severity=str_or_none(warning.get("severity")),
+            message=str_or_none(warning.get("message")),
+        )
+        for warning in entry.get("warnings") or ()
+        if isinstance(warning, Mapping)
+    )
 
 
 def _offers(offers: Sequence[Any] | None) -> tuple[CandidateReading, ...]:
@@ -847,7 +867,7 @@ def render_readings(
 ) -> RenderedReadings:
     """Number `readings` oldest first, as text of at most `budget` characters.
 
-    Every warning code shows once per reading, one under which a pin of the
+    Every warning code shows once per reading, or beside the candidate it is about, one under which a pin of the
     reading's source answers a narrower question (`NARROWING_WARNING_CODES`)
     marked `!`. The skills every reading named
     close the text, once each, those in `skills_read` marked `*`.
@@ -940,7 +960,10 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
         lines.append(f"   {refusal}")
     for candidate in reading.candidates:
         label = "" if detail == 2 else f" {cut(candidate.label, _LABEL_CUT if detail else None)}"
-        lines.append(f"   candidate {candidate.spec_id}{label}")
+        warned = _warning_codes(candidate)
+        lines.append(
+            f"   candidate {candidate.spec_id}{label}" + (f"; warnings: {warned}" if warned else "")
+        )
     for group in reading.ambiguous_sources:
         lines.append(f"   source {group.text!r} could mean:")
         lines.extend(
@@ -1027,7 +1050,7 @@ def _refusal_context(reading: SearchReading, *, detail: int) -> str:
     return "; ".join(facts)
 
 
-def _warning_codes(reading: SearchReading) -> str:
+def _warning_codes(reading: SearchReading | CandidateReading) -> str:
     """The codes of `reading`'s warnings a model reads (`common.mcp.warning_audience`),
     once each, a narrowing code marked `!`."""
     codes = dict.fromkeys(warning.code for warning in for_model(reading.warnings))

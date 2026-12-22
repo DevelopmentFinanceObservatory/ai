@@ -106,7 +106,9 @@ class SpecSummary:
 
     `served` is the coverage window ending at the newest complete year, set only
     for an exact coverage; `served_is_asked` says it equals the closed range the
-    ask named, so the coverage line leaves it out.
+    ask named, so the coverage line leaves it out. `withheld` is Search's sentence for
+    leaving out the spec's figures. An offered spec prints it; a definite part has it among
+    its warnings. Its `confidence` is None unless the match is loose.
     """
 
     spec_id: str
@@ -116,6 +118,7 @@ class SpecSummary:
     served_is_asked: bool
     has_data: bool
     measure: MeasureEntry
+    withheld: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -598,7 +601,7 @@ def _spec_block(entry: DefiniteEntry) -> str:
     terms, so no line repeats them by dcid."""
     spec = entry.spec
     headline, confidence_line = _spec_lines(spec)
-    lines = [headline, confidence_line]
+    lines = [headline, confidence_line] if confidence_line else [headline]
     if measure_line := _measure_line(spec.measure):
         lines.append(measure_line)
     if entry.measure_choice is not None:
@@ -616,9 +619,8 @@ def _spec_block(entry: DefiniteEntry) -> str:
 def _spec_summary(number: int, spec: SpecSummary) -> str:
     """A candidate's numbered block: sentence, spec_id, confidence, coverage, measure. Omits grounding refs."""
     headline, confidence_line = _spec_lines(spec)
-    lines = [f"{number}. {headline}", f"   {confidence_line}"]
-    if measure_line := _measure_line(spec.measure):
-        lines.append(f"   {measure_line}")
+    details = (confidence_line, _measure_line(spec.measure), spec.withheld)
+    lines = [f"{number}. {headline}", *(f"   {line}" for line in details if line)]
     return "\n".join(lines)
 
 
@@ -704,8 +706,10 @@ def _coverage_line(spec: SpecSummary) -> str:
 
     The years are the served window in words (`common.reading.periods.span_words`).
     They print beside a `latest` or open ask, and beside a closed range only when they
-    differ from it."""
-    pieces = [f"Confidence {spec.confidence or 'unknown'}"]
+    differ from it. Empty for a spec whose figures are withheld, unless its match is loose."""
+    pieces = []
+    if spec.confidence or not spec.withheld:
+        pieces.append(f"Confidence {spec.confidence or 'unknown'}")
     if spec.served is not None and not spec.served_is_asked:
         start, end = spec.served
         if span := span_words(start, end):
@@ -720,8 +724,7 @@ def _nearest_real_line(nearby: NearbyEntry) -> str:
     spec = nearby.spec
     lead = f"Nearby, with {nearby.relaxed_axis} relaxed" if nearby.relaxed_axis else "Nearby"
     line = f'{lead}: "{spec.sentence}"  [{spec.spec_id}]'
-    measure_line = _measure_line(spec.measure)
-    return f"{line}\n{measure_line}" if measure_line else line
+    return "\n".join(text for text in (line, _measure_line(spec.measure), spec.withheld) if text)
 
 
 def _flagged_match_line(match: FlaggedMatch, *, reason: str | None) -> str:

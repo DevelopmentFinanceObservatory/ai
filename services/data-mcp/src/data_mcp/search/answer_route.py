@@ -40,14 +40,14 @@ from common.mcp.meta_keys import (
     SEARCH_YEARS_ASKED_META_KEY,
 )
 from common.mcp.refusal import unparsed_detail
-from common.mcp.warning_audience import for_model
+from common.mcp.warning_audience import for_model, split_withheld
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.refusals.v2_problem import refusal_for_v2_error
 from data_mcp.search.digest import CANDIDATE_CAP, NEAREST_REAL_CAP, render
-from data_mcp.search.digest_v2 import collect_v2, part_refused
+from data_mcp.search.digest_v2 import collect_v2, offered_by, part_refused
 from data_mcp.search.scope import MAX_CARRIED_ENTRIES, MAX_USER_MESSAGE_CHARS
 from data_mcp.skills.client import SkillReadRefused, fetch_skill_list
 from data_mcp.upstream.errors import UpstreamError
@@ -442,20 +442,25 @@ def structured_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _structured_part(part: Mapping[str, Any]) -> dict[str, Any]:
+    own, withheld = split_withheld(part.get("warnings") or [], offered_by(part))
+    specs = []
+    for offered in _offered(part):
+        spec_id = (offered.get("dataset") or {}).get("id")
+        spec: dict[str, Any] = {"spec_id": spec_id, "label": offered.get("sentence")}
+        if warning := withheld.get(str(spec_id)):
+            spec["warnings"] = [_structured_warning(warning)]
+        specs.append(spec)
     entry: dict[str, Any] = {
         "label": part.get("question"),
         "status": part.get("status"),
-        "specs": [
-            {"spec_id": (offered.get("dataset") or {}).get("id"), "label": offered.get("sentence")}
-            for offered in _offered(part)
-        ],
+        "specs": specs,
     }
     refused = part_refused(part)
     if (departures := part.get("departures")) and not refused:
         entry["departures"] = [
             {"code": d.get("code"), "text": d.get("detail")} for d in departures if d.get("code")
         ]
-    if warnings := for_model(part.get("warnings") or [], refused=refused):
+    if warnings := for_model(own, refused=refused):
         entry["warnings"] = [_structured_warning(w) for w in warnings]
     return entry
 
@@ -467,11 +472,8 @@ def _offered(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     if status == "definite":
         return [part] if part.get("dataset") else []
     if status == "candidates":
-        return list(part.get("candidates") or [])[:CANDIDATE_CAP]
-    if status == "no_data":
-        nearest = [a for a in part.get("alternatives") or [] if a.get("relation") == "nearest"]
-        return nearest[:NEAREST_REAL_CAP]
-    return []
+        return offered_by(part)[:CANDIDATE_CAP]
+    return offered_by(part)[:NEAREST_REAL_CAP]
 
 
 def _structured_warning(warning: Mapping[str, Any]) -> dict[str, Any]:

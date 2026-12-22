@@ -491,6 +491,24 @@ def test_a_refused_part_structures_no_departures_and_only_its_refusal_warnings()
     assert [w["code"] for w in part["warnings"]] == ["role_text_not_recognised"]
 
 
+def test_a_candidate_whose_figures_are_withheld_structures_its_own_warning() -> None:
+    warning = {
+        "code": "observations_withdrawn",
+        "detail": "withdrawn",
+        "dataset": {"id": "spec_gone"},
+    }
+    candidates = [{"dataset": {"id": "spec_gone"}}, {"dataset": {"id": "spec_kept"}}]
+    part = {"status": "candidates", "candidates": candidates, "warnings": [warning]}
+
+    (entry,) = answer_route.structured_answer({"status": "candidates", "parts": [part]})["parts"]
+
+    assert [spec.get("warnings") for spec in entry["specs"]] == [
+        [{"code": "observations_withdrawn", "message": "withdrawn"}],
+        None,
+    ]
+    assert "warnings" not in entry
+
+
 @pytest.mark.parametrize(
     ("status", "body"),
     [

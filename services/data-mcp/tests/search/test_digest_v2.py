@@ -496,6 +496,41 @@ def test_the_digest_reads_references_from_names_and_not_from_the_sentence() -> N
     ]
 
 
+@pytest.mark.parametrize("code", ["observations_withdrawn", "withdrawal_check_failed"])
+@pytest.mark.parametrize("status", ["definite", "candidates", "no_data"])
+def test_withheld_figures_are_stated_once_beside_their_dataset_and_never_as_high_confidence(
+    code: str, status: str
+) -> None:
+    gone, kept = "spec_" + "1" * 32, "spec_" + "2" * 32
+    warning = {"code": code, "detail": "No figures shown.", "dataset": {"id": gone}}
+    parts: dict[str, dict[str, Any]] = {
+        "definite": {"dataset": {"id": gone}, "sentence": "Aid."},
+        "candidates": {
+            "candidates": [
+                {"dataset": {"id": gone}, "sentence": "Aid.", "warnings": [warning]},
+                {"dataset": {"id": kept}, "sentence": "Debt."},
+            ],
+            "candidates_total": 2,
+        },
+        "no_data": {
+            "refusal": {"code": "no_observations", "detail": "None."},
+            "alternatives": [
+                {"relation": "nearest", "dataset": {"id": gone}, "sentence": "Aid."},
+                {"relation": "nearest", "dataset": {"id": kept}, "sentence": "Debt."},
+            ],
+        },
+    }
+    part = {"status": status, "question": "aid", "warnings": [warning], **parts[status]}
+
+    text = render(collect_v2({"status": status, "parts": [part]}))
+
+    assert text.count("No figures shown.") == 1
+    own, _, other = text.partition(kept)
+    assert "No figures shown." in own
+    assert "Confidence high" not in own
+    assert ("Confidence high" in other) == (status == "candidates")
+
+
 def test_a_flagged_match_lists_recipients_before_providers_as_v1_does() -> None:
     part = {
         "status": "no_data",
