@@ -1,5 +1,5 @@
 {
-  "built_at": "2026-12-17T13:53:02Z",
+  "built_at": "2026-12-16T08:52:15Z",
   "citation": [
     {
       "licence": "OECD Terms and Conditions",
@@ -26,7 +26,6 @@
     {
       "axis": "origin",
       "count": 101,
-      "label": "financingProvider",
       "name": "financingProvider",
       "noun": {
         "plural": "providers",
@@ -36,7 +35,6 @@
     {
       "axis": "destination",
       "count": 1,
-      "label": "financingRecipient",
       "name": "financingRecipient",
       "noun": {
         "plural": "recipients",
@@ -45,27 +43,32 @@
     },
     {
       "count": 65,
-      "label": "years",
       "name": "years"
     }
   ],
   "expires_at": "2027-01-15T08:52:15Z",
   "files": {
     "bundle": {
-      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=bundle"
+      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=bundle",
+      "ready_in": 8,
+      "state": "pending"
     },
     "csv": {
       "bytes": 808921,
       "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=csv",
-      "sha256": "fbf5bbadcd1e270221977173d8028ea5eb4f15d279b2af8b907522f350c74244"
+      "sha256": "fbf5bbadcd1e270221977173d8028ea5eb4f15d279b2af8b907522f350c74244",
+      "state": "stored"
     },
     "parquet": {
       "bytes": 21281,
       "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=parquet",
-      "sha256": "67e070fd9c1c4289b550aeb95a1a9b5e5a07589b3fd691137e73c7549d39db37"
+      "sha256": "67e070fd9c1c4289b550aeb95a1a9b5e5a07589b3fd691137e73c7549d39db37",
+      "state": "stored"
     },
     "xlsx": {
-      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=xlsx"
+      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=xlsx",
+      "ready_in": 8,
+      "state": "pending"
     }
   },
   "id": "cv_ab22ec2f031120bb0e364310b6c2a730",

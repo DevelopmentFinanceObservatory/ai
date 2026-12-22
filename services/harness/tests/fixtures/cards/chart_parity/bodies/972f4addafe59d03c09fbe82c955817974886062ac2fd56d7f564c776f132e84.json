@@ -26,7 +26,6 @@
     {
       "axis": "origin",
       "count": 92,
-      "label": "financingProvider",
       "name": "financingProvider",
       "noun": {
         "plural": "providers",
@@ -36,7 +35,6 @@
     {
       "axis": "destination",
       "count": 1,
-      "label": "financingRecipient",
       "name": "financingRecipient",
       "noun": {
         "plural": "recipients",
@@ -45,7 +43,6 @@
     },
     {
       "count": 8,
-      "label": "years",
       "name": "years"
     }
   ],

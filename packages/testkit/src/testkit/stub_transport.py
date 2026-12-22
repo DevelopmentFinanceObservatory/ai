@@ -3,7 +3,7 @@
 `StubTransport` is an `httpx2.MockTransport` built with the dfo-apis origin the client under
 test uses (`apis`), or `apis=None` for a transport that stands in for another service alone,
 such as Jev, a metadata server or a storage bucket. It holds each reply to that origin to
-the pinned contract, by operation and status (`v2_contract.check_reply`): the body, its
+the pinned contract, by operation and status (`v2_contract.check_reply`): a JSON body, the
 media type, the headers dfo-ai reads and, on a problem, its `code` and `status`. A path on
 that origin the contract has no operation for is refused, except under `/api/`, dfo-apis'
 version 1 surface, which the version 2 contract does not describe (`_V1_SURFACE`). A reply
@@ -18,7 +18,8 @@ Two environment variables turn the check into a lister for one run. Under
 `STUB_TRANSPORT_REPORT`, each refusal is appended to that file as a JSON line and the reply
 is served. Under `STUB_TRANSPORT_AUDIT`, marks are ignored, and every reply from dfo-apis is
 checked and appended to that file with its mark's reason, or `null`, beside the violation,
-or `null` when the contract admits it; the reply is served.
+or `null` when the contract admits it; the reply is served. `testkit.refusals_plugin` says
+so in the run's output and refuses both variables in CI.
 """
 
 from __future__ import annotations
@@ -30,16 +31,16 @@ from typing import override
 
 import httpx2
 
-from testkit.v2_contract import check_reply
+from testkit.refusals import refuse
+from testkit.v2_contract import reply_refusal
 
 # The response extension `off_contract` sets.
 _OFF_CONTRACT = "testkit_off_contract"
-# The response extension a reply carries once it is checked, so it is checked and listed once.
+# The response extension holding each method and path a reply was admitted or listed for, so
+# it is checked and listed once for each.
 _CHECKED = "testkit_checked"
 REPORT_ENV = "STUB_TRANSPORT_REPORT"
 AUDIT_ENV = "STUB_TRANSPORT_AUDIT"
-# The refusals raised and not yet read (`taken_refusals`).
-_refusals: list[str] = []
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 # dfo-apis' version 1 routes, outside the version 2 contract the check reads.
 _V1_SURFACE = "/api/"
@@ -66,22 +67,13 @@ def origin(url: str | httpx2.URL) -> tuple[str, str, int]:
     return parsed.scheme, parsed.host, parsed.port or _DEFAULT_PORTS.get(parsed.scheme, 0)
 
 
-def taken_refusals() -> list[str]:
-    """Each refusal raised since the last call. Code under test that catches every exception
-    can catch a refusal too, so the root `conftest.py` reads them as each test ends."""
-    taken = list(_refusals)
-    _refusals.clear()
-    return taken
-
-
 def _append(file: str, line: dict[str, object]) -> None:
     with open(file, "a") as handle:
         handle.write(json.dumps(line) + "\n")
 
 
 async def checked_reply(request: httpx2.Request, response: httpx2.Response) -> None:
-    """Hold `response`, which dfo-apis answers `request` with, to the contract, unless it was
-    held to it already.
+    """`hold_reply`, once a JSON `response` is read.
 
     Raises:
         AssertionError: the operation does not admit `response`, and nothing marks it
@@ -89,16 +81,22 @@ async def checked_reply(request: httpx2.Request, response: httpx2.Response) -> N
     """
     if _json(response):
         await response.aread()
-    _checked(request, response)
+    hold_reply(request, response)
 
 
-def _checked(request: httpx2.Request, response: httpx2.Response) -> httpx2.Response:
-    if response.extensions.get(_CHECKED):
-        return response
-    response.extensions[_CHECKED] = True
+def hold_reply(request: httpx2.Request, response: httpx2.Response) -> httpx2.Response:
+    """`response`, which dfo-apis answers `request` with, held to the contract, unless it was
+    held to it for that method and path already. The caller reads the body of a
+    JSON `response` first.
+
+    Raises:
+        AssertionError: the operation does not admit `response`, and nothing marks it
+            `off_contract`.
+    """
     # The path as sent, so an id with an escaped `/` stays one segment.
     path = request.url.raw_path.split(b"?", 1)[0].decode()
-    if path.startswith(_V1_SURFACE):
+    held: set[tuple[str, str]] = response.extensions.setdefault(_CHECKED, set())
+    if path.startswith(_V1_SURFACE) or (request.method, path) in held:
         return response
     mark = response.extensions.get(_OFF_CONTRACT)
     line = {
@@ -108,22 +106,13 @@ def _checked(request: httpx2.Request, response: httpx2.Response) -> httpx2.Respo
         "status": response.status_code,
     }
     if audit := os.environ.get(AUDIT_ENV):
-        try:
-            check_reply(request.method, path, response)
-        except AssertionError as refused:
-            _append(audit, {**line, "mark": mark, "error": str(refused)[:600]})
-        else:
-            _append(audit, {**line, "mark": mark, "error": None})
-        return response
-    if mark is not None:
-        return response
-    try:
-        check_reply(request.method, path, response)
-    except AssertionError as refused:
+        refusal = reply_refusal(request.method, path, response)
+        _append(audit, {**line, "mark": mark, "error": refusal and refusal[:600]})
+    elif mark is None and (refusal := reply_refusal(request.method, path, response)) is not None:
         if not (report := os.environ.get(REPORT_ENV)):
-            _refusals.append(str(refused))
-            raise
-        _append(report, {**line, "error": str(refused)[:600]})
+            refuse(refusal)
+        _append(report, {**line, "error": refusal[:600]})
+    held.add((request.method, path))
     return response
 
 
@@ -143,7 +132,7 @@ class StubTransport(httpx2.MockTransport):
             return response
         if _json(response):
             response.read()
-        return _checked(request, response)
+        return hold_reply(request, response)
 
     @override
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
@@ -179,5 +168,5 @@ def checked_body[T](
     response = httpx2.Response(status, json=body, headers={"content-type": media})
     if off_contract_reason is not None:
         off_contract(response, reason=off_contract_reason)
-    _checked(request, response)
+    hold_reply(request, response)
     return body

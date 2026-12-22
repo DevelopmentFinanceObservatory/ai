@@ -69,10 +69,23 @@ Four workspace dependencies come from the dfo-apis repository at one commit: `df
     cd $A && uv sync --frozen --extra engine --extra eval --extra datasets --extra graph
     ```
 
-2. Copy the `/v2` contract. `testkit.v2_contract` reads it, and the root `conftest.py` holds every reply dfo-ai's dfo-apis clients receive in the suites to it (`testkit.apis_clients`), so a double the new contract refuses fails its test. `STUB_TRANSPORT_REPORT=<file>` lists every refusal in one run. Read the replies marked `off_contract` again too: they are served unchecked, and the new contract can list a code or a member the old one lacked. `test_every_refusal_code_a_server_writes_is_in_the_pinned_registry[presentation-mcp]` (`services/harness/tests/public_mcp/test_combined.py`) fails at a pin whose registry lacks `component_stored_unread`, and passes at one that holds it. dfo-apis' `scripts.check_consumer_fixtures` compares the copy with the pin; no dfo-ai job does.
+2. Copy both forms of the `/v2` contract. `testkit.v2_contract` reads `openapi.strict.json`, the closed form, and the root `conftest.py` holds every reply dfo-ai's dfo-apis clients receive in the suites to it (`testkit.apis_clients`), so a double that states a member or a value the new contract lacks fails its test. `openapi.json` is the published form, whose replies are open: the fixture projection of step 3 is stamped with its digest, dfo-apis' `scripts.check_consumer_fixtures` compares it with the pin, and four test modules read its routes and schemas. `STUB_TRANSPORT_REPORT=<file>` lists every refused reply in one local run; a run with `CI` set refuses the variable. `testkit.v2_contract` also names the members the contract removed from schemas its strict form leaves open (`_removed_members`): drop each name whose schema the new strict form closes. Read the replies marked `off_contract` again too: they are served unchecked, and the new contract can list a code or a member the old one lacked. `test_every_refusal_code_a_server_writes_is_in_the_pinned_registry[presentation-mcp]` (`services/harness/tests/public_mcp/test_combined.py`) fails at a pin whose registry lacks `component_stored_unread`, and passes at one that holds it. No dfo-ai job compares either copy with the pin.
 
     ```sh
-    cp $A/src/dfo_apis/v2/openapi.json $W/services/data-mcp/tests/contract-v2/openapi.json
+    cp $A/src/dfo_apis/v2/openapi.json $A/contract/v2/openapi.strict.json $W/services/data-mcp/tests/contract-v2/
+    ```
+
+    Then copy the chart count vectors, which keep a `copied_from` note of their own. The lint job runs `just fixture-copies`, which fetches the file from dfo-apis at the pinned commit and refuses a copy that differs, so `NEW` must be pushed.
+
+    ```sh
+    cd $W && python3 - $A/tests/fixtures/chart_count_vectors.json services/harness/tests/fixtures/chart_count_vectors.json $NEW <<'PY'
+    import json, pathlib, sys
+    source, copy, commit = sys.argv[1:]
+    note = f"dfo-apis tests/fixtures/chart_count_vectors.json at {commit[:9]}, as tests/assembler/count_vectors.py writes it; copy it again whenever that file changes"
+    body = {"copied_from": note, **json.loads(pathlib.Path(source).read_text())}
+    pathlib.Path(copy).write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n")
+    PY
+    just fixture-copies
     ```
 
 3. Project `services/data-mcp/tests/fixtures-v2/` with dfo-apis' projector. The projector reads the v1 planner-entry recordings, which `check_consumer_fixtures` takes from dfo-ai commit `89f078c6161ee580d2c4ad91fb64f6ca0ec667d3` (`_AI_V1`), so the projection runs over a root that holds this checkout's consumer paths (`check_consumer_fixtures._PATHS["ai"]`) with those recordings laid over them. `check_consumer_fixtures` checks the result against a dfo-ai commit, and the pytest shards read it.
@@ -92,19 +105,21 @@ Four workspace dependencies come from the dfo-apis repository at one commit: `df
     rsync -a --delete $R/services/data-mcp/tests/fixtures-v2/ $W/services/data-mcp/tests/fixtures-v2/
     ```
 
-4. Record the analysis fixtures, in a copy of this checkout with its own environment, since `uv run --package` narrows the environment it runs in. `services/analysis-mcp/tests/opspec/test_fixtures.py` refuses a fixture or replies file stamped with another commit, and the lint job's "Verify the API pin" step runs `check_renderings.py` inside dfo-apis at the pin.
+4. Record the analysis fixtures. The recording edits fixtures and syncs its environment as it runs, so it works in `C`, a copy of this checkout with an environment of its own, and the fixtures are copied back. `services/analysis-mcp/tests/opspec/test_fixtures.py` refuses a fixture or replies file stamped with another commit, and the lint job's "Verify the API pin" step runs `check_renderings.py` inside dfo-apis at the pin.
 
     ```sh
     export SEARCH_GRAPH_BASE=https://graph.offline.invalid
-    cd $A && PYTHONPATH=. uv run --no-sync python $W/services/analysis-mcp/tests/runner_record/check_renderings.py
-    PYTHONPATH=. uv run --no-sync python $W/services/analysis-mcp/tests/runner_record/bounded_summaries.py \
-        $W/services/analysis-mcp/tests/fixtures/bounded_summaries.json $NEW
-    cd $W && DIGEST_FACTS_RECORD=$S/digest_req.json uv run --package analysis_mcp \
+    C=$S/ai-copy && rsync -a --exclude .venv $W/ $C/
+    F=services/analysis-mcp/tests/fixtures && R4=$C/services/analysis-mcp/tests/runner_record
+    cd $A && PYTHONPATH=. uv run --no-sync python $R4/check_renderings.py
+    PYTHONPATH=. uv run --no-sync python $R4/bounded_summaries.py $C/$F/bounded_summaries.json $NEW
+    cd $C && DIGEST_FACTS_RECORD=$S/digest_req.json uv run --package analysis_mcp \
         pytest services/analysis-mcp/tests -q -p no:cacheprovider
-    rm services/analysis-mcp/tests/fixtures/digest_engine_facts.json
-    cd $A && PYTHONPATH=. uv run --no-sync python $W/services/analysis-mcp/tests/runner_record/engine_facts.py \
-        $S/digest_req.json $W/services/analysis-mcp/tests/fixtures/digest_engine_facts.json $NEW
-    cd $W && uv run --package analysis_mcp python services/analysis-mcp/tests/runner_record/record.py $A $S/rec-analysis
+    rm $C/$F/digest_engine_facts.json
+    cd $A && PYTHONPATH=. uv run --no-sync python $R4/engine_facts.py \
+        $S/digest_req.json $C/$F/digest_engine_facts.json $NEW
+    cd $C && uv run --package analysis_mcp python $R4/record.py $A $S/rec-analysis
+    rsync -a $C/$F/ $W/$F/
     ```
 
 5. Capture the planner-entry graph fixture from dfo-apis' graph TestClient, as `evals/tests/planner_entry/graph_v2_capture.py` describes. `test_planner_entry_eval.py` replays it through data-mcp's typed node and members reads.
@@ -116,13 +131,15 @@ Four workspace dependencies come from the dfo-apis repository at one commit: `df
     rm $A/tests/apis/v2/test_ai_graph_capture.py
     ```
 
-6. Record the planner-entry cases and the chart parity fixture against a deployed dfo-apis that serves the pinned contract. `just eval-planner-entry-record` records the cases (`evals/src/evals/planner_entry/README.md`), and `services/harness/tests/support/cards/record_chart_parity.py --fresh`, with `CHART_PARITY_APIS_URL` naming the deployment's proxy, records the chart parity fixture. The planner-entry cases are content-addressed, so an edit to one goes through `load_recording` and `save_recording`. The pytest shards replay both, and the chart parity replay holds every `/v2`, `/v` and `/internal` reply to the contract copy. `record_chart_parity.py` is the one way to make the chart parity fixture, so a pin whose contract no deployment serves waits for one that does. The committed fixture predates that rule: it holds dev's replies with a name's `role` renamed `origin` and a version's `kept` and `permanent` replaced by `retention` and `expires_at`, and the next `--fresh` recording replaces it.
+6. Record the planner-entry cases and the chart parity fixture against a deployed dfo-apis that serves the pinned contract. `just eval-planner-entry-record` records the cases (`evals/src/evals/planner_entry/README.md`), and `services/harness/tests/support/cards/record_chart_parity.py --fresh`, with `CHART_PARITY_APIS_URL` naming the deployment's proxy, records the chart parity fixture. The planner-entry cases are content-addressed, so an edit to one goes through `load_recording` and `save_recording`. The pytest shards replay both, and the chart parity replay holds every `/v2`, `/v` and `/internal` reply to the contract copy. `record_chart_parity.py` is the one way to make the chart parity fixture, so a pin whose contract no deployment serves waits for one that does. The committed fixture predates that rule: it holds dev's replies with a name's `role` renamed `origin` and a version's `kept` and `permanent` replaced by `retention` and `expires_at`, and the `label` of a version's `dimensions` left out, and the next `--fresh` recording replaces it.
 
 7. Record the harness runner replies last, since they replay requests the earlier fixtures shape. Each round reruns the harness suite and answers the requests it found unanswered; a test whose requests depend on earlier answers adds one round per step, so a pin move takes seven rounds or more. At two workers a round takes 15 to 20 minutes, so plan on two to three hours; `--workers 4` shortens it where the machine allows. Until the recording at the new pin lands, `test_runner_replies_are_recorded_at_the_engine_pin[harness]` fails locally and in CI. Compare the new key set with the old one: a request that loses its reply passes the suite and fails only when that test next runs live. The pytest shards replay the fixture, and `test_fixtures.py` refuses one stamped with another commit.
 
     ```sh
-    cd $W && uv run --package harness python services/analysis-mcp/tests/runner_record/record.py $A $S/rec-harness \
+    rsync -a --exclude .venv $W/ $C/
+    cd $C && uv run --package harness python services/analysis-mcp/tests/runner_record/record.py $A $S/rec-harness \
         --package harness --fixture services/harness/tests/fixtures/runner_replies.json services/harness/tests
+    cp $C/services/harness/tests/fixtures/runner_replies.json $W/services/harness/tests/fixtures/
     ```
 
 ## Definition store in deployment

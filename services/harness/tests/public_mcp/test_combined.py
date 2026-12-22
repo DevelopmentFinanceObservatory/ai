@@ -660,7 +660,6 @@ _STORED_FACTS = version_facts(
     },
 )
 _HELD_COMPONENT = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
-_EXPIRES = "2027-01-15T11:00:41Z"
 
 
 def _drawing_platform() -> type[Any]:
@@ -723,14 +722,6 @@ async def _serving_every_tool(
         if path == _STORED_ROWS:
             location = _STORED_SIGNED_URLS[request.url.params["format"]]
             return httpx2.Response(302, headers={"Location": location})
-        if request.method == "GET" and path == _STORED_VERSIONS:
-            entry = {
-                "version": _STORED_CV,
-                "kept": False,
-                "permanent": False,
-                "expires_at": _EXPIRES,
-            }
-            return httpx2.Response(200, json={"items": [entry]})
         if request.method == "GET" and path == f"{_STORED_VERSIONS}/{_STORED_CV}":
             return httpx2.Response(200, json=_STORED_FACTS)
         status, response = answers.get(path, (404, {"json": {}}))
@@ -1928,6 +1919,7 @@ async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
 ) -> None:
     """The contract's action is `fix`, and no argument of the call mends the credential."""
     monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(_RefusedCredential(code)))
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
         frame = FrameRef(**_DRAWN_FRAME)

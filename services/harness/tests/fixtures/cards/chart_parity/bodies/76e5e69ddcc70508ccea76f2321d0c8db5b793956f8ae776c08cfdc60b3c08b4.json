@@ -1,5 +1,5 @@
 {
-  "built_at": "2026-12-17T13:53:27Z",
+  "built_at": "2026-12-16T08:52:31Z",
   "citation": [
     {
       "licence": "PublicDomain",
@@ -22,32 +22,36 @@
   "dimensions": [
     {
       "count": 1917,
-      "label": "observationAbout",
       "name": "observationAbout"
     },
     {
       "count": 35,
-      "label": "years",
       "name": "years"
     }
   ],
   "expires_at": "2027-01-15T08:52:31Z",
   "files": {
     "bundle": {
-      "href": "/v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348/data?format=bundle"
+      "href": "/v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348/data?format=bundle",
+      "ready_in": 8,
+      "state": "pending"
     },
     "csv": {
       "bytes": 7597387,
       "href": "/v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348/data?format=csv",
-      "sha256": "732a15aa3a251b1c095307100c05a8672f98301f562e5742a497ce5620989d5d"
+      "sha256": "732a15aa3a251b1c095307100c05a8672f98301f562e5742a497ce5620989d5d",
+      "state": "stored"
     },
     "parquet": {
       "bytes": 99897,
       "href": "/v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348/data?format=parquet",
-      "sha256": "56f8defb0f90f11b1093e819512835a3553df447d50f0c8e4270d236e3d16a95"
+      "sha256": "56f8defb0f90f11b1093e819512835a3553df447d50f0c8e4270d236e3d16a95",
+      "state": "stored"
     },
     "xlsx": {
-      "href": "/v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348/data?format=xlsx"
+      "href": "/v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348/data?format=xlsx",
+      "ready_in": 8,
+      "state": "pending"
     }
   },
   "id": "cv_68c9c196d7e43cf2f61fe1fe0df78348",

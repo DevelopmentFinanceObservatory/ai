@@ -2,23 +2,22 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import httpx2
 import pytest
-from testkit.stub_transport import (
-    AUDIT_ENV,
-    REPORT_ENV,
-    StubTransport,
-    off_contract,
-    taken_refusals,
-)
-from testkit.v2_contract import problem
+from testkit import v2_contract
+from testkit.refusals import taken_refusals
+from testkit.stub_transport import AUDIT_ENV, REPORT_ENV, StubTransport, off_contract
+from testkit.v2_contract import problem, version_facts
 
 _DATASET = "/v2/datasets/spec_" + "0" * 32
 _COMPONENT = "/v2/components/comp_" + "0" * 26
+_VERSION = "cv_" + "0" * 32
+_VERSIONS = f"{_DATASET}/versions"
 _JSON = {"content-type": "application/json"}
 _PROBLEM = {"content-type": "application/problem+json"}
 
@@ -35,6 +34,16 @@ def _enforcing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 def _component(**members: object) -> dict[str, object]:
     return {"id": "comp_" + "0" * 26, "kind": "note", "revision": 1, **members}
+
+
+def _versions(**members: object) -> dict[str, object]:
+    """A page of one version, with `members` over the ones a version states."""
+    listed = {"id": _VERSION, "retention": "temporary", "expires_at": "2027-01-15T00:00:00Z"}
+    return {"items": [{**listed, **members}]}
+
+
+def _facts() -> dict[str, object]:
+    return version_facts("spec_" + "0" * 32, _VERSION)
 
 
 def _served(
@@ -54,6 +63,8 @@ def _served(
     [
         (_DATASET, lambda: httpx2.Response(404, json=problem("not_found"), headers=_PROBLEM)),
         (_COMPONENT, lambda: httpx2.Response(200, json=_component())),
+        (_VERSIONS, lambda: httpx2.Response(200, json=_versions())),
+        (f"{_VERSIONS}/{_VERSION}", lambda: httpx2.Response(200, json=_facts())),
         ("/api/presentation/release", lambda: httpx2.Response(200, json={"any": "body"})),
         ("http://graph.test/v2/node", lambda: httpx2.Response(200, json={"data": {}})),
         ("http://apis:8080/v2/unheard-of", lambda: httpx2.Response(200, json={})),
@@ -65,6 +76,8 @@ def _served(
     ids=[
         "problem",
         "component",
+        "versions",
+        "version-facts",
         "version-1-surface",
         "graph-origin",
         "another-port",
@@ -102,6 +115,18 @@ def test_a_reply_the_contract_admits_is_served(
             lambda: httpx2.Response(200, json=_component(payload={"chart": {}})),
             "GET",
         ),
+        (_VERSIONS, lambda: httpx2.Response(200, json=_versions(kept=False)), "GET"),
+        (
+            _VERSIONS,
+            lambda: httpx2.Response(200, json={"items": [{"id": _VERSION, "retention": "held"}]}),
+            "GET",
+        ),
+        (
+            f"{_VERSIONS}/{_VERSION}",
+            lambda: httpx2.Response(200, json={**_facts(), "permanent": False}),
+            "GET",
+        ),
+        (_DATASET, lambda: httpx2.Response(200, content=b"{", headers=_JSON), "GET"),
         ("/v2/unheard-of", lambda: httpx2.Response(200, json={}), "GET"),
         (_DATASET, lambda: httpx2.Response(200), "GET"),
         (_DATASET, lambda: httpx2.Response(200, headers=_JSON), "GET"),
@@ -118,6 +143,10 @@ def test_a_reply_the_contract_admits_is_served(
         "no-location",
         "removed-cite",
         "removed-payload-chart",
+        "member-the-contract-lacks",
+        "value-the-contract-lacks",
+        "removed-permanent",
+        "malformed-json",
         "no-such-operation",
         "empty-200",
         "empty-json-200",
@@ -129,8 +158,39 @@ def test_a_reply_the_contract_admits_is_served(
 def test_a_reply_the_contract_refuses_fails_the_test(
     path: str, reply: Callable[[], httpx2.Response], method: str
 ) -> None:
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError) as raised:
         _served(path, reply, method)
+    assert taken_refusals() == [str(raised.value)]
+
+
+def test_one_reply_is_held_to_each_route_it_is_served_on() -> None:
+    shared = httpx2.Response(200, json={"id": "spec_" + "0" * 32})
+    assert _served(_DATASET, lambda: shared) == 200
+    assert _served(_DATASET, lambda: shared) == 200
+    with pytest.raises(AssertionError):
+        _served(f"{_DATASET}/options", lambda: shared)
+
+
+def test_a_refused_reply_is_refused_each_time_it_is_served() -> None:
+    shared = httpx2.Response(200, json={"id": 7})
+    for _ in range(2):
+        with pytest.raises(AssertionError):
+            _served(_DATASET, lambda: shared)
+
+
+def test_a_reply_without_a_header_its_status_requires_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def busy(**headers: str) -> httpx2.Response:
+        return v2_contract.problem_response("service_unavailable", headers=headers)
+
+    assert _served(_DATASET, busy) == 503
+    required = copy.deepcopy(v2_contract.contract())
+    required["components"]["headers"]["RetryAfter"]["required"] = True
+    monkeypatch.setattr(v2_contract, "contract", lambda: required)
+    assert _served(_DATASET, lambda: busy(**{"retry-after": "5"})) == 503
+    with pytest.raises(AssertionError, match="retry-after"):
+        _served(_DATASET, busy)
 
 
 def test_a_head_is_answered_with_no_body() -> None:

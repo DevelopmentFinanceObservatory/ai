@@ -1,11 +1,17 @@
-"""dfo-apis' `/v2` contract as the suites check against it: the copied `openapi.json`
-data-mcp's tests keep.
+"""dfo-apis' `/v2` contract as the suites check against it: the copied
+`openapi.strict.json` data-mcp's tests keep, the closed form dfo-apis' own tests validate
+against. The published `openapi.json` leaves a reply open to members and values it does not
+state, so a stale double would pass it.
 
 `problem` builds a refusal from the contract's problem registry (`x-problem-registry`), so
 a fake states the status and action dfo-apis does and no member the contract lacks.
 `search_answer` builds a route 4 answer, held to the reply the route declares.
 `check_body` holds a posted body to a component schema, `check_header` a request's
 header to its parameter's, and `check_reply` a served reply to the operation it answers.
+
+A JSON reply is checked whole. Any other body, such as an event stream or a file, is held to
+its status, media type and headers alone: the events of a `text/event-stream` reply are not
+checked. No dfo-ai client reads one.
 """
 
 from __future__ import annotations
@@ -21,7 +27,11 @@ import httpx2
 from jsonschema import Draft202012Validator, ValidationError
 from jsonschema.protocols import Validator
 
-_CONTRACT_PATH = Path(__file__).parents[4] / "services/data-mcp/tests/contract-v2/openapi.json"
+from testkit.refusals import refuse
+
+_CONTRACT_PATH = (
+    Path(__file__).parents[4] / "services/data-mcp/tests/contract-v2/openapi.strict.json"
+)
 
 
 @cache
@@ -90,12 +100,14 @@ _LOCATED = frozenset({302, 303, 307, 308})
 _RETRIED = frozenset({429, 503})
 
 
-# Members the pinned contract removed from public bodies whose schemas its strict
-# document still leaves open (`Component`, `Node`), so `check_reply` refuses them by name.
-# The list goes when the pin's strict document closes those schemas.
+# Members the pinned contract removed from three public schemas its strict document leaves
+# open, since other schemas extend them (`Component`, `Node`, `VersionFacts`), so a reply is
+# refused for one by name. A name goes when the pin's strict document closes its schema.
 _REMOVED_COMPONENT_MEMBERS = ("cite",)
 _REMOVED_PAYLOAD_MEMBERS = ("chart",)
 _REMOVED_NODE_MEMBERS = ("detail",)
+_REMOVED_VERSION_MEMBERS = ("kept", "permanent")
+_VERSION_ROUTES = ("/v2/datasets/{id}/versions", "/v2/datasets/{id}/versions/{cv}")
 
 
 def _removed_members(template: str, body: object) -> list[str]:
@@ -126,6 +138,8 @@ def _removed_members(template: str, body: object) -> list[str]:
             for name in _REMOVED_NODE_MEMBERS
             if name in node
         ]
+    if template in _VERSION_ROUTES and isinstance(body, dict):
+        found += [f"version: {name}" for name in _REMOVED_VERSION_MEMBERS if name in body]
     return found
 
 
@@ -177,15 +191,30 @@ def _schema_validator(template: str, method: str, status: str, media: str) -> Va
 
 def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
     """Hold `reply`, served for `method path`, to the operation it answers: a status the
-    operation lists, a media type the status lists and a body its schema admits, the read
-    headers it declares (`Location` where the status is followed) and, on a problem, a
-    `code` the route lists or every route raises with `status` equal to the HTTP status.
-    A status that declares a body is served with one. A HEAD is held to its GET's status and
-    headers, with no body.
+    operation lists, a media type the status lists and a body its schema admits, each header
+    the status requires (`Location` where the status is followed), the read headers it
+    declares and, on a problem, a `code` the route lists or every route raises with `status`
+    equal to the HTTP status. A status that declares a body is served with one. A HEAD is
+    held to its GET's status and headers, with no body.
 
     Raises:
-        AssertionError: `reply` breaks the operation, naming each place.
+        AssertionError: `reply` breaks the operation, naming each place. It is recorded
+            (`testkit.refusals.refuse`), so a caller that catches it still fails its test.
     """
+    if (refusal := reply_refusal(method, path, reply)) is not None:
+        refuse(refusal)
+
+
+def reply_refusal(method: str, path: str, reply: httpx2.Response) -> str | None:
+    """What `check_reply` refuses `reply` for, or `None` where the contract admits it."""
+    try:
+        _hold(method, path, reply)
+    except AssertionError as refused:
+        return str(refused)
+    return None
+
+
+def _hold(method: str, path: str, reply: httpx2.Response) -> None:
     template, found = operation("GET" if method.upper() == "HEAD" else method, path)
     where = f"{method} {template} {reply.status_code}"
     responses = found["responses"]
@@ -200,15 +229,19 @@ def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
         name.lower(): _resolved(header, "headers")
         for name, header in response.get("headers", {}).items()
     }
+    missing = [
+        name
+        for name, header in declared.items()
+        if name not in reply.headers
+        and (header.get("required") or (name == "location" and reply.status_code in _LOCATED))
+    ]
+    assert missing == [], f"{where}: without the {missing} the status requires"
     for name in _READ_HEADERS:
         value = reply.headers.get(name)
         if name not in declared:
             assert value is None, f"{where}: a {name} header the status does not declare"
             continue
         if value is None:
-            assert not (name == "location" and reply.status_code in _LOCATED), (
-                f"{where}: no location"
-            )
             continue
         schema = declared[name]["schema"]
         typed: object = int(value) if schema.get("type") == "integer" and value.isdigit() else value
@@ -227,7 +260,10 @@ def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
     if not media.endswith("json"):
         return
     assert reply.content, f"{where}: no body, where the status declares one"
-    body = json.loads(reply.content)
+    try:
+        body = json.loads(reply.content)
+    except ValueError as malformed:
+        raise AssertionError(f"{where}: a body that is not JSON: {malformed}") from malformed
     validator = _schema_validator(template, method.lower(), status, media)
     errors = [_told(error) for error in validator.iter_errors(body)]
     errors += _removed_members(template, body)

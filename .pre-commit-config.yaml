@@ -56,7 +56,7 @@ repos:
           (?x)^(
             \.idea/.*|
             \.vscode/.*|
-            services/data-mcp/tests/contract-v2/openapi\.json|
+            services/data-mcp/tests/contract-v2/openapi(\.strict)?\.json|
             services/data-mcp/tests/fixtures-v2/[^/]+\.json|
             services/harness/tests/fixtures/cards/chart_parity/bodies/.*
           )$

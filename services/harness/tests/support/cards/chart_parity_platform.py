@@ -29,7 +29,7 @@ under the 5 MB the repository's pre-commit hook admits. A body is read byte for 
 (`.gitattributes` marks the folder `-text`, and the pre-commit fixers skip it), and a
 body whose bytes no longer hash to its name refuses to replay. Each reply to a path the
 pinned `/v2` contract covers is held to it as it is replayed or recorded
-(`testkit.v2_contract.check_reply`), so a reply the contract has moved past fails the test
+(`testkit.stub_transport.hold_reply`), so a reply the contract has moved past fails the test
 that is served it.
 
 Each test starts from empty process state: a conversation id of its own, no
@@ -68,7 +68,7 @@ from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.holder import set_client as set_data_client
 from presentation_mcp.settings import settings as presentation_settings
-from testkit.v2_contract import check_reply
+from testkit.stub_transport import hold_reply, off_contract
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "cards" / "chart_parity"
 # The fixture's index, and the folder of reply bodies it names.
@@ -98,7 +98,7 @@ _SIGNED_HOST = "storage.googleapis.com"
 _TOKEN_KEY = "write_token"
 _RECORDED_TOKEN = "cmw_recorded"
 # The paths the pinned `/v2` contract covers, whose replies are held to it as they are
-# replayed or recorded (`check_reply`).
+# replayed or recorded (`hold_reply`).
 _CONTRACT_PATHS = ("/v2/", "/v/", "/internal/")
 # The reply headers a client reads.
 _KEPT_HEADERS = ("content-type", "location", "retry-after")
@@ -203,7 +203,10 @@ class Platform:
             return self._answered(request, self._reply_of(entry))
         if not self.record:
             self.unrecorded.append(key)
-            return httpx2.Response(599, json={"code": "unrecorded", "detail": key})
+            return off_contract(
+                httpx2.Response(599, json={"code": "unrecorded", "detail": key}),
+                reason="no dfo-apis reply: the request is past its recorded ones",
+            )
         response = await _REAL_SEND(transport, self._signed_again(request))
         raw = await _reply(response)
         reply = _kept(raw)
@@ -261,7 +264,7 @@ class Platform:
         )
         response = _response(reply)
         if request.url.path.startswith(_CONTRACT_PATHS):
-            check_reply(request.method, request.url.path, response)
+            hold_reply(request, response)
         return response
 
     def write(self) -> None:

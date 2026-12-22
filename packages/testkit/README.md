@@ -13,6 +13,7 @@ Test support the workspace's suites share.
 | `testkit.frames`        | `mixed_unit_frame`, a `Frame` over every unit shape                                               |
 | `testkit.stub_transport` | `StubTransport` and `off_contract`, which serve stub replies held to the `/v2` contract           |
 | `testkit.apis_clients`  | `replies_held`, which holds every reply a dfo-apis client receives to the `/v2` contract          |
+| `testkit.refusals`      | the record of refused replies, and `testkit.refusals_plugin`, which fails the test of each        |
 | `testkit.v2_contract`   | the checks on bodies and replies, and builders of answers, version facts and problems             |
 | `testkit.postgres`      | the pytest plugin giving `pg_empty_engine` and the helpers behind the harness's Postgres fixtures |
 | `testkit.harness`       | the harness test doubles, the harness suites' autouse guards, `hydrogen_studio` and `pg_engine`   |

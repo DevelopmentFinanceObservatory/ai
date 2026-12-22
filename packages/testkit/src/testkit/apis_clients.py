@@ -11,8 +11,11 @@ The root `conftest.py` installs it for the whole test run. A reply the test mark
 
 What a replaced method of one of the four answers reaches no check. A replacement set on
 an instance may therefore raise or answer nothing alone, and one that answers fails here.
-One set on the class, or a class standing in for the client, is found in the suites'
-source by `tests/test_apis_clients.py`.
+One set on the class, and a class that stands in for a client or subclasses one, is found in
+the suites' source by `tests/test_apis_clients.py`, which names each it allows. A replaced
+function that calls a client, and a client in a subprocess, are seen by neither. A body that
+is not JSON, such as an event stream, is held to its status, media type and headers alone
+(`testkit.v2_contract`).
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from typing import Any, override
 import httpx2
 import pytest
 
+from testkit.refusals import refuse
 from testkit.stub_transport import checked_reply, origin
 
 _VERBS = {name: name.upper() for name in ("get", "post", "put", "patch", "delete", "head")}
@@ -89,7 +93,8 @@ class _Checked:
 async def _check(client: httpx2.AsyncClient, response: object, stated: tuple[str, Any]) -> None:
     """Hold `response`, and each redirect followed to reach it, to the contract where it
     came from `client`'s own origin. A reply holding no request answers `stated`."""
-    assert isinstance(response, httpx2.Response), f"{stated}: {type(response)} is no reply"
+    if not isinstance(response, httpx2.Response):
+        refuse(f"{stated}: {type(response)} is no reply")
     for reply in (*response.history, response):
         try:
             request = reply.request
@@ -126,10 +131,11 @@ def _set_checked(holder: object, name: str, value: Any) -> None:
 
 def _answering_nothing(method: str, replacement: Callable[..., Any]) -> Callable[..., Any]:
     def refused(answer: object) -> None:
-        assert answer is None, (
-            f"{method} is replaced by one that answers, so what it answers is held to no "
-            "contract: serve the reply through a transport"
-        )
+        if answer is not None:
+            refuse(
+                f"{method} is replaced by one that answers, so what it answers is held to no "
+                "contract: serve the reply through a transport"
+            )
 
     if inspect.iscoroutinefunction(replacement):
 
