@@ -8,15 +8,14 @@ The node runs on its own, over a scripted Gemini client and a Jev reached throug
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Any
 
 import httpx2
 import pytest
 from common.moves import jev as jev_
-from common.moves.jev import JevAnswers, JevSettings
+from common.moves.jev import JevAnswers
 from common.service.logging import JSON_FIELDS
 from google.genai import types
 from harness.agents.host.events import AgentStatus, CardsExpected
@@ -38,6 +37,7 @@ from testkit.harness.scripted_tools import ask_user_call, plan_call, scripted_or
 from testkit.harness.turn_driver import scripted_models
 
 from ..support.graph.graph_turns import no_carried
+from ..support.jev import Answer
 
 QUESTION = "How has aid to Kenya changed since 2015?"
 
@@ -73,8 +73,6 @@ def _answers(
 TREND = _answers(line=0.9, bar=0.2, stat=0.3)
 TREND_SCORES = {**TREND.nouls, **TREND.choices}
 EXPECTED = CardsExpected((ExpectedCard(type="line_chart"),))
-
-type Answer = Callable[[httpx2.Request], httpx2.Response | Awaitable[httpx2.Response]]
 
 
 @pytest.mark.parametrize(
@@ -147,31 +145,6 @@ def _malformed(request: httpx2.Request) -> httpx2.Response:
 async def _hangs(request: httpx2.Request) -> httpx2.Response:
     await asyncio.Event().wait()
     return _scored(request)
-
-
-@pytest.fixture
-def jev(monkeypatch: pytest.MonkeyPatch) -> Callable[[Answer], list[dict[str, Any]]]:
-    """Called with a function, set a Jev key, answer Jev's calls with it, and return
-    the bodies Jev was sent."""
-
-    def answering(answer: Answer) -> list[dict[str, Any]]:
-        jev_.jev_settings.set(JevSettings(dfo_jev_api_key="k"))
-        bodies: list[dict[str, Any]] = []
-
-        async def handle(request: httpx2.Request) -> httpx2.Response:
-            bodies.append(json.loads(request.content))
-            answered = answer(request)
-            return answered if isinstance(answered, httpx2.Response) else await answered
-
-        client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
-
-        async def shared() -> httpx2.AsyncClient:
-            return client
-
-        monkeypatch.setattr(jev_, "_shared_client", shared)
-        return bodies
-
-    return answering
 
 
 async def _once_jev_ended(request: Request) -> Reply:

@@ -21,6 +21,8 @@ from harness.agents.host.events import (
     AgentStatus,
     CardsExpected,
     PlannerStarted,
+    QuestionsJudged,
+    SessionTitled,
     StepProgress,
     StepSettled,
 )
@@ -58,6 +60,7 @@ from harness.turn.conversation.state import (
     next_manifest,
     remove_cards,
 )
+from harness.turn.conversation.store.serialize import apply_delta, serialize_durable
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.events import NodeDone, Paused
 from harness.turn.segment import wire_id
@@ -2190,12 +2193,75 @@ async def test_expected_cards_go_out_on_the_open_line_with_the_note_it_shows(bef
     assert (frame.expected_cards, frame.detail) == (list(cards), shown)
 
 
-def test_expected_cards_are_marked_with_no_calls():
-    """They come from Jev's answer, so the calls recorded by then go to the run's next event."""
+@pytest.mark.parametrize(
+    "event",
+    [
+        CardsExpected((ExpectedCard(type="line_chart"),)),
+        QuestionsJudged(((1, "Health aid?"),)),
+        SessionTitled("Health aid to Kenya"),
+    ],
+    ids=["cards", "questions", "title"],
+)
+def test_expected_cards_and_a_title_are_marked_with_no_calls(event):
+    """They come from work beside the run, so the calls recorded by then go to the run's next event."""
     marks = EventRecords(RecordingExecutor(_no_executor, store=unconnected_store()))
-    event = CardsExpected((ExpectedCard(type="line_chart"),))
 
     assert marks.recorded(event) == (event, None)
+
+
+async def test_a_session_title_goes_out_as_its_frame_and_is_kept_to_be_stored():
+    translator = _translator()
+
+    (frame,) = await translated(translator, SessionTitled("Health aid to Kenya"))
+
+    assert frame.model_dump(mode="json") == {
+        "event": "session.title",
+        "seq": frame.seq,
+        "title": "Health aid to Kenya",
+    }
+    stored = serialize_durable(translator._conversation)
+    loaded = ConversationState(conversation_id="c")
+    apply_delta(loaded, stored)
+    assert loaded.title == "Health aid to Kenya"
+    assert loaded.title_turn == translator._conversation.turn_index
+    # A row stored before sessions had titles holds no such key.
+    del stored["title"], stored["title_turn"], stored["title_questions"]
+    untitled = ConversationState(conversation_id="c")
+    apply_delta(untitled, stored)
+    assert (untitled.title, untitled.title_turn, untitled.title_questions) == (None, None, [])
+
+
+async def test_a_turn_that_keeps_its_title_sends_no_frame_and_counts_as_finished():
+    translator = _translator()
+    conversation = translator._conversation
+    conversation.title, conversation.turn_index = "Health aid to Kenya", 3
+
+    assert await translated(translator, SessionTitled(None)) == []
+    assert (conversation.title, conversation.title_turn) == ("Health aid to Kenya", 3)
+
+
+@pytest.mark.parametrize(
+    ("turn", "fit", "kept"),
+    [
+        (1, ((0, "Before"), (1, "New")), [(0, "Before"), (1, "New")]),
+        (12, ((12, "New"),), [*((n, f"q{n}") for n in range(3, 12)), (12, "New")]),
+        (11, (), [(n, f"q{n}") for n in range(1, 11)]),
+    ],
+    ids=["first turn", "judged again", "unfit"],
+)
+async def test_the_questions_a_turn_judged_replace_its_own_and_the_newest_ten_stay(turn, fit, kept):
+    translator = _translator()
+    conversation = translator._conversation
+    conversation.turn_index = turn
+    conversation.title_questions = [{"turn": n, "words": f"q{n}"} for n in range(1, turn + 1)]
+    held = list(conversation.title_questions)
+    before = conversation.title_questions
+
+    assert await translated(translator, QuestionsJudged(fit)) == []
+
+    assert [(entry["turn"], entry["words"]) for entry in conversation.title_questions] == kept
+    # A copy of the conversation shares the entries, so none is changed in place.
+    assert before == held
 
 
 async def test_expected_cards_with_no_line_open_sends_nothing():

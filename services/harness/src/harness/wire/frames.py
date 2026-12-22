@@ -8,11 +8,11 @@ indexes that change a shape are marked on the field they touch.
 Five request kinds arrive over POST, discriminated on `kind`
 (`STUDIO_REQUEST_ADAPTER`): `turn.request`, `interrupt.response`,
 `composition.mutate`, `turn.cancel`, `turn.resume`. `GET /api/studio/state`
-answers `ConversationRead`. Thirteen frame types leave over SSE,
+answers `ConversationRead`. Fourteen frame types leave over SSE,
 discriminated on `event` (`STUDIO_FRAME_ADAPTER`): message.delta,
 message.complete, plan.proposed, plan.versioned, plan.approved,
 activity.step, component.created, component.revised, composition.updated,
-elicitation.request, suggestions, error, done.
+elicitation.request, suggestions, session.title, error, done.
 
 Every model forbids unknown members, mirroring the schemas'
 `additionalProperties: false`, so a frame the contract doesn't describe
@@ -797,6 +797,23 @@ class Suggestions(WireModel):
     items: list[SuggestionItem | ApplyChoiceSuggestion]
 
 
+# The longest title a session carries.
+SESSION_TITLE_MAX_CHARS = 80
+
+
+class SessionTitle(WireModel):
+    """A new title for the session, sent at most once in a turn, on its `/turn`
+    stream or on the `/interrupt` or `/resume` stream that carries it on, at any
+    time before the ending frame. `title` is one line. The harness holds only
+    the titles it wrote, so a client that let the user name the session keeps
+    that name. Only a client that declared `session_title`
+    (`harness.wire.requests.ClientFeature`) is sent one."""
+
+    event: Literal["session.title"]
+    seq: int = Field(ge=0)
+    title: str = Field(min_length=1, max_length=SESSION_TITLE_MAX_CHARS)
+
+
 class ErrorFrame(WireModel):
     """Stream-fatal (delta 4): `done` does not follow this frame. A
     recoverable, step-scoped failure is an activity.step with
@@ -837,6 +854,7 @@ StudioFrame = Annotated[
     | CompositionUpdated
     | ElicitationRequest
     | Suggestions
+    | SessionTitle
     | ErrorFrame
     | Done,
     Field(discriminator="event"),
@@ -970,9 +988,12 @@ class ConversationRead(WireModel):
     index of its last: a client reads again with `since` set to the last
     turn it got until it holds `closed_total`. `pause` is the open pause
     when the turn is paused, and absent otherwise. `manifest` is the
-    canvas, absent when the conversation has none."""
+    canvas, absent when the conversation has none. `title` is the last title
+    the harness wrote for the session (`SessionTitle`), absent until it wrote
+    one and for a client that did not declare `session_title`."""
 
     conversation_id: str
+    title: str | None = None
     turn: TurnState | None = None
     closed_since: list[ClosedTurn]
     closed_total: int = Field(ge=0)

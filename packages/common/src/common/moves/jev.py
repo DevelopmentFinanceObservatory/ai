@@ -10,14 +10,14 @@ The logs name the two orders tier one (the fixed order) and tier two (Jev's orde
 scores each move as a noul, its probability that the move answers the goal.
 
 `start_questions` asks Jev a caller's own questions, yes/no (noul) or choice, over the
-same client, key, pinned model, exchange limit and in-flight cap.
+same client, key, pinned model and exchange limit. Those about a session's title have an
+in-flight cap of their own.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import time
 import weakref
 from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
@@ -50,12 +50,14 @@ JEV_URL = "https://api.typesafe.ai/v1/systemone"
 # the exchange instead closes the connection, since the answer is still owed on it.
 JEV_EXCHANGE_LIMIT_S = 5.0
 # The most Jev exchanges one process keeps outstanding, shared by the `Next:` line and
-# the cards a Studio turn is likely to draw (`start_questions`, asked by
-# `harness.graph.nodes.expected_card`). Past it a line takes the fixed order and a turn
-# asks nothing. Jev answers in about 0.2 s, so 16 serves some 80 exchanges a second,
-# far past what one instance asks for, and bounds the exchanges a slow Jev leaves
-# running for `JEV_EXCHANGE_LIMIT_S` to 16 connections.
+# the cards a Studio turn is likely to draw (`harness.graph.nodes.expected_card`). Past
+# it a line takes the fixed order and a turn asks nothing. Jev answers in about 0.2 s, so
+# 16 serves some 80 exchanges a second, far past what one instance asks for, and bounds
+# the exchanges a slow Jev leaves running for `JEV_EXCHANGE_LIMIT_S` to 16 connections.
 JEV_MAX_IN_FLIGHT = 16
+# The most exchanges about session titles (`harness.studio.session_title`), counted
+# apart, so titles waiting on a slow Jev take none of the line's and the cards' places.
+JEV_TITLES_IN_FLIGHT = 8
 # How long an idle connection to Jev stays open. Public traffic can leave minutes between
 # calls, and a new connection's TCP and TLS handshakes spend much of `JEV_TIMEOUT_S`.
 JEV_KEEPALIVE_S = 120.0
@@ -220,10 +222,12 @@ def start_questions(
     questions: Mapping[str, JevQuestion],
     *,
     state: Mapping[str, object],
+    for_title: bool = False,
 ) -> asyncio.Task[JevAnswers] | None:
     """Start one Jev exchange asking `questions` about `state`, and return the task that
     ends with the answer to each, or `None`, asking nothing, without a key
-    (`jev_settings`) or while `JEV_MAX_IN_FLIGHT` exchanges are outstanding in the process.
+    (`jev_settings`) or while the process is at its limit of outstanding exchanges,
+    `JEV_TITLES_IN_FLIGHT` for those started `for_title` and `JEV_MAX_IN_FLIGHT` for the rest.
 
     The exchange runs on to `JEV_EXCHANGE_LIMIT_S` whether or not the caller waits.
     Leave it running when its answer is not wanted, since a cancel closes its pooled
@@ -232,9 +236,13 @@ def start_questions(
     Args:
         questions: Each question by its id. A choice needs its `criteria`.
         state: What the questions ask about. It is sent to Jev and logged nowhere.
+        for_title: Whether the questions are about a session's title.
     """
     key = jev_settings().dfo_jev_api_key
-    if key is None or len(_exchanges) >= JEV_MAX_IN_FLIGHT:
+    running, most = (
+        (_title_exchanges, JEV_TITLES_IN_FLIGHT) if for_title else (_exchanges, JEV_MAX_IN_FLIGHT)
+    )
+    if key is None or len(running) >= most:
         return None
     secret = key.get_secret_value()
     nouls = [name for name, asked in questions.items() if asked["type"] == "noul"]
@@ -255,7 +263,7 @@ def start_questions(
             connect=_ConnectTimer(),
         )
 
-    return _in_background(exchange())
+    return _in_background(exchange(), running=running)
 
 
 def _new_connect_timer() -> _ConnectTimer:
@@ -422,25 +430,36 @@ class _MalformedAnswerError(Exception):
     """Jev answered without a score for every noul and every option of a choice."""
 
 
-# Every running Jev exchange, held so none is collected mid-flight; `JEV_MAX_IN_FLIGHT` counts them.
+def _score(value: object) -> float:
+    """`value` as a score. Only a JSON number from 0 to 1 is one, and `true` is not."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= 1:
+        raise _MalformedAnswerError
+    return float(value)
+
+
+# Every running Jev exchange, held so none is collected mid-flight. `JEV_MAX_IN_FLIGHT`
+# counts the first set and `JEV_TITLES_IN_FLIGHT` the second.
 _exchanges: set[asyncio.Task[JevAnswers]] = set()
+_title_exchanges: set[asyncio.Task[JevAnswers]] = set()
 
 
 def _in_background(
     exchange: Coroutine[object, object, JevAnswers],
+    *,
+    running: set[asyncio.Task[JevAnswers]] = _exchanges,
 ) -> asyncio.Task[JevAnswers]:
-    """`exchange` as a task that runs to its end whether or not its caller waits. The
-    process lifecycle keeps it too, so the shutdown ends it before the Jev client
-    closes."""
+    """`exchange` as a task that runs to its end whether or not its caller waits, one of
+    `running` until it ends. The process lifecycle keeps it too, so the shutdown ends it
+    before the Jev client closes."""
     task = LIFECYCLE.keep(asyncio.ensure_future(exchange))
-    _exchanges.add(task)
-    task.add_done_callback(_settled)
+    running.add(task)
+    task.add_done_callback(running.discard)
+    task.add_done_callback(_read_outcome)
     return task
 
 
-def _settled(task: asyncio.Task[JevAnswers]) -> None:
-    """Drop a finished exchange, marking an outcome no caller read as read."""
-    _exchanges.discard(task)
+def _read_outcome(task: asyncio.Task[JevAnswers]) -> None:
+    """Mark an outcome no caller read as read."""
     if not task.cancelled():
         task.exception()
 
@@ -470,19 +489,15 @@ async def _jev_answers(
     response.raise_for_status()
     try:
         answers = response.json()["answers"]
-        read = JevAnswers(
-            nouls={name: float(answers[name]["noul"]) for name in nouls},
+        return JevAnswers(
+            nouls={name: _score(answers[name]["noul"]) for name in nouls},
             choices={
-                name: {option: float(answers[name]["probabilities"][option]) for option in options}
+                name: {option: _score(answers[name]["probabilities"][option]) for option in options}
                 for name, options in choices.items()
             },
         )
     except (ValueError, KeyError, TypeError) as exc:
         raise _MalformedAnswerError from exc
-    scores = [*read.nouls.values(), *(p for each in read.choices.values() for p in each.values())]
-    if not all(math.isfinite(score) for score in scores):
-        raise _MalformedAnswerError
-    return read
 
 
 async def _closed_at_shutdown(client: httpx2.AsyncClient) -> AsyncGenerator[None]:

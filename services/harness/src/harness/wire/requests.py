@@ -120,18 +120,29 @@ MAX_CLIENT_FEATURES = 16
 
 
 class ClientFeature(StrEnum):
-    """A question form a client declares it renders (`TurnRequest.client_features`,
+    """What a client declares it renders (`TurnRequest.client_features`,
     `InterruptResponse.client_features`): `unit_question`, a question whose
-    `input` is `unit`; `multi_select`, one whose `input` is `multi_select`."""
+    `input` is `unit`; `multi_select`, one whose `input` is `multi_select`;
+    `session_title`, the session's title (`harness.wire.frames.SessionTitle`)."""
 
     UNIT_QUESTION = "unit_question"
     MULTI_SELECT = "multi_select"
+    SESSION_TITLE = "session_title"
 
 
 def declared_features(values: list[str]) -> frozenset[ClientFeature]:
     """The features among `values` this release knows; an unknown value is ignored."""
     known = {feature.value for feature in ClientFeature}
     return frozenset(ClientFeature(value) for value in values if value in known)
+
+
+class Authored(WireModel):
+    """What the user typed, on a turn whose `message` opens with a recap of the
+    conversation it continues: this turn's `message`, and the questions they typed
+    in that conversation (`earlier`), oldest first."""
+
+    message: str
+    earlier: list[str]
 
 
 class TurnRequest(WireModel):
@@ -163,10 +174,16 @@ class TurnRequest(WireModel):
     years or places (`ApplyChange`). A request carries exactly one of
     `message`, `apply_choice`, `apply_unit` and `apply_change`.
 
-    `client_features` names the question forms the client renders
-    (`ClientFeature`); a value the harness does not know is ignored. The
-    conversation keeps the set the latest request carrying the field
-    declared, and every question the turn asks, before and after a resume,
+    `authored` comes with a `message` that opens with a recap, on the first turn of
+    a session that continues an earlier conversation. The session's title is
+    written from it, reading the newest ten questions of `earlier`
+    (`harness.studio.session_title`), and the rest of the turn reads `message`. It
+    cannot come with a chip.
+
+    `client_features` names the question forms the client renders, and whether it
+    shows the session's title (`ClientFeature`); a value the harness does not know
+    is ignored. The conversation keeps the set the latest request carrying the
+    field declared, and every question the turn asks, before and after a resume,
     takes the forms it holds. A request without the field leaves the set
     as it was, empty on a new conversation. A unit question becomes a `single_select` over whole units when
     `unit_question` is missing, a `multi_select` one a `single_select` when
@@ -198,6 +215,7 @@ class TurnRequest(WireModel):
     schema_version: Literal[1]
     conversation_id: str
     message: str = ""
+    authored: Authored | None = None
     surface: Surface = Surface.STUDIO
     component_ref: ComponentRef | None = None
     seed_spec: (
@@ -223,7 +241,7 @@ class TurnRequest(WireModel):
     def _a_chip_comes_alone(self) -> TurnRequest:
         """Refuse a request with none of `message`, `apply_choice`,
         `apply_unit` and `apply_change`, two of the three chips together, and
-        a chip beside message text, seeds or a card reference."""
+        a chip beside message text, `authored`, seeds or a card reference."""
         chips = [
             name
             for name, value in (
@@ -245,6 +263,7 @@ class TurnRequest(WireModel):
             name
             for name, value in (
                 ("message", self.message),
+                ("authored", self.authored),
                 ("seed_spec", self.seed_spec),
                 ("component_ref", self.component_ref),
             )

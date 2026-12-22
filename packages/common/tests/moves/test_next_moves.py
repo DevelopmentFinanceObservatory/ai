@@ -31,6 +31,7 @@ from common.moves.jev import (
     JEV_MIN_WAIT_S,
     JEV_MODEL,
     JEV_TIMEOUT_S,
+    JEV_TITLES_IN_FLIGHT,
     JEV_URL,
     JevAnswers,
     JevQuestion,
@@ -811,9 +812,14 @@ def _missing_score(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(200, json={"answers": {"rank": {"noul": 0.9}}})
 
 
-def _not_a_number(request: httpx2.Request) -> httpx2.Response:
-    questions = json.loads(request.content)["questions"]
-    return httpx2.Response(200, json={"answers": {v: {"noul": "NaN"} for v in questions}})
+def _scoring(value: object) -> httpx2.MockTransport:
+    """A Jev that gives `value` as every noul's score."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        questions = json.loads(request.content)["questions"]
+        return httpx2.Response(200, json={"answers": {v: {"noul": value} for v in questions}})
+
+    return httpx2.MockTransport(answer)
 
 
 def _not_json(request: httpx2.Request) -> httpx2.Response:
@@ -828,7 +834,11 @@ def _not_json(request: httpx2.Request) -> httpx2.Response:
         (httpx2.MockTransport(_server_error), "error", 503),
         (httpx2.MockTransport(_refused), "error", None),
         (httpx2.MockTransport(_missing_score), "malformed", None),
-        (httpx2.MockTransport(_not_a_number), "malformed", None),
+        (_scoring("NaN"), "malformed", None),
+        (_scoring("0.9"), "malformed", None),
+        (_scoring(True), "malformed", None),
+        (_scoring(1.2), "malformed", None),
+        (_scoring(-0.1), "malformed", None),
         (httpx2.MockTransport(_not_json), "malformed", None),
     ],
 )
@@ -1140,6 +1150,37 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
     ]
     assert in_flight == most == JEV_MAX_IN_FLIGHT
     assert fallbacks.count("in_flight_cap") == 100 - JEV_MAX_IN_FLIGHT
+
+
+async def test_titles_and_the_rest_each_have_an_allowance_the_other_cannot_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_slow_answer))
+
+    async def shared() -> httpx2.AsyncClient:
+        return client
+
+    monkeypatch.setattr(jev_, "_shared_client", shared)
+    monkeypatch.setattr(jev_, "jev_settings", lambda: KEY)
+    questions: dict[str, JevQuestion] = {"drawn": {"type": "noul", "instructions": "Drawn?"}}
+
+    def started(count: int, *, for_title: bool) -> list[asyncio.Task[JevAnswers]]:
+        asked = [start_questions(questions, state={}, for_title=for_title) for _ in range(count)]
+        return [task for task in asked if task is not None]
+
+    titles = started(JEV_TITLES_IN_FLIGHT + 1, for_title=True)
+    others = started(JEV_MAX_IN_FLIGHT + 1, for_title=False)
+    assert (len(titles), len(others)) == (JEV_TITLES_IN_FLIGHT, JEV_MAX_IN_FLIGHT)
+
+    # An exchange that has settled gives its place back.
+    titles[0].cancel()
+    await asyncio.gather(titles[0], return_exceptions=True)
+    titles += started(2, for_title=True)
+    assert len(titles) == JEV_TITLES_IN_FLIGHT + 1
+
+    for task in titles + others:
+        task.cancel()
+    await asyncio.gather(*titles, *others, return_exceptions=True)
 
 
 async def test_start_questions_asks_the_callers_questions_up_to_the_shared_cap(

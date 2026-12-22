@@ -63,7 +63,9 @@ from harness.agents.host.events import (
     CardsExpected,
     GraphEvent,
     PlannerStarted,
+    QuestionsJudged,
     SeedWritten,
+    SessionTitled,
     StepProgress,
     StepSettled,
 )
@@ -161,6 +163,7 @@ from harness.wire.frames import (
     PlanApproved,
     PlanLink,
     PlanProposed,
+    SessionTitle,
     StepProduced,
     StepStatus,
     component_created,
@@ -245,9 +248,10 @@ class EventRecords:
         self._surface_recorder = surface_recorder
 
     def recorded(self, event: SegmentEvent) -> tuple[SegmentEvent, RecordMarks]:
-        """`event` with its marks: none for a plan step's progress report or a
-        turn's expected cards, which take no calls (`Translator._translate`)."""
-        if isinstance(event, StepProgress | CardsExpected):
+        """`event` with its marks: none for a plan step's progress report, a
+        turn's expected cards or the work on the session's title, which take no
+        calls (`Translator._translate`)."""
+        if isinstance(event, StepProgress | CardsExpected | QuestionsJudged | SessionTitled):
             return event, None
         conversation = current_conversation_id.get()
         surface = self._surface_recorder
@@ -474,6 +478,18 @@ class Translator:
                 frames.extend(self._agent_status(event))
             case CardsExpected(cards=cards):
                 frames.extend(self._cards_expected(cards))
+            case QuestionsJudged(fit=fit, alone=alone):
+                self._conversation.keep_title_questions(fit, alone=alone)
+            case SessionTitled(title=title):
+                # The segment's closing write stores both.
+                self._conversation.title_turn = self._conversation.turn_index
+                if title is not None:
+                    self._conversation.title = title
+                    frames.append(
+                        SessionTitle(
+                            event="session.title", seq=self._conversation.next_seq(), title=title
+                        )
+                    )
             case TextDelta(text=text):
                 frames.extend(self._agent_text(text))
             case ModelResponded(parts=parts):
