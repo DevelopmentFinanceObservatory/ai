@@ -24,6 +24,7 @@ from typing import Any
 
 from common.apis.identity_view import identity_window
 from common.mcp.refusal import RetryMode
+from common.mcp.warning_audience import split_withheld
 
 from harness.pipeline.contracts import (
     NO_DATA_WARNING,
@@ -261,19 +262,25 @@ def _part_summary(
     lists each wording's sources under `ambiguous_sources`
     (`harness.plan.search.answer.ambiguous_source_readings`), and one refused
     `entity_ambiguous` each entity whose words could mean several nodes under
-    `ambiguous_entities` (`_ambiguous_entities`).
+    `ambiguous_entities` (`_ambiguous_entities`). The warning that a candidate's figures
+    are withheld is on that candidate's entry and not among the part's
+    (`common.mcp.warning_audience.split_withheld`).
     """
     status = str(part.get("status") or "unsupported")
-    warnings = _wire_warnings(part_warnings(answer, part))
+    offered = offered_entries(part)
+    own, withheld = split_withheld(part_warnings(answer, part), offered)
+    warnings = _wire_warnings(own)
     refusal = mapping(part.get("refusal"))
     reason, message = text(refusal.get("code")), text(refusal.get("detail"))
-    offered = offered_entries(part)
     mentions = source_mentions(part, sent=sent_sources)
     rows = [row.model_dump(mode="json") for row in asked_rows(spec_block_view(part), sent=sent)]
-    candidates = [
-        {"spec_id": dataset_id(entry), "label": entry_sentence(entry) or dataset_id(entry)}
-        for entry in offered
-    ]
+    candidates: list[dict[str, Any]] = []
+    for entry, warning in zip(offered, withheld, strict=True):
+        spec_id = str(dataset_id(entry))
+        candidate: dict[str, Any] = {"spec_id": spec_id, "label": entry_sentence(entry) or spec_id}
+        if warning:
+            candidate["warnings"] = _wire_warnings([warning])
+        candidates.append(candidate)
     summary: dict[str, Any]
     if status == "definite":
         summary = {

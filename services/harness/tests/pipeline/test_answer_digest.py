@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.cards.records.text import SearchReading
+from harness.cards.records.text import SearchReading, render_readings
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import NO_DATA_WARNING, UNSUPPORTED_WARNING, ResolverError
 from harness.plan.search.answer import ANSWER_ENTRY_KEY
@@ -116,6 +116,55 @@ def test_a_candidates_part_offers_each_candidate_with_its_block() -> None:
     (summary,) = digest["part_digests"]
     assert summary["spec_block"] is None
     assert [b[ANSWER_ENTRY_KEY] for b in summary["candidate_blocks"].values()] == candidates
+
+
+def test_a_candidate_whose_figures_are_withheld_keeps_its_warning_to_itself() -> None:
+    """The part's copy of the warning is dropped, and the candidate's reaches the stored
+    reading, its rendered line and the warnings a pin of that candidate reads."""
+    code = "observations_withdrawn"
+    warning = {
+        "code": code,
+        "severity": "warn",
+        "detail": "withdrawn",
+        "dataset": {"id": "spec_gone"},
+    }
+    candidates = [
+        {"dataset": {"id": "spec_gone"}, "warnings": [warning]},
+        {"dataset": {"id": "spec_kept"}},
+    ]
+    part = {
+        "index": 0,
+        "status": "candidates",
+        "question": "aid",
+        "candidates": candidates,
+        "warnings": [warning],
+    }
+    state: dict[str, Any] = {}
+
+    digest = answer_digest({"status": "candidates", "parts": [part]}, skill_descriptions={})
+    (summary,) = store_search(state, digest)
+    (reading,) = (SearchReading.model_validate(r) for r in state["orchestrator:searches"])
+
+    assert summary["warnings"] == []
+    assert [[w["code"] for w in c.get("warnings", ())] for c in summary["candidates"]] == [
+        [code],
+        [],
+    ]
+    assert {
+        spec_id: [w["code"] for w in warnings]
+        for spec_id, warnings in state["orchestrator:spec_warnings"].items()
+    } == {"spec_gone": [code], "spec_kept": []}
+    assert [[w.code for w in reading.warnings_of(c.spec_id)] for c in reading.candidates] == [
+        [code],
+        [],
+    ]
+    assert [
+        line for line in render_readings([reading], budget=2000).text.splitlines() if code in line
+    ] == [f"   candidate spec_gone spec_gone; warnings: {code}"]
+    # Too little room for the candidate lines, so the reading folds to its first.
+    assert render_readings([reading], budget=90).text.splitlines()[1:] == [
+        f'1. "aid" candidates; warnings: {code}'
+    ]
 
 
 def test_a_no_data_part_for_an_ask_it_could_not_read_stays_no_data() -> None:

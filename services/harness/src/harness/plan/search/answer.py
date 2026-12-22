@@ -25,6 +25,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any, TypeIs
 
 from common.apis.held_back import HeldBack, held_back_runs_of
+from common.mcp.warning_audience import split_withheld
 from common.reading.lists import joined
 from pydantic import ValidationError
 
@@ -747,7 +748,9 @@ def outcome_from_answer(
     (`source_of_answer`, `source_of_offered_entry`), beside its block
     (`spec_block_view`, `offered_block_view`) for the readers that read blocks. A
     `no_data` or `unsupported` part's refusal code is the outcome's `reason` (`no_data`
-    only) and its detail the outcome's `detail`. A `no_data` part refused
+    only) and its detail the outcome's `detail`. Each warning names the dataset it is about
+    as its `spec_id`, and the part's are followed by those that an offered entry's figures
+    are withheld (`common.mcp.warning_audience.split_withheld`). A `no_data` part refused
     `entity_ambiguous` states its readings as `ambiguous_entities`
     (`ambiguous_entity_readings`, each about the one of `entities`, the entity rows the
     part was asked with in row order, at its row), and one refused `source_ambiguous`
@@ -771,13 +774,18 @@ def outcome_from_answer(
         status = DiscoveryStatus(str(raw_status))
     except ValueError as exc:
         raise ValueError(f"search answered with an unrecognised status {raw_status!r}") from exc
+    offered = offered_entries(part)
+    own, withheld = split_withheld(part_warnings(answer, part), offered)
+    stated = [(warning, dataset_id(warning)) for warning in own]
+    stated += [(w, dataset_id(e)) for e, w in zip(offered, withheld, strict=True) if w]
     warnings = tuple(
         PartWarning(
             code=warning_code(warning),
             severity=text(warning.get("severity")) or "",
             message=text(warning.get("detail")) or "",
+            spec_id=spec_id,
         )
-        for warning in part_warnings(answer, part)
+        for warning, spec_id in stated
     )
     if status is DiscoveryStatus.DEFINITE:
         if dataset_id(part) is None:
@@ -791,7 +799,6 @@ def outcome_from_answer(
         read: tuple[SelectedSource, ...] = (source,)
         blocks: tuple[dict[str, Any], ...] = (_with_asked(spec_block_view(part), source),)
     else:
-        offered = offered_entries(part)
         read = tuple(source_of_offered_entry(entry) for entry in offered)
         blocks = tuple(offered_block_view(entry) for entry in offered)
     refusal = mapping(part.get("refusal"))

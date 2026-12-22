@@ -14,9 +14,10 @@ is classified. Severity plays no part. The model reads dfo-apis's own message;
 the table holds no wording.
 
 On a Search part that refused (`refused=True`), only the codes marked
-`on_refusal` show, since each states something about the caller's own input or
-the reason for the refusal, and the part's other warnings belong to steps the
-refusal never reached. An unknown code shows there too.
+`on_refusal` show, since each states something about the caller's own input,
+the reason for the refusal, or that a dataset it offers has no figures. The
+part's other warnings belong to steps the refusal never reached. An unknown
+code shows there too.
 
 `services/harness/tests/public_mcp/test_warning_audience.py` checks that every
 warning code of the spec-kit registry dfo-ai pins has a row.
@@ -25,10 +26,11 @@ warning code of the spec-kit registry dfo-ai pins has a row.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,11 @@ _HARNESS = Rule(Audience.HARNESS)
 
 def _rows(rule: Rule, *codes: str) -> dict[str, Rule]:
     return dict.fromkeys(codes, rule)
+
+
+WITHHELD_CODES = frozenset({"observations_withdrawn", "withdrawal_check_failed"})
+"""The codes that say dfo-apis left out a dataset's figures: they were withdrawn, or it
+could not check whether they were."""
 
 
 WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
@@ -110,6 +117,9 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "withheld_by_registry",
             "un_system_unavailable",
         ),
+        # Why a dataset has no figures. A refused part can offer such a dataset as a near
+        # match, so these show there too.
+        **_rows(_REFUSAL, *WITHHELD_CODES),
         # Caller input the model can fix, and the reason a part refused, which
         # is the only statement of why.
         **_rows(
@@ -236,6 +246,44 @@ def warning_code(warning: object) -> str | None:
 def for_model[T](warnings: Iterable[T], *, refused: bool = False) -> list[T]:
     """The warnings of `warnings` that show to the model, in order (`shows_to_model`)."""
     return [w for w in warnings if shows_to_model(warning_code(w), refused=refused)]
+
+
+def split_withheld(
+    warnings: Iterable[Mapping[str, Any]], offered: Sequence[Mapping[str, Any]]
+) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any] | None]]:
+    """The `warnings` of a `/v2` part that concern the part itself, and, for each entry of
+    `offered` in order, the `WITHHELD_CODES` warning that its figures are left out, if any.
+
+    An entry's warning is its own, or one of the part's that names its dataset, which is then
+    not among the first. A warning of an entry that names no dataset is about that entry."""
+    ids = [_dataset_id(entry) for entry in offered]
+    withheld = [
+        next(
+            (
+                warning
+                for warning in entry.get("warnings") or ()
+                if warning_code(warning) in WITHHELD_CODES
+                and (not spec_id or _dataset_id(warning) in (None, spec_id))
+            ),
+            None,
+        )
+        for entry, spec_id in zip(offered, ids, strict=True)
+    ]
+    own = []
+    for warning in warnings:
+        named = _dataset_id(warning)
+        if warning_code(warning) in WITHHELD_CODES and named and named in ids:
+            withheld = [
+                stated or (warning if spec_id == named else None)
+                for stated, spec_id in zip(withheld, ids, strict=True)
+            ]
+        else:
+            own.append(warning)
+    return own, withheld
+
+
+def _dataset_id(entry: Mapping[str, Any]) -> str | None:
+    return (entry.get("dataset") or {}).get("id")
 
 
 def withheld_codes(warnings: Iterable[object], *, refused: bool = False) -> list[str]:

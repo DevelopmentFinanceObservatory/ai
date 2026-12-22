@@ -1127,7 +1127,7 @@ class ConversationState:
         `readings` holds them oldest first, each spec_id held by its newest
         reading only (`newest_per_spec_id`), as `SearchReading` JSON.
         `warnings` holds, for each spec_id a reading names as its own or as
-        a candidate, the warnings of the part that named it, as
+        a candidate, the warnings of the part that named it and the candidate's own, as
         `harness.turn.slots.keys.ORCHESTRATOR_SPEC_WARNINGS_KEY` holds a turn's own; the newest
         reading that names a spec_id decides. `spec_ids` lists the spec_ids
         `earlier_block` resolves. No block is included. A pin or a fetch
@@ -1331,7 +1331,9 @@ class ConversationState:
                         blocks.pop(spec_id, None)
                     else:
                         blocks[spec_id] = block
-                    warnings[spec_id] = [w.model_dump(mode="json") for w in reading.warnings]
+                    warnings[spec_id] = [
+                        w.model_dump(mode="json") for w in reading.warnings_of(spec_id)
+                    ]
         return readings, blocks, warnings
 
     @property

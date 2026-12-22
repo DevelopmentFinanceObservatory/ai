@@ -7,8 +7,9 @@ Sections, each opened by a one-line header:
   totals (`over`) and whether it is one figure across years;
 - the readings: one line each, by spec id, with what it holds, its open sides in
   the words a `by` or `over` takes (`sector` too where the reading can be broken
-  down by sector), its years and its warning codes; a part with no spec of its own
-  lists its candidates, which the user picks among through `ask_user`. This turn's
+  down by sector), its years, why it has no figures if Search left them out, and its
+  other warning codes; a part with no spec of its own lists its candidates with
+  their warnings, and the user picks among them through `ask_user`. This turn's
   readings and those naming a spec live state references are listed whole, and
   earlier turns' fill the room left up to `MAX_READINGS`, newest first, the oldest
   counted as held back (`listed_readings`);
@@ -40,7 +41,7 @@ from harness.agents.planner.draft.model import Draft, Reading, Readings, wire_fo
 from harness.agents.planner.reads.reading_pins import HeldReadings
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
-from harness.cards.records.text import SearchReading
+from harness.cards.records.text import CandidateReading, SearchReading
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_SLOT,
@@ -185,7 +186,9 @@ def _readings(readings: Sequence[SearchReading], lowered: Mapping[str, Reading],
 def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
     if reading.spec_id is None:
         if reading.candidates:
-            offered = "; ".join(f"{c.spec_id} ({c.label})" for c in reading.candidates)
+            offered = "; ".join(
+                " | ".join([f"{c.spec_id} ({c.label})", *_warnings(c)]) for c in reading.candidates
+            )
             return (
                 f"{quoted_value(str(reading.text), cap=False)}: candidates {offered}, "
                 "for ask_user options"
@@ -201,9 +204,23 @@ def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
     if reading.window is not None:
         end = "latest" if lowered is not None and lowered.open_end else str(reading.window.end)
         fields.append(f"years {reading.window.start}-{end}")
-    if reading.warnings:
-        fields.append(f"warnings {', '.join(warning.code for warning in reading.warnings)}")
-    return " | ".join(fields)
+    return " | ".join([*fields, *_warnings(reading)])
+
+
+# What the planner reads of a dataset whose figures Search left out (`WITHHELD_CODES`).
+_WITHHELD = {
+    "observations_withdrawn": "no figures to show, the data was withdrawn",
+    "withdrawal_check_failed": "no figures to show now, the check for withdrawn data failed",
+}
+
+
+def _warnings(entry: SearchReading | CandidateReading) -> list[str]:
+    """The fields stating the warnings of a reading or a candidate, if it has any: why it has
+    no figures, in words, then the codes of the rest."""
+    codes = [warning.code for warning in entry.warnings]
+    fields = [words for code, words in _WITHHELD.items() if code in codes]
+    rest = ", ".join(code for code in codes if code not in _WITHHELD)
+    return [*fields, f"warnings {rest}"] if rest else fields
 
 
 def _skills(

@@ -11,7 +11,7 @@ consumer-equality register gives each member the digest reads:
   no `year_unavailable` departure about `when:`. Any other ask (an open range, `latest`,
   or no time) leaves the served years to name, as v1's digest names them. Its confidence reads
   from a `loose_match` warning: `LOOSE` with one, `CLOSE` without, since v2 turns the v1
-  grade into that flag.
+  grade into that flag. A spec whose figures are withheld (`WITHHELD_CODES`) reads no `CLOSE`.
 - A part's references are its `names`; its `tokens` are the sentence's words and are
   not read. A spec's measure is the label of its `measure` name; its publisher codes are
   its `code` names. The measure choice is that label and the `measure` alternatives.
@@ -50,7 +50,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from common.apis.held_back import HeldBack, reaches_left_out
-from common.mcp.warning_audience import for_model
+from common.mcp.warning_audience import WITHHELD_CODES, for_model, split_withheld
 
 from data_mcp.search.digest import (
     _DIRECTION_DISCARDED,
@@ -179,7 +179,8 @@ def part_refused(part: Mapping[str, Any]) -> bool:
 
 def _part(part: Mapping[str, Any], *, years_asked: bool) -> PartEntry:
     refused = part_refused(part)
-    listed = [w for w in part.get("warnings") or [] if w.get("code") not in _NOT_LISTED]
+    own, _ = split_withheld(part.get("warnings") or [], offered_by(part))
+    listed = [w for w in own if w.get("code") not in _NOT_LISTED]
     warnings = for_model(listed, refused=refused)
     warned = {code for w in warnings if (code := w.get("code"))}
     departures = [] if refused else list(part.get("departures") or [])
@@ -204,7 +205,7 @@ def _part(part: Mapping[str, Any], *, years_asked: bool) -> PartEntry:
             and d.get("detail")
             and not _DISCLOSED_BY.get(d["code"], frozenset()) & warned
         ),
-        warnings=_warnings(warnings),
+        warnings=_warnings(warnings, labels=_alternative_labels(part)),
         discarded_places=tuple(
             str(d["asked"])
             for d in part.get("departures") or []
@@ -213,15 +214,33 @@ def _part(part: Mapping[str, Any], *, years_asked: bool) -> PartEntry:
     )
 
 
+def offered_by(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Every entry the part offers in place of one dataset: its candidates, or a no-data
+    part's nearest alternatives."""
+    if part.get("status") == "candidates":
+        return list(part.get("candidates") or [])
+    if part.get("status") == "no_data":
+        return [a for a in part.get("alternatives") or [] if a.get("relation") == "nearest"]
+    return []
+
+
+def withheld_text(warning: Mapping[str, Any] | None) -> str | None:
+    """Search's sentence for leaving out a dataset's figures, else its code."""
+    return str(warning.get("detail") or warning.get("code")) if warning else None
+
+
 def _body(part: Mapping[str, Any], *, years_asked: bool) -> PartBody:
     status = part.get("status")
     if status == "definite":
         return _definite(part, years_asked=years_asked)
     if status == "candidates":
-        candidates = part.get("candidates") or []
+        candidates = offered_by(part)
+        _, withheld = split_withheld(part.get("warnings") or [], candidates)
         total = part.get("candidates_total")
         return CandidatesEntry(
-            specs=tuple(_candidate(c) for c in candidates[:CANDIDATE_CAP]),
+            specs=tuple(
+                _candidate(c, w) for c, w in zip(candidates[:CANDIDATE_CAP], withheld, strict=False)
+            ),
             matched=total if isinstance(total, int) else len(candidates),
             truncated=isinstance(total, int) and total > len(candidates),
         )
@@ -238,8 +257,10 @@ def _body(part: Mapping[str, Any], *, years_asked: bool) -> PartBody:
     return UnknownEntry(status)
 
 
-def _confidence(warnings: Sequence[Mapping[str, Any]]) -> str:
-    return LOOSE if any(w.get("code") == _LOOSE_MATCH for w in warnings) else CLOSE
+def _confidence(warnings: Sequence[Mapping[str, Any]], *, withheld: str | None) -> str | None:
+    if any(w.get("code") == _LOOSE_MATCH for w in warnings):
+        return LOOSE
+    return None if withheld else CLOSE
 
 
 def _names(part: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
@@ -280,14 +301,17 @@ def _definite(part: Mapping[str, Any], *, years_asked: bool) -> DefiniteEntry:
     served = _served(part)
     alternatives = part.get("alternatives") or []
     measure = _measure(part)
+    _, (stated,) = split_withheld([], [part])
+    withheld = withheld_text(stated)
     spec = SpecSummary(
         spec_id=str((part.get("dataset") or {}).get("id") or ""),
         sentence=str(part.get("sentence") or ""),
-        confidence=_confidence(part.get("warnings") or []),
+        confidence=_confidence(part.get("warnings") or [], withheld=withheld),
         served=served,
         served_is_asked=served is not None and years_asked and _served_is_asked(part),
         has_data=True,
         measure=measure,
+        withheld=withheld,
     )
     siblings = tuple(
         MeasureAlternative(str(a["dataset"]["id"]), str(a["label"]), str(a["axis"]))
@@ -379,7 +403,11 @@ def _scope_choices(alternatives: Sequence[Mapping[str, Any]]) -> tuple[ScopeChoi
 
 
 def _summary(
-    dataset: Mapping[str, Any] | None, sentence: object, confidence: str | None = None
+    dataset: Mapping[str, Any] | None,
+    sentence: object,
+    confidence: str | None = None,
+    *,
+    withheld: str | None = None,
 ) -> SpecSummary:
     return SpecSummary(
         spec_id=str((dataset or {}).get("id") or ""),
@@ -389,14 +417,17 @@ def _summary(
         served_is_asked=False,
         has_data=True,
         measure=MeasureEntry(),
+        withheld=withheld,
     )
 
 
-def _candidate(candidate: Mapping[str, Any]) -> SpecSummary:
+def _candidate(candidate: Mapping[str, Any], withheld: Mapping[str, Any] | None) -> SpecSummary:
+    stated = withheld_text(withheld)
     return _summary(
         candidate.get("dataset"),
         candidate.get("sentence"),
-        _confidence(candidate.get("warnings") or []),
+        _confidence(candidate.get("warnings") or [], withheld=stated),
+        withheld=stated,
     )
 
 
@@ -404,7 +435,8 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
     refusal = part.get("refusal") or {}
     code = refusal.get("code")
     elected = (refusal.get("params") or {}).get("elected_count")
-    nearest = [a for a in part.get("alternatives") or [] if a.get("relation") == "nearest"]
+    nearest = offered_by(part)
+    _, withheld = split_withheld(part.get("warnings") or [], nearest)
     sentence = part.get("sentence")
     dataset = (part.get("dataset") or {}).get("id")
     # A group the part reads as its members is listed as those members, as v1 lists them.
@@ -422,10 +454,10 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
         checked=elected if isinstance(elected, int) and not isinstance(elected, bool) else 0,
         nearest=tuple(
             NearbyEntry(
-                _summary(a.get("dataset"), a.get("sentence")),
+                _summary(a.get("dataset"), a.get("sentence"), withheld=withheld_text(w)),
                 str(axis) if (axis := a.get("axis")) else None,
             )
-            for a in nearest[:NEAREST_REAL_CAP]
+            for a, w in zip(nearest[:NEAREST_REAL_CAP], withheld, strict=False)
         ),
         flagged=FlaggedMatch(
             str(dataset),
@@ -480,14 +512,33 @@ def _ambiguous_entities(refusal: Mapping[str, Any]) -> tuple[AmbiguousEntity, ..
     )
 
 
-def _warnings(warnings: Sequence[Mapping[str, Any]]) -> tuple[WarningEntry, ...]:
+def _alternative_labels(part: Mapping[str, Any]) -> dict[str, str]:
+    """The label of each dataset the part's alternatives name, by dataset id."""
+    return {
+        str(a["dataset"]["id"]): str(a["label"])
+        for a in part.get("alternatives") or []
+        if (a.get("dataset") or {}).get("id") and a.get("label")
+    }
+
+
+def _warnings(
+    warnings: Sequence[Mapping[str, Any]], *, labels: Mapping[str, str] | None = None
+) -> tuple[WarningEntry, ...]:
     """The warnings as entries. A v2 warning sits on the part it concerns, so it names no
-    other spec."""
+    other spec, save one that a dataset's figures are withheld (`WITHHELD_CODES`): it names
+    that dataset, by its label in `labels` where it has one."""
+
+    def named(warning: Mapping[str, Any]) -> str | None:
+        dataset = (warning.get("dataset") or {}).get("id")
+        if not dataset or warning.get("code") not in WITHHELD_CODES:
+            return None
+        return (labels or {}).get(dataset, dataset)
+
     return tuple(
         WarningEntry(
             message=str(w.get("detail") or ""),
             code=str(code) if (code := w.get("code")) else None,
-            spec_id=None,
+            spec_id=named(w),
         )
         for w in warnings
     )

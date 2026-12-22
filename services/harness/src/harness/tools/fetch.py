@@ -357,7 +357,7 @@ def _attach_fetch(
             link = None if elected else link.model_copy(update={"spec_id": root})
         warnings = ORCHESTRATOR_SPEC_WARNINGS_SLOT.read(state).get(spec_id)
         if warnings is None:
-            warnings = [w.model_dump() for w in offered.warnings]
+            warnings = [w.model_dump() for w in offered.warnings_of(spec_id)]
         chosen = SearchReading.from_part(
             {**chosen_part(block, variable=offered.text), "warnings": warnings},
             skills=offered.skills,

@@ -46,7 +46,7 @@ def store_search(
     Each part's spec blocks, its own and its candidates', go under
     `ORCHESTRATOR_SPECS_KEY`, each candidate's marked as one whose scope
     choices Search has not stated (`harness.plan.state.plan_slots.scope_unread`),
-    and the part's warnings under `ORCHESTRATOR_SPEC_WARNINGS_KEY`, where
+    and the part's warnings, with a candidate's own, under `ORCHESTRATOR_SPEC_WARNINGS_KEY`, where
     `fetch` finds them. The description of each skill the digest names goes
     under `ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY`, by skill id. The part holds
     each of its spec_ids with its own record and warnings. An earlier block
@@ -117,7 +117,6 @@ def store_search(
                 for spec_id, block in blocks.items()
             }
         found = with_blocks(found, blocks)
-        spec_warnings.update(dict.fromkeys(blocks, reading.get("warnings") or []))
         if asked:
             facts["asked_roles"] = list(asked[index])
         if held_open:
@@ -125,6 +124,10 @@ def store_search(
         stored = SearchReading.from_part(
             {**reading, **facts}, skills=skill_ids, origin=origin, observed_at=observed_at
         )
+        for spec_id in blocks:
+            spec_warnings[spec_id] = [
+                w.model_dump(mode="json") for w in stored.warnings_of(spec_id)
+            ]
         searches.append(stored.model_dump(mode="json"))
         readings.append(reading)
     ORCHESTRATOR_SPECS_SLOT.write(state, with_blocks(specs, found))
