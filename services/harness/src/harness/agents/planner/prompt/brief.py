@@ -7,8 +7,9 @@ Sections, each opened by a one-line header:
   totals (`over`) and whether it is one figure across years;
 - the readings: one line each, by spec id, with what it holds, its open sides in
   the words a `by` or `over` takes (`sector` too where the reading can be broken
-  down by sector), its years and its warning codes; a part with no spec of its own
-  lists its candidates, which the user picks among through `ask_user`. This turn's
+  down by sector), its years, why it has no figures if Search left them out, and its
+  other warning codes; a part with no spec of its own lists its candidates with
+  their warnings, and the user picks among them through `ask_user`. This turn's
   readings and those naming a spec live state references are listed whole, and
   earlier turns' fill the room left up to `MAX_READINGS`, newest first, the oldest
   counted as held back (`listed_readings`);
