@@ -56,13 +56,14 @@ async def test_the_call_sets_the_latest_question_apart_and_reports_its_usage(
     token = current_model_usage.set(heard.append)
     try:
         title = await TitleWriter(model_name="test-model", client=lambda: client)(
-            QUESTION, ["Health aid to Kenya", "Since 2015"]
+            QUESTION, ["Health aid to Kenya", "Since 2015"], "Health aid to Kenya and Mali"
         )
     finally:
         current_model_usage.reset(token)
 
     assert title == "Health aid to Uganda"
     assert client.aio.models.contents == [
+        "Current title:\nHealth aid to Kenya and Mali\n\n"
         "Earlier questions, oldest first:\n- Health aid to Kenya\n- Since 2015\n\n"
         f"Latest question:\n{QUESTION}"
     ]
@@ -93,7 +94,7 @@ async def test_a_call_past_its_limit_is_cut(
     monkeypatch.setattr(title_, "TITLE_LIMIT_S", 0.01)
 
     with pytest.raises(TimeoutError):
-        await TitleWriter(model_name="test-model", client=lambda: client)(QUESTION, [])
+        await TitleWriter(model_name="test-model", client=lambda: client)(QUESTION, [], None)
 
     [span] = [s for s in exported_spans.get_finished_spans() if s.name == "chat test-model"]
     assert dict(span.attributes or {})["dfo.model.error"] == "TimeoutError"
@@ -106,7 +107,7 @@ async def test_an_error_that_quotes_the_request_leaves_no_text_on_the_span(
         raise ValueError(f"refused: {QUESTION}")
 
     with pytest.raises(ValueError, match="refused"):
-        await TitleWriter(model_name="test-model", client=keyless)(QUESTION, [])
+        await TitleWriter(model_name="test-model", client=keyless)(QUESTION, [], None)
 
     [span] = [s for s in exported_spans.get_finished_spans() if s.name == "chat test-model"]
     assert QUESTION not in span.to_json()

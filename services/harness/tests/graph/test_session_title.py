@@ -46,13 +46,15 @@ class Writer:
     """A title writer that answers `TITLE`, or raises `fault`, once `release` is set."""
 
     def __init__(self, title: str | None = TITLE, *, fault: Exception | None = None) -> None:
-        self.asked: list[tuple[str, list[str]]] = []
+        self.asked: list[tuple[str, list[str], str | None]] = []
         self.release = asyncio.Event()
         self.release.set()
         self._title, self._fault = title, fault
 
-    async def __call__(self, question: str, earlier: Sequence[str]) -> str | None:
-        self.asked.append((question, list(earlier)))
+    async def __call__(
+        self, question: str, earlier: Sequence[str], title: str | None
+    ) -> str | None:
+        self.asked.append((question, list(earlier), title))
         await self.release.wait()
         if self._fault is not None:
             raise self._fault
@@ -119,7 +121,7 @@ async def test_a_session_with_no_title_gets_one_without_a_jev_key(
     events = await run_entry(_once_settled, write_title=writer, earlier_questions=earlier)
 
     assert _titles(events) == [TITLE]
-    assert writer.asked == [(QUESTION, earlier)]
+    assert writer.asked == [(QUESTION, earlier, None)]
     [line] = _logged(caplog)
     assert (line["outcome"], line["had_title"], line["earlier_questions"]) == (
         "written",
@@ -150,7 +152,7 @@ async def test_a_stored_title_is_rewritten_when_the_topic_moved_or_it_names_no_m
     )
 
     assert _titles(events) == ([TITLE] if rewritten else [])
-    assert writer.asked == ([(QUESTION, earlier)] if rewritten else [])
+    assert writer.asked == ([(QUESTION, earlier, STORED)] if rewritten else [])
     # The title has a request of its own, so the cards' is what it is without one.
     cards, title = bodies
     assert cards["state"] == {"user_query": QUESTION, "earlier_questions": earlier}

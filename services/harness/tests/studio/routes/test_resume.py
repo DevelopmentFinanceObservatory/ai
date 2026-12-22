@@ -1168,7 +1168,7 @@ async def test_a_title_is_sent_and_stored_however_the_turn_ends(
     written = asyncio.Event()
     asked: list[str] = []
 
-    async def write_title(question: str, earlier: Any) -> str:
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
         asked.append(question)
         written.set()
         return "Health aid to Kenya"
@@ -1224,7 +1224,7 @@ async def test_a_turn_carried_on_after_its_client_left_is_titled_once(
     asked: list[str] = []
     writing = asyncio.Event()
 
-    async def write_title(question: str, earlier: Any) -> str:
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
         asked.append(question)
         writing.set()
         if not titled and len(asked) == 1:
@@ -1268,7 +1268,7 @@ async def test_a_title_still_being_written_ends_with_its_segment(
     caplog.set_level(logging.INFO, logger="harness.graph.nodes.session_title")
     writing, cut = asyncio.Event(), asyncio.Event()
 
-    async def write_title(question: str, earlier: Any) -> str:
+    async def write_title(question: str, earlier: Any, title: str | None) -> str:
         writing.set()
         try:
             await asyncio.Event().wait()

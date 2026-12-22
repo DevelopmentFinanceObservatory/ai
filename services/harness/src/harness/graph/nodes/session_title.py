@@ -36,9 +36,10 @@ logger = logging.getLogger(__name__)
 
 SESSION_TITLE_LOG: Final = "session title"
 
-# Writes a title from the latest question and the earlier ones, `None` when the
-# model gave none it can use (`harness.agents.models.title.TitleWriter`).
-type WriteTitle = Callable[[str, Sequence[str]], Awaitable[str | None]]
+# Writes a title from the latest question, the earlier ones and the session's
+# current title, `None` when the model gave none it can use
+# (`harness.agents.models.title.TitleWriter`).
+type WriteTitle = Callable[[str, Sequence[str], str | None], Awaitable[str | None]]
 
 # At this `moved` score or above, the title is written again. On 44 recorded
 # follow-ups it found 7 of 9 changes of topic and raised no false alarm.
@@ -192,7 +193,7 @@ async def _titled(
                 outcome = "kept"
                 return
         outcome = "model_error"
-        title = await write(question, earlier)
+        title = await write(question, earlier, slot.title)
         if title is None:
             outcome = "unusable"
             return
