@@ -4,5 +4,12 @@
   "step_id": "s3",
   "label": "Reading your question",
   "status": "running",
-  "expected_card": "chart"
+  "expected_cards": [
+    {
+      "type": "line_chart"
+    },
+    {
+      "type": "line_chart"
+    }
+  ]
 }

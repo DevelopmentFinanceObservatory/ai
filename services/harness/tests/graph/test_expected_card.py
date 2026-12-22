@@ -1,5 +1,5 @@
-"""The size of the first card a turn is likely to draw: the rule on Jev's
-scores, and the `orchestrate` node asking Jev beside the agent's first model call.
+"""The cards a turn is likely to draw: the rule on Jev's
+answers, and the `orchestrate` node asking Jev beside the agent's first model call.
 
 The node runs on its own, over a scripted Gemini client and a Jev reached through
 `httpx2.MockTransport`.
@@ -16,20 +16,21 @@ from typing import Any
 import httpx2
 import pytest
 from common.moves import jev as jev_
-from common.moves.jev import JevSettings
+from common.moves.jev import JevAnswers, JevSettings
 from common.service.logging import JSON_FIELDS
 from google.genai import types
-from harness.agents.host.events import AgentStatus, CardExpected
+from harness.agents.host.events import AgentStatus, CardsExpected
 from harness.graph.nodes.expected_card import (
     EXPECTED_CARD_LOG,
     QUESTIONS,
     _log_no_key,
-    expected_card,
+    expected_cards,
 )
 from harness.graph.nodes.orchestrate import orchestrate_node
 from harness.pipeline.surface.context import current_user_message
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.transcript import Transcript
+from harness.wire.frames import ExpectedCard
 from testkit.harness.scripted_genai import Reply, Request, Step, reply, text_part
 from testkit.harness.scripted_tools import ask_user_call, plan_call, scripted_orchestrator
 from testkit.harness.turn_driver import scripted_models
@@ -37,41 +38,108 @@ from testkit.harness.turn_driver import scripted_models
 from ..support.graph.graph_turns import no_carried
 
 QUESTION = "How has aid to Kenya changed since 2015?"
-TREND = {"nothing_drawn": 0.1, "line_chart": 0.9, "bar_chart": 0.2, "stat_card": 0.3}
+
+
+def _answers(
+    *,
+    figures: float = 0.9,
+    about_shown: float = 0.1,
+    line: float = 0.1,
+    bar: float = 0.1,
+    stat: float = 0.1,
+    several: float = 0.1,
+    named: dict[str, float] | None = None,
+) -> JevAnswers:
+    """Jev's answers to `QUESTIONS`. `named` gives the options of that choice that
+    are not zero, and without any the user named no display."""
+    options = QUESTIONS["named"]["criteria"]
+    given = named or {"none": 1.0}
+    assert given.keys() <= options.keys()
+    return JevAnswers(
+        nouls={
+            "figures": figures,
+            "about_shown": about_shown,
+            "line_chart": line,
+            "bar_chart": bar,
+            "stat_card": stat,
+            "several": several,
+        },
+        choices={"named": {option: given.get(option, 0.0) for option in options}},
+    )
+
+
+TREND = _answers(line=0.9, bar=0.2, stat=0.3)
+TREND_SCORES = {**TREND.nouls, **TREND.choices}
+EXPECTED = CardsExpected((ExpectedCard(type="line_chart"),))
 
 type Answer = Callable[[httpx2.Request], httpx2.Response | Awaitable[httpx2.Response]]
 
 
-def _scores(*, nothing: float, line: float, bar: float, stat: float) -> dict[str, float]:
-    return {"nothing_drawn": nothing, "line_chart": line, "bar_chart": bar, "stat_card": stat}
-
-
 @pytest.mark.parametrize(
-    ("scores", "size"),
+    ("answers", "types"),
     [
-        (_scores(nothing=0.73, line=0.9, bar=0.1, stat=0.1), None),
-        (_scores(nothing=0.729, line=0.9, bar=0.1, stat=0.1), "chart"),
-        (_scores(nothing=0.1, line=0.2, bar=0.9, stat=0.8), "chart"),
-        (_scores(nothing=0.1, line=0.2, bar=0.3, stat=0.4), "key_number"),
+        (_answers(figures=0.49, line=0.9, named={"table": 1.0}, several=0.9), []),
+        (_answers(figures=0.5, line=0.9), ["line_chart"]),
+        (_answers(about_shown=0.7, line=0.9, named={"table": 1.0}), []),
+        (_answers(about_shown=0.69, line=0.9), ["line_chart"]),
+        (_answers(bar=0.9, named={"line": 0.5, "none": 0.5}), ["line_chart"]),
+        (_answers(line=0.9, named={"bar": 1.0}), ["bar_chart"]),
+        (_answers(line=0.9, named={"number": 1.0}), ["stat_card"]),
+        (_answers(line=0.9, named={"table": 1.0}), ["table"]),
+        (_answers(line=0.9, named={"table": 0.49, "none": 0.51}), ["line_chart"]),
+        (_answers(line=0.9, bar=0.8, stat=0.1), ["line_chart"]),
+        (_answers(line=0.2, bar=0.9, stat=0.8), ["bar_chart"]),
+        (_answers(line=0.2, bar=0.3, stat=0.4), ["stat_card"]),
+        (_answers(line=0.4, bar=0.4, stat=0.4), ["line_chart"]),
+        (_answers(line=0.3, bar=0.4, stat=0.4), ["bar_chart"]),
+        (_answers(stat=0.4, several=0.849), ["stat_card"]),
+        (_answers(stat=0.4, several=0.85), ["stat_card", "stat_card"]),
+        (_answers(line=0.9, named={"table": 1.0}, several=0.85), ["table", "table"]),
     ],
-    ids=["nothing at the threshold", "line", "bar", "key number"],
+    ids=[
+        "no figures",
+        "figures at the threshold",
+        "an explanation of shown figures",
+        "under the explanation threshold",
+        "a line named at the threshold",
+        "bars named",
+        "a number named",
+        "a table named",
+        "a name under the threshold",
+        "line highest",
+        "bar highest",
+        "key number highest",
+        "a tie of three",
+        "bars tied with a number",
+        "one under the several threshold",
+        "two at the several threshold",
+        "two tables",
+    ],
 )
-def test_the_scores_give_one_size_or_none(scores: dict[str, float], size: str | None) -> None:
-    assert expected_card(scores) == size
+def test_the_answers_give_one_kind_once_or_twice(answers: JevAnswers, types: list[str]) -> None:
+    assert [card.type for card in expected_cards(answers)] == types
 
 
 def _scored(request: httpx2.Request) -> httpx2.Response:
     del request
-    return httpx2.Response(200, json={"answers": {k: {"noul": v} for k, v in TREND.items()}})
+    answers = {
+        **{name: {"noul": score} for name, score in TREND.nouls.items()},
+        **{name: {"probabilities": options} for name, options in TREND.choices.items()},
+    }
+    return httpx2.Response(200, json={"answers": answers})
 
 
 def _down(request: httpx2.Request) -> httpx2.Response:
     raise httpx2.ConnectError("no route", request=request)
 
 
+def _refused(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(422, json={"error": "bad question"}, request=request)
+
+
 def _malformed(request: httpx2.Request) -> httpx2.Response:
     del request
-    return httpx2.Response(200, json={"answers": {"line_chart": {"noul": 0.9}}})
+    return httpx2.Response(200, json={"answers": {"figures": {"noul": 0.9}}})
 
 
 async def _hangs(request: httpx2.Request) -> httpx2.Response:
@@ -169,39 +237,40 @@ def _fresh_log(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO, logger="harness.graph.nodes.expected_card")
 
 
-async def test_the_size_arrives_before_the_runs_first_event(
+async def test_the_cards_arrive_before_the_runs_first_event(
     jev: Callable[[Answer], list[dict[str, Any]]], caplog: pytest.LogCaptureFixture
 ) -> None:
     bodies = jev(_scored)
 
     events = await _run(_once_jev_ended)
 
-    assert events[:2] == [AgentStatus(text="Reading your question"), CardExpected("chart")]
-    assert events.count(CardExpected("chart")) == 1
+    assert events[:2] == [AgentStatus(text="Reading your question"), EXPECTED]
+    assert events.count(EXPECTED) == 1
     [body] = bodies
     assert body["state"] == {"user_query": QUESTION}
     assert body["questions"] == QUESTIONS
     [line] = _logged(caplog)
-    assert (line["size"], line["reason"], line["scores"]) == ("chart", None, TREND)
+    assert (line["cards"], line["reason"], line["scores"]) == (["line_chart"], None, TREND_SCORES)
     assert line["earlier_questions"] == 0
     assert "Kenya" not in _everything_logged(caplog)
 
 
 @pytest.mark.parametrize(
-    ("answer", "step", "reason"),
+    ("answer", "step", "logged"),
     [
-        (_down, _once_jev_ended, "error"),
-        (_malformed, _once_jev_ended, "error"),
-        (_hangs, _REPLY, None),
+        (_down, _once_jev_ended, [("error", None)]),
+        (_refused, _once_jev_ended, [("error", 422)]),
+        (_malformed, _once_jev_ended, [("error", None)]),
+        (_hangs, _REPLY, []),
     ],
-    ids=["down", "malformed", "hanging"],
+    ids=["down", "refused", "malformed", "hanging"],
 )
 async def test_without_jevs_answer_the_turns_events_are_unchanged(
     jev: Callable[[Answer], list[dict[str, Any]]],
     caplog: pytest.LogCaptureFixture,
     answer: Answer,
     step: Step,
-    reason: str | None,
+    logged: list[tuple[str, int | None]],
 ) -> None:
     """A hanging Jev has written no line yet when the run ends."""
     unset = await _run(_REPLY)
@@ -215,7 +284,7 @@ async def test_without_jevs_answer_the_turns_events_are_unchanged(
         events = await _run(step)
 
     assert events == unset
-    assert [line["reason"] for line in _logged(caplog)] == ([] if reason is None else [reason])
+    assert [(line["reason"], line.get("status")) for line in _logged(caplog)] == logged
     assert "Kenya" not in _everything_logged(caplog)
 
 
@@ -230,7 +299,7 @@ async def test_a_fault_in_starting_jev_leaves_the_turn_unchanged(
     unset = await _run(_REPLY)
     caplog.clear()
     jev(_scored)
-    monkeypatch.setattr("harness.graph.nodes.expected_card.start_nouls", broken)
+    monkeypatch.setattr("harness.graph.nodes.expected_card.start_questions", broken)
 
     assert await _run(_REPLY) == unset
     assert [line["reason"] for line in _logged(caplog)] == ["error"]
@@ -248,7 +317,7 @@ async def test_a_turn_past_the_shared_cap_asks_nothing_and_says_so(
     events = await _run(_once_jev_ended)
 
     assert bodies == []
-    assert not any(isinstance(event, CardExpected) for event in events)
+    assert not any(isinstance(event, CardsExpected) for event in events)
     assert [line["reason"] for line in _logged(caplog)] == ["in_flight_cap"]
 
 
@@ -260,7 +329,7 @@ async def test_a_chip_whose_message_the_harness_wrote_asks_nothing(
     events = await _run(_once_jev_ended, words="", earlier_questions=["Aid to Kenya?"])
 
     assert bodies == []
-    assert not any(isinstance(event, CardExpected) for event in events)
+    assert not any(isinstance(event, CardsExpected) for event in events)
     assert [line["reason"] for line in _logged(caplog)] == ["no_words"]
 
 
@@ -295,9 +364,9 @@ async def test_an_answer_after_the_first_event_or_a_stop_emits_nothing(
     await exchange
     await asyncio.sleep(0)
 
-    assert not any(isinstance(event, CardExpected) for event in events)
+    assert not any(isinstance(event, CardsExpected) for event in events)
     [line] = _logged(caplog)
-    assert (line["size"], line["reason"], line["scores"]) == (None, "late", TREND)
+    assert (line["cards"], line["reason"], line["scores"]) == (None, "late", TREND_SCORES)
 
 
 @pytest.mark.parametrize(
@@ -317,7 +386,7 @@ async def test_a_first_question_is_asked_as_worded_whatever_the_turn_opens_with(
 
     events = await _run(_once_jev_ended, node_input=node_input, **inputs)
 
-    assert events[1] == CardExpected("chart")
+    assert events[1] == EXPECTED
     [body] = bodies
     assert (body["questions"], body["state"]) == (QUESTIONS, {"user_query": QUESTION})
 
@@ -330,7 +399,7 @@ async def test_a_follow_up_tells_jev_to_read_it_with_the_earlier_questions(
 
     events = await _run(_once_jev_ended, earlier_questions=earlier)
 
-    assert events[1] == CardExpected("chart")
+    assert events[1] == EXPECTED
     [body] = bodies
     assert body["state"] == {"user_query": QUESTION, "earlier_questions": earlier}
     for name, asked in body["questions"].items():
@@ -367,4 +436,4 @@ async def test_a_run_that_reads_the_answer_to_its_own_call_does_not_ask_jev_agai
     )
 
     assert len(bodies) == 1
-    assert not any(isinstance(event, CardExpected) for event in resumed)
+    assert not any(isinstance(event, CardsExpected) for event in resumed)

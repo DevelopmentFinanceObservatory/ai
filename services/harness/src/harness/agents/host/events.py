@@ -4,7 +4,7 @@
 `orchestrate` emits its status line (`AgentStatus`) and the events of the
 agent's run as they happen (`harness.agents.orchestrator.run`): answer text as
 it streams, each whole model response, and each response's tool answers. On
-a turn's first run it may emit the size of the card to expect (`CardExpected`)
+a turn's first run it may emit the cards to expect (`CardsExpected`)
 before the run's first event.
 `planner` emits `PlannerStarted` as each entry starts, then each model response
 (`PlannerResponse`) and each response's tool answers (`PlannerAnswers`) of its
@@ -51,11 +51,11 @@ class AgentStatus:
 
 
 @dataclass(frozen=True)
-class CardExpected:
-    """The size of the first card the turn is likely to draw
+class CardsExpected:
+    """The cards the turn is likely to draw, in order
     (`harness.graph.nodes.expected_card`)."""
 
-    size: ExpectedCard
+    cards: tuple[ExpectedCard, ...]
 
 
 @dataclass(frozen=True)
@@ -114,7 +114,7 @@ class SeedWritten:
 
 type GraphEvent = (
     AgentStatus
-    | CardExpected
+    | CardsExpected
     | TextDelta
     | ModelResponded
     | ToolsAnswered

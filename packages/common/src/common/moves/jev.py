@@ -9,8 +9,8 @@ order differs. The goal text is sent to Jev and written nowhere else, logs inclu
 The logs name the two orders tier one (the fixed order) and tier two (Jev's order). Jev
 scores each move as a noul, its probability that the move answers the goal.
 
-`start_nouls` asks Jev a caller's own yes/no questions over the same client, key,
-pinned model, exchange limit and in-flight cap.
+`start_questions` asks Jev a caller's own questions, yes/no (noul) or choice, over the
+same client, key, pinned model, exchange limit and in-flight cap.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import time
 import weakref
 from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 import httpx2
 from pydantic import SecretStr, field_validator
@@ -50,7 +50,7 @@ JEV_URL = "https://api.typesafe.ai/v1/systemone"
 # the exchange instead closes the connection, since the answer is still owed on it.
 JEV_EXCHANGE_LIMIT_S = 5.0
 # The most Jev exchanges one process keeps outstanding, shared by the `Next:` line and
-# the card a Studio turn is likely to draw first (`start_nouls`, asked by
+# the cards a Studio turn is likely to draw (`start_questions`, asked by
 # `harness.graph.nodes.expected_card`). Past it a line takes the fixed order and a turn
 # asks nothing. Jev answers in about 0.2 s, so 16 serves some 80 exchanges a second,
 # far past what one instance asks for, and bounds the exchanges a slow Jev leaves
@@ -60,7 +60,7 @@ JEV_MAX_IN_FLIGHT = 16
 # calls, and a new connection's TCP and TLS handshakes spend much of `JEV_TIMEOUT_S`.
 JEV_KEEPALIVE_S = 120.0
 # A pinned version, so a Jev release does not change the order a line takes or the
-# scores `start_nouls`' callers hold to a threshold.
+# scores `start_questions`' callers hold to a threshold.
 JEV_MODEL = "jev-1.14.0"
 _USER_AGENT = "dfo-ai-next-moves/1"
 # The clock every latency reads; a test replaces it to move time without waiting.
@@ -83,7 +83,7 @@ _DESCRIPTIONS = {
 
 class JevSettings(BaseSettings):
     """The Jev key, from `DFO_JEV_API_KEY`. Unset or blank, Jev is not asked. The
-    `Next:` line is tier one and `start_nouls` starts nothing."""
+    `Next:` line is tier one and `start_questions` starts nothing."""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
 
@@ -94,6 +94,25 @@ class JevSettings(BaseSettings):
 
 # The process's `JevSettings`, read once.
 jev_settings = SettingsAccessor(JevSettings)
+
+
+class JevQuestion(TypedDict):
+    """One question as Jev's request states it. A noul's `criteria` say what `true` and
+    `false` mean. A choice's name its options and say what each means, and Jev reads an
+    option by its name too."""
+
+    type: Literal["noul", "choice"]
+    instructions: str
+    criteria: NotRequired[Mapping[str, str]]
+
+
+@dataclass(frozen=True, kw_only=True)
+class JevAnswers:
+    """Jev's answers by question id: each noul's score, and the probability of each
+    option of each choice."""
+
+    nouls: Mapping[str, float]
+    choices: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
 
 
 async def next_line(
@@ -179,11 +198,12 @@ async def start_next_line(
         pending.wait_until = pending.started + wait_s
         try:
             pending.exchange = exchange = _in_background(
-                _jev_scores(
+                _jev_answers(
                     client or await _shared_client(),
                     key=key.get_secret_value(),
                     request=jev_request(moves, question=question, body=body),
-                    names=[move.verb for move in moves],
+                    nouls=[move.verb for move in moves],
+                    choices={},
                     timeout_s=JEV_EXCHANGE_LIMIT_S,
                     connect=pending.connect,
                 )
@@ -196,13 +216,13 @@ async def start_next_line(
     return pending
 
 
-def start_nouls(
-    questions: Mapping[str, Mapping[str, object]],
+def start_questions(
+    questions: Mapping[str, JevQuestion],
     *,
     state: Mapping[str, object],
-) -> asyncio.Task[dict[str, float]] | None:
+) -> asyncio.Task[JevAnswers] | None:
     """Start one Jev exchange asking `questions` about `state`, and return the task that
-    ends with each question's score, or `None`, asking nothing, without a key
+    ends with the answer to each, or `None`, asking nothing, without a key
     (`jev_settings`) or while `JEV_MAX_IN_FLIGHT` exchanges are outstanding in the process.
 
     The exchange runs on to `JEV_EXCHANGE_LIMIT_S` whether or not the caller waits.
@@ -210,20 +230,27 @@ def start_nouls(
     connection. The task raises whatever the exchange raised.
 
     Args:
-        questions: Each noul question by its id, as Jev's request states it.
+        questions: Each question by its id. A choice needs its `criteria`.
         state: What the questions ask about. It is sent to Jev and logged nowhere.
     """
     key = jev_settings().dfo_jev_api_key
     if key is None or len(_exchanges) >= JEV_MAX_IN_FLIGHT:
         return None
     secret = key.get_secret_value()
+    nouls = [name for name, asked in questions.items() if asked["type"] == "noul"]
+    choices = {
+        name: list(asked["criteria"])
+        for name, asked in questions.items()
+        if asked["type"] == "choice"
+    }
 
-    async def exchange() -> dict[str, float]:
-        return await _jev_scores(
+    async def exchange() -> JevAnswers:
+        return await _jev_answers(
             await _shared_client(),
             key=secret,
             request={"model": JEV_MODEL, "state": state, "questions": questions},
-            names=list(questions),
+            nouls=nouls,
+            choices=choices,
             timeout_s=JEV_EXCHANGE_LIMIT_S,
             connect=_ConnectTimer(),
         )
@@ -251,13 +278,13 @@ class PendingLine:
     goal_chars: int
     fallback: Fallback | None = None
     error: str | None = None
-    exchange: asyncio.Task[dict[str, float]] | None = None
+    exchange: asyncio.Task[JevAnswers] | None = None
     started: float | None = None
     wait_until: float | None = None
     finished: float | None = None
     connect: _ConnectTimer = field(default_factory=_new_connect_timer)
 
-    def _mark_finished(self, _exchange: asyncio.Task[dict[str, float]]) -> None:
+    def _mark_finished(self, _exchange: asyncio.Task[JevAnswers]) -> None:
         """Record when the exchange ended, whether or not its caller was waiting."""
         self.finished = _clock()
 
@@ -285,7 +312,7 @@ class PendingLine:
             assert self.wait_until is not None
             try:
                 left = max(self.wait_until - _clock(), 0.0)
-                scores = await wait_within(self.exchange, left)
+                scores = (await wait_within(self.exchange, left)).nouls
             except (TimeoutError, httpx2.TimeoutException):
                 fallback = "timeout"
             except _MalformedAnswerError:
@@ -392,16 +419,16 @@ class _ConnectTimer:
 
 
 class _MalformedAnswerError(Exception):
-    """Jev answered without a score for every question."""
+    """Jev answered without a score for every noul and every option of a choice."""
 
 
 # Every running Jev exchange, held so none is collected mid-flight; `JEV_MAX_IN_FLIGHT` counts them.
-_exchanges: set[asyncio.Task[dict[str, float]]] = set()
+_exchanges: set[asyncio.Task[JevAnswers]] = set()
 
 
 def _in_background(
-    exchange: Coroutine[object, object, dict[str, float]],
-) -> asyncio.Task[dict[str, float]]:
+    exchange: Coroutine[object, object, JevAnswers],
+) -> asyncio.Task[JevAnswers]:
     """`exchange` as a task that runs to its end whether or not its caller waits. The
     process lifecycle keeps it too, so the shutdown ends it before the Jev client
     closes."""
@@ -411,22 +438,25 @@ def _in_background(
     return task
 
 
-def _settled(task: asyncio.Task[dict[str, float]]) -> None:
+def _settled(task: asyncio.Task[JevAnswers]) -> None:
     """Drop a finished exchange, marking an outcome no caller read as read."""
     _exchanges.discard(task)
     if not task.cancelled():
         task.exception()
 
 
-async def _jev_scores(
+async def _jev_answers(
     client: httpx2.AsyncClient,
     *,
     key: str,
     request: dict[str, object],
-    names: Sequence[str],
+    nouls: Sequence[str],
+    choices: Mapping[str, Sequence[str]],
     timeout_s: float,
     connect: _ConnectTimer,
-) -> dict[str, float]:
+) -> JevAnswers:
+    """Post `request` and read the score of each of `nouls` and the probability of each
+    option `choices` lists by question."""
     # httpx's timeout restarts for each chunk read, so a trickling answer outlasts it;
     # `asyncio.timeout` bounds the whole exchange.
     async with asyncio.timeout(timeout_s):
@@ -440,12 +470,19 @@ async def _jev_scores(
     response.raise_for_status()
     try:
         answers = response.json()["answers"]
-        scores = {name: float(answers[name]["noul"]) for name in names}
+        read = JevAnswers(
+            nouls={name: float(answers[name]["noul"]) for name in nouls},
+            choices={
+                name: {option: float(answers[name]["probabilities"][option]) for option in options}
+                for name, options in choices.items()
+            },
+        )
     except (ValueError, KeyError, TypeError) as exc:
         raise _MalformedAnswerError from exc
-    if not all(math.isfinite(score) for score in scores.values()):
+    scores = [*read.nouls.values(), *(p for each in read.choices.values() for p in each.values())]
+    if not all(math.isfinite(score) for score in scores):
         raise _MalformedAnswerError
-    return scores
+    return read
 
 
 async def _closed_at_shutdown(client: httpx2.AsyncClient) -> AsyncGenerator[None]:

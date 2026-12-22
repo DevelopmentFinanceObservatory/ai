@@ -70,7 +70,7 @@ class TurnInput(BaseModel):
     `earlier_questions` are the user's own words in the last turns that hold
     any, oldest first
     (`harness.turn.conversation.state.ConversationState.earlier_user_words`),
-    absent from the dumped inputs when none do. Only the guess at the card to
+    absent from the dumped inputs when none do. Only the guess at the cards to
     expect (`harness.graph.nodes.expected_card`) reads them. No agent does."""
 
     message: str

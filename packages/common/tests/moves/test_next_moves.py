@@ -32,10 +32,12 @@ from common.moves.jev import (
     JEV_MODEL,
     JEV_TIMEOUT_S,
     JEV_URL,
+    JevAnswers,
+    JevQuestion,
     JevSettings,
     next_line,
     start_next_line,
-    start_nouls,
+    start_questions,
 )
 from common.moves.rules import (
     GOAL_MAX_CHARS,
@@ -1140,31 +1142,50 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
     assert fallbacks.count("in_flight_cap") == 100 - JEV_MAX_IN_FLIGHT
 
 
-async def test_start_nouls_asks_the_callers_questions_up_to_the_shared_cap(
+async def test_start_questions_asks_the_callers_questions_up_to_the_shared_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    jev = Jev(scored({"drawn": 0.9, "trend": 0.2}))
+    given: dict[str, Any] = {
+        "drawn": {"noul": 0.9},
+        "period": {"choice": "one", "probabilities": {"one": 0.8, "many": 0.2}},
+    }
+    jev = Jev(lambda _body: httpx2.Response(200, json={"answers": given}))
     client = jev.client()
 
     async def shared() -> httpx2.AsyncClient:
         return client
 
     monkeypatch.setattr(jev_, "_shared_client", shared)
-    questions = {name: {"type": "noul", "instructions": f"{name}?"} for name in ("drawn", "trend")}
+    questions: dict[str, JevQuestion] = {
+        "drawn": {"type": "noul", "instructions": "Drawn?"},
+        "period": {
+            "type": "choice",
+            "instructions": "Which period?",
+            "criteria": {"one": "One year.", "many": "Many years."},
+        },
+    }
     state = {"user_query": "Aid to Kenya?"}
 
     monkeypatch.setattr(jev_, "jev_settings", lambda: NO_KEY)
-    assert start_nouls(questions, state=state) is None
+    assert start_questions(questions, state=state) is None
     monkeypatch.setattr(jev_, "jev_settings", lambda: KEY)
-    asked = [start_nouls(questions, state=state) for _ in range(JEV_MAX_IN_FLIGHT + 1)]
+    asked = [start_questions(questions, state=state) for _ in range(JEV_MAX_IN_FLIGHT + 1)]
 
     *running, past_the_cap = asked
     assert past_the_cap is None
     assert all(task is not None for task in running)
     answers = await asyncio.gather(*(task for task in running if task is not None))
-    assert answers == [{"drawn": 0.9, "trend": 0.2}] * JEV_MAX_IN_FLIGHT
+    answered = JevAnswers(nouls={"drawn": 0.9}, choices={"period": {"one": 0.8, "many": 0.2}})
+    assert answers == [answered] * JEV_MAX_IN_FLIGHT
     assert jev.requests[0] == {"model": JEV_MODEL, "state": state, "questions": questions}
     assert jev.headers[0]["authorization"] == "Bearer test-key"
+
+    for unusable in ({"one": 0.8}, {"one": 0.8, "many": None}, {"one": 0.8, "many": "NaN"}):
+        given["period"]["probabilities"] = unusable
+        task = start_questions(questions, state=state)
+        assert task is not None
+        with pytest.raises(jev_._MalformedAnswerError):
+            await task
 
 
 @pytest.mark.parametrize(

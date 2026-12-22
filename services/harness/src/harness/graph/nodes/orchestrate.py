@@ -178,7 +178,7 @@ def orchestrate_node(
         that answer, so the node emits nothing else for it. Every event of
         the run is emitted as it comes.
 
-        On a turn's first run, Jev is asked beside the run what size of card
+        On a turn's first run, Jev is asked beside the run what cards
         to expect from the words the user wrote in this turn and the ones
         before it (`CardWatch`). Its answer is emitted only ahead of the run's
         first event, and the run does not wait for it. A run that answers the agent's

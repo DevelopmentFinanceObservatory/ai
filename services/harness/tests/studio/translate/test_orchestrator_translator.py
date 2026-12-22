@@ -19,7 +19,7 @@ from evals.studio import checks
 from google.genai import types
 from harness.agents.host.events import (
     AgentStatus,
-    CardExpected,
+    CardsExpected,
     PlannerStarted,
     StepProgress,
     StepSettled,
@@ -66,7 +66,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_PLAN_RAN_STATUS,
 )
 from harness.wire.cards import CompositionActor, CompositionManifest
-from harness.wire.frames import ActivityStep, StepStatus
+from harness.wire.frames import ActivityStep, ExpectedCard, StepStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.scripted_plan import scripted_plan
 from testkit.harness.translating import translated
@@ -2175,30 +2175,31 @@ async def test_a_switch_to_the_fallback_model_notes_itself_on_the_running_line_u
 @pytest.mark.parametrize(
     ("before", "shown"), [((), None), ((_SWITCHED,), MODEL_SWITCH_NOTE)], ids=["bare", "noted"]
 )
-async def test_an_expected_card_goes_out_on_the_open_line_with_the_note_it_shows(before, shown):
+async def test_expected_cards_go_out_on_the_open_line_with_the_note_it_shows(before, shown):
     translator = _translator()
     opened, *_ = await _frames(translator, _status("Reading your question"), *before)
 
-    (frame,) = await translated(translator, CardExpected("key_number"))
+    cards = (ExpectedCard(type="table"), ExpectedCard(type="table"))
+    (frame,) = await translated(translator, CardsExpected(cards))
 
     assert (frame.step_id, frame.label, frame.status) == (
         opened.step_id,
         "Reading your question",
         StepStatus.RUNNING,
     )
-    assert (frame.expected_card, frame.detail) == ("key_number", shown)
+    assert (frame.expected_cards, frame.detail) == (list(cards), shown)
 
 
-def test_an_expected_card_is_marked_with_no_calls():
-    """It comes from Jev's answer, so the calls recorded by then go to the run's next event."""
+def test_expected_cards_are_marked_with_no_calls():
+    """They come from Jev's answer, so the calls recorded by then go to the run's next event."""
     marks = EventRecords(RecordingExecutor(_no_executor, store=unconnected_store()))
-    event = CardExpected("chart")
+    event = CardsExpected((ExpectedCard(type="line_chart"),))
 
     assert marks.recorded(event) == (event, None)
 
 
-async def test_an_expected_card_with_no_line_open_sends_nothing():
-    assert await translated(_translator(), CardExpected("chart")) == []
+async def test_expected_cards_with_no_line_open_sends_nothing():
+    assert await translated(_translator(), CardsExpected((ExpectedCard(type="line_chart"),))) == []
 
 
 async def test_a_switch_with_no_line_running_opens_one_that_the_answer_closes():
