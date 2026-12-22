@@ -247,6 +247,9 @@ async def test_a_write_racing_a_held_fence_waits_for_it_and_never_deadlocks(
             )
             if waiting:
                 break
+            # Postgres holds the activity a transaction first read until it ends, so a
+            # poll in the same one never sees B connect.
+            await watch.rollback()
             await asyncio.sleep(0.01)
         else:
             await holder.rollback()

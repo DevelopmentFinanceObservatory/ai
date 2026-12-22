@@ -545,12 +545,13 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     **_common(
         "service_unavailable",
         "transient_unavailable",
-        "timeout",
         "upstream_error",
         "frame_ref_incomplete",
         "frame_unavailable",
         "allowance_exhausted",
     ),
+    # A narrowed call is a changed one, which can store a second chart.
+    "timeout": "{name} did not finish before its deadline. Repeat the call unchanged.",
     # presentation-mcp's `spec_` frame no read is known to hold the rows of: its record
     # holds an option no read carries, or the frame is lost and cannot be built again.
     "rendering_not_recorded": (
@@ -698,9 +699,8 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         data=("stored_component", "url"),
     ),
     "response_invalid": (
-        "The chart service answered {name} in a form it could not read, so the chart may or "
-        "may not be stored. The fault is on DFO's side, and repeating the call is unlikely "
-        "to help. A changed call may store a second chart."
+        "The chart service answered {name} in a form it could not read. The fault is on "
+        "DFO's side, and repeating the call is unlikely to help."
     ),
     "not_configured": (
         "This deployment is not set up to read charts, so {name} drew and stored nothing. "
@@ -1021,7 +1021,8 @@ def public_message(
 ) -> str:
     """The message `name`, a public tool or op, answers the refusal `code` of the
     child tool `child` with: its row (`row_of`), else `UNMAPPED`, logged for a code
-    `PublicCode` lists, since `sent_code` logs any other. A row that defers to the retry mode states `mode` and `retry_after_s` in words (`retry_sentence`)."""
+    `PublicCode` lists, since `sent_code` logs any other. A row that defers to the retry
+    mode states `mode` and `retry_after_s` in words (`retry_sentence`)."""
     row = row_of(child, code, name=name)
     if row is None:
         if public_code(code) is not None:

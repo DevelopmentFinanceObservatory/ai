@@ -48,9 +48,10 @@ def public_refusal(
     already converted, unchanged, and a child's refusal as `name`'s own
     (`harness.public_mcp.ops.refusals.public_envelope`), with `argument`, the caller's
     argument it concerns, when given, and `sent`, the keys of the payload `name` sent the
-    child that the caller's arguments set, with the argument that set each, when known. A code whose row the public tool's validation was
-    meant to refuse first (`Row.prevalidated`) is logged as a public seam gap, with the
-    argument and the diagnostics (`ChildRefusal.diagnostics`) the child states.
+    child that the caller's arguments set, with the argument that set each, when known.
+    A code whose row the public tool's validation was meant to refuse first
+    (`Row.prevalidated`) is logged as a public seam gap, with the argument and the
+    diagnostics (`ChildRefusal.diagnostics`) the child states.
 
     The child's own code stays in `OpResult.child_code`. Where the public refusal states
     another, it is the `upstream_code` too, in place of the one the child states, which

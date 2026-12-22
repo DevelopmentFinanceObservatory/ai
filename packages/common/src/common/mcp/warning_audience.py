@@ -71,6 +71,9 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "group_total_differs",
             "unit_per_series",
         ),
+        # What became of the data behind a stored chart: it was not refreshed, or its
+        # version is held only until a date.
+        **_rows(_MODEL, "not_refreshed", "not_kept"),
         # Partial coverage, defaulted scope, or an answer to another question
         # than the one asked: each changes what the answer means.
         **_rows(

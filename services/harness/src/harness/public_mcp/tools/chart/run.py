@@ -135,7 +135,8 @@ refuses `schema_invalid` is read against the intent it sent (`_Run.sent`): a poi
 at a value the call's arguments set refuses `request_invalid`, names that argument
 (`_sent`), and keeps the platform's retry mode. Any other pointer, at a value DFO derived
 or into the card the platform built, refuses `internal_error`, not to retry, as DFO's
-fault.
+fault. The `chart` tool's refusal says when the write it sent was stored or may have been,
+and what a repeated call does then (`_Run.stored_note`).
 """
 
 from __future__ import annotations
@@ -213,7 +214,9 @@ from harness.cards.rolling.cards import (
 from harness.public_mcp.catalogue import (
     CHART,
     CHART_DESCRIPTION,
+    MAYBE_STORED,
     NATIVE_CHART_DESCRIPTION,
+    STORED,
     Catalogue,
     chart_schema,
     frame_pair,
@@ -277,6 +280,7 @@ from harness.public_mcp.tools.steps.labels import (
 )
 from harness.public_mcp.tools.steps.run import (
     DEFAULT_DEADLINE_S,
+    PRE_WRITE_CODES,
     CatalogueSource,
     argument_problems,
 )
@@ -392,6 +396,8 @@ class _Run:
     # The keys of the intent the last write sent whose value the call's arguments set,
     # each with that argument (`_sent`), `None` before any write.
     sent: dict[str, str] | None = None
+    # The reply to the last write sent, `None` before any write.
+    written: OpResult | None = None
     # How the labels of a dimension's values are read, for a `show` naming one by label.
     read_labels: ReadLabels = graph_labels
 
@@ -400,7 +406,24 @@ class _Run:
             self.expansion.append(tool)
         if tool == WRITE:
             self.sent = _sent(arguments.get("intent") or {}, self.arguments)
-        return await self.executor.call(tool, arguments)
+        result = await self.executor.call(tool, arguments)
+        if tool == WRITE:
+            self.written = result
+        return result
+
+    def stored_note(self) -> str | None:
+        """What a refusal says of the chart the call may have stored: `STORED` after a
+        write that succeeded, `MAYBE_STORED` after one refused with a code other than those
+        answered before a write is stored (`PRE_WRITE_CODES`), such as a lost reply's. `None`
+        with no write sent or stored, for `component_stored_unread`, whose own row says it,
+        and for a `run_steps` step, whose entry says it (`StepResult.may_have_written`)."""
+        if self.step or self.written is None:
+            return None
+        if self.written.ok:
+            return STORED
+        if self.written.code in PRE_WRITE_CODES | {"component_stored_unread"}:
+            return None
+        return MAYBE_STORED
 
     async def write(self, arguments: Mapping[str, Any]) -> OpResult:
         """Send the `write_component` call `arguments` after the rules for a card whose
@@ -448,8 +471,8 @@ class _Run:
         except WindowUnread as unread:
             raise _window_unread(unread) from unread
         except CardWithheld as card_withheld:
-            # A card refused after its write stays stored and unnamed: a call with
-            # another title draws another chart.
+            # A card refused after its write stays stored, as the refusal says
+            # (`stored_note`): a call with another title draws another chart.
             refused = withheld(card_withheld)
             assert refused.child is not None
             raise ChildRefusedError(refused, argument=refused.child.argument) from card_withheld
@@ -651,6 +674,9 @@ async def run_chart(
             result = run.child_refused(refused.result, argument=refused.argument)
         except _RecordRefusedError as refused:
             result = dataclasses.replace(refused.result, expansion=tuple(run.expansion))
+    if result.refusal is not None and (stored := run.stored_note()) is not None:
+        refusal = {**result.refusal, "message": f"{result.refusal['message']} {stored}"}
+        result = dataclasses.replace(result, refusal=refusal)
     return result
 
 
@@ -685,9 +711,9 @@ def card_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
     """The caveats of the card a `write_component` or `describe_component` reply's
     `_meta` carries the resolved revision of (`RESOLVED_PAYLOAD_META_KEY`) that a model
     reads (`model_caveats`), each its warning code, else its kind, as the code and its
-    sentence, capped, as the detail: the caveats the reply's summary lists. None for a reply that carries no revision, or one
-    in a shape presentation-mcp's projection cannot read, which presentation-mcp
-    logs as it answers."""
+    sentence, capped, as the detail: the caveats the reply's summary lists. None for a
+    reply that carries no revision, or one in a shape presentation-mcp's projection cannot
+    read, which presentation-mcp logs as it answers."""
     envelope = (meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
     if not isinstance(envelope, Mapping):
         return ()

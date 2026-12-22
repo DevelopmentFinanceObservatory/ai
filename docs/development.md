@@ -83,7 +83,15 @@ Four workspace dependencies come from the dfo-apis repository at one commit: `df
     done
     ```
 
-    Then copy the chart count vectors, which keep a `copied_from` note of their own. The lint job runs `just fixture-copies`, which fetches both forms of the contract, the scenario answers and the vectors from dfo-apis at the pinned commit and refuses a copy that differs, so `NEW` must be pushed.
+    Copy the version 2 identity schemas and vectors, set `SOURCE_REV` in `packages/testkit/src/testkit/identity_v2/__init__.py` to `NEW`, and write `engine.json` again: `source_rev` is `NEW`, and each pair's `engine` is what dfo-apis' `dfo_apis.stores.specs.definition.engine_definition` returns for the pair's `definition`, or for the vector of its name. Add a pair for each new vector that states no `steps`. No check compares `engine.json` with dfo-apis, since it has no source file there.
+
+    ```sh
+    for f in definition.schema.json derived.schema.json vectors.json; do
+      cp $A/contract/identity-v2/$f $W/packages/testkit/src/testkit/identity_v2/$f
+    done
+    ```
+
+    Then copy the chart count vectors, which keep a `copied_from` note of their own. The lint job runs `just fixture-copies`, which fetches both forms of the contract, the identity files, the scenario answers and the vectors from dfo-apis at the pinned commit and refuses a copy that differs, so `NEW` must be pushed.
 
     ```sh
     cd $W && python3 - $A/tests/fixtures/chart_count_vectors.json services/harness/tests/fixtures/chart_count_vectors.json $NEW <<'PY'

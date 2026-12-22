@@ -38,6 +38,7 @@ from mcp.server.context import ServerRequestContext
 from mcp.shared.exceptions import MCPError
 from mcp_types import INTERNAL_ERROR
 
+from harness.public_mcp.catalogue import CHART, MAYBE_STORED
 from harness.public_mcp.codes import PublicCode
 from harness.settings import Settings
 
@@ -457,6 +458,8 @@ class CallLimit(Middleware):
                 f"{name} did not finish within the {self._limit_s:g} seconds this server allows "
                 f"a call, so the call was stopped. Repeat it unchanged after "
                 f"{wait_words(DEADLINE_RETRY_AFTER_S)}."
+                # The limit can stop a chart after it sent its write.
+                + (f" {MAYBE_STORED}" if name == CHART else "")
             ),
             fix={"tool": name, "limit_s": self._limit_s},
             retry_after_s=DEADLINE_RETRY_AFTER_S,

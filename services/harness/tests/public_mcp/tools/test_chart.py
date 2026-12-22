@@ -109,6 +109,8 @@ from harness.public_mcp import combined as combined_mcp
 from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE_SCHEMA,
+    MAYBE_STORED,
+    STORED,
     Catalogue,
     read_catalogue,
     recipe_caps,
@@ -117,7 +119,12 @@ from harness.public_mcp.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.ops import answers as answers_
 from harness.public_mcp.ops.answers import public_refusal, refused_op
 from harness.public_mcp.ops.executor import OpResult, op_result
-from harness.public_mcp.ops.refusals import LISTED_MOST, UNMAPPED, ChildRefusal, public_message
+from harness.public_mcp.ops.refusals import (
+    LISTED_MOST,
+    UNMAPPED,
+    ChildRefusal,
+    public_message,
+)
 from harness.public_mcp.server.admission import ExternalCallBudget, external_deadline_s
 from harness.public_mcp.server.middleware import public_tool, shape_result
 from harness.public_mcp.tools.chart import readers, words
@@ -1522,6 +1529,42 @@ async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_f
     assert result.refusal["message"] == public_message(
         "write_component", "frame_unavailable", name="chart"
     )
+
+
+@pytest.mark.parametrize(
+    ("code", "step", "noted"),
+    [
+        pytest.param("transient_unavailable", False, True, id="lost-reply"),
+        pytest.param("timeout", False, True, id="timeout"),
+        pytest.param("binding_invalid", False, False, id="refused-before-the-write"),
+        pytest.param("component_stored_unread", False, False, id="its-row-says-it"),
+        pytest.param("transient_unavailable", True, False, id="its-step-says-it"),
+    ],
+)
+async def test_a_write_whose_outcome_is_unknown_says_the_chart_may_be_stored(
+    code: str, step: bool, noted: bool
+) -> None:
+    """A lost reply leaves the write stored or not. The identical call answers the same
+    chart and a changed one can store a second, so the refusal says so and advises no
+    narrower call. Neither a refusal answered before the write nor one that says it already
+    adds it, and a `run_steps` entry says it itself."""
+    lost = refusal_result(
+        RefusalEnvelope(code=code, retry_mode=RetryMode.RETRY_AFTER_DELAY, message="lost.", fix={})
+    )
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[lost]
+    )
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "trend", "window": {"start": "2019", "end": "2022"}},
+        executor,
+        step=step,
+    )
+
+    assert result.refusal is not None
+    assert result.child_code == code
+    assert result.refusal["message"].endswith(MAYBE_STORED) is noted
+    assert not (noted and "narrow" in result.refusal["message"])
 
 
 # The 128 summed-variable gaps dfo-apis listed for the joined frame's card, of the 131
@@ -2987,6 +3030,8 @@ async def test_a_headline_title_naming_a_period_the_platform_resolved_is_refused
         assert result.refusal is not None
         assert result.refusal["code"] == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
         assert result.refusal["fix"]["argument"] == "title"
+        # The write came first, so the caller learns that a new title stores a second chart.
+        assert result.refusal["message"].endswith(STORED)
     else:
         assert result.ok, result.text
 

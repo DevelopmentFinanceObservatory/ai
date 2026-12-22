@@ -58,7 +58,7 @@ for a step that returned neither.
 The executor notes each write as it goes to the child
 (`harness.public_mcp.ops.executor.note_write`); every write `/mcp`'s ops send is a
 create. A step whose write's outcome nobody saw, cut by the deadline or refused with a
-code other than those answered before a write is stored (`_PRE_WRITE_CODES`), says so:
+code other than those answered before a write is stored (`PRE_WRITE_CODES`), says so:
 it `may_have_written`, since its chart may already exist. presentation-mcp keys a
 public create's write token on the body it posts, which dfo-apis
 `assembler.pipeline.write.write_component` replays on, but a step sent again can post
@@ -169,7 +169,7 @@ CONCURRENCY = 2
 # `select_limit_exceeded` among them. For an owner its validator turns that answer into
 # `component_stored_unread`, which is not listed here. A caller with no sign-in gets no such
 # sign; the identical call then answers the stored chart, so none is stored twice.
-_PRE_WRITE_CODES = frozenset(
+PRE_WRITE_CODES = frozenset(
     {
         "request_invalid",
         "capability_unavailable",
@@ -352,7 +352,7 @@ class StepResult:
         """Whether a create the step sent may have landed, so its chart may already
         exist and sending the step again can write a second one: the deadline cut the
         step after it sent the write, or it refused with a code other than one answered
-        before a write is stored (`_PRE_WRITE_CODES`). A resent step can post another
+        before a write is stored (`PRE_WRITE_CODES`). A resent step can post another
         body than the first, which presentation-mcp keys another token on.
 
         A child's refusal is judged by the child's own code (`OpResult.child_code`),
@@ -361,7 +361,7 @@ class StepResult:
         if not self.wrote:
             return False
         code = None if self.result is None else self.result.child_code or self.result.code
-        return self.state == "not_run" or (self.state == "refused" and code not in _PRE_WRITE_CODES)
+        return self.state == "not_run" or (self.state == "refused" and code not in PRE_WRITE_CODES)
 
     def note(self) -> None:
         """Record that the step's op is sending a write (`recording_writes`)."""
