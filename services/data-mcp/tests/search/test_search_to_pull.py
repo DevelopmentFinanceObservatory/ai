@@ -28,6 +28,8 @@ from data_mcp.upstream import holder as client_holder
 from dfo_frame_grammar import Frame, frame_sha256
 from fastmcp import Client
 from testkit.net import no_network  # noqa: F401 (imported for its autouse fixture)
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import check_body
 
 from ..support.get_data_tool import NODES_PATH, not_held_nodes
 from ..support.upstream_client import SyncHandler, _client
@@ -59,11 +61,16 @@ _PARQUET = frame_to_parquet_bytes(
 
 
 def _facts() -> dict[str, Any]:
-    """The facts route 8 serves for the stored version of `_DATASET`."""
-    return {
+    """The facts route 8 serves for the stored version of `_DATASET`, held to the
+    contract's `VersionFacts`."""
+    facts = {
         "id": _CV,
-        "dataset": _DATASET,
+        "dataset": {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"},
+        "retention": "temporary",
+        "expires_at": "2027-01-15T11:00:41Z",
         "built_at": "2026-12-14T10:00:00Z",
+        "facts_format": 1,
+        "cite_as": f"https://data.example/v/{_CV}",
         "sentence": "Aid to Kenya in 2023.",
         "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_PARQUET)),
         "coverage": {"places": 1, "from": 2023, "to": 2023, "series": 1, "rows": 1},
@@ -73,11 +80,14 @@ def _facts() -> dict[str, Any]:
         "files": {
             "parquet": {
                 "href": f"{_ROWS}?format=parquet",
+                "bytes": len(_PARQUET),
                 "sha256": hashlib.sha256(_PARQUET).hexdigest(),
                 "state": "stored",
             }
         },
     }
+    check_body("VersionFacts", facts)
+    return facts
 
 
 @pytest.fixture(autouse=True)
@@ -87,12 +97,13 @@ def _stored_file(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(
+        StubTransport(
             lambda request: (
                 httpx2.Response(200, content=_PARQUET)
                 if str(request.url) == _SIGNED_URL
                 else httpx2.Response(404)
-            )
+            ),
+            apis=None,
         ),
     )
     set_frame_store(InMemoryMaterialisationStore())

@@ -48,6 +48,7 @@ from harness.public_mcp.tools.steps.run import FrameNotHeld, run_steps
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
 from ...support.public_mcp.move_facts_cases import move_facts_cases
@@ -1220,7 +1221,7 @@ async def test_a_spec_frame_whose_record_read_refuses_states_its_verdict(
     set_record_lookup(
         LiveApisClient(
             base_url="http://apis.test",
-            transport=httpx2.MockTransport(lookup),
+            transport=StubTransport(lookup, apis="http://apis.test"),
             max_attempts=1,
         )
     )
@@ -1504,7 +1505,9 @@ async def test_share_of_total_reads_a_store_miss_frame_once_per_public_call(
 
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(apis_name), max_attempts=1
+            base_url="http://apis.test",
+            transport=StubTransport(apis_name, apis="http://apis.test"),
+            max_attempts=1,
         )
     )
     snapshot(snapshot_body([snapshot_entry(DIGEST, stated_move_facts())]))

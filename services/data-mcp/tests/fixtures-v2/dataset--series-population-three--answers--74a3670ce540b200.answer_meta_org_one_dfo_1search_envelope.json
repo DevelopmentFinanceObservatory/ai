@@ -50,43 +50,43 @@
           "kind": "measure",
           "label": "Total population",
           "node": "count",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "place",
           "label": "Egypt, Ethiopia, and Nigeria",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2000 to 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Development Indicators",
           "node": "dc/base/WorldDevelopmentIndicators",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Egypt",
           "node": "country/EGY",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "place",
           "label": "Ethiopia",
           "node": "country/ETH",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "place",
           "label": "Nigeria",
           "node": "country/NGA",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "population",

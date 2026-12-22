@@ -23,7 +23,7 @@ from common.apis.composite import year_spans, years_of
 from data_mcp.search.scope import ScopeAxis
 from pydantic import Field
 
-from harness.plan.search.answer import named_facet
+from harness.plan.search.answer import joined_sources, named_facet
 from harness.plan.search.groups import ANSWER_ENTRY_KEY
 from harness.plan.terms.records import StrictModel
 
@@ -109,7 +109,8 @@ YearSpan = tuple[int, int]
 
 class BlockDataset(NamedTuple):
     """The dataset a spec block counts from (`block_dataset`): `ref`
-    (`provenance/OECDDAC1`) and `title` ("OECD DAC1"), each `None` when unstated."""
+    (`provenance/OECDDAC1`) and `title` ("OECD DAC1"), each `None` when unstated. A block
+    that counts from several states no `ref`, and its `title` lists them."""
 
     ref: str | None
     title: str | None
@@ -124,10 +125,15 @@ class BlockDataset(NamedTuple):
 def block_dataset(block: Mapping[str, Any] | None) -> BlockDataset:
     """The dataset `block`, a spec block, counts from (`BlockDataset`): the source name
     of the `/v2` part it keeps under `ANSWER_ENTRY_KEY` (`named_facet`), by its node
-    and label, neither where the block keeps no part or the part names no source."""
+    and label, neither where the block keeps no part or the part names no source. A part
+    that serves several sources states their joined labels alone (`joined_sources`)."""
     part = (block or {}).get(ANSWER_ENTRY_KEY)
-    source = named_facet(part, "source") if isinstance(part, Mapping) else None
-    return BlockDataset(*((source["ref"], source["label"]) if source else (None, None)))
+    if not isinstance(part, Mapping):
+        return BlockDataset(None, None)
+    source = named_facet(part, "source")
+    if source is None:
+        return BlockDataset(None, joined_sources(part))
+    return BlockDataset(source["ref"], source["label"])
 
 
 def option_axis(option_id: str) -> str:

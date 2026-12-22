@@ -119,43 +119,43 @@
                 "kind": "measure",
                 "label": "Total population",
                 "node": "count",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "place",
                 "label": "Egypt, Ethiopia, and Nigeria",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "2000 to 2023",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Development Indicators",
                 "node": "dc/base/WorldDevelopmentIndicators",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "place",
                 "label": "Egypt",
                 "node": "country/EGY",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "place",
                 "label": "Ethiopia",
                 "node": "country/ETH",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "place",
                 "label": "Nigeria",
                 "node": "country/NGA",
-                "role": "asked"
+                "origin": "asked"
               }
             ],
             "preview": {
@@ -262,9 +262,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_d972e443e7706eff4be95da9b3a7644f/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_d972e443e7706eff4be95da9b3a7644f/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200
@@ -292,7 +293,7 @@
   "task": "series-population-three",
   "translation": {
     "answers": [
-      "9e1a18d620bb5415"
+      "e0d3e6258878884b"
     ],
     "resolved": {}
   }

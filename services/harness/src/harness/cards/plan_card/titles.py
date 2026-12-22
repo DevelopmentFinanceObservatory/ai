@@ -853,10 +853,13 @@ def with_source_names(text: str, plan: Plan) -> str:
     """`text` with each spec_id in it replaced by the name of the source it identifies.
 
     A source the plan's workflow retrieves is named by its provenance label,
-    else its sentence; any other spec_id becomes "another source". A
+    else the tables its figures are published in, else its sentence; any other spec_id becomes "another source". A
     decision a model wrote can name a source by its spec_id in `chosen`,
     `options` or `rationale`, and the card and the plan record state no id.
     """
     sources = plan.workflow.sources if plan.workflow is not None else ()
-    names = {source.spec_id: source.provenance_label or source.sentence for source in sources}
+    names = {
+        source.spec_id: source.provenance_label or source.published_tables or source.sentence
+        for source in sources
+    }
     return SPEC_ID.sub(lambda match: names.get(match.group(), "another source"), text)

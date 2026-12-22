@@ -14,6 +14,7 @@ assembled schema, so any release document gets the same treatment.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 from common.apis.components import COMPONENT_ID_RE
@@ -83,6 +84,11 @@ _DESCRIBE_REVISION_DESCRIPTION = (
     "The revision count a previous write_component reply returned. Omit for the current revision."
 )
 
+_NATIVE_KIND_DESCRIPTION = (
+    "What the component is. A citation makes the dataset version it cites permanent, and "
+    "deleting the citation does not undo that."
+)
+
 _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION = (
     "Whether the reply leads with a summary of the component's values. "
     "auto and full send it; none leaves it out."
@@ -91,6 +97,13 @@ _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION = (
 _DESCRIBE_ATTACH_IMAGE_DESCRIPTION = (
     "Whether a client that does not draw views also gets the chart as a PNG, as a "
     "write_component reply does."
+)
+
+# The tool argument each query parameter the tools send to dfo-apis carries, by its wire
+# name, so a problem that names a parameter names the argument a caller corrects. Every
+# parameter a call sends has a row (tests/test_component_credentials.py).
+ARGUMENT_OF_PARAMETER: Mapping[str, str] = MappingProxyType(
+    {"dimension": "dimension", "q": "query", "revision": "revision"}
 )
 
 # Kept in step with apis' presentation path-parameter checks. `refusals.py` compiles
@@ -190,7 +203,17 @@ def write_component_schema(*, release: Mapping[str, Any], native: bool = False) 
                 "type": "object",
                 "properties": {
                     "kind": {
-                        "enum": ["line", "bar", "table", "key_number", "note", "source", "page"]
+                        "description": _NATIVE_KIND_DESCRIPTION,
+                        "enum": [
+                            "line",
+                            "bar",
+                            "table",
+                            "key_number",
+                            "note",
+                            "source",
+                            "page",
+                            "citation",
+                        ],
                     },
                     "source": {"type": "object"},
                     "title": {"type": ["string", "null"], "maxLength": 120},
@@ -198,7 +221,6 @@ def write_component_schema(*, release: Mapping[str, Any], native: bool = False) 
                     "select": {"type": "object"},
                     "items": {"type": "array", "maxItems": 24},
                     "published": {"type": "boolean"},
-                    "cite": {"type": "boolean"},
                     "fix": {"const": True},
                 },
                 "additionalProperties": False,

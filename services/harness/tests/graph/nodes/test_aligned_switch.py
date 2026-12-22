@@ -64,7 +64,9 @@ from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY
+from testkit import v2_contract
 from testkit.harness.scripted_genai import ScriptedGenai
+from testkit.stub_transport import StubTransport
 
 from ...support.agents.basis_alignment import (
     HEALTH,
@@ -98,10 +100,10 @@ from ...support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, pla
 from ...support.agents.route5_wholes import (
     Route5Wholes,
     compiled_answer,
+    dataset_id,
     definition_of,
     described,
     held_part,
-    minted_id,
 )
 
 _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
@@ -137,15 +139,11 @@ class _Route5:
         self.edits.append(body)
         block = self.compile(str(body["base"]), tuple(body["options"]))
         if block is None:
-            refusal = {"code": "requested_option_unavailable", "action": "fix", "status": 422}
-            return httpx2.Response(422, json=refusal)
+            return v2_contract.problem_response("requested_option_unavailable")
         copied = json.loads(json.dumps(block))
         self.served.wholes[copied["spec_id"]] = copied
-        self.served.definitions[copied["spec_id"]] = {
-            **definition_of(copied),
-            "options": sorted(body["options"]),
-        }
-        return httpx2.Response(201, json={"id": copied["spec_id"], "kind": "base"})
+        self.served.definitions[copied["spec_id"]] = definition_of(copied)
+        return v2_contract.dataset_created(copied["spec_id"])
 
 
 @asynccontextmanager
@@ -156,7 +154,7 @@ async def _serving(compile: _Compile, surface: Any, state: SessionState) -> Asyn
     set_record_lookup(
         LiveApisClient(
             base_url="http://apis.test",
-            transport=httpx2.MockTransport(route5.handle),
+            transport=StubTransport(route5.handle, apis="http://apis.test"),
             max_attempts=1,
         )
     )
@@ -929,7 +927,7 @@ def _counted_block(block: Mapping[str, Any], counted: Mapping[str, str]) -> dict
     for choice in copied["resolved"]["scope_choices"]["choices"]:
         if choice["axis"] in counted:
             choice["active"], choice["provenance"] = counted[choice["axis"]], "explicit"
-    copied["spec_id"] = minted_id(definition_of(copied))
+    copied["spec_id"] = dataset_id(copied)
     return copied
 
 
@@ -1282,7 +1280,7 @@ async def test_a_copy_of_a_pin_from_a_warned_search_part_is_not_honoured(
         if kind == "searched-total":
             searched = cast(_Resolves, share.surface).searched
             assert searched is not None
-            searched["warnings"] = [{"code": code} for code in warnings]
+            searched["warnings"] = [{"code": code, "severity": "caution"} for code in warnings]
         else:
             warn()
     if requirement_id == "direct":

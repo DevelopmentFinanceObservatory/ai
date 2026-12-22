@@ -19,6 +19,7 @@ from common.apis.auth import (
     apis_auth_provider,
 )
 from testkit.clock import FakeClock
+from testkit.stub_transport import StubTransport
 
 AUDIENCE = "https://dfo-dev-apis-abc123.a.run.app"
 NOW = 1_800_000_000.0
@@ -46,7 +47,9 @@ class Metadata:
 def provider(
     handler: Callable[[httpx2.Request], httpx2.Response], clock: Callable[[], float] = lambda: NOW
 ) -> IdTokenProvider:
-    return IdTokenProvider(audience=AUDIENCE, transport=httpx2.MockTransport(handler), clock=clock)
+    return IdTokenProvider(
+        audience=AUDIENCE, transport=StubTransport(handler, apis=None), clock=clock
+    )
 
 
 def token_number(headers: Mapping[str, str]) -> int:
@@ -94,7 +97,7 @@ async def test_concurrent_calls_on_a_stale_cache_share_one_request() -> None:
         await release.wait()
         return metadata(request)
 
-    auth = IdTokenProvider(audience=AUDIENCE, transport=httpx2.MockTransport(slow), clock=clock)
+    auth = IdTokenProvider(audience=AUDIENCE, transport=StubTransport(slow, apis=None), clock=clock)
     calls = [asyncio.create_task(auth()) for _ in range(5)]
     await asyncio.sleep(0)
     release.set()

@@ -62,6 +62,7 @@ from harness.plan.search.answer import spec_block_view
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
 from pydantic import ValidationError
+from testkit.v2_contract import dataset_created, problem
 
 # Translation's discovery search answers another dataset than the one the plan pins, the
 # one the orchestrator's search settled on (aggregate-health-oda-kenya-ghana pins
@@ -512,7 +513,7 @@ async def test_a_live_proposal_records_each_call_propose_plan_makes(refused: boo
         asked.append(key := entry.apis_key(method, path, body))
         if refused:
             # Route 5 refusing the whole for now, as an apis that did not answer does.
-            return {"status": 503, "body": {"code": "upstream_unavailable", "action": "retry"}}
+            return {"status": 503, "body": problem("upstream_unavailable")}
         return recording["tools"][key]
 
     client = _LiveClient(_refused_for_now)
@@ -771,13 +772,22 @@ async def test_an_entry_over_a_recorded_surface_serves_its_dfo_apis_exchanges() 
     entry.quiet_logs()
     task = _task("series-gdp-ghana")
     recording = recordings_.load_recording(task.recording_id)
-    whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "origin"}}
-    minted = {"id": "spec_" + "b" * 32, "kind": "base", "whole": {"axis": "origin"}}
+    whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "donor"}}
+    created = dataset_created(
+        "spec_" + "b" * 32,
+        whole={
+            "axis": "donor",
+            "kind": "sum_of_members",
+            "option": {"id": "donor:every", "label": "every donor"},
+        },
+    )
+    minted = created.json()
+    exchange = {"status": 201, "location": created.headers["location"], "body": minted}
     held = {
         **recording,
         "tools": {
             **recording["tools"],
-            entry.apis_key("POST", "/v2/datasets", whole): {"status": 201, "body": minted},
+            entry.apis_key("POST", "/v2/datasets", whole): exchange,
         },
     }
     surface = entry.recorded_surface(held, schemas=await validate.tool_schemas())

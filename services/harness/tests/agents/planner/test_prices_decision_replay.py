@@ -76,6 +76,7 @@ from testkit.harness.data_mcp_definitions import (
     recorded_import,
     serving_apis,
 )
+from testkit.v2_contract import search_answer
 
 from ...support.agents.planner_agent import (
     _FakeToolContext,
@@ -221,8 +222,8 @@ def _translated() -> dict[str, Any]:
     part = _part(FOUND)
     for name in part["names"]:
         if name.get("node") == "country/GBR":
-            name["role"] = "asked"
-    return {"release": RELEASE, "parts": [part]}
+            name["origin"] = "asked"
+    return search_answer(part, release=RELEASE)
 
 
 def _candidate(spec_id: str) -> dict[str, Any]:
@@ -236,11 +237,13 @@ def _candidates(*spec_ids: str) -> dict[str, Any]:
     part = {
         "index": 0,
         "status": "candidates",
+        "question": "the United Kingdom's total ODA",
         "candidates": [_candidate(spec_id) for spec_id in spec_ids],
+        "candidates_total": len(spec_ids),
         "names": [],
         "alternatives": [],
     }
-    return {"release": RELEASE, "parts": [part]}
+    return search_answer(part, release=RELEASE)
 
 
 def as_candidates() -> dict[str, Any]:

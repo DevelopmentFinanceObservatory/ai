@@ -36,7 +36,6 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-import httpx2
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import set_record_lookup
@@ -60,6 +59,8 @@ from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, described_part
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import search_answer
 
 DEBT_SPEC = "spec_" + "d" * 32
 POPULATION_SPEC = "spec_" + "9" * 32
@@ -158,14 +159,14 @@ def _part(
             "kind": _NAME_KINDS.get(entity["role"], "place"),
             "label": entity["label"],
             "node": entity["ref"],
-            "role": "asked",
+            "origin": "asked",
         }
         for entity in entities
     ]
     if unit is not None:
         names.append(
             {"about": "unit:", "kind": "unit", "label": unit["label"], "node": unit["ref"]}
-            | {"role": "assumed"}
+            | {"origin": "assumed"}
         )
     window = _WINDOW["window"]
     return {
@@ -204,12 +205,28 @@ NAMED_IDS = STAT_VARS | {str(_USD["ref"])} | _COUNTRY_NAMES.keys()
 
 def _answer(part: dict[str, Any]) -> dict[str, Any]:
     """A single-part route 4 answer: `part`, carrying its own status."""
-    return {"status": part["status"], "release": "b" * 64, "parts": [part]}
+    return search_answer(part)
 
 
 def _no_data(code: str, detail: str) -> dict[str, Any]:
     refusal = {"code": code, "action": "fix", "detail": detail}
-    return _answer({"index": 0, "status": "no_data", "names": [], "refusal": refusal})
+    return _refused_part(refusal, names=[])
+
+
+def _refused_part(refusal: Mapping[str, Any], *, names: list[dict[str, Any]]) -> dict[str, Any]:
+    """Route 4's answer whose one part is refused with `refusal`, its sentence the
+    refusal's detail."""
+    detail = refusal["detail"]
+    return _answer(
+        {
+            "index": 0,
+            "status": "no_data",
+            "sentence": detail,
+            "tokens": [{"kind": "text", "text": detail, "segment": "refusal"}],
+            "names": names,
+            "refusal": refusal,
+        }
+    )
 
 
 def _bare_congo(entity: Mapping[str, Any]) -> bool:
@@ -242,7 +259,11 @@ def _congo_ambiguous(part: Mapping[str, Any]) -> dict[str, Any]:
         for ref, label in _CONGOS.items()
     ]
     names = [
-        {"kind": _NAME_KINDS.get(str(row.get("role")), "place"), "label": "Congo", "role": "asked"}
+        {
+            "kind": _NAME_KINDS.get(str(row.get("role")), "place"),
+            "label": "Congo",
+            "origin": "asked",
+        }
         for row in sent
         if _bare_congo(row)
     ]
@@ -252,7 +273,7 @@ def _congo_ambiguous(part: Mapping[str, Any]) -> dict[str, Any]:
         "detail": '"Congo" matches more than one entity. Be more specific.',
         "alternatives": alternatives,
     }
-    return _answer({"index": 0, "status": "no_data", "names": names, "refusal": refusal})
+    return _refused_part(refusal, names=names)
 
 
 def _parts_for(variable: str, entities: list[dict[str, str]]) -> list[dict[str, Any]]:
@@ -399,7 +420,14 @@ def make_discovery() -> FastMCP:
                     {"dataset": one["dataset"], "sentence": one["sentence"]} for one in found
                 ]
                 answer = _answer(
-                    {"index": 0, "status": "candidates", "names": [], "candidates": candidates}
+                    {
+                        "index": 0,
+                        "status": "candidates",
+                        "question": variable,
+                        "names": [],
+                        "candidates": candidates,
+                        "candidates_total": len(candidates),
+                    }
                 )
         return answer_result(answer, descriptions={})
 
@@ -469,7 +497,7 @@ class EvalSurface:
         set_record_lookup(
             LiveApisClient(
                 base_url="http://apis.test",
-                transport=httpx2.MockTransport(SearchStub(STORED)),
+                transport=StubTransport(SearchStub(STORED), apis="http://apis.test"),
                 max_attempts=1,
             )
         )

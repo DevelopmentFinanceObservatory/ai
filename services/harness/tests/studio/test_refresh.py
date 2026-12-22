@@ -57,7 +57,8 @@ from harness.studio.refresh import (
 )
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from testkit.v2_contract import problem_response
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import component, problem_response
 
 from ..support.replay_support import (
     FIRST,
@@ -1217,7 +1218,7 @@ async def test_without_the_datasets_principal_the_route_says_it_is_not_configure
     unconfigured = LiveApisClient(
         base_url="http://apis.test",
         live_refresh_principal=LIVE_PRINCIPAL,
-        transport=httpx2.MockTransport(apis),
+        transport=StubTransport(apis, apis="http://apis.test"),
     )
     async with client_of(service_over(apis, Replayer(apis), apis=unconfigured)) as client:
         response = await refresh(client)
@@ -1236,7 +1237,7 @@ async def test_a_failed_token_mint_is_upstream_unavailable_and_sends_nothing(
         datasets_principal=PRINCIPAL,
         live_refresh_principal=LIVE_PRINCIPAL,
         auth=no_token,
-        transport=httpx2.MockTransport(apis),
+        transport=StubTransport(apis, apis="http://apis.test"),
     )
     async with client_of(service_over(apis, Replayer(apis), apis=unauthenticated)) as client:
         response = await refresh(client)
@@ -1522,6 +1523,10 @@ async def test_the_refresh_reaches_a_verb_through_the_vouched_executor(
     assert answer.is_error
 
 
+# The live-refresh principal the refresh's own dfo-apis client proves a native read with.
+NATIVE_PRINCIPAL = "native-refresh-principal"
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_native_refresh_reads_the_requested_live_drawing(
     apis: RecordedApis, enabled: bool
@@ -1535,29 +1540,47 @@ async def test_native_refresh_reads_the_requested_live_drawing(
     def reply(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         assert request.method == "GET"
-        assert request.url.path == f"/v2/components/{component_id}"
+        assert request.url.path == f"/internal/presentation/components/{component_id}/drawing"
         assert request.url.params["revision"] == "1"
-        return httpx2.Response(
-            200,
-            json={
-                "id": component_id,
-                "revision": 1,
-                "source": {"dataset": dataset},
-                "drawn_on": {"version": drawn},
-                "revisions": [{"version": saved, "revision": 1}],
-                "payload": {
-                    "chart": {
-                        "stored_intent": {},
-                        "resolved_payload": {"component_id": component_id, "revision": 1},
-                        "fact_summary": {},
-                    }
+        assert request.headers["x-dfo-principal"] == NATIVE_PRINCIPAL
+        return httpx2.Response(200, json=_native_drawing)
+
+    _native_drawing = component(
+        component_id,
+        kind="line",
+        schema="ComponentDrawing",
+        source={"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}},
+        drawn_on={"version": drawn},
+        revisions=[{"version": saved, "revision": 1, "created_at": "2026-12-15T00:00:00Z"}],
+        payload={
+            "chart": {
+                "catalog_version": "test-catalogue",
+                "stored_intent": {},
+                "resolved_payload": {
+                    "component_id": component_id,
+                    "revision": 1,
+                    "component": {},
+                    "provenance": {},
+                    "catalog_version": "test-catalogue",
+                    "schema_version": 1,
                 },
+                "fact_summary": {},
+                "period_mode": None,
+                "period_start": None,
+                "period_end": None,
+                "period_grain": None,
+                "latest_periods": None,
             },
-        )
+            "rows": [],
+        },
+    )
 
     settings = SETTINGS.model_copy(update={"v2_components_enabled": enabled})
     async with LiveApisClient(
-        base_url="http://apis", native_components=enabled, transport=httpx2.MockTransport(reply)
+        base_url="http://apis",
+        native_components=enabled,
+        live_refresh_principal=NATIVE_PRINCIPAL,
+        transport=StubTransport(reply, apis="http://apis"),
     ) as native:
         service = service_over(apis, Replayer(apis), apis=native, native_components=enabled)
         async with client_of(service, settings=settings) as client:
@@ -1583,7 +1606,10 @@ async def test_a_refused_native_refresh_fences_the_problems_text(apis: RecordedA
 
     settings = SETTINGS.model_copy(update={"v2_components_enabled": True})
     async with LiveApisClient(
-        base_url="http://apis", native_components=True, transport=httpx2.MockTransport(reply)
+        base_url="http://apis",
+        native_components=True,
+        live_refresh_principal=NATIVE_PRINCIPAL,
+        transport=StubTransport(reply, apis="http://apis"),
     ) as native:
         service = service_over(apis, Replayer(apis), apis=native, native_components=True)
         async with client_of(service, settings=settings) as client:

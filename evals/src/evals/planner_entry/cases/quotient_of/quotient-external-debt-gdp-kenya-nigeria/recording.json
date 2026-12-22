@@ -1,16 +1,16 @@
 {
   "answers": [
-    "0ceebe942debfa13",
     "0dee07f1d101a577",
     "1b41b09bf1c33bf0",
     "51d72095bd270faf",
     "542b5cbb56371ab0",
-    "6197726f94f2791a",
+    "60119d1b89f95d42",
     "671e5e10062c0804",
     "6c66a51d4f704a6a",
     "88de6a769b895100",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
+    "9f2eb861aad9738b",
     "a7df7af5c1aada35",
     "c781cb2fa01c5bbd",
     "cbc83e9e6149021e",
@@ -52,43 +52,43 @@
                 "kind": "measure",
                 "label": "Stock value as a percentage of nominal GDP",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "place",
                 "label": "Kenya and Nigeria",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "1993 to 2025",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Development Indicators",
                 "node": "dc/base/WorldDevelopmentIndicators",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "place",
                 "label": "Kenya",
                 "node": "country/KEN",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "place",
                 "label": "Nigeria",
                 "node": "country/NGA",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "unit",
                 "label": "Percent",
                 "node": "Percent",
-                "role": "assumed"
+                "origin": "assumed"
               }
             ],
             "question": "external debt as a share of GDP",
@@ -225,43 +225,43 @@
                 "kind": "measure",
                 "label": "Stock value as a percentage of nominal GDP",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "place",
                 "label": "Kenya and Nigeria",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "1993 to 2025",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Development Indicators",
                 "node": "dc/base/WorldDevelopmentIndicators",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "place",
                 "label": "Kenya",
                 "node": "country/KEN",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "place",
                 "label": "Nigeria",
                 "node": "country/NGA",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "unit",
                 "label": "Percent",
                 "node": "Percent",
-                "role": "assumed"
+                "origin": "assumed"
               }
             ],
             "question": "external debt stocks as a share of GDP",
@@ -349,12 +349,12 @@
               {
                 "kind": "place",
                 "label": "Kenya",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "place",
                 "label": "Nigeria",
-                "role": "asked"
+                "origin": "asked"
               }
             ],
             "question": "external debt",
@@ -488,44 +488,44 @@
                 "kind": "measure",
                 "label": "GDP",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "place",
                 "label": "Kenya and Nigeria",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "1960 to 2025",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "USDollar",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Development Indicators",
                 "node": "dc/base/WorldDevelopmentIndicators",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "place",
                 "label": "Kenya",
                 "node": "country/KEN",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "place",
                 "label": "Nigeria",
                 "node": "country/NGA",
-                "role": "asked"
+                "origin": "asked"
               }
             ],
             "preview": {
@@ -654,9 +654,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_84036e610b621079b97cdb301c07f793/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_84036e610b621079b97cdb301c07f793/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200
@@ -757,43 +758,43 @@
                 "kind": "measure",
                 "label": "Stock value as a percentage of nominal GDP",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "place",
                 "label": "Kenya and Nigeria",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "1993 to 2025",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Development Indicators",
                 "node": "dc/base/WorldDevelopmentIndicators",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "place",
                 "label": "Kenya",
                 "node": "country/KEN",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "place",
                 "label": "Nigeria",
                 "node": "country/NGA",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "unit",
                 "label": "Percent",
                 "node": "Percent",
-                "role": "assumed"
+                "origin": "assumed"
               }
             ],
             "question": "external debt stocks as a share of GDP",
@@ -945,45 +946,45 @@
                 "kind": "measure",
                 "label": "Outstanding external debt",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "recipient",
                 "label": "Kenya",
                 "node": "country/KEN",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "origin:",
                 "kind": "provider",
                 "label": "all creditors",
-                "role": "assumed"
+                "origin": "assumed"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "1970 to 2025",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "CurrencyUSD",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Bank International Debt Statistics (IDS)",
                 "node": "provenance/WorldBankInternationalDebtStatistics",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "recipient",
                 "label": "Nigeria",
                 "node": "country/NGA",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "exact": true,
@@ -1135,9 +1136,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_0c007cfa6536fd313feaf7ac62a8bc5a/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_0c007cfa6536fd313feaf7ac62a8bc5a/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200

@@ -71,7 +71,7 @@ def _documentation(**overrides: Any) -> dict[str, Any]:
             "source_data_url": "https://webfs-dcd.oecd.org/files/dotStat/DSD_CRS/CRS.parquet",
             "citation": "OECD (2026), Creditor Reporting System (CRS).",
         },
-        "license": {
+        "licence": {
             "type": "OECD Terms and Conditions",
             "url": "https://www.oecd.org/terms",
             "update_cadence": "Quarterly",

@@ -97,7 +97,7 @@ class _Details(BaseModel):
     citation: str | None = None
 
 
-class _License(BaseModel):
+class _Licence(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     type: str | None = None
@@ -162,7 +162,7 @@ class _Documentation(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     details: _Details
-    license: _License
+    licence: _Licence
     scope_and_units: _ScopeAndUnits = _ScopeAndUnits()
     methodology: _Methodology = _Methodology()
     data_notes: list[str] = []
@@ -271,7 +271,7 @@ def superseded_line(entry: CatalogueEntry) -> str | None:
     return f"- {held} served through DFO's own version instead."
 
 
-def release_dates(licence: _License, *, today: date) -> str:
+def release_dates(licence: _Licence, *, today: date) -> str:
     """The licence's dates, each labelled for what it is: the day DFO downloaded
     the data, and when the publisher's next release is expected. The expected
     date is marked overdue once it falls before `today`, by day for a

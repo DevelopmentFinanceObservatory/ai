@@ -75,7 +75,7 @@ def part() -> dict[str, Any]:
     disbursements to the three recipients in 2020, one StatVar summing its components,
     over 85 providers."""
     recipients = [
-        {"about": "where:", "kind": "recipient", "label": name, "node": ref, "role": "asked"}
+        {"about": "where:", "kind": "recipient", "label": name, "node": ref, "origin": "asked"}
         for name, ref in REFS.items()
     ]
     return {
@@ -96,14 +96,14 @@ def part() -> dict[str, Any]:
                 "kind": "unit",
                 "label": "US Dollar",
                 "node": "CurrencyUSD",
-                "role": "served",
+                "origin": "served",
             },
             {
                 "about": "source:",
                 "kind": "source",
                 "label": "OECD DAC2a (bilateral flows)",
                 "node": "provenance/ONEDAC2aBilateral",
-                "role": "served",
+                "origin": "served",
             },
         ],
         "entity_axes": [{"role": "provider", "members": 85}],

@@ -121,7 +121,9 @@ from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp import tools
 from presentation_mcp.assembler.contract import Caller, Ceiling, Refusal
 from pydantic import TypeAdapter, ValidationError
+from testkit import v2_contract
 from testkit.clock import FakeClock, until
+from testkit.stub_transport import StubTransport
 
 from ...support.cards.rolling_cards import (
     WindowDefinitions,
@@ -252,7 +254,10 @@ def _serving_v2_answer(
         return httpx2.Response(404, json={})
 
     client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(dfo_apis))
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(dfo_apis, apis=DataMcpSettings().dfo_apis_url),
+        )
     )
     _serve(monkeypatch, data_mcp)
     return seen
@@ -2361,16 +2366,18 @@ async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
 @pytest.mark.parametrize(
     ("answer", "outcome"),
     [
-        (httpx2.Response(202, json={"id": "job_" + "0" * 26, "status": "queued"}), "queued"),
+        (
+            httpx2.Response(
+                202,
+                json=v2_contract.job("queued"),
+                headers={"location": f"/v2/jobs/{v2_contract.JOB_ID}", "retry-after": "1"},
+            ),
+            "queued",
+        ),
         (
             httpx2.Response(
                 503,
-                json={
-                    "code": "service_unavailable",
-                    "action": "retry",
-                    "status": 503,
-                    "detail": "busy",
-                },
+                json=v2_contract.problem("service_unavailable", detail="busy"),
                 headers={"Content-Type": "application/problem+json", "Retry-After": "1"},
             ),
             "service_unavailable",
@@ -2392,17 +2399,20 @@ async def test_a_background_get_data_asks_for_the_version_without_waiting_once(
         prefers.append(request.headers.get("Prefer"))
         if request.method == "GET":
             # The run's own call reads the job, which ends failed.
-            failed = {"code": "not_found", "status": 404}
+            failed = v2_contract.problem("not_found")
             return httpx2.Response(
                 200,
-                json={"id": "job_" + "0" * 26, "status": "failed", "problem": failed},
+                json=v2_contract.job("failed", done=True, problem=failed),
                 headers={"Preference-Applied": "wait"},
             )
         return answer
 
     _serve(monkeypatch, data_mcp)
     client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(apis))
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(apis, apis=DataMcpSettings().dfo_apis_url),
+        )
     )
     executor = McpExecutor(settings=Settings(), sleep=_no_sleep)
     try:

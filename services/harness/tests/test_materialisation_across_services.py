@@ -22,6 +22,8 @@ from harness.server import create_app
 from harness.settings import Settings
 from testkit.asgi import run_lifespan
 from testkit.env import clean_env
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import version_facts
 
 from .support.replay_support import data_mcp_client
 
@@ -71,24 +73,22 @@ def _parquet_bytes() -> bytes:
 
 def _version_facts() -> dict[str, Any]:
     """The facts dfo-apis serves for the stored version of `_SPEC_ID`."""
-    return {
-        "id": _CONTENT_VERSION,
-        "dataset": _SPEC_ID,
-        "built_at": "2026-12-14T10:00:00Z",
-        "sentence": "A test value for Kenya in 2020.",
-        "rows_sha256": frame_sha256(_frame()),
-        "coverage": {"places": 1, "from": 2020, "to": 2020, "series": 1, "rows": 1},
-        "series": [],
-        "series_total": 1,
-        "citation": [{"source": "across-services test fixture"}],
-        "files": {
+    return version_facts(
+        _SPEC_ID,
+        _CONTENT_VERSION,
+        sentence="A test value for Kenya in 2020.",
+        rows_sha256=frame_sha256(_frame()),
+        coverage={"places": 1, "from": 2020, "to": 2020, "series": 1, "rows": 1},
+        citation=[{"source": "across-services test fixture"}],
+        files={
             "parquet": {
                 "href": f"{_ROWS}?format=parquet",
+                "bytes": len(_parquet_bytes()),
                 "sha256": hashlib.sha256(_parquet_bytes()).hexdigest(),
                 "state": "stored",
             }
         },
-    }
+    )
 
 
 async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
@@ -108,12 +108,13 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(
+        StubTransport(
             lambda request: (
                 httpx2.Response(200, content=_parquet_bytes())
                 if str(request.url) == _SIGNED_URL
                 else httpx2.Response(404)
-            )
+            ),
+            apis=None,
         ),
     )
 

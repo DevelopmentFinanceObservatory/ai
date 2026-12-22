@@ -28,7 +28,11 @@ class PlatformError(Exception):
     `over_ceiling` problem, naming the unit the limit counts, the limit in that
     unit and the size that went over it. All are `None` on any other problem. `action` is
     what a `/v2` problem says to do next, `None` for any other failure, and
-    `retry_after_s` the wait it names.
+    `retry_after_s` the wait it names. `pointer` is the body member a problem is about and
+    `parameter` the query parameter or header, which a `/v2` problem names in place of a
+    pointer. `validator` is the strong entity tag a problem about a stored component states,
+    in `ETag` or its `current` member: the component is stored whatever the problem says,
+    and an owner's change to it can send the tag as `If-Match`.
     """
 
     def __init__(
@@ -39,6 +43,7 @@ class PlatformError(Exception):
         retryable: bool,
         detail: str | None = None,
         pointer: str | None = None,
+        parameter: str | None = None,
         alternatives: Sequence[Mapping[str, Any]] | None = None,
         issues: Sequence[Mapping[str, Any]] | None = None,
         constraint_id: str | None = None,
@@ -52,12 +57,14 @@ class PlatformError(Exception):
         count: int | None = None,
         action: Action | None = None,
         retry_after_s: float | None = None,
+        validator: str | None = None,
     ) -> None:
         self.status = status
         self.code = code
         self.retryable = retryable
         self.detail = detail
         self.pointer = pointer
+        self.parameter = parameter
         self.alternatives = alternatives
         self.issues = issues
         self.constraint_id = constraint_id
@@ -71,6 +78,7 @@ class PlatformError(Exception):
         self.count = count
         self.action = action
         self.retry_after_s = retry_after_s
+        self.validator = validator
         super().__init__(f"platform call failed: status={status} code={code}")
 
 

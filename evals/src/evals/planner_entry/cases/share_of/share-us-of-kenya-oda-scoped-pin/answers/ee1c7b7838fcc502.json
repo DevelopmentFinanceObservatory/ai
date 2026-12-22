@@ -1,0 +1,5923 @@
+{
+  "answer": {
+    "body": {
+      "items": [
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2023,
+            "base_years": {
+              "from": 2023,
+              "to": 2023
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2023,
+                  "currency": "AED",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "id": "AED",
+          "kind": "currency",
+          "label": "UAE dirhams"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2002,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "AFN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "AFN",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "AFN",
+          "kind": "currency",
+          "label": "Afghan afghanis"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "ALL",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "ALL",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "ALL",
+          "kind": "currency",
+          "label": "Albanian leks"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1992,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "AMD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "AMD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "AMD",
+          "kind": "currency",
+          "label": "Armenian drams"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1991,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "AOA",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "AOA",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "AOA",
+          "kind": "currency",
+          "label": "Angolan kwanzas"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "ARS",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "ARS",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "ARS",
+          "kind": "currency",
+          "label": "Argentine pesos"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1960,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "AUD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "AUD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "AUD",
+          "kind": "currency",
+          "label": "Australian dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1995,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "AWG",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "AWG",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "AWG",
+          "kind": "currency",
+          "label": "Aruban florins"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2023,
+            "base_years": {
+              "from": 2023,
+              "to": 2023
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2023,
+                  "currency": "AZN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "id": "AZN",
+          "kind": "currency",
+          "label": "Azerbaijani manats"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1996,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BAM",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BAM",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BAM",
+          "kind": "currency",
+          "label": "Bosnia-Herzegovina convertible marks"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BBD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BBD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BBD",
+          "kind": "currency",
+          "label": "Barbadian dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BDT",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BDT",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BDT",
+          "kind": "currency",
+          "label": "Bangladeshi taka"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BHD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BHD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BHD",
+          "kind": "currency",
+          "label": "Bahraini dinars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BIF",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BIF",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BIF",
+          "kind": "currency",
+          "label": "Burundian francs"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1985,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BND",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BND",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BND",
+          "kind": "currency",
+          "label": "Brunei dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BOB",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BOB",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BOB",
+          "kind": "currency",
+          "label": "Bolivian bolivianos"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1986,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BRL",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BRL",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BRL",
+          "kind": "currency",
+          "label": "Brazilian reais"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BSD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BSD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BSD",
+          "kind": "currency",
+          "label": "Bahamian dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BTN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BTN",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BTN",
+          "kind": "currency",
+          "label": "Bhutanese ngultrums"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BWP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BWP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BWP",
+          "kind": "currency",
+          "label": "Botswana pula"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1992,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BYN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BYN",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BYN",
+          "kind": "currency",
+          "label": "Belarusian rubles"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "BZD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "BZD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "BZD",
+          "kind": "currency",
+          "label": "Belize dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1960,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "CAD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "CAD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "CAD",
+          "kind": "currency",
+          "label": "Canadian dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1991,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "CDF",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "CDF",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "CDF",
+          "kind": "currency",
+          "label": "Congolese francs"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1960,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "CHF",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "CHF",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "CHF",
+          "kind": "currency",
+          "label": "Swiss francs"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "CLP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "CLP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "CLP",
+          "kind": "currency",
+          "label": "Chilean pesos"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "CNY",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "CNY",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "CNY",
+          "kind": "currency",
+          "label": "Chinese yuan"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "COP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "COP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "COP",
+          "kind": "currency",
+          "label": "Colombian pesos"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "CRC",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "CRC",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "CRC",
+          "kind": "currency",
+          "label": "Costa Rican colones"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "CVE",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "CVE",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "CVE",
+          "kind": "currency",
+          "label": "Cape Verdean escudos"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1998,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "CZK",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "CZK",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "CZK",
+          "kind": "currency",
+          "label": "Czech korunas"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1990,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "DJF",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "DJF",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "DJF",
+          "kind": "currency",
+          "label": "Djiboutian francs"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1960,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "DKK",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "DKK",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "DKK",
+          "kind": "currency",
+          "label": "Danish kroner"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "DOP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "DOP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "DOP",
+          "kind": "currency",
+          "label": "Dominican pesos"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "DZD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "DZD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "DZD",
+          "kind": "currency",
+          "label": "Algerian dinars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "EGP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "EGP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "EGP",
+          "kind": "currency",
+          "label": "Egyptian pounds"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2019,
+            "base_years": {
+              "from": 1992,
+              "to": 2019
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2019,
+                  "currency": "ERN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "id": "ERN",
+          "kind": "currency",
+          "label": "Eritrean nakfas"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "ETB",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "ETB",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "ETB",
+          "kind": "currency",
+          "label": "Ethiopian birr"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1973,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "EUR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "EUR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "EUR",
+          "kind": "currency",
+          "label": "euros"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "FJD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "FJD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "FJD",
+          "kind": "currency",
+          "label": "Fijian dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1960,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "GBP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "GBP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "GBP",
+          "kind": "currency",
+          "label": "British pounds"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1994,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "GEL",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "GEL",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "GEL",
+          "kind": "currency",
+          "label": "Georgian lari"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "GHS",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "GHS",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "GHS",
+          "kind": "currency",
+          "label": "Ghanaian cedis"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "GMD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "GMD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "GMD",
+          "kind": "currency",
+          "label": "Gambian dalasis"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "GNF",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "GNF",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "GNF",
+          "kind": "currency",
+          "label": "Guinean francs"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "GTQ",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "GTQ",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "GTQ",
+          "kind": "currency",
+          "label": "Guatemalan quetzales"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "GYD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "GYD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "GYD",
+          "kind": "currency",
+          "label": "Guyanese dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "HKD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "HKD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "HKD",
+          "kind": "currency",
+          "label": "Hong Kong dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "HNL",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "HNL",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "HNL",
+          "kind": "currency",
+          "label": "Honduran lempiras"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "HTG",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "HTG",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "HTG",
+          "kind": "currency",
+          "label": "Haitian gourdes"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2003,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "HUF",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "HUF",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "HUF",
+          "kind": "currency",
+          "label": "Hungarian forints"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "IDR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "IDR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "IDR",
+          "kind": "currency",
+          "label": "Indonesian rupiahs"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1997,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "ILS",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "ILS",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "ILS",
+          "kind": "currency",
+          "label": "Israeli new shekels"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "INR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "INR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "INR",
+          "kind": "currency",
+          "label": "Indian rupees"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2000,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "IQD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "IQD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "IQD",
+          "kind": "currency",
+          "label": "Iraqi dinars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "IRR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "IRR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "IRR",
+          "kind": "currency",
+          "label": "Iranian rials"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1997,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "ISK",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "ISK",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "ISK",
+          "kind": "currency",
+          "label": "Icelandic kr\u00f3nur"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "JMD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "JMD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "JMD",
+          "kind": "currency",
+          "label": "Jamaican dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "JOD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "JOD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "JOD",
+          "kind": "currency",
+          "label": "Jordanian dinars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1960,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "JPY",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "JPY",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "JPY",
+          "kind": "currency",
+          "label": "Japanese yen"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "KES",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "KES",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "KES",
+          "kind": "currency",
+          "label": "Kenyan shillings",
+          "roles": [
+            "recipient"
+          ]
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1992,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "KGS",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "KGS",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "KGS",
+          "kind": "currency",
+          "label": "Kyrgyz soms"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1986,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "KHR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "KHR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "KHR",
+          "kind": "currency",
+          "label": "Cambodian riels"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "KMF",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "KMF",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "KMF",
+          "kind": "currency",
+          "label": "Comorian francs"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1987,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "KRW",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "KRW",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "KRW",
+          "kind": "currency",
+          "label": "South Korean won"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1995,
+              "to": 2024
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "KWD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "KWD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "KWD",
+          "kind": "currency",
+          "label": "Kuwaiti dinars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2013,
+              "to": 2024
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "KZT",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "KZT",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "KZT",
+          "kind": "currency",
+          "label": "Kazakh tenge"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "LAK",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "LAK",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "LAK",
+          "kind": "currency",
+          "label": "Lao kip"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "LBP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "LBP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "LBP",
+          "kind": "currency",
+          "label": "Lebanese pounds"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2024
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "LKR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "LKR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "LKR",
+          "kind": "currency",
+          "label": "Sri Lankan rupees"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "LSL",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "LSL",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "LSL",
+          "kind": "currency",
+          "label": "Lesotho maloti"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "LYD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "LYD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "LYD",
+          "kind": "currency",
+          "label": "Libyan dinars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MAD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MAD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MAD",
+          "kind": "currency",
+          "label": "Moroccan dirhams"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1992,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MDL",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MDL",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MDL",
+          "kind": "currency",
+          "label": "Moldovan lei"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MGA",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MGA",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MGA",
+          "kind": "currency",
+          "label": "Malagasy ariary"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1992,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MKD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MKD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MKD",
+          "kind": "currency",
+          "label": "Macedonian denars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1998,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MMK",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MMK",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MMK",
+          "kind": "currency",
+          "label": "Myanmar kyats"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MNT",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MNT",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MNT",
+          "kind": "currency",
+          "label": "Mongolian tugriks"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2001,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MOP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MOP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MOP",
+          "kind": "currency",
+          "label": "Macanese patacas"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1990,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MRU",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MRU",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MRU",
+          "kind": "currency",
+          "label": "Mauritanian ouguiyas"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MUR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MUR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MUR",
+          "kind": "currency",
+          "label": "Mauritian rupees"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MVR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MVR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MVR",
+          "kind": "currency",
+          "label": "Maldivian rufiyaa"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MWK",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MWK",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MWK",
+          "kind": "currency",
+          "label": "Malawian kwachas"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MXN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MXN",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MXN",
+          "kind": "currency",
+          "label": "Mexican pesos"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MYR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MYR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MYR",
+          "kind": "currency",
+          "label": "Malaysian ringgits"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "MZN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "MZN",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "MZN",
+          "kind": "currency",
+          "label": "Mozambican meticais"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1989,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "NAD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "NAD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "NAD",
+          "kind": "currency",
+          "label": "Namibian dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1990,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "NGN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "NGN",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "NGN",
+          "kind": "currency",
+          "label": "Nigerian naira"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1987,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "NIO",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "NIO",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "NIO",
+          "kind": "currency",
+          "label": "Nicaraguan c\u00f3rdobas"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1960,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "NOK",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "NOK",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "NOK",
+          "kind": "currency",
+          "label": "Norwegian kroner"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "NPR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "NPR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "NPR",
+          "kind": "currency",
+          "label": "Nepalese rupees"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1961,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "NZD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "NZD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "NZD",
+          "kind": "currency",
+          "label": "New Zealand dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "OMR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "OMR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "OMR",
+          "kind": "currency",
+          "label": "Omani rials"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "PEN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "PEN",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "PEN",
+          "kind": "currency",
+          "label": "Peruvian soles"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "PGK",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "PGK",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "PGK",
+          "kind": "currency",
+          "label": "Papua New Guinean kina"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "PHP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "PHP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "PHP",
+          "kind": "currency",
+          "label": "Philippine pesos"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "PKR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "PKR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "PKR",
+          "kind": "currency",
+          "label": "Pakistani rupees"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1998,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "PLN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "PLN",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "PLN",
+          "kind": "currency",
+          "label": "Polish zlotys"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "PYG",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "PYG",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "PYG",
+          "kind": "currency",
+          "label": "Paraguayan guaran\u00eds"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2023,
+            "base_years": {
+              "from": 2023,
+              "to": 2023
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2023,
+                  "currency": "QAR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "id": "QAR",
+          "kind": "currency",
+          "label": "Qatari riyals"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2013,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "RON",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "RON",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "RON",
+          "kind": "currency",
+          "label": "Romanian lei"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1997,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "RSD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "RSD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "RSD",
+          "kind": "currency",
+          "label": "Serbian dinars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2020,
+            "base_years": {
+              "from": 2010,
+              "to": 2020
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2020,
+                  "currency": "RUB",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "id": "RUB",
+          "kind": "currency",
+          "label": "Russian rubles"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "RWF",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "RWF",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "RWF",
+          "kind": "currency",
+          "label": "Rwandan francs"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2023,
+            "base_years": {
+              "from": 2000,
+              "to": 2023
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2023,
+                  "currency": "SAR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "SAR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "SAR",
+          "kind": "currency",
+          "label": "Saudi riyals"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "SBD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "SBD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "SBD",
+          "kind": "currency",
+          "label": "Solomon Islands dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "SCR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "SCR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "SCR",
+          "kind": "currency",
+          "label": "Seychellois rupees"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "SDG",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "SDG",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "SDG",
+          "kind": "currency",
+          "label": "Sudanese pounds"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1960,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "SEK",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "SEK",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "SEK",
+          "kind": "currency",
+          "label": "Swedish kronor"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "SGD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "SGD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "SGD",
+          "kind": "currency",
+          "label": "Singapore dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "SLE",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "SLE",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "SLE",
+          "kind": "currency",
+          "label": "Sierra Leonean leones"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "SRD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "SRD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "SRD",
+          "kind": "currency",
+          "label": "Surinamese dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2011,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "SSP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "SSP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "SSP",
+          "kind": "currency",
+          "label": "South Sudanese pounds"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "STN",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "STN",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "STN",
+          "kind": "currency",
+          "label": "S\u00e3o Tom\u00e9 and Pr\u00edncipe dobras"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2010,
+            "base_years": {
+              "from": 1980,
+              "to": 2010
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2010,
+                  "currency": "SYP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "id": "SYP",
+          "kind": "currency",
+          "label": "Syrian pounds"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "SZL",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "SZL",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "SZL",
+          "kind": "currency",
+          "label": "Swazi emalangeni"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2018,
+              "to": 2024
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "THB",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "THB",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "THB",
+          "kind": "currency",
+          "label": "Thai baht"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1992,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "TJS",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "TJS",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "TJS",
+          "kind": "currency",
+          "label": "Tajikistani somonis"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1992,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "TMT",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "TMT",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "TMT",
+          "kind": "currency",
+          "label": "Turkmenistani manat"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "TND",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "TND",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "TND",
+          "kind": "currency",
+          "label": "Tunisian dinars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "TOP",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "TOP",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "TOP",
+          "kind": "currency",
+          "label": "Tongan pa\u02bbanga"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1990,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "TRY",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "TRY",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "TRY",
+          "kind": "currency",
+          "label": "Turkish lira"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "TTD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "TTD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "TTD",
+          "kind": "currency",
+          "label": "Trinidad and Tobago dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2023,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "TWD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "id": "TWD",
+          "kind": "currency",
+          "label": "New Taiwan dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "TZS",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "TZS",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "TZS",
+          "kind": "currency",
+          "label": "Tanzanian shillings"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1991,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "UAH",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "UAH",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "UAH",
+          "kind": "currency",
+          "label": "Ukrainian hryvnias"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "UGX",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "UGX",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "UGX",
+          "kind": "currency",
+          "label": "Ugandan shillings"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1960,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "USD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": true,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "USD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "USD",
+          "kind": "currency",
+          "label": "US dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "UYU",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "UYU",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "UYU",
+          "kind": "currency",
+          "label": "Uruguayan pesos"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1992,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "UZS",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "UZS",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "UZS",
+          "kind": "currency",
+          "label": "Uzbekistani soms"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2017,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "VES",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "VES",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "VES",
+          "kind": "currency",
+          "label": "Venezuelan bol\u00edvares"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "VND",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "VND",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "VND",
+          "kind": "currency",
+          "label": "Vietnamese dong"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "VUV",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "VUV",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "VUV",
+          "kind": "currency",
+          "label": "Vanuatu vatu"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "WST",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "WST",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "WST",
+          "kind": "currency",
+          "label": "Samoan tala"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "XAF",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "XAF",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "XAF",
+          "kind": "currency",
+          "label": "Central African CFA francs"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "XCD",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "XCD",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "XCD",
+          "kind": "currency",
+          "label": "East Caribbean dollars"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "XOF",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "XOF",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "XOF",
+          "kind": "currency",
+          "label": "West African CFA francs"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 2014,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "YER",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "YER",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "YER",
+          "kind": "currency",
+          "label": "Yemeni rials"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "ZAR",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "ZAR",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "ZAR",
+          "kind": "currency",
+          "label": "South African rand"
+        },
+        {
+          "constant": {
+            "active": false,
+            "base_year": 2024,
+            "base_years": {
+              "from": 1980,
+              "to": 2025
+            },
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "base_year": 2024,
+                  "currency": "ZMW",
+                  "prices": "constant"
+                }
+              }
+            }
+          },
+          "current": {
+            "active": false,
+            "coverage": {
+              "from": 2022,
+              "to": 2022
+            },
+            "edit": {
+              "base": "spec_a31c65e51eee01d2e328f9be5612c75c",
+              "set": {
+                "unit": {
+                  "currency": "ZMW",
+                  "prices": "current"
+                }
+              }
+            }
+          },
+          "id": "ZMW",
+          "kind": "currency",
+          "label": "Zambian kwachas"
+        }
+      ],
+      "partial": false
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_a31c65e51eee01d2e328f9be5612c75c/options?axis=currency&page_size=500 {\"body\":null}"
+}

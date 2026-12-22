@@ -17,6 +17,8 @@ from common.service.call_limit import CallDeadline
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.get_data.version_path import RootRead
 from harness.cards.rolling.recipe_replay import Pending, Refused, Replayed
+from testkit import v2_contract
+from testkit.stub_transport import StubTransport
 
 from ..replay_support import REPORTERS, STAT_VAR, reporter_frame, yearly
 from .recipe_replay import Scene
@@ -69,14 +71,15 @@ def apis_definitions(
     answers the recorded manifest's definition under that id stating `window` (none when `None`),
     or refuses `snapshot_not_found` when `held` is false. Its `/v2` dataset route
     (`GET /v2/datasets/{id}`) refuses `dataset_unknown`: the ids are identity version 1
-    ids its id map holds no dataset for. Each path asked is added to `asked`."""
+    ids its id map holds no dataset for. Its version route under a dataset
+    (`.../versions/{cv}`) refuses `not_found`, the code that route lists. Each path asked is added to `asked`."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if asked is not None:
             asked.append(request.url.path)
         if request.url.path.startswith("/v2/datasets/"):
-            problem = {"code": "dataset_unknown", "action": "fix", "detail": "no dataset"}
-            return httpx2.Response(404, json=problem)
+            code = "not_found" if "/versions/" in request.url.path else "dataset_unknown"
+            return v2_contract.problem_response(code, detail="no dataset")
         _, _, _, spec_id, content_version, _ = request.url.path.split("/")
         if not held:
             problem = {"code": "snapshot_not_found", "retryable": False, "detail": spec_id}
@@ -99,7 +102,9 @@ def apis_definitions(
         )
 
     return LiveApisClient(
-        base_url="http://apis.test", transport=httpx2.MockTransport(answer), max_attempts=1
+        base_url="http://apis.test",
+        transport=StubTransport(answer, apis="http://apis.test"),
+        max_attempts=1,
     )
 
 

@@ -142,45 +142,45 @@
           "kind": "provider",
           "label": "Germany",
           "node": "country/DEU",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "gross ODA disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "76 recipients",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:crsPurpose",
           "kind": "slot",
           "label": "population policy, programme, and reproductive health",
           "node": "CRSPurposeCode130",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2018 to 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "total gross ODA disbursements for health including population policy, programmes and reproductive health",

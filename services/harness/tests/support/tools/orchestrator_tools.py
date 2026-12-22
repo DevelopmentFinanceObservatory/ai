@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
 
-import httpx2
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import set_record_lookup
 from data_mcp.definitions.identity import canonicalize, spec_id_for
@@ -35,6 +35,7 @@ from testkit.harness.data_mcp_definitions import (
     described_part,
     problem,
 )
+from testkit.stub_transport import StubTransport
 
 from .. import drawn_cards
 from ..agents.route5_wholes import (
@@ -171,7 +172,7 @@ def described_block(block: Mapping[str, Any]) -> dict[str, Any]:
     resolved = block.get("resolved") or {}
     if label := resolved.get("measure_label"):
         part["names"].append(
-            {"kind": "measure", "label": label, "node": "amount", "role": "assumed"}
+            {"kind": "measure", "label": label, "node": "amount", "origin": "assumed"}
         )
     for offered in resolved.get("alternative_measures") or ():
         offered_id = offered["definition"]["spec_id"]
@@ -279,8 +280,14 @@ def oda_part(
     part["members"] = {"count": 1, "exact": True, "served": 1}
     label = provider.removeprefix("country/")
     part["names"] = [
-        {"about": "origin:", "kind": "provider", "label": label, "node": provider, "role": "asked"},
-        {"about": "unit:", "kind": "unit", "label": unit_ref, "node": unit_ref, "role": "asked"},
+        {
+            "about": "origin:",
+            "kind": "provider",
+            "label": label,
+            "node": provider,
+            "origin": "asked",
+        },
+        {"about": "unit:", "kind": "unit", "label": unit_ref, "node": unit_ref, "origin": "asked"},
     ]
     part["alternatives"] = _unit_rows(dataset_id, unit_ref)
     return part
@@ -307,7 +314,10 @@ def _unit_rows(dataset_id: str, unit_ref: str) -> list[dict[str, Any]]:
     """The unit options route 4 lists on a US dollar series served in the unit
     `unit_ref` names, as dfo-apis' answer projection lists them: the served unit first
     and active, then current and constant 2024 US dollars, each other one with the
-    ready route 5 edit storing the dataset in it."""
+    ready route 5 edit storing the dataset in it. None where `unit_ref` names no
+    currency."""
+    if not re.fullmatch(r"Currency[A-Z]{3}|Constant[A-Z]{3}_\d{4}", unit_ref):
+        return []
     served = _ref_unit(unit_ref)
     offered = [served] + [
         unit
@@ -338,7 +348,7 @@ def _unit_rows(dataset_id: str, unit_ref: str) -> list[dict[str, Any]]:
 def _usd_currency(
     dataset_id: str, unit_ref: str, *, years: tuple[int, int] = (2010, 2023)
 ) -> dict[str, Any]:
-    """Route 7's `role=currency` item for US dollars of `dataset_id`, served in the unit
+    """Route 7's `axis=currency` item for US dollars of `dataset_id`, served in the unit
     `unit_ref` names over `years`: the price basis in force active with no edit, the
     other with the ready route 5 edit storing the dataset in it, constant prices over
     `_BASE_YEARS`, completing an unnamed base year to `_DEFAULT_BASE_YEAR`."""
@@ -465,7 +475,7 @@ class _UnitSearch(Route5Edits):
         set_record_lookup(
             LiveApisClient(
                 base_url="http://apis.test",
-                transport=httpx2.MockTransport(self.search),
+                transport=StubTransport(self.search, apis="http://apis.test"),
                 max_attempts=1,
             )
         )

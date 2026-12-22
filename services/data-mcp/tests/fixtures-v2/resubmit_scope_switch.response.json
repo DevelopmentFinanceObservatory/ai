@@ -65,25 +65,25 @@
           "about": "where:",
           "kind": "place",
           "label": "India",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "GDP",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1960 to 2026",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "place",
           "label": "India",
           "node": "country/IND",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "spec_1f827136a0dbe48e0289024d1eefb7ed",

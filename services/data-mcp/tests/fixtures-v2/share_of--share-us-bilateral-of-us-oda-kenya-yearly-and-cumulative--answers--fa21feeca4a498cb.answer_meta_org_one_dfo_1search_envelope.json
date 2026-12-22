@@ -247,46 +247,46 @@
           "kind": "provider",
           "label": "United States",
           "node": "country/USA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "OECD headline ODA",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:dac1AidType",
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC1AidType1010",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Constant 2023 US dollars, donor prices",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD DAC1",
           "node": "provenance/ONEOECDHeadlineODA",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "source",
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "total ODA",

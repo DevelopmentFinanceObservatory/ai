@@ -29,24 +29,24 @@
           "kind": "provider",
           "label": "France",
           "node": "country/FRA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "private development finance gross disbursements for emergency food assistance (standard grant, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes)",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "all recipients",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "aid per person",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "aid per person",
@@ -232,39 +232,39 @@
           "kind": "provider",
           "label": "France",
           "node": "country/FRA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "gross disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "how:dac1AidType",
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC1AidType1010",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1960 to 2025",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "official development assistance",
@@ -444,31 +444,31 @@
           "about": "where:",
           "kind": "place",
           "label": "France",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "total population",
           "node": "count",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1960 to 2025",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "place",
           "label": "France",
           "node": "country/FRA",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "population",

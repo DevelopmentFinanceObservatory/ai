@@ -28,7 +28,8 @@ from common.materialisation.stores.holder import (
 )
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import LEGACY_TRACE_FORMAT, MaterialisationTrace
-from testkit.v2_contract import problem_response
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import problem_response, version_facts
 
 _SPEC = "spec_" + "1" * 32
 _FRAME_CV = "cv_" + "2" * 32
@@ -113,7 +114,9 @@ async def test_a_frame_read_from_a_v2_version_is_never_looked_up_on_the_version_
     set_store(store)
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(lookup), max_attempts=1
+            base_url="http://apis.test",
+            transport=StubTransport(lookup, apis="http://apis.test"),
+            max_attempts=1,
         )
     )
     try:
@@ -140,7 +143,7 @@ _RECORD = MintRecord(
     ("version", "expected", "paths"),
     [
         pytest.param(
-            httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}),
+            httpx2.Response(200, json=version_facts(_SPEC, _FRAME_CV)),
             FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
             [_V2_VERSION],
             id="served",
@@ -181,7 +184,9 @@ async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
     set_store(InMemoryMaterialisationStore())
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(lookup), max_attempts=1
+            base_url="http://apis.test",
+            transport=StubTransport(lookup, apis="http://apis.test"),
+            max_attempts=1,
         )
     )
     try:
@@ -217,7 +222,7 @@ def _unreachable(request: httpx2.Request) -> httpx2.Response:
 
 
 def _serving(request: httpx2.Request) -> httpx2.Response:
-    return httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC})
+    return httpx2.Response(200, json=version_facts(_SPEC, _FRAME_CV))
 
 
 def _naming_own_pair(request: httpx2.Request) -> httpx2.Response:
@@ -306,7 +311,9 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
     set_store(store)
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(route), max_attempts=1
+            base_url="http://apis.test",
+            transport=StubTransport(route, apis="http://apis.test"),
+            max_attempts=1,
         )
     )
     try:
@@ -350,9 +357,7 @@ _CALLER_RECORDS = {
 @pytest.mark.parametrize(
     ("version", "written"),
     [
-        pytest.param(
-            httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}), False, id="v2"
-        ),
+        pytest.param(httpx2.Response(200, json=version_facts(_SPEC, _FRAME_CV)), False, id="v2"),
         pytest.param(problem_response("not_found"), True, id="v1"),
         pytest.param(problem_response("service_unavailable"), False, id="unread"),
     ],
@@ -376,7 +381,9 @@ async def test_a_mint_record_is_written_only_over_a_dataset_pair_that_is_no_v2_v
     set_store(store)
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(route), max_attempts=1
+            base_url="http://apis.test",
+            transport=StubTransport(route, apis="http://apis.test"),
+            max_attempts=1,
         )
     )
     try:

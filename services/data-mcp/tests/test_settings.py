@@ -5,9 +5,27 @@ from data_mcp.settings import Settings
 from pydantic import ValidationError
 from testkit.env import clean_env
 
-_ENV_VARS = ("PORT", "MODEL_NAME", "DFO_APIS_URL", "DFO_SITE_ORIGIN", "K_SERVICE")
+_ENV_VARS = (
+    "PORT",
+    "MODEL_NAME",
+    "DFO_APIS_URL",
+    "DFO_SITE_ORIGIN",
+    "K_SERVICE",
+    "V2_GRAPH_ENABLED",
+    "LIVE_REFRESH_PRINCIPAL",
+)
 
 _clean_env = clean_env(_ENV_VARS)
+
+
+def test_the_typed_graph_needs_the_live_principal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("V2_GRAPH_ENABLED", "true")
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", " ")
+    with pytest.raises(ValidationError, match="V2_GRAPH_ENABLED"):
+        Settings()
+
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "live-refresh")
+    assert Settings().live_refresh_principal is not None
 
 
 @pytest.mark.parametrize(

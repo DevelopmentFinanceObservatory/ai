@@ -59,6 +59,7 @@ from harness.cards.plan_card.titles import (
     card_decision_text,
     card_summary,
     card_title,
+    with_source_names,
 )
 from harness.graph.nodes.plan_done import _stop_causes
 from harness.pipeline.prices import PricesChoice, prices_slot, unit_slot
@@ -92,7 +93,7 @@ from harness.plan.model.requirements import (
     Unit,
     WholeOf,
 )
-from harness.plan.search.answer import elected_measure_of, spec_block_view
+from harness.plan.search.answer import elected_measure_of, source_of_answer, spec_block_view
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -3752,6 +3753,29 @@ def test_a_retrieval_is_named_by_the_concept_search_states_for_its_sector(
     assert f"for {named}, from United States" in card_summary(plan)
 
 
+def test_a_plan_card_reads_the_same_whatever_order_its_sources_come_in() -> None:
+    """A retrieval that serves two sources names both, in the order of their nodes."""
+    served = [
+        {"kind": "source", "label": label, "node": node, "origin": "served"}
+        for label, node in (("OECD DAC2a", "provenance/B"), ("OECD DAC1", "provenance/A"))
+    ]
+    summaries = []
+    for names in (served, served[::-1]):
+        payload = recorded_payload("short", search_labels=False)
+        (source,) = payload["workflow"]["sources"]
+        read = source_of_answer({"dataset": {"id": source["spec_id"]}, "names": names})
+        members = ("provenance_ref", "provenance_label", "published_tables")
+        source.update({member: getattr(read, member) for member in members})
+        plan = Plan.model_validate(
+            {k: v for k, v in payload.items() if k not in ("summary", "revision", "moved")}
+        )
+        summaries.append(card_summary(plan))
+        assert with_source_names(source["spec_id"], plan) == "OECD DAC1 and OECD DAC2a"
+
+    assert summaries[0] == summaries[1]
+    assert "from the OECD DAC1 and OECD DAC2a" in summaries[0]
+
+
 def test_a_recorded_plan_from_before_searchs_labels_reads_the_labels_search_composed() -> None:
     """The recorded US health share as stored before Search sent `concept_label` and
     `published_tables`: the health part is named by its sector option as Search
@@ -3783,7 +3807,7 @@ def _v2_view(block: dict[str, Any]) -> dict[str, Any]:
     label states."""
     part = described(block)
     label = block["resolved"]["shape"]["label"]
-    part["names"].append({"kind": "measure", "label": label, "role": "served"})
+    part["names"].append({"kind": "measure", "label": label, "origin": "served"})
     return spec_block_view(part)
 
 
@@ -5273,7 +5297,7 @@ def test_a_count_row_offers_only_the_counts_every_source_of_it_offers() -> None:
     )
     elected = elected_measure_of(
         {
-            "names": [{"kind": "measure", "label": "gross disbursements", "role": "served"}],
+            "names": [{"kind": "measure", "label": "gross disbursements", "origin": "served"}],
             "alternatives": [
                 {
                     "relation": "measure",

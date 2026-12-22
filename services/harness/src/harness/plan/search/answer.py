@@ -25,6 +25,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any, TypeIs
 
 from common.apis.held_back import HeldBack, held_back_runs_of
+from common.reading.lists import joined
 from pydantic import ValidationError
 
 from harness.plan.search.envelope import (
@@ -71,8 +72,8 @@ from harness.plan.terms.workflow import (
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place", "creditor", "debtor"})
 # The role column each public entity role of a part's `entity_axes` names.
 _ROLE_COLUMNS = {"provider": "origin", "recipient": "destination", "place": "observationAbout"}
-# The name roles of a source the part was asked for, and of one it was asked to leave out.
-_ASKED_SOURCE_ROLES = {"asked": "include", "excluded": "exclude"}
+# The name origins of a source the part was asked for, and of one it was asked to leave out.
+_ASKED_SOURCE_ORIGINS = {"asked": "include", "excluded": "exclude"}
 
 
 UNRESOLVED_REFUSALS = frozenset(
@@ -155,7 +156,7 @@ def source_mentions(
     answer labels it "OECD DAC2a"."""
     mentions = []
     for name in sequence(part.get("names")):
-        polarity = _ASKED_SOURCE_ROLES.get(str(name.get("role")))
+        polarity = _ASKED_SOURCE_ORIGINS.get(str(name.get("origin")))
         if name.get("kind") != "source" or polarity is None:
             continue
         label, node = text(name.get("label")), text(name.get("node"))
@@ -203,7 +204,7 @@ def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
             continue
         if node in expanded or text(name.get("total_of")) is not None:
             continue
-        if name.get("role") not in ("asked", "served", "assumed"):
+        if name.get("origin") not in ("asked", "served", "assumed"):
             continue
         entities.append({"role": column, "ref": node, "label": text(name.get("label")) or node})
     return entities
@@ -211,10 +212,10 @@ def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
 
 def provider_reported(part: Mapping[str, object]) -> bool:
     """Whether the source `part` serves is a table of the provider's own report of its
-    flows: a `source` name of role `provider_reported`, as the OECD and ONE aid tables
+    flows: a `source` name of origin `provider_reported`, as the OECD and ONE aid tables
     are named."""
     return any(
-        name.get("kind") == "source" and name.get("role") == "provider_reported"
+        name.get("kind") == "source" and name.get("origin") == "provider_reported"
         for name in sequence(part.get("names"))
     )
 
@@ -223,7 +224,7 @@ def bound_rows(
     part: Mapping[str, object], *, sent: Sequence[Mapping[str, object]] = ()
 ) -> tuple[BoundEntity, ...]:
     """The parties and places the question's words named that `part` bound, one
-    `BoundEntity` per name of role `asked` stating a node, in the part's order, its
+    `BoundEntity` per name of origin `asked` stating a node, in the part's order, its
     refs the node followed, for a set the part reads as its members, by each name whose
     `member_of` is that node. A name of a kind that is no party or place, and every
     name the answer assumed, served or the question left out, is no row.
@@ -248,7 +249,7 @@ def bound_rows(
     for name in names:
         node = text(name.get("node"))
         kind = text(name.get("kind"))
-        if name.get("role") != "asked" or kind not in _ENTITY_KINDS or node is None:
+        if name.get("origin") != "asked" or kind not in _ENTITY_KINDS or node is None:
             continue
         members = (
             member
@@ -307,15 +308,50 @@ def _role_fits(role: str | None, kind: str) -> bool:
     return side is not None and side == flow_side(kind)
 
 
-def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
-    """The `ref` and `label` of the first name of `kind` in `part` that names a node
-    the part was not asked to leave out."""
+# A name's origin ranks it among the names of one kind: what the part reads before what
+# the question asked, since a part lists the asked source beside the one it serves.
+_ORIGIN_RANK = {"served": 0, "provider_reported": 0, "asked": 2}
+
+
+def _facet_labels(part: Mapping[str, object], kind: str) -> dict[str, str]:
+    """The nodes `part` names under `kind`, each with its label, sorted by node: those it
+    serves or reports from the provider, else those of any other origin, and those the
+    question asked only when no other is named. A node the part was asked to leave out is
+    none of them. The answer's names come in no order, so none stands before another."""
+    ranked: dict[int, dict[str, str]] = {}
     for name in sequence(part.get("names")):
-        if name.get("role") == "excluded":
+        node, origin = text(name.get("node")), name.get("origin")
+        if origin == "excluded" or name.get("kind") != kind or node is None:
             continue
-        if name.get("kind") == kind and (node := text(name.get("node"))):
-            return {"ref": node, "label": text(name.get("label")) or node}
-    return None
+        labels = ranked.setdefault(_ORIGIN_RANK.get(str(origin), 1), {})
+        label = text(name.get("label")) or node
+        labels[node] = min(label, labels.get(node, label))
+    return dict(sorted(ranked[min(ranked)].items())) if ranked else {}
+
+
+def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
+    """The `ref` and `label` of the one node `part` names under `kind` (`_facet_labels`),
+    `None` when it names none or several, since picking one of several sources would credit
+    it with another's figures."""
+    labels = _facet_labels(part, kind)
+    if len(labels) != 1:
+        return None
+    ((node, label),) = labels.items()
+    return {"ref": node, "label": label}
+
+
+def joined_sources(part: Mapping[str, object]) -> str | None:
+    """The labels of the sources `part` serves or reports from the provider, joined in the
+    order of their nodes ("OECD DAC1 and OECD DAC2a"), where it serves several and so names
+    no single one (`named_facet`); `None` otherwise. A source the part was only asked for
+    is none of them."""
+    served = [
+        name
+        for name in sequence(part.get("names"))
+        if name.get("origin") in ("served", "provider_reported")
+    ]
+    labels = _facet_labels({"names": served}, "source")
+    return joined(list(dict.fromkeys(labels.values()))) if len(labels) > 1 else None
 
 
 def source_of_answer(
@@ -438,6 +474,7 @@ def _own_source_fields(
         "unit_in_force": unit_in_force(part),
         "provenance_ref": provenance["ref"] if provenance else None,
         "provenance_label": provenance["label"] if provenance else None,
+        "published_tables": joined_sources(part),
         "provenance_account": PROVIDER_ACCOUNT if provider_reported(part) else None,
         "exact_codes": answer_exact_codes(part),
         "resolved_sources": tuple(
@@ -579,16 +616,20 @@ def answer_exact_codes(part: Mapping[str, object]) -> tuple[str, ...]:
 
 
 def measure_label(part: Mapping[str, object]) -> str | None:
-    """The label of `part`'s `measure` name, the measure it serves; `None` when no name
-    states the measure."""
-    return next(
-        (
-            text(name.get("label"))
-            for name in sequence(part.get("names"))
-            if name.get("kind") == "measure" and name.get("role") != "excluded"
-        ),
-        None,
-    )
+    """The label of the measure `part` serves: the one label its `measure` names that state
+    a node hold, else the one its `measure` names hold. `None` when no name states the
+    measure, or several labels are left. A part that serves another measure than the one
+    asked names the asked one too, with no node, and its names come in no order."""
+    names = [
+        name
+        for name in sequence(part.get("names"))
+        if name.get("kind") == "measure"
+        and name.get("origin") != "excluded"
+        and text(name.get("label"))
+    ]
+    held = [name for name in names if text(name.get("node"))] or names
+    labels = {text(name.get("label")) for name in held}
+    return labels.pop() if len(labels) == 1 else None
 
 
 def measure_alternatives(part: Mapping[str, object]) -> tuple[MeasureAlternative, ...]:

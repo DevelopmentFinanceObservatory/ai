@@ -177,9 +177,9 @@ def frame_lost(exc: PlatformError, spec_id: str) -> bool:
     stays the platform's refusal, since a revoked, quarantined or digest-mismatched
     frame must not be read again under a newer version. A retryable 404 `frame_unavailable`
     whose cause is `recipe_pending`, and a 503 `service_unavailable` for a failed read, pass
-    back as the retryable refusals they are. With `rebuild_lost_frames`, the frame is then built again as the analysis
-    verbs' rebuild builds it, a `spec_` frame in the rendering it holds
-    (`_lost_spec_frame`) and an `ops_` frame computed again from its recipe
+    back as the retryable refusals they are. With `rebuild_lost_frames`, the frame is then
+    built again as the analysis verbs' rebuild builds it, a `spec_` frame in the rendering
+    it holds (`_lost_spec_frame`) and an `ops_` frame computed again from its recipe
     (`common.apis.derived_replay`)."""
     return (
         exc.code == "frame_unavailable"
@@ -224,6 +224,71 @@ def sign_in_unusable() -> Refusal:
             "The visitor's sign-in for this message has run out or cannot be read, so nothing "
             "was saved. Sending the message again saves it under a current "
             "sign-in."
+        ),
+    )
+
+
+def stored_unread(component_id: str, url: str | None, *, created: bool) -> Refusal:
+    """The answer to a write DFO stored, the create of `component_id` or a change to it,
+    whose component could not be read back afterwards. The write stands, so the caller
+    reads the component, at its public `url` where the deployment has one, and makes no
+    second write."""
+    stored = "stored the component" if created else "stored the change to component"
+    named = component_id if url is None else f"{component_id} ({url})"
+    return Refusal(
+        error="component_stored_unread",
+        retry=RetryMode.DO_NOT_RETRY,
+        detail=(
+            f"DFO {stored} {named}, but it could not be read back just now. "
+            f"Read {component_id} with describe_component; do not write it again."
+        ),
+        # `stored_component`, no argument of the write: a retry merges nothing into it.
+        fix={
+            "stored_component": component_id,
+            **({} if url is None else {"url": url}),
+            "tool": "describe_component",
+        },
+    )
+
+
+def stored_unnamed(problem: PlatformError) -> Refusal:
+    """The answer to a create DFO stored and answered with `problem`, which states the
+    component's validator and not its id.
+
+    Where `problem` can pass, the same create sent again is asked for: it carries the same
+    `Idempotency-Key`, so it answers the stored component and stores no second one. That
+    holds while the admitted release stands and, for a create that names no version, while
+    the dataset's latest version does. Where it cannot pass, the same create would meet it
+    again, so none is asked for; a version whose files expired is fetched again and the
+    frame that gives is drawn."""
+    stored = (
+        "DFO stored the component, but could not read it back, and its answer does not name it."
+    )
+    if problem.retryable:
+        return Refusal(
+            error="component_stored_unread",
+            retry=RetryMode.RETRY_AFTER_DELAY,
+            detail=(
+                f"{stored} The identical write_component call answers the same component "
+                "once it can be read; a changed one stores a second component."
+            ),
+            fix="Repeat the identical write_component call. Change nothing in it.",
+            retry_after_s=problem.retry_after_s,
+        )
+    expired = version_expired(problem)
+    return Refusal(
+        error="component_stored_unread",
+        retry=RetryMode.DO_NOT_RETRY,
+        detail=(
+            f"{stored} The data version it draws has expired, so this call meets the same answer."
+            if expired
+            else f"{stored} This call would meet the same answer."
+        ),
+        fix=(
+            "Call get_data for the same data, then write the component from the frame_ref "
+            "it returns."
+            if expired
+            else None
         ),
     )
 

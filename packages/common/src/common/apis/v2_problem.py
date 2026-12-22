@@ -1,11 +1,12 @@
 """The problem document of a dfo-apis `/v2` route, read once for every client.
 
-A `/v2` problem states its `action` (`retry`, `fix` or `stop`) where an earlier apis
-problem states a boolean `retryable`, which is what tells the two apart. Its `code` is a
-row of the contract's problem registry, `cause` a sub-code string, and `next` the requests
-it offers as the way on. Every client that calls `/v2` reads a refused call through
-`read_v2_problem`, or `v2_problem` for a problem another document states, such as a failed
-job's.
+A `/v2` problem states its `type`, `status`, `code` and `action` (`retry`, `fix` or
+`stop`), where an earlier apis problem states a boolean `retryable`, which is what tells the
+two apart. Its `code` is a row of the contract's problem registry, `cause` a sub-code
+string, `pointer` the body member and `parameter` the query parameter or header it is
+about, and `next` the requests it offers as the way on. Every client that calls `/v2` reads
+a refused call through `read_v2_problem`, or `v2_problem` for a problem another document
+states, such as a failed job's.
 """
 
 from __future__ import annotations
@@ -30,7 +31,10 @@ class V2Problem:
     status: int | None = None
     title: str | None = None
     detail: str | None = None
+    # The JSON pointer of the body member the problem is about.
     pointer: str | None = None
+    # The query parameter or header the problem is about, such as `view` or `rebuild`.
+    parameter: str | None = None
     cause: str | None = None
     retry_after_s: float | None = None
     trace_id: str | None = None
@@ -69,7 +73,8 @@ def _seconds(value: object) -> float | None:
 def v2_problem(
     document: object, *, status: int | None = None, retry_after: str | None = None
 ) -> V2Problem | None:
-    """`document` as a `/v2` problem, `None` for anything else.
+    """`document` as a `/v2` problem, `None` for anything else, a document missing one of
+    `type`, `status`, `code` and `action` included.
 
     Args:
         document: The decoded JSON value.
@@ -83,14 +88,17 @@ def v2_problem(
     if code is None or not isinstance(action, str) or action not in _ACTIONS:
         return None
     stated = document.get("status")
+    if _text(document.get("type")) is None or type(stated) is not int:
+        return None
     wait = _seconds(document.get("retry_after"))
     return V2Problem(
         code=code,
         action=cast("Action", action),
-        status=status if status is not None else (stated if type(stated) is int else None),
+        status=status if status is not None else stated,
         title=_text(document.get("title")),
         detail=_text(document.get("detail")),
         pointer=_text(document.get("pointer")),
+        parameter=_text(document.get("parameter")),
         cause=_text(document.get("cause")),
         retry_after_s=wait if wait is not None else _seconds(retry_after),
         trace_id=_text(document.get("trace_id")),

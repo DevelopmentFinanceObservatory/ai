@@ -20,6 +20,7 @@ from harness.pipeline.stated_scope import ApisStatedScopeReader, apis_stated_sco
 from harness.pipeline.surface.tool_surface import FixtureSurface
 from harness.settings import Settings
 from harness.wiring import build_planner, build_stated_scope_reader
+from testkit.stub_transport import StubTransport
 
 
 def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) -> None:
@@ -114,7 +115,7 @@ async def test_the_reader_posts_the_route_it_is_built_for(first_party: bool, pat
     client = LiveApisClient(
         base_url="http://apis.test",
         datasets_principal="publish-secret",
-        transport=httpx2.MockTransport(handler),
+        transport=StubTransport(handler, apis="http://apis.test"),
     )
     async with client:
         readings = await ApisStatedScopeReader(client, first_party=first_party)(["total ODA"])
@@ -144,7 +145,7 @@ async def test_a_first_party_403_and_a_404_reach_the_planner_as_apis_errors() ->
     client = LiveApisClient(
         base_url="http://apis.test",
         datasets_principal="publish-secret",
-        transport=httpx2.MockTransport(handler),
+        transport=StubTransport(handler, apis="http://apis.test"),
         max_attempts=1,
     )
     async with client:

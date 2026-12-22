@@ -423,52 +423,52 @@
           "kind": "measure",
           "label": "Gross ODA disbursements",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Togo",
           "node": "country/TGO",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "34 providers",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "how:crsPurpose",
           "kind": "slot",
           "label": "health and population policy, programme, and reproductive health",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2016 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "open_axes": [

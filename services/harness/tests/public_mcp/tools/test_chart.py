@@ -157,6 +157,7 @@ from presentation_mcp.projection.projection import KIND_WORDS
 from presentation_mcp.server import app_meta
 from presentation_mcp.tools import ViewSupport, _refusal_result, _write_result
 from testkit.harness.chart_limits import LIMITS, admit
+from testkit.stub_transport import StubTransport
 
 from ...support import drawn_cards
 from ...support.cards.chart_binding import (
@@ -1281,7 +1282,7 @@ async def test_a_label_a_digest_prints_for_a_frame_of_many_countries_is_drawn_an
             read_timeout_s=1.0,
             caller_principal=None,
             auth=no_token,
-            transport=httpx2.MockTransport(answer),
+            transport=StubTransport(answer, apis="http://apis.test"),
         )
     )
     try:

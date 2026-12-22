@@ -76,39 +76,39 @@
                 "kind": "recipient",
                 "label": "Zambia",
                 "node": "country/ZMB",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "outstanding external debt",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "origin:",
                 "kind": "provider",
                 "label": "China",
                 "node": "country/CHN",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "2010 to 2022",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "CurrencyUSD",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Bank International Debt Statistics (IDS)",
                 "node": "provenance/WorldBankInternationalDebtStatistics",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "exact": true,
@@ -260,9 +260,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_b7361ee667be12e1131c5ff3e94f2643/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_b7361ee667be12e1131c5ff3e94f2643/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200
@@ -294,7 +295,7 @@
   "task": "series-zambia-debt-to-china",
   "translation": {
     "answers": [
-      "646a3a747063d5c7"
+      "2837041488b6045d"
     ],
     "resolved": {}
   }

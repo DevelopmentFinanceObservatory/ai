@@ -13,6 +13,7 @@ import pytest
 from evals.tools import ask
 from harness.wire.frames import ActivityStep, ElicitationRequest, StepStatus
 from harness.wire.requests import InterruptDecision
+from testkit.stub_transport import StubTransport
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WIRE_FIXTURES = REPO_ROOT / "services" / "harness" / "tests" / "wire_fixtures" / "studio"
@@ -80,10 +81,11 @@ async def test_stream_segment_reads_to_the_end_before_returning_its_ending_frame
             yield b": ka\n\n"
             drained = True
 
-    transport = httpx2.MockTransport(
+    transport = StubTransport(
         lambda request: httpx2.Response(
             200, headers={"content-type": "text/event-stream"}, stream=Body()
-        )
+        ),
+        apis=None,
     )
     async with httpx2.AsyncClient(transport=transport, base_url="http://studio.test") as client:
         ending = await ask.stream_segment(

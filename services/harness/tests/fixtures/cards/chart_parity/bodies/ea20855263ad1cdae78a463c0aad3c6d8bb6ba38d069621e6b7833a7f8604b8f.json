@@ -1,0 +1,215 @@
+{
+  "affordance": "Revise this component with PATCH /api/presentation/components/cmp_01MADP24435S36J3T02N39A5TG, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_01MADP24435S36J3T02N39A5TG.",
+  "catalog_version": "2026.12.5",
+  "changed": [],
+  "component_id": "cmp_01MADP24435S36J3T02N39A5TG",
+  "composition_id": null,
+  "composition_revision": null,
+  "fact_summary": {
+    "change": null,
+    "changed": [],
+    "defaults": [],
+    "order": null,
+    "series": [
+      {
+        "coordinates": {
+          "financingProvider": "country/FRA",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "7.32e+07",
+        "id": "s_f1547146db804fbf",
+        "label": "France / Kenya",
+        "last_value": "1.9e+07",
+        "point_count": 4
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/GBR",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "9.9e+07",
+        "id": "s_fc7a1a1af029295f",
+        "label": "United Kingdom / Kenya",
+        "last_value": "9.44e+07",
+        "point_count": 4
+      },
+      {
+        "coordinates": {
+          "financingProvider": "country/USA",
+          "financingRecipient": "country/KEN",
+          "measurementMethod": null,
+          "provenance": "provenance/ONEDAC2aBilateral",
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+          "unit": "CurrencyUSD"
+        },
+        "first_value": "7.01e+08",
+        "id": "s_5009f73eeb295e4e",
+        "label": "United States of America / Kenya",
+        "last_value": "8.16e+08",
+        "point_count": 4
+      }
+    ],
+    "series_cut": 0,
+    "source_refs": null,
+    "unit": "US Dollar",
+    "window": {
+      "end": "2024",
+      "start": "2021"
+    }
+  },
+  "latest_periods": 4,
+  "period_end": "2024",
+  "period_grain": "year",
+  "period_mode": "rolling",
+  "period_start": "2021",
+  "resolved_payload": {
+    "catalog_version": "2026.12.5",
+    "component": {
+      "series": [
+        {
+          "id": "s_f1547146db804fbf",
+          "label": "France / Kenya",
+          "points": [
+            {
+              "period": "2021",
+              "value": 73161192
+            },
+            {
+              "period": "2022",
+              "value": 41989796
+            },
+            {
+              "period": "2023",
+              "value": -2654142
+            },
+            {
+              "period": "2024",
+              "value": 18955229
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_fc7a1a1af029295f",
+          "label": "United Kingdom / Kenya",
+          "points": [
+            {
+              "period": "2021",
+              "value": 99027953
+            },
+            {
+              "period": "2022",
+              "value": 55388349
+            },
+            {
+              "period": "2023",
+              "value": 60105898
+            },
+            {
+              "period": "2024",
+              "value": 94393367
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        },
+        {
+          "id": "s_5009f73eeb295e4e",
+          "label": "United States of America / Kenya",
+          "points": [
+            {
+              "period": "2021",
+              "value": 701439440
+            },
+            {
+              "period": "2022",
+              "value": 590766301
+            },
+            {
+              "period": "2023",
+              "value": 821621070
+            },
+            {
+              "period": "2024",
+              "value": 816432677
+            }
+          ],
+          "source_ref": "src_provenance_onedac2abilateral_c7d1299e",
+          "unit": "US Dollar"
+        }
+      ],
+      "title": {
+        "authorship": "model",
+        "text": "Aid by donor, last 4 years"
+      },
+      "type": "line_chart",
+      "x_axis": {
+        "window": {
+          "end": "2024",
+          "start": "2021"
+        }
+      },
+      "y_axis": {
+        "label": "Official development assistance (net disbursements)",
+        "range": {
+          "max": null,
+          "min": null
+        },
+        "scale": "linear"
+      }
+    },
+    "component_id": "cmp_01MADP24435S36J3T02N39A5TG",
+    "provenance": {
+      "citation": "provenance/ONEDAC2aBilateral (2026), via the Development Finance Observatory",
+      "execution_ref": null,
+      "freshness": {
+        "data_through": "2024",
+        "last_refreshed": null,
+        "next_expected": null,
+        "partial_period": false
+      },
+      "generated_at": "2026-12-22T01:32:39.476958Z",
+      "inputs": [
+        {
+          "content_version": "cv_720ea0ce60a70a68a4dd14a3e661e6d9",
+          "spec_id": "spec_8c851d498d3e806d71b21abb3f785f47"
+        }
+      ],
+      "refreshed_from": null,
+      "sources": [
+        {
+          "id": "src_provenance_onedac2abilateral_c7d1299e",
+          "licence": "Not stated",
+          "name": "provenance/ONEDAC2aBilateral",
+          "ref": "provenance/ONEDAC2aBilateral",
+          "retrieved": "2026-12-22",
+          "url": ""
+        }
+      ],
+      "warnings": [
+        {
+          "code": "official_donors_read",
+          "detail": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+          "kind": "coverage_gap"
+        }
+      ]
+    },
+    "revision": 1,
+    "schema_version": 1
+  },
+  "retention": {
+    "held_until": "2027-01-21T01:07:34.379445Z",
+    "pinned": false
+  },
+  "revision": 1,
+  "write_token": "cmw_recorded"
+}

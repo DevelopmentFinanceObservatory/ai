@@ -228,52 +228,52 @@
           "kind": "provider",
           "label": "Germany",
           "node": "country/DEU",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "gross ODA disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "133 recipients",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "how:crsPurpose",
           "kind": "slot",
           "label": "health",
           "node": "CRSPurposeCode120",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2018 to 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "source",
           "label": "OECD Creditor Reporting System",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "open_axes": [

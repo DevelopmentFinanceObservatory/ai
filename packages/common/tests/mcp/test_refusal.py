@@ -36,6 +36,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic_core import PydanticCustomError
+from testkit import v2_contract
 
 
 @pytest.mark.parametrize(
@@ -548,7 +549,7 @@ _CUT = "...(truncated)"
 def test_a_relayed_problem_asks_for_no_correction_of_a_refused_credential(
     code: str, action: str, relayed: str
 ) -> None:
-    problem = v2_problem({"code": code, "action": action})
+    problem = v2_problem(v2_contract.problem(code, action=action))
 
     assert problem is not None
     assert relayed_problem(problem).action == relayed
@@ -557,14 +558,16 @@ def test_a_relayed_problem_asks_for_no_correction_of_a_refused_credential(
 def test_a_build_too_large_for_an_anonymous_caller_still_asks_for_a_narrower_one() -> None:
     """The body `dfo_apis.datasets.doors.worker.v2_jobs.limit_problem` answers."""
     problem = v2_problem(
-        {
-            "status": 401,
-            "code": "unauthenticated",
-            "action": "fix",
-            "detail": "A build over 100,000 rows or 40 source requests needs a signed-in "
+        v2_contract.problem(
+            "unauthenticated",
+            cause="build_over_anonymous_cap",
+            params={"rows_estimated": 120_000, "cap": 100_000},
+            detail="A build over 100,000 rows or 40 source requests needs a signed-in "
             "caller. Sign in, or post a narrower definition.",
-            "next": [{"method": "POST", "href": "/v2/datasets"}],
-        }
+            next=[
+                {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
+            ],
+        )
     )
 
     assert problem is not None
@@ -586,11 +589,17 @@ _ROLE_AMBIGUOUS = (
 
 
 @pytest.mark.parametrize(
-    ("code", "detail"),
-    [("scope_too_broad", _SCOPE_TOO_BROAD), ("role_ambiguous", _ROLE_AMBIGUOUS)],
+    ("code", "cause", "detail"),
+    [
+        ("scope_too_broad", None, _SCOPE_TOO_BROAD),
+        ("derive_step_invalid", "role_ambiguous", _ROLE_AMBIGUOUS),
+    ],
 )
-def test_a_relayed_detail_keeps_the_instruction_it_ends_in(code: str, detail: str) -> None:
-    problem = v2_problem({"code": code, "action": "fix", "detail": detail})
+def test_a_relayed_detail_keeps_the_instruction_it_ends_in(
+    code: str, cause: str | None, detail: str
+) -> None:
+    members = {} if cause is None else {"cause": cause}
+    problem = v2_problem(v2_contract.problem(code, detail=detail, **members))
 
     assert len(detail) > MAX_LABEL_CHARS
     assert problem is not None
@@ -599,8 +608,11 @@ def test_a_relayed_detail_keeps_the_instruction_it_ends_in(code: str, detail: st
 
 def test_a_relayed_problem_caps_its_detail_and_its_labels_apart() -> None:
     offered = {"relation": "edit", "label": "x" * 5_000, "ask": {"question": "y" * 5_000}}
+    # The second alternative is outside the contract, which relaying leaves as it is.
     problem = v2_problem(
         {
+            "type": "about:blank",
+            "status": 422,
             "code": "binding_invalid",
             "action": "fix",
             "detail": "z»\n" * 5_000,

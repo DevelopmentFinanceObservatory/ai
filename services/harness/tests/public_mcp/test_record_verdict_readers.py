@@ -44,6 +44,7 @@ from harness.public_mcp.tools.steps.native_rank import rank_handler
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import Refusal
 from presentation_mcp.settings import Settings as PresentationSettings
+from testkit.stub_transport import StubTransport
 
 _SPEC = "spec_" + "3" * 32
 _REF = FrameRef(spec_id=_SPEC, content_version="cv_" + "4" * 32)
@@ -259,7 +260,9 @@ async def _analysis_rebuild() -> Answer:
 async def _presentation_send() -> Answer:
     assembler = PlatformAssembler(
         settings=PresentationSettings(),
-        transport=httpx2.MockTransport(lambda _: httpx2.Response(500)),
+        transport=StubTransport(
+            lambda _: httpx2.Response(500), apis=PresentationSettings().dfo_apis_url
+        ),
     )
     try:
         answer = await assembler._platform_pair(_REF.spec_id, _REF.content_version)
@@ -394,7 +397,9 @@ async def test_every_reader_answers_every_outcome_as_the_table_says(
     client_holder.set_client(
         UpstreamClient(
             settings=DataMcpSettings(),
-            transport=httpx2.MockTransport(lambda _: _snapshot(stated)),
+            transport=StubTransport(
+                lambda _: _snapshot(stated), apis=DataMcpSettings().dfo_apis_url
+            ),
         )
     )
 

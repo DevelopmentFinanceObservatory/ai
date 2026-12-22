@@ -33,7 +33,7 @@ consumer-equality register gives each member the digest reads:
   grouped by the entity's position in the ask, each with the alternative's label. Only a
   position whose node differs across the alternatives is ambiguous: the alternatives echo
   an entity the caller pinned with the same node each time.
-- The sources the question named are its `source` names whose role is `asked` or
+- The sources the question named are its `source` names whose origin is `asked` or
   `excluded`, each with its words; the answer gives no other label for them.
 - Departures print their `detail`; warnings their `detail`, filtered for a model as v1's
   are. A warning concerns the part it sits on. The answer's own `warnings` are the trailer.
@@ -190,12 +190,12 @@ def _part(part: Mapping[str, Any], *, years_asked: bool) -> PartEntry:
         sources=tuple(
             SourceAsked(
                 text=str(n.get("label")),
-                excluded=n.get("role") == "excluded",
+                excluded=n.get("origin") == "excluded",
                 ref=n.get("node"),
                 label=None,
             )
             for n in _names(part, "source")
-            if n.get("role") in ("asked", "excluded")
+            if n.get("origin") in ("asked", "excluded")
         ),
         departures=tuple(
             DepartureEntry(str(d["code"]), str(d["detail"]))

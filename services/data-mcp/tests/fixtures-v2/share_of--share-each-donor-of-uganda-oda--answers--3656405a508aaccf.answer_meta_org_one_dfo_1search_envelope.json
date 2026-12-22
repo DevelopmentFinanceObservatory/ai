@@ -243,21 +243,21 @@
           "kind": "measure",
           "label": "Net disbursements (bilateral flows)",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Uganda",
           "node": "country/UGA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "official donors (DAC)",
           "node": "DACOfficialDonors",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACOfficialDonors"
         },
         {
@@ -265,26 +265,26 @@
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/ONEDAC2aBilateral",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "ODA",

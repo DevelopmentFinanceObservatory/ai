@@ -8,7 +8,7 @@ dfo-apis client (`harness.plan.search.dataset_definition.read_dataset_definition
 `SearchStub` stands in for those routes: `POST /v2/search/resolve` with a question or a
 base, `POST /v2/datasets` with an edit (`{base, options?, set?, clear?}`), a whole
 (`{base, whole}`) or an import (`{import}`), `GET /v2/datasets/{id}`, and
-`GET /v2/datasets/{id}/options?role=currency`. `DataMcpDefinitions` runs data-mcp's
+`GET /v2/datasets/{id}/options?axis=currency`. `DataMcpDefinitions` runs data-mcp's
 tool over a stub, and `serving_apis` installs a stub as the process's dfo-apis client.
 
 The answers are dfo-apis' own, recorded in its client scenarios and copied unchanged into
@@ -42,6 +42,9 @@ from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResu
 from mcp.types import TextContent
 from pydantic import ValidationError
 
+from testkit.stub_transport import Handler, StubTransport, off_contract
+from testkit.v2_contract import RELEASE, check_body, dataset, dataset_created, search_answer
+
 _RECORDED = Path(__file__).parent / "recorded_v2"
 # dfo-apis' route 5 answer to `{"import": definition}` for every version 1 definition the
 # repo's JSON fixtures hold, as its consumer fixtures project them
@@ -50,9 +53,6 @@ IMPORTS_PATH = Path(__file__).parents[5] / "services/data-mcp/tests/fixtures-v2/
 
 ANSWER_PATH = "/v2/search/resolve"
 DATASETS_PATH = "/v2/datasets"
-
-# The release every describe the stub answers is stamped with.
-RELEASE = "b" * 64
 
 
 def recorded_answer(name: str) -> dict[str, Any]:
@@ -140,7 +140,7 @@ def dataset_unknown(dataset_id: str) -> dict[str, Any]:
         "fix",
         f"No stored definition has the id {dataset_id}. Store the definition again to get "
         "the same id.",
-        next=[{"method": "POST", "href": DATASETS_PATH}],
+        next=[{"method": "POST", "href": DATASETS_PATH, "body_schema": "DatasetCreateRequest"}],
     )
 
 
@@ -148,7 +148,7 @@ def dataset_unknown(dataset_id: str) -> dict[str, Any]:
 class StubDataset:
     """One dataset a `SearchStub` holds: the part route 4 describes it with, the definition
     route 6 stores for it, the route 5 bodies that store it (`made_by`), each as
-    posted, and the currencies route 7 lists for it (`currencies`, each a `role=currency`
+    posted, and the currencies route 7 lists for it (`currencies`, each a `axis=currency`
     option item as the contract states it)."""
 
     part: Mapping[str, Any]
@@ -187,11 +187,22 @@ def _edit_key(body: Mapping[str, Any]) -> str:
     return json.dumps(body, sort_keys=True)
 
 
+def _option_page(items: list[dict[str, Any]]) -> httpx2.Response:
+    """A complete route 7 page of `items`, held to the contract's `OptionPage`."""
+    page = {"items": items, "partial": False}
+    check_body("OptionPage", page)
+    return httpx2.Response(200, json=page)
+
+
 def _problem_response(body: Mapping[str, Any]) -> httpx2.Response:
+    """`body` as a response, with the `Retry-After` the contract requires of a 429 and a
+    503."""
+    status = int(body["status"])
+    wait = {"retry-after": "1"} if status in (429, 503) else {}
     return httpx2.Response(
-        int(body["status"]),
+        status,
         json=dict(body),
-        headers={"content-type": "application/problem+json"},
+        headers={"content-type": "application/problem+json", **wait},
     )
 
 
@@ -212,15 +223,18 @@ class SearchStub:
     there (such as a 422 `no_family`); a 422 `placement_error` where neither holds an
     answer, and a 400 `request_invalid` for a definition the identity core refuses.
     `GET /v2/datasets/{id}` answers the dataset with its `definition`, and
-    `GET /v2/datasets/{id}/options?role=currency` its `currencies`, every one on one
-    page, and `role=base_year&currency=` one item per year of that currency's constant
+    `GET /v2/datasets/{id}/options?axis=currency` its `currencies`, every one on one
+    page, and `axis=base_year&currency=` one item per year of that currency's constant
     `base_years`, each with the edit `{base, set: {unit}}` stating it; another role, or a
-    currency it does not list, answers 400 `request_invalid`. An id the stub holds no dataset
+    currency it does not list, answers 400 `request_invalid`. A version read answers 404
+    `not_found`, since the stub holds no version. An id the stub holds no dataset
     under is refused with the contract's 404 `dataset_unknown` on every route.
 
-    `answer` replaces the describe of a dataset id with a whole answer, and `refuse`
+    `answer` replaces the describe of a dataset id with a whole answer, which the contract
+    admits unless `malformed` names, under the id, why it does not, and `refuse`
     answers every route asked about that id (a describe, an edit of it as base, a read)
-    with the problem body given, at its `status`. `delay_s` holds each describe of an id
+    with the problem body given, at its `status`, `malformed` naming one the contract
+    does not admit the same way. `delay_s` holds each describe of an id
     for that long. `posted` records each POST as `(path, body)`, `read` each id route 6
     was asked for, `spans` when each describe was received and answered
     (`time.monotonic`), and `peak` the most describes held at once. `imported` records
@@ -234,6 +248,7 @@ class SearchStub:
         *,
         questions: Iterable[Mapping[str, Any]] = (),
         answer: Mapping[str, Mapping[str, Any]] | None = None,
+        malformed: Mapping[str, str] | None = None,
         refuse: Mapping[str, Mapping[str, Any]] | None = None,
         delay_s: Mapping[str, float] | None = None,
         edits: Callable[[Mapping[str, Any]], StubDataset | Mapping[str, Any] | None] | None = None,
@@ -245,10 +260,11 @@ class SearchStub:
         self.imported: list[str] = []
         self.options: list[tuple[str, str | None]] = []
         self._made: dict[str, str] = {}
-        for dataset in datasets:
-            self.hold(dataset)
+        for held in datasets:
+            self.hold(held)
         self._questions = list(questions)
         self._answer = dict(answer or {})
+        self._malformed = dict(malformed or {})
         self._refuse = dict(refuse or {})
         self._delay_s = dict(delay_s or {})
         self._held = 0
@@ -274,12 +290,8 @@ class SearchStub:
 
     async def __call__(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
-        if request.method == "GET" and path.endswith("/options"):
-            dataset_id = path.removeprefix(f"{DATASETS_PATH}/").removesuffix("/options")
-            params = request.url.params
-            return self._options(dataset_id, params.get("role"), params.get("currency"))
-        if request.method == "GET" and path.startswith(f"{DATASETS_PATH}/"):
-            return self._stored(path.removeprefix(f"{DATASETS_PATH}/"))
+        if request.method == "GET":
+            return self._read(path, request.url.params)
         assert request.method == "POST", request
         body = json.loads(request.content)
         self.posted.append((path, body))
@@ -291,6 +303,18 @@ class SearchStub:
         if set(body) == {"import"}:
             return self._import(body["import"])
         return self._edit(body)
+
+    def _read(self, path: str, params: httpx2.QueryParams) -> httpx2.Response:
+        assert path.startswith(f"{DATASETS_PATH}/"), path
+        dataset_id, _, below = path.removeprefix(f"{DATASETS_PATH}/").partition("/")
+        if below == "options":
+            return self._options(dataset_id, params.get("axis"), params.get("currency"))
+        if below.startswith("versions/"):
+            return _problem_response(
+                problem(404, "not_found", "stop", f"The stub holds no version at {path}.")
+            )
+        assert not below, path
+        return self._stored(dataset_id)
 
     def _import(self, definition: Mapping[str, Any]) -> httpx2.Response:
         try:
@@ -314,35 +338,27 @@ class SearchStub:
             return _problem_response(held)
         status = 200 if held.id in self.datasets else 201
         self.hold(held)
-        return httpx2.Response(
-            status,
-            json={
-                "id": held.id,
-                "kind": "base",
-                "definition": dict(held.definition),
-                "latest_version": None,
-                "links": {"versions": f"{DATASETS_PATH}/{held.id}/versions"},
-            },
-        )
+        created = dataset_created(held.id, definition=dict(held.definition))
+        return created if status == 201 else httpx2.Response(200, json=created.json())
 
-    def _options(self, dataset_id: str, role: str | None, currency: str | None) -> httpx2.Response:
-        self.options.append((dataset_id, role))
+    def _options(self, dataset_id: str, axis: str | None, currency: str | None) -> httpx2.Response:
+        self.options.append((dataset_id, axis))
         if (refused := self._refused(dataset_id)) is not None:
             return refused
         currencies = self.datasets[dataset_id].currencies
-        if role == "currency":
-            return httpx2.Response(200, json={"items": [dict(item) for item in currencies]})
-        if role == "base_year":
+        if axis == "currency":
+            return _option_page([{"kind": "currency", **item} for item in currencies])
+        if axis == "base_year":
             return self._base_years(dataset_id, currencies, currency)
         return _problem_response(
-            problem(400, "request_invalid", "fix", "The stub lists role=currency and base_year.")
+            problem(400, "request_invalid", "fix", "The stub lists axis=currency and base_year.")
         )
 
     @staticmethod
     def _base_years(
         dataset_id: str, currencies: Iterable[Mapping[str, Any]], currency: str | None
     ) -> httpx2.Response:
-        """Route 7's `role=base_year` items for `currency`: one per year of its constant
+        """Route 7's `axis=base_year` items for `currency`: one per year of its constant
         `base_years`, each with the edit stating constant prices at that year."""
         held = next((item for item in currencies if item.get("id") == currency), None)
         if held is None:
@@ -352,38 +368,40 @@ class SearchStub:
                     "request_invalid",
                     "fix",
                     f"This dataset does not convert to {currency}.",
-                    pointer="/currency",
+                    parameter="currency",
                 )
             )
         years = (held.get("constant") or {}).get("base_years") or {}
         span = range(years["from"], years["to"] + 1) if years else range(0)
-        return httpx2.Response(
-            200,
-            json={
-                "items": [
-                    {
-                        "id": str(year),
-                        "label": str(year),
-                        "active": False,
-                        "edit": {
-                            "base": dataset_id,
-                            "set": {
-                                "unit": {
-                                    "currency": currency,
-                                    "prices": "constant",
-                                    "base_year": year,
-                                }
-                            },
+        return _option_page(
+            [
+                {
+                    "kind": "base_year",
+                    "id": str(year),
+                    "label": str(year),
+                    "active": False,
+                    "edit": {
+                        "base": dataset_id,
+                        "set": {
+                            "unit": {
+                                "currency": currency,
+                                "prices": "constant",
+                                "base_year": year,
+                            }
                         },
-                    }
-                    for year in span
-                ]
-            },
+                    },
+                }
+                for year in span
+            ]
         )
+
+    def _marked(self, dataset_id: str, reply: httpx2.Response) -> httpx2.Response:
+        why = self._malformed.get(dataset_id)
+        return reply if why is None else off_contract(reply, reason=why)
 
     def _refused(self, dataset_id: str) -> httpx2.Response | None:
         if dataset_id in self._refuse:
-            return _problem_response(self._refuse[dataset_id])
+            return self._marked(dataset_id, _problem_response(self._refuse[dataset_id]))
         if dataset_id not in self.datasets and dataset_id not in self._answer:
             return _problem_response(dataset_unknown(dataset_id))
         return None
@@ -400,17 +418,10 @@ class SearchStub:
         if (refused := self._refused(dataset_id)) is not None:
             return refused
         if dataset_id in self._answer:
-            return httpx2.Response(200, json=self._answer[dataset_id])
+            return self._marked(dataset_id, httpx2.Response(200, json=self._answer[dataset_id]))
         part = dict(self.datasets[dataset_id].part)
-        return httpx2.Response(
-            200,
-            json={
-                "status": "definite",
-                "release": RELEASE,
-                "sentence": part.get("sentence"),
-                "parts": [part],
-            },
-        )
+        described = search_answer(part, release=RELEASE, sentence=part["sentence"])
+        return httpx2.Response(200, json=described)
 
     def _question(self) -> httpx2.Response:
         if not self._questions:
@@ -439,34 +450,33 @@ class SearchStub:
                     f"The dataset {base} does not offer this edit.",
                 )
             )
-        return httpx2.Response(201, json={"id": made, "kind": "base"})
+        return dataset_created(made)
 
     def _stored(self, dataset_id: str) -> httpx2.Response:
         self.read.append(dataset_id)
         if dataset_id in self._refuse:
-            return _problem_response(self._refuse[dataset_id])
-        dataset = self.datasets.get(dataset_id)
-        if dataset is None:
+            return self._marked(dataset_id, _problem_response(self._refuse[dataset_id]))
+        held = self.datasets.get(dataset_id)
+        if held is None:
             return _problem_response(dataset_unknown(dataset_id))
-        return httpx2.Response(
-            200,
-            json={
-                "id": dataset_id,
-                "kind": "base",
-                "sentence": dataset.part.get("sentence"),
-                "definition": dict(dataset.definition),
-            },
+        stored = dataset(
+            dataset_id,
+            sentence=held.part.get("sentence"),
+            definition=dict(held.definition),
         )
+        return httpx2.Response(200, json=stored)
 
 
 @asynccontextmanager
-async def serving_apis(search: SearchStub) -> AsyncGenerator[SearchStub]:
-    """`search` as the process's dfo-apis client
+async def serving_apis[Apis: Handler](search: Apis) -> AsyncGenerator[Apis]:
+    """`search`, a `SearchStub` or another handler of dfo-apis' routes, as the process's dfo-apis client
     (`common.materialisation.records.record_lookup.record_lookup_client`) while the block
     runs, so the harness's own reads of dfo-apis, route 6 among them, reach it."""
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(search), max_attempts=1
+            base_url="http://apis.test",
+            transport=StubTransport(search, apis="http://apis.test"),
+            max_attempts=1,
         )
     )
     try:
@@ -483,7 +493,10 @@ def search_api(search: SearchStub) -> Generator[None]:
     of its own; `DataMcpDefinitions` installs its own.
     """
     client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(search))
+        UpstreamClient(
+            settings=DataMcpSettings(),
+            transport=StubTransport(search, apis=DataMcpSettings().dfo_apis_url),
+        )
     )
     try:
         yield
@@ -507,7 +520,8 @@ class DataMcpDefinitions:
     ) -> None:
         self.search = search or SearchStub(served)
         self._upstream = UpstreamClient(
-            settings=DataMcpSettings(), transport=httpx2.MockTransport(self.search)
+            settings=DataMcpSettings(),
+            transport=StubTransport(self.search, apis=DataMcpSettings().dfo_apis_url),
         )
         self._running = 0
         self.calls: list[dict[str, Any]] = []

@@ -15,6 +15,8 @@ from harness.plan.search.answer import (
     UNRESOLVED_REFUSALS,
     block_source,
     bound_rows,
+    joined_sources,
+    measure_label,
     offered_block_view,
     outcome_from_answer,
     served_years,
@@ -23,6 +25,7 @@ from harness.plan.search.answer import (
     words_unread,
 )
 from harness.plan.search.envelope import DiscoveryStatus
+from harness.plan.search.scope_choices import block_dataset
 from harness.plan.terms.records import ResolvedSourceMention
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity
 from testkit import identity_v2
@@ -39,23 +42,23 @@ _UK_ODA_NAMES = [
         "kind": "provider",
         "label": "United Kingdom",
         "node": "country/GBR",
-        "role": "asked",
+        "origin": "asked",
     },
-    {"kind": "measure", "label": "OECD headline ODA", "node": "amount", "role": "asked"},
-    {"kind": "source", "label": "IATI", "node": "dataset/IATI", "role": "excluded"},
-    {"about": "when:", "kind": "period", "label": "1960 to 2025", "role": "asked"},
+    {"kind": "measure", "label": "OECD headline ODA", "node": "amount", "origin": "asked"},
+    {"kind": "source", "label": "IATI", "node": "dataset/IATI", "origin": "excluded"},
+    {"about": "when:", "kind": "period", "label": "1960 to 2025", "origin": "asked"},
     {
         "about": "unit:",
         "kind": "unit",
         "label": "Current US dollars",
         "node": "CurrencyUSD",
-        "role": "asked",
+        "origin": "asked",
     },
     {
         "kind": "source",
         "label": "OECD DAC1",
         "node": "provenance/ONEOECDHeadlineODA",
-        "role": "provider_reported",
+        "origin": "provider_reported",
     },
 ]
 
@@ -103,9 +106,31 @@ def test_a_definite_part_is_its_dataset_with_its_sentence_and_served_years() -> 
     assert block[ANSWER_ENTRY_KEY] == part
 
 
-def test_a_part_s_names_are_its_parties_unit_source_and_asked_sources() -> None:
+# The question's own source, listed before the one the part serves.
+_ASKED_DAC1 = {
+    "kind": "source",
+    "label": "DAC1",
+    "node": "dataset/DAC1",
+    "origin": "asked",
+}
+
+
+@pytest.mark.parametrize(
+    ("names", "asked"),
+    [
+        (_UK_ODA_NAMES, ()),
+        (
+            [_ASKED_DAC1, *_UK_ODA_NAMES],
+            (ResolvedSourceMention(text="DAC1", ref="dataset/DAC1", polarity="include"),),
+        ),
+    ],
+    ids=["served-source", "asked-source-listed-first"],
+)
+def test_a_part_s_names_are_its_parties_unit_source_and_asked_sources(
+    names: list[dict[str, Any]], asked: tuple[ResolvedSourceMention, ...]
+) -> None:
     answer = _one_part("definite")
-    part = {**answer["parts"][0], "names": _UK_ODA_NAMES}
+    part = {**answer["parts"][0], "names": names}
 
     (source,) = outcome_from_answer({**answer, "parts": [part]}).sources
 
@@ -117,9 +142,66 @@ def test_a_part_s_names_are_its_parties_unit_source_and_asked_sources() -> None:
         "provenance/ONEOECDHeadlineODA",
         "OECD DAC1",
     )
-    assert source.resolved_sources == (
+    assert source.published_tables is None
+    assert set(source.resolved_sources) == {
         ResolvedSourceMention(text="IATI", ref="dataset/IATI", polarity="exclude"),
-    )
+        *asked,
+    }
+
+
+_SERVED_DAC2A = {
+    "kind": "source",
+    "label": "OECD DAC2a",
+    "node": "provenance/DAC2a",
+    "origin": "served",
+}
+
+
+@pytest.mark.parametrize("asked", [[], [_ASKED_DAC1]], ids=["unasked", "one-source-asked"])
+@pytest.mark.parametrize("backwards", [False, True], ids=["wire-order", "other-order"])
+def test_a_part_that_serves_several_sources_names_no_single_one(
+    asked: list[dict[str, Any]], backwards: bool
+) -> None:
+    """The answer's names come in no order, so the list follows the sources' nodes."""
+    names = [*asked, *_UK_ODA_NAMES, _SERVED_DAC2A]
+    answer = _one_part("definite")
+    part = {**answer["parts"][0], "names": names[::-1] if backwards else names}
+
+    outcome = outcome_from_answer({**answer, "parts": [part]})
+
+    (source,), (block,) = outcome.sources, outcome.blocks
+    assert (source.provenance_ref, source.provenance_label) == (None, None)
+    assert source.published_tables == "OECD DAC2a and OECD DAC1"
+    assert "provenance" not in block["resolved"]["facets"]
+    assert block_dataset(block) == (None, "OECD DAC2a and OECD DAC1")
+
+
+def test_sources_a_part_was_only_asked_for_are_not_listed_as_served() -> None:
+    names = [_ASKED_DAC1, {**_ASKED_DAC1, "label": "CRS", "node": "dataset/CRS"}]
+
+    assert joined_sources({"names": names}) is None
+
+
+@pytest.mark.parametrize("backwards", [False, True], ids=["wire-order", "other-order"])
+@pytest.mark.parametrize(
+    ("names", "label"),
+    [
+        ([("net flows", "Net", "served"), ("grants", None, "asked")], "net flows"),
+        ([("net flows", "Net", "served"), ("grants", "Grant", "served")], None),
+        ([("net flows", None, "asked"), ("net flows", None, "served")], "net flows"),
+        ([("net flows", None, "asked"), ("grants", None, "asked")], None),
+    ],
+    ids=["held-beside-asked", "two-held", "one-label", "two-labels"],
+)
+def test_a_part_s_measure_is_the_one_it_holds_in_any_order(
+    names: list[tuple[str, str | None, str]], label: str | None, backwards: bool
+) -> None:
+    stated = [
+        {"kind": "measure", "label": said, "origin": origin, **({"node": node} if node else {})}
+        for said, node, origin in names
+    ]
+
+    assert measure_label({"names": stated[::-1] if backwards else stated}) == label
 
 
 def test_a_candidates_part_is_one_source_per_candidate() -> None:
@@ -346,8 +428,8 @@ def test_a_role_the_part_counts_and_its_definition_binds_none_of_is_open(
     part = {
         **answer["parts"][0],
         "names": [
-            {"kind": "measure", "label": "GDP", "node": "amount", "role": "asked"},
-            *({**name, "role": "asked"} for name in named),
+            {"kind": "measure", "label": "GDP", "node": "amount", "origin": "asked"},
+            *({**name, "origin": "asked"} for name in named),
         ],
         "entity_axes": [{"role": axis, "members": 210}],
     }

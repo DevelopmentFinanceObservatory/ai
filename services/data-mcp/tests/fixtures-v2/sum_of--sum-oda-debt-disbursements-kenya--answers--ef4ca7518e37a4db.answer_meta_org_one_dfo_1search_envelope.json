@@ -107,38 +107,38 @@
           "kind": "recipient",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "disbursements on long-term external debt with IMF credit",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "49 creditors",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2022",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Bank International Debt Statistics (IDS)",
           "node": "provenance/WorldBankInternationalDebtStatistics",
-          "role": "served"
+          "origin": "served"
         },
         {
           "exact": true,

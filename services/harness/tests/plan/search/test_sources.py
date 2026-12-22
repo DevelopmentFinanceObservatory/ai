@@ -366,22 +366,22 @@ def test_a_resubmit_posts_each_set_without_its_total() -> None:
             "about": "where:",
             "node": "DACAfrica",
             "label": "Africa",
-            "role": "asked",
+            "origin": "asked",
             "total_of": "africa",
         },
-        {"kind": "recipient", "node": "africa", "label": "Africa", "role": "asked"},
+        {"kind": "recipient", "node": "africa", "label": "Africa", "origin": "asked"},
         {
             "kind": "provider",
             "about": "origin:",
             "node": "GroupOfSeven",
             "label": "G7",
-            "role": "asked",
+            "origin": "asked",
         },
         {
             "kind": "provider",
             "node": "country/FRA",
             "label": "France",
-            "role": "asked",
+            "origin": "asked",
             "member_of": "GroupOfSeven",
         },
     ]
@@ -638,7 +638,7 @@ def test_a_sources_whole_side_reads_its_identity_by_the_side_each_key_names(
 
 
 def _provider(node: str, label: str, **stated: str) -> dict[str, str]:
-    return {"kind": "provider", "node": node, "label": label, "role": "asked", **stated}
+    return {"kind": "provider", "node": node, "label": label, "origin": "asked", **stated}
 
 
 @pytest.mark.parametrize(

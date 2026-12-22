@@ -59,8 +59,10 @@ from harness.settings import Settings
 from presentation_mcp import server
 from presentation_mcp.assembler.contract import Caller, WriteReply
 from presentation_mcp.server import mcp as presentation_mcp
+from testkit import v2_contract
 from testkit.clock import until
 from testkit.env import clean_env
+from testkit.stub_transport import StubTransport
 
 from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autouse fixture
     COMBINED,
@@ -299,24 +301,23 @@ async def _stored_app(
     cv = manifest["content_version"]
     stored = _Stored(spec_id=spec_id, versions=f"/v2/datasets/{spec_id}/versions", requested=[])
     rows = f"{stored.versions}/{cv}/data"
-    facts = {
-        "id": cv,
-        "dataset": spec_id,
-        "built_at": "2026-12-14T10:00:00Z",
-        "sentence": "Official development assistance by donor.",
-        "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(frame)),
-        "coverage": {"rows": frame_from_verified_parquet_bytes(frame).num_rows},
-        "series": [],
-        "citation": [{"source": "OECD DAC1"}],
-        "files": {
+    facts = v2_contract.version_facts(
+        spec_id,
+        cv,
+        sentence="Official development assistance by donor.",
+        rows_sha256=frame_sha256(frame_from_verified_parquet_bytes(frame)),
+        coverage={"rows": frame_from_verified_parquet_bytes(frame).num_rows},
+        citation=[{"source": "OECD DAC1"}],
+        files={
             file_format: {
                 "href": f"{rows}?format={file_format}",
+                "bytes": len(data),
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "state": "stored",
             }
             for file_format, data in files.items()
         },
-    }
+    )
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         stored.requested.append(request.url.path)
@@ -332,7 +333,7 @@ async def _stored_app(
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(
+        StubTransport(
             lambda request: httpx2.Response(
                 200,
                 content=next(
@@ -340,14 +341,18 @@ async def _stored_app(
                     for file_format, url in _SIGNED_URLS.items()
                     if str(request.url) == url
                 ),
-            )
+            ),
+            apis=None,
         ),
     )
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):
         client_holder.set_client(
-            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+            UpstreamClient(
+                settings=DataMcpSettings(),
+                transport=StubTransport(handler, apis=DataMcpSettings().dfo_apis_url),
+            )
         )
         try:
             yield app, stored

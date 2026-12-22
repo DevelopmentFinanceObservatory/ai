@@ -42,38 +42,38 @@
           "about": "where:",
           "kind": "place",
           "label": "Guatemala",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "GDP",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1960 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "USDollar",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Development Indicators",
           "node": "dc/base/WorldDevelopmentIndicators",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Guatemala",
           "node": "country/GTM",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "spec_c6e4bd63122b2c5bab9ea6470c89ac03",

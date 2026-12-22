@@ -6,6 +6,142 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "params": {
+      "unit": {
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "current"
+      }
+     },
+     "relation": "scope",
+     "settled_by": "assumed"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
+      "set": {
+       "unit": {
+        "currency": "CDF",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Congolese francs",
+     "params": {
+      "unit": {
+       "currency": "CDF",
+       "noun": "Congolese francs",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "CDF",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Congolese francs",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "CDF",
+       "noun": "Congolese francs",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "params": {
+      "unit": {
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "measure_basis",
      "id": "measure_basis:net",
      "label": "net disbursements, current USD",
@@ -97,6 +233,10 @@
      "active": false,
      "available": true,
      "axis": "source",
+     "dataset": {
+      "href": "/v2/datasets/spec_1a2737cbee13679a2dd9b5657aa285a1",
+      "id": "spec_1a2737cbee13679a2dd9b5657aa285a1"
+     },
      "label": "OECD Creditor Reporting System (CRS)",
      "node": "provenance/OECDCreditorReportingSystem",
      "relation": "scope"
@@ -154,7 +294,8 @@
    "members": {
     "count": 1,
     "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
-    "exact": true
+    "exact": true,
+    "served": 1
    },
    "names": [
     {
@@ -162,46 +303,46 @@
      "kind": "provider",
      "label": "Germany",
      "node": "country/DEU",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "measure",
      "label": "net disbursements (bilateral flows)",
      "node": "amount",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "where:",
      "kind": "recipient",
      "label": "Democratic Republic of the Congo",
      "node": "country/COD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "how:dac2aAidType",
      "kind": "slot",
      "label": "official development assistance",
      "node": "DAC2aAidType206",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "in 2018",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "Current US dollars",
      "node": "CurrencyUSD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "OECD DAC2a",
      "node": "provenance/ONEDAC2aBilateral",
-     "role": "provider_reported"
+     "origin": "provider_reported"
     }
    ],
    "question": "ODA disbursements",

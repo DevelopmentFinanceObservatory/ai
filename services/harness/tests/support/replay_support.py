@@ -25,6 +25,7 @@ from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream.client import DATASETS_PREFIX, GATED_PREFIXES, UpstreamClient
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
+from testkit.stub_transport import StubTransport
 
 from .studio.stored_versions import stored_versions
 
@@ -155,7 +156,9 @@ def data_mcp_client(
         return handler(request)
 
     settings = DataMcpSettings(dfo_caller_principal=caller_principal)
-    return UpstreamClient(settings=settings, transport=httpx2.MockTransport(answer))
+    return UpstreamClient(
+        settings=settings, transport=StubTransport(answer, apis=settings.dfo_apis_url)
+    )
 
 
 class FakeApis:
@@ -273,7 +276,7 @@ class FakeApis:
         return LiveApisClient(
             base_url="http://apis.test",
             datasets_principal=PRINCIPAL,
-            transport=httpx2.MockTransport(self),
+            transport=StubTransport(self, apis="http://apis.test"),
             sleep=no_sleep,
         )
 

@@ -15,7 +15,7 @@ from common.apis.models import (
     StatedScopeReading,
 )
 from common.apis.v2_problem import read_v2_problem
-from common.http import parse_problem_json
+from common.http import parse_problem_json, stated_wait_s
 
 
 def segment(value: str) -> str:
@@ -27,15 +27,26 @@ def text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-# The statuses below 500 a proxy or load balancer answers, with no problem document,
-# for a call that can pass later: a request timeout, too early, and rate limited.
-TRANSIENT_STATUSES = frozenset({408, 425, 429})
+def dataset_ref_id(value: object) -> str | None:
+    """The `id` of a `/v2` `DatasetRef` (`{"id", "href"}`), the `dataset` member of a
+    version's facts, a job and a component's source; `None` for any other value."""
+    return text(value.get("id")) if isinstance(value, Mapping) else None
+
+
+# The statuses below 500 of a call that can pass later: a request timeout and rate limited.
+TRANSIENT_STATUSES = frozenset({408, 429})
+
+
+def transient_status(status: int) -> bool:
+    """Whether a call answered `status` with no problem document can pass later, by the
+    contract's rule: 408, 429 and every 5xx can, and any other 4xx stops."""
+    return status >= 500 or status in TRANSIENT_STATUSES
 
 
 def error_from(response: httpx2.Response) -> LiveApisError:
     """The error `response`, a non-2xx answer, states: its problem document's code,
     retryability and detail, a `/v2` problem read by its `action` (`v2_problem_error`),
-    else its status alone."""
+    else its status (`transient_status`) and the wait its `Retry-After` states."""
     if (v2 := v2_problem_error(response)) is not None:
         return v2
     problem = parse_problem_json(response.content)
@@ -44,7 +55,8 @@ def error_from(response: httpx2.Response) -> LiveApisError:
         return LiveApisError(
             status=status,
             code=None,
-            retryable=status >= 500 or status in TRANSIENT_STATUSES,
+            retryable=transient_status(status),
+            retry_after_s=stated_wait_s(response.headers),
         )
     return LiveApisError(
         status=response.status_code,
@@ -72,6 +84,7 @@ def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
         detail=problem.detail,
         cause=problem.cause,
         pointer=problem.pointer,
+        parameter=problem.parameter,
         alternatives=problem.alternatives,
         action=problem.action,
         retry_after_s=problem.retry_after_s,

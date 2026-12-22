@@ -18,7 +18,7 @@ from harness.plan.search.scope_choices import option_axis
 from ..cards.turn_records import (
     switchable_scope,
 )
-from .route5_wholes import RELEASE, WHOLE_ANSWER_META_KEY, block_open_axes, compiled_answer
+from .route5_wholes import WHOLE_ANSWER_META_KEY, block_open_axes, compiled_answer, described_answer
 
 _FRANCE_KENYA = json.loads(
     (
@@ -37,14 +37,24 @@ def searched_answer(
 ) -> ToolCallResult:
     """data-mcp's `search` answer whose one part is `part`, a resolve-route part
     (`{status, spec}`): for a `definite` one, the route 4 part describing its spec block
-    with its stored definition in `definitions` (`compiled_answer`); for any other, a
-    route 4 part of that status naming no dataset."""
+    with its stored definition in `definitions` (`compiled_answer`); for a `candidates`
+    one, the part offering `HEALTH` and `TOTAL` with neither chosen."""
     if part.get("status") == "definite":
         return compiled_answer(part["spec"], definitions)
-    answered = {"index": 0, "status": part.get("status"), "names": [], "alternatives": []}
-    return ToolCallResult(
-        is_error=False, meta={SEARCH_ANSWER_META_KEY: {"release": RELEASE, "parts": [answered]}}
-    )
+    assert part["status"] == "candidates", part
+    answered = {
+        "index": 0,
+        "status": "candidates",
+        "question": "US total ODA",
+        "names": [],
+        "alternatives": [],
+        "candidates": [
+            {"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}}
+            for dataset in (HEALTH, TOTAL)
+        ],
+        "candidates_total": 2,
+    }
+    return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: described_answer(answered)})
 
 
 HEALTH = f"spec_{'1' * 32}"

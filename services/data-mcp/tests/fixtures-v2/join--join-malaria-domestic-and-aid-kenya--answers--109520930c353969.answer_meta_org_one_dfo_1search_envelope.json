@@ -26,38 +26,38 @@
           "about": "where:",
           "kind": "place",
           "label": "Kenya",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "domestic expenditure on malaria",
           "node": "value",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "US dollars",
           "node": "undata/UNIT_MEASURE-CR_USD_K",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Health Organization (WHO)",
           "node": "undata/p/WHO",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "spec_060933efd05a8bfac439d3fa0af09700",

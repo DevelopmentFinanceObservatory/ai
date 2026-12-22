@@ -221,45 +221,45 @@
           "kind": "provider",
           "label": "United States",
           "node": "country/USA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "net disbursements (bilateral flows)",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "132 recipients and 20 unallocated amounts",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:dac2aAidType",
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "in 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/ONEDAC2aBilateral",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "ODA",

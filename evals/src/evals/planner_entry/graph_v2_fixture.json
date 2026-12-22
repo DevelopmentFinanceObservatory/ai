@@ -1,5 +1,5 @@
 {
-  "apis_commit": "109ec9c9f3dab4c54908b8228b3e25b66431ce6e",
+  "apis_commit": "a0d989e8be3ffd89ce39e221b2dae92d9ec17830",
   "capture": "local API TestClient with its recorded code index",
   "fixture_route": "tests/apis/v2/test_graph_routes.py::graph_client",
   "tasks": [
@@ -8,18 +8,15 @@
   ],
   "exchanges": [
     {
-      "path": "/v2/graph/node",
+      "path": "/internal/graph/nodes",
       "query": [
         [
           "id",
           "CRSPurposeCode100"
-        ],
-        [
-          "view",
-          "typed"
         ]
       ],
       "body": {
+        "mode": "batch",
         "items": [
           {
             "id": "CRSPurposeCode100",
@@ -112,18 +109,15 @@
       }
     },
     {
-      "path": "/v2/graph/node",
+      "path": "/internal/graph/nodes",
       "query": [
         [
           "id",
           "CRSPurposeCode120"
-        ],
-        [
-          "view",
-          "typed"
         ]
       ],
       "body": {
+        "mode": "batch",
         "items": [
           {
             "id": "CRSPurposeCode120",
@@ -201,18 +195,15 @@
       }
     },
     {
-      "path": "/v2/graph/node",
+      "path": "/internal/graph/nodes",
       "query": [
         [
           "id",
           "CRSPurposeCode130"
-        ],
-        [
-          "view",
-          "typed"
         ]
       ],
       "body": {
+        "mode": "batch",
         "items": [
           {
             "id": "CRSPurposeCode130",

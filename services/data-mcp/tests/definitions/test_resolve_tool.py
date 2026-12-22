@@ -16,7 +16,8 @@ from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
-from testkit.v2_contract import problem_response
+from testkit.stub_transport import off_contract
+from testkit.v2_contract import dataset_created, problem_response
 
 from ..support.upstream_client import Handler, _client
 
@@ -48,7 +49,7 @@ class _Apis:
     """A fake of route 5 and route 4 that records each body posted, with its read timeout."""
 
     def __init__(self, *, stored: httpx2.Response | None = None) -> None:
-        self.stored = stored or httpx2.Response(201, json={"id": _EDITED, "kind": "base"})
+        self.stored = stored or dataset_created(_EDITED)
         self.posted: list[tuple[str, dict[str, Any]]] = []
         self.read_timeouts: list[float] = []
 
@@ -181,7 +182,9 @@ async def test_an_invalid_edit_names_resolve_definition_and_its_arguments() -> N
 
 
 async def test_an_unmounted_datasets_route_refuses_naming_its_setting_and_no_retry() -> None:
-    apis = _Apis(stored=_problem("not_found"))
+    apis = _Apis(
+        stored=off_contract(_problem("not_found"), reason="an unmounted route group answers 404")
+    )
 
     result = await _call(apis, {"spec_id": _BASE, "clear": ["roles.recipient"]})
 

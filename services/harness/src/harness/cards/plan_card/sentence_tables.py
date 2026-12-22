@@ -770,6 +770,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             HarnessCode.ROLLING_REPLAY_PENDING,
             HarnessCode.STATE_NOT_SAVED,
             HarnessCode.WRITE_UNCONFIRMED,
+            "component_stored_unread",
             ExecutorCode.PUBLICATION_UNFINISHED,
             ExecutorCode.RUN_NOT_STARTED,
             ExecutorCode.LEDGER_UNAVAILABLE,
@@ -878,6 +879,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "recipe_frozen",
             "rolling_reanchor_unavailable",
             "derived_input_unusable",
+            "derive_step_invalid",
             "rendering_not_recorded",
             "several_members",
             "role_signature_incompatible",
@@ -996,7 +998,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "unauthenticated",
             "invalid_api_key",
             "method_not_allowed",
-            "route_removed",
+            "unsupported_media_type",
             "idempotency_key_reused",
             "response_invalid",
             "internal_error",
@@ -1037,6 +1039,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "share_import_not_permitted",
             "facet_binding_unsupported",
             "verify_not_permitted",
+            "not_configured",
             HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED,
             HarnessCode.TOOL_NOT_CONFIGURED,
         }
@@ -1199,6 +1202,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     HarnessCode.WRITE_UNCONFIRMED: FailureText(
         "The request to draw this card got no answer and the card may already be on the canvas",
         "so look there before asking again",
+    ),
+    "component_stored_unread": FailureText(
+        "This card was saved but could not be read back just now",
+        "so asking for it again would save a second one",
     ),
     HarnessCode.STORED_CARD_UNREADABLE: FailureText(
         "A card was saved but could not be read back, so it is not shown",

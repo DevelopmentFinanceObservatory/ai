@@ -41,7 +41,8 @@ from fastmcp import Client
 from testkit import identity_v2
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.v2_contract import problem_response
+from testkit.stub_transport import StubTransport, off_contract
+from testkit.v2_contract import check_body, dataset, problem, problem_response
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
 from ..support.upstream_client import _client, _settings, text_of
@@ -70,12 +71,20 @@ _PARQUET = frame_to_parquet_bytes(
 )
 
 
+def _ref(dataset: str) -> dict[str, str]:
+    """The `DatasetRef` version facts and jobs name `dataset` by."""
+    return {"id": dataset, "href": f"/v2/datasets/{dataset}"}
+
+
 def _facts(**overrides: Any) -> dict[str, Any]:
-    """The facts route 8 serves for the stored version of `_DATASET`."""
-    return {
+    """The facts route 8 serves for the stored version of `_DATASET`, held to the
+    contract's `VersionFacts`."""
+    facts = {
         "id": _CV,
-        "dataset": _DATASET,
+        "dataset": _ref(_DATASET),
         "built_at": "2026-12-14T10:00:00Z",
+        "facts_format": 1,
+        "cite_as": f"https://data.example/v/{_CV}",
         "sentence": "Aid to Kenya and Uganda in 2023.",
         "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_PARQUET)),
         "coverage": {"places": 2, "from": 2023, "to": 2023, "series": 2, "rows": 2},
@@ -85,16 +94,56 @@ def _facts(**overrides: Any) -> dict[str, Any]:
         "warnings": [
             {"code": "not_kept", "severity": "info", "detail": "This version is not kept."}
         ],
-        "trace": {"release": "r1"},
+        "trace": {"release": "e" * 64, "sources": [], "facets": []},
         "files": {
             "parquet": {
                 "href": f"{_ROWS}?format=parquet",
+                "bytes": len(_PARQUET),
                 "sha256": hashlib.sha256(_PARQUET).hexdigest(),
                 "state": "stored",
             }
         },
+        "retention": "temporary",
+        "expires_at": "2026-12-21T10:00:00Z",
         **overrides,
     }
+    check_body("VersionFacts", facts)
+    return facts
+
+
+_RESULT = {"kind": "version", "version": _CV, "href": f"{_VERSIONS}/{_CV}", "files": {}}
+
+
+def _job(status: str, *, done: bool | None = None, **members: Any) -> dict[str, Any]:
+    """A build job of `status` on `_DATASET`, held to the contract's `Job`. `done` is
+    the status's own unless stated, as it must be for a status the contract does not list."""
+    job = {
+        "id": _JOB,
+        "kind": "build",
+        "status": status,
+        "done": status in ("succeeded", "failed") if done is None else done,
+        "dataset": _ref(_DATASET),
+        "progress": {"rows_written": 0, "rows_estimated": None},
+        "created_at": "2026-12-14T10:00:00Z",
+        **members,
+    }
+    check_body("Job", job)
+    return job
+
+
+def _accepted(job: dict[str, Any], *, retry_after: int = 1) -> httpx2.Response:
+    """Route 8's 202, which links the build `job`."""
+    return httpx2.Response(
+        202,
+        json=job,
+        headers={"Location": f"/v2/jobs/{_JOB}", "Retry-After": str(retry_after)},
+    )
+
+
+def _built(facts: dict[str, Any]) -> httpx2.Response:
+    """Route 8's 201, which links the version of `facts` it built."""
+    location = f"{facts['dataset']['href']}/versions/{facts['id']}"
+    return httpx2.Response(201, json=facts, headers={"Location": location})
 
 
 def _problem(code: str, **extra: Any) -> httpx2.Response:
@@ -106,12 +155,13 @@ def _stored_file(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(
+        StubTransport(
             lambda request: (
                 httpx2.Response(200, content=_PARQUET)
                 if str(request.url) == _SIGNED_URL
                 else httpx2.Response(404)
-            )
+            ),
+            apis=None,
         ),
     )
     yield
@@ -230,31 +280,27 @@ async def test_the_registered_tool_reads_a_stored_version_in_two_api_calls(
     }
 
 
+@pytest.mark.parametrize(
+    ("waiting", "ended"),
+    [
+        (_job("running"), _job("succeeded", result=_RESULT)),
+        # A status the client does not list is read by `done`: waited on, then followed.
+        (_job("paused", done=False), _job("settled", done=True, result=_RESULT)),
+    ],
+    ids=["listed", "unlisted"],
+)
 async def test_a_version_built_by_a_job_is_followed_to_its_file(
     frame_store: InMemoryMaterialisationStore,
+    waiting: dict[str, Any],
+    ended: dict[str, Any],
 ) -> None:
     applied = {"Preference-Applied": "wait=20"}
     apis = _apis(
         {
-            ("POST", _VERSIONS): [
-                httpx2.Response(
-                    202,
-                    json={"id": _JOB, "status": "queued"},
-                    headers={"Location": f"/v2/jobs/{_JOB}"},
-                )
-            ],
+            ("POST", _VERSIONS): [_accepted(_job("queued"))],
             ("GET", f"/v2/jobs/{_JOB}"): [
-                httpx2.Response(200, json={"id": _JOB, "status": "running"}, headers=applied),
-                httpx2.Response(
-                    200,
-                    json={
-                        "id": _JOB,
-                        "status": "succeeded",
-                        "dataset": _DATASET,
-                        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-                    },
-                    headers=applied,
-                ),
+                httpx2.Response(200, json=waiting, headers=applied),
+                httpx2.Response(200, json=ended, headers=applied),
             ],
             ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=_facts())],
             **_STORED_FILE,
@@ -282,16 +328,11 @@ async def test_a_held_read_waits_past_the_hold_it_asks_for(
     timeout outlasts that hold, whatever the client's own read timeout (1 s here)."""
     apis = _apis(
         {
-            ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+            ("POST", _VERSIONS): [_accepted(_job("queued"))],
             ("GET", f"/v2/jobs/{_JOB}"): [
                 httpx2.Response(
                     200,
-                    json={
-                        "id": _JOB,
-                        "status": "succeeded",
-                        "dataset": _DATASET,
-                        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-                    },
+                    json=_job("succeeded", result=_RESULT),
                     headers={"Preference-Applied": "wait=1"},
                 )
             ],
@@ -318,17 +359,11 @@ async def test_a_succeeded_job_is_read_at_the_version_its_href_links(
     dataset's version, whatever `dataset` member it states."""
     apis = _apis(
         {
-            ("POST", f"/v2/datasets/{_OLD_ID}/versions"): [
-                httpx2.Response(202, json={"id": _JOB, "status": "queued"})
-            ],
+            ("POST", f"/v2/datasets/{_OLD_ID}/versions"): [_accepted(_job("queued"))],
             ("GET", f"/v2/jobs/{_JOB}"): [
                 httpx2.Response(
                     200,
-                    json={
-                        "id": _JOB,
-                        "status": "succeeded",
-                        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-                    },
+                    json=_job("succeeded", result=_RESULT),
                     headers={"Preference-Applied": "wait=1"},
                 )
             ],
@@ -350,7 +385,7 @@ _OTHER_CV = "cv_" + "d" * 32
     ("answers", "read"),
     [
         # The latest version of the dataset asked for, whose facts name another dataset.
-        ({("POST", _VERSIONS): [httpx2.Response(200, json=_facts(dataset=_OLD_ID))]}, None),
+        ({("POST", _VERSIONS): [httpx2.Response(200, json=_facts(dataset=_ref(_OLD_ID)))]}, None),
         # A stored version asked for by its cv, whose facts name another version.
         ({("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=_facts(id=_OTHER_CV))]}, _CV),
         # A 308 to a pinned version's kept version, whose facts name the version asked for
@@ -404,7 +439,7 @@ async def test_a_storage_read_that_trickles_past_the_deadline_refuses(
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(lambda request: httpx2.Response(200, stream=_Trickle())),
+        StubTransport(lambda request: httpx2.Response(200, stream=_Trickle()), apis=None),
     )
     apis = _apis(_STORED_FILE)
 
@@ -449,7 +484,7 @@ async def test_a_job_outlasting_the_deadline_refuses_still_processing(
         clock.now = 165.0 - 30.0
 
     apis = _apis(
-        {("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "running"})]},
+        {("POST", _VERSIONS): [_accepted(_job("running"))]},
         on_call=spend_the_deadline,
     )
 
@@ -466,7 +501,7 @@ async def test_a_job_outlasting_the_deadline_refuses_still_processing(
 async def test_a_job_read_that_asks_for_a_long_wait_is_not_read_again() -> None:
     apis = _apis(
         {
-            ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "running"})],
+            ("POST", _VERSIONS): [_accepted(_job("running"))],
             ("GET", f"/v2/jobs/{_JOB}"): [_problem("rate_limited", retry_after=600)],
         }
     )
@@ -479,16 +514,63 @@ async def test_a_job_read_that_asks_for_a_long_wait_is_not_read_again() -> None:
     assert apis.routes() == [f"POST {_VERSIONS}", f"GET /v2/jobs/{_JOB}"]
 
 
+@pytest.mark.parametrize(
+    ("answer", "code", "retry_mode", "wait"),
+    [
+        (httpx2.Response(403), "upstream_error", "do_not_retry", None),
+        (
+            httpx2.Response(429, headers={"Retry-After": "600"}),
+            "operation_still_processing",
+            "retry_after_delay",
+            600,
+        ),
+    ],
+    ids=["stops", "waits"],
+)
+async def test_a_job_read_with_no_problem_body_is_read_by_its_status(
+    answer: httpx2.Response, code: str, retry_mode: str, wait: int | None
+) -> None:
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [_accepted(_job("running"))],
+            # A second read, which neither answer calls for, ends the poll.
+            ("GET", f"/v2/jobs/{_JOB}"): [
+                off_contract(answer, reason="a proxy's answer"),
+                _problem("not_found"),
+            ],
+        }
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    refused = result.structured_content
+    assert refused is not None
+    assert (refused["code"], refused["retry_mode"]) == (code, retry_mode)
+    assert refused.get("retry_after_s") == wait
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET /v2/jobs/{_JOB}"]
+
+
+async def test_an_ended_job_that_built_no_version_is_refused_unread() -> None:
+    built = {"kind": "export", "href": f"{_VERSIONS}/{_CV}"}
+    job = off_contract(
+        _accepted(_job("succeeded", result=_RESULT) | {"result": built}),
+        reason="a result of a kind this client does not read",
+    )
+    apis = _apis({("POST", _VERSIONS): [job]})
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "upstream_error"
+    assert apis.routes() == [f"POST {_VERSIONS}"]
+
+
 _FAILED_JOB = {
-    ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+    ("POST", _VERSIONS): [_accepted(_job("queued"))],
     ("GET", f"/v2/jobs/{_JOB}"): [
         httpx2.Response(
             200,
-            json={
-                "id": _JOB,
-                "status": "failed",
-                "problem": {"code": "build_failed", "action": "stop", "status": 500},
-            },
+            json=_job("failed", problem=problem("internal_error")),
             headers={"Preference-Applied": "wait=1"},
         )
     ],
@@ -542,35 +624,13 @@ _FAILED_JOB = {
         ),
         pytest.param(
             {
-                ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+                ("POST", _VERSIONS): [_accepted(_job("queued"))],
                 ("GET", f"/v2/jobs/{_JOB}"): [_problem("not_found")],
             },
             "service_unavailable",
             "retry_after_delay",
             {"service": "dfo-apis"},
             id="job_no_longer_held",
-        ),
-        pytest.param(
-            {
-                ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
-                ("GET", f"/v2/jobs/{_JOB}"): [
-                    httpx2.Response(
-                        200,
-                        json={
-                            "id": _JOB,
-                            "status": "succeeded",
-                            "dataset": _DATASET,
-                            "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-                        },
-                        headers={"Preference-Applied": "wait=1"},
-                    )
-                ],
-                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("not_found")],
-            },
-            "upstream_error",
-            "do_not_retry",
-            {},
-            id="version_not_found",
         ),
         pytest.param(
             {
@@ -585,7 +645,7 @@ _FAILED_JOB = {
         pytest.param(
             _FAILED_JOB,
             "upstream_error",
-            "do_not_retry",
+            "retry_after_delay",
             {"kind": "service_failure"},
             id="failed_job",
         ),
@@ -595,15 +655,7 @@ _FAILED_JOB = {
                 ("GET", f"/v2/jobs/{_JOB}"): [
                     httpx2.Response(
                         200,
-                        json={
-                            "id": _JOB,
-                            "status": "failed",
-                            "problem": {
-                                "code": "member_not_resolvable",
-                                "action": "fix",
-                                "status": 422,
-                            },
-                        },
+                        json=_job("failed", problem=problem("member_not_resolvable")),
                         headers={"Preference-Applied": "wait=1"},
                     )
                 ],
@@ -630,21 +682,16 @@ async def test_a_problem_maps_by_its_code_onto_a_get_data_refusal(
     assert fix.items() <= refusal["fix"].items()
 
 
-_QUEUED = httpx2.Response(202, json={"id": _JOB, "status": "queued"})
+_QUEUED = _accepted(_job("queued"))
 _SUCCEEDED = httpx2.Response(
     200,
-    json={
-        "id": _JOB,
-        "status": "succeeded",
-        "dataset": _DATASET,
-        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-    },
+    json=_job("succeeded", result=_RESULT),
     headers={"Preference-Applied": "wait=1"},
 )
 
 
 @pytest.mark.parametrize(
-    "answers",
+    ("answers", "code"),
     [
         pytest.param(
             {
@@ -652,47 +699,46 @@ _SUCCEEDED = httpx2.Response(
                 ("GET", f"/v2/jobs/{_JOB}"): [
                     httpx2.Response(
                         200,
-                        json={
-                            "id": _JOB,
-                            "status": "failed",
-                            "problem": {"code": "dataset_unknown", "action": "fix", "status": 404},
-                        },
+                        json=_job("failed", problem=problem("dataset_unknown")),
                         headers={"Preference-Applied": "wait=1"},
                     )
                 ],
             },
+            "dataset_unknown",
             id="failed_job",
         ),
         pytest.param(
             {
                 ("POST", _VERSIONS): [_QUEUED],
                 ("GET", f"/v2/jobs/{_JOB}"): [_SUCCEEDED],
-                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("dataset_unknown")],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("not_found")],
             },
+            "not_found",
             id="version_route",
         ),
         pytest.param(
             {
                 ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
-                ("GET", _ROWS): [_problem("dataset_unknown")],
+                ("GET", _ROWS): [_problem("not_found")],
             },
+            "not_found",
             id="rows_route",
         ),
     ],
 )
 async def test_a_not_held_code_after_the_version_request_refuses_with_its_own_code(
-    answers: dict[tuple[str, str], list[httpx2.Response]],
+    answers: dict[tuple[str, str], list[httpx2.Response]], code: str
 ) -> None:
-    """Only the version request's answer says dfo-apis holds no dataset under the id. The
-    same code from a failed job, the version route or the rows route refuses with that
-    code."""
+    """Only the version request's answer says dfo-apis holds no dataset under the id. A
+    failed job that states the same code, and the 404 of the version route or the rows
+    route, refuse with their own code."""
     result = await _call_get_data(_apis(answers), _StubStore(None), {"spec_id": _DATASET})
 
     assert result.is_error is True
     refusal = result.structured_content
     assert refusal is not None
     assert refusal["code"] == "upstream_error", refusal
-    assert refusal["upstream_code"] == "dataset_unknown"
+    assert refusal["upstream_code"] == code
 
 
 @pytest.mark.parametrize("code", ["capacity_exhausted", "service_unavailable"])
@@ -740,7 +786,11 @@ _FLOW = Frame.build(
     ],
 )
 _FLOW_PARQUET = frame_to_parquet_bytes(_FLOW)
-_ENRICHMENT = ("label", "code", "party_kind", "type", "party_class", "party_whole")
+# The CSV columns beside each role apis writes (`FrameRow`), `<role>_code_system` among
+# them, which is no enrichment column.
+_ENRICHMENT = (
+    "label", "code", "code_system", "party_kind", "type", "party_class", "party_whole"
+)  # fmt: skip
 _FLOW_HEADER = [
     *_FLOW.columns,
     *(
@@ -749,12 +799,13 @@ _FLOW_HEADER = [
         for field in _ENRICHMENT
     ),
 ]
-_KENYA = ["Kenya", "KEN", "party", "Country", "", "false"]
+_KENYA = ["Kenya", "KEN", "ISO3166-1-alpha-3", "party", "Country", "", "false"]
+# The CSV names the variable bare, `Test`, where the Parquet names it `dcid:Test`.
 _FLOW_ROWS = [
-    ["dcid:Test", "country/DEU", "country/KEN", "2023", "1.5", "", "", "", "",
-     "Germany", "DEU", "party", "Country", "official", "false", *_KENYA],
-    ["dcid:Test", "dac/DACMembersTotal", "country/KEN", "2023", "9.0", "", "", "", "",
-     "DAC members, Total", "", "total", "", "official", "true", *_KENYA],
+    ["Test", "country/DEU", "country/KEN", "2023", "1.5", "", "", "", "",
+     "Germany", "DEU", "ISO3166-1-alpha-3", "party", "Country", "official", "false", *_KENYA],
+    ["Test", "dac/DACMembersTotal", "country/KEN", "2023", "9.0", "", "", "", "",
+     "DAC members, Total", "", "", "total", "", "official", "true", *_KENYA],
 ]  # fmt: skip
 _CSV_URL = "https://storage.test/working/data.csv?ttl=300"
 
@@ -773,11 +824,13 @@ def _flow_apis(csv_bytes: bytes, *, pinned: bool = False) -> _Apis:
         files={
             "parquet": {
                 "href": f"{_ROWS}?format=parquet",
+                "bytes": len(_FLOW_PARQUET),
                 "sha256": hashlib.sha256(_FLOW_PARQUET).hexdigest(),
                 "state": "stored",
             },
             "csv": {
                 "href": f"{_ROWS}?format=csv",
+                "bytes": len(csv_bytes),
                 "sha256": hashlib.sha256(csv_bytes).hexdigest(),
                 "state": "stored",
             },
@@ -802,7 +855,9 @@ def _serve_files(monkeypatch: pytest.MonkeyPatch, csv_bytes: bytes) -> None:
     monkeypatch.setattr(
         version_path,
         "storage_transport",
-        httpx2.MockTransport(lambda request: httpx2.Response(200, content=files[str(request.url)])),
+        StubTransport(
+            lambda request: httpx2.Response(200, content=files[str(request.url)]), apis=None
+        ),
     )
 
 
@@ -855,6 +910,8 @@ async def test_place_types_are_read_from_the_version_csv(
     assert rows["country/DEU"]["financingProvider_type"] == "Country"
     assert rows["country/DEU"]["financingRecipient_party_class"] == "untyped"
     assert "financingProvider_label" not in held[0].columns
+    assert "financingProvider_code_system" not in held[0].columns
+    assert set(held[0].table["stat_var"].to_pylist()) == {"dcid:Test"}
     # The version's canonical frame is held under its own pair, without the types.
     canonical = await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV))
     assert canonical is not None
@@ -926,7 +983,7 @@ async def test_the_csv_and_parquet_files_are_fetched_at_once(
             return httpx2.Response(503)
         return httpx2.Response(200, content=files[str(request.url)])
 
-    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
 
     result = await _call_get_data(
         _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
@@ -956,7 +1013,7 @@ async def test_a_failing_csv_of_a_held_version_refuses_with_no_row_claim_held(
         in_flight.append(row_budget().in_flight)
         return httpx2.Response(503)
 
-    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
     apis = _flow_apis(csv_bytes)
 
     result = await _call_get_data(
@@ -993,7 +1050,7 @@ async def test_a_failing_parquet_file_cancels_the_csv_fetch(
         await asyncio.wait_for(csv_asked.wait(), timeout=2)
         return httpx2.Response(503)
 
-    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
 
     result = await _call_get_data(
         _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
@@ -1169,7 +1226,7 @@ async def test_a_call_asking_for_a_derived_dataset_refuses_before_any_request(
     ("answer", "outcome"),
     [
         (httpx2.Response(200, json=_facts()), "minted"),
-        (httpx2.Response(202, json={"id": _JOB, "status": "queued"}), "queued"),
+        (_accepted(_job("queued")), "queued"),
     ],
     ids=["stored", "building"],
 )
@@ -1281,15 +1338,7 @@ async def test_a_recorded_root_with_type_columns_is_read_with_the_places_types(
 
 
 async def test_a_recorded_root_whose_version_is_building_answers_pending_at_once() -> None:
-    apis = _apis(
-        {
-            ("POST", _VERSIONS): [
-                httpx2.Response(
-                    202, json={"id": _JOB, "status": "running"}, headers={"Retry-After": "7"}
-                )
-            ]
-        }
-    )
+    apis = _apis({("POST", _VERSIONS): [_accepted(_job("running"), retry_after=7)]})
 
     read = await _read_root(_record(), apis)
 
@@ -1333,7 +1382,7 @@ async def test_a_second_read_of_a_held_version_requests_no_file(
         stored_gets.append(request)
         return httpx2.Response(200, content=_PARQUET)
 
-    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    monkeypatch.setattr(version_path, "storage_transport", StubTransport(storage, apis=None))
     apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
 
     # One session: the server's lifespan closes the frame store when it ends.
@@ -1429,7 +1478,13 @@ def _rank() -> dict[str, Any]:
 
 def _created() -> dict[str, Any]:
     definition = identity_v2.edited("groupby-level", **_rank())
-    return {"id": _DATASET, "kind": "derived", "definition": definition}
+    return dataset(_DATASET, kind="derived", definition=definition)
+
+
+def _stored(created: dict[str, Any], *, new: bool = True) -> httpx2.Response:
+    """Route 5's answer to a derive: 201 with the dataset's link when `new`, else 200."""
+    headers = {"Location": created["links"]["versions"].removesuffix("/versions")} if new else {}
+    return httpx2.Response(201 if new else 200, json=created, headers=headers)
 
 
 @pytest.mark.parametrize("queued", [False, True])
@@ -1437,22 +1492,14 @@ async def test_derived_dataset_builds_from_the_fetched_version(
     frame_store: InMemoryMaterialisationStore, queued: bool
 ) -> None:
     facts = _facts(inputs={"data": _rank()["inputs"]["data"]["version"]})
-    job = {"id": _JOB, "status": "queued"}
-    done = {
-        "id": _JOB,
-        "status": "succeeded",
-        "dataset": _DATASET,
-        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
-    }
+    job = _job("queued")
+    done = _job("succeeded", result=_RESULT)
     apis = _apis(
         {
-            ("POST", "/v2/datasets"): [httpx2.Response(200 if queued else 201, json=_created())],
-            ("POST", _VERSIONS): [
-                httpx2.Response(202, json=job) if queued else httpx2.Response(201, json=facts)
-            ],
+            ("POST", "/v2/datasets"): [_stored(_created(), new=not queued)],
+            ("POST", _VERSIONS): [_accepted(job) if queued else _built(facts)],
             ("GET", f"/v2/jobs/{_JOB}"): [httpx2.Response(200, json=done)],
             ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=facts)],
-            ("GET", _VERSIONS): [httpx2.Response(200, json={"items": [{"version": _CV}]})],
             **_STORED_FILE,
         }
     )
@@ -1511,13 +1558,11 @@ async def test_derived_dataset_refuses_before_reading_or_saving_the_wrong_file(
     elif failure == "wrong_version":
         facts["inputs"]["data"] = _CV
     elif failure == "wrong_dataset":
-        facts["dataset"] = _OLD_ID
+        facts["dataset"] = {"id": _OLD_ID, "href": f"/v2/datasets/{_OLD_ID}"}
     apis = _apis(
         {
             ("POST", "/v2/datasets"): [
-                _problem("version_withdrawn")
-                if failure == "withdrawn"
-                else httpx2.Response(201, json=created)
+                _problem("version_withdrawn") if failure == "withdrawn" else _stored(created)
             ],
             ("POST", _VERSIONS): [httpx2.Response(200, json=facts)],
         }

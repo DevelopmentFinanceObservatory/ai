@@ -86,7 +86,7 @@ def _retrieved_of(manifest: Manifest) -> Retrieved:
         {
             "version": {
                 "id": manifest.content_version,
-                "dataset": spec_id,
+                "dataset": {"id": spec_id},
                 "built_at": "2026-12-14T10:00:00Z",
                 "coverage": {"rows": manifest.coverage.rows},
                 "citation": [{"source": source.label} for source in sources],

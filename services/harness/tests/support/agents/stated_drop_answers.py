@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .route5_wholes import RELEASE, described
+from .route5_wholes import described, described_answer
 
 # The noun a `/v2` unit option calls each currency these tests read by.
 _NOUNS = {"USD": "US dollars"}
@@ -77,4 +77,4 @@ def stated_drop_part(block: Mapping[str, Any]) -> dict[str, Any]:
 def stated_drop_answer(block: Mapping[str, Any]) -> dict[str, Any]:
     """Route 4's one-part definite answer describing the dataset of `block`
     (`stated_drop_part`)."""
-    return {"status": "definite", "release": RELEASE, "parts": [stated_drop_part(block)]}
+    return described_answer(stated_drop_part(block))

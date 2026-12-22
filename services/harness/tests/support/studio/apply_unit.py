@@ -44,6 +44,7 @@ from testkit.harness.data_mcp_definitions import (
 from testkit.harness.scripted_genai import text_part
 from testkit.harness.scripted_tools import chart, fetch_call, make_charts_call, search_call
 from testkit.harness.turn_driver import CONVERSATION
+from testkit.v2_contract import dataset, dataset_created, problem_response, search_answer
 
 from ..graph.orchestrate_ask import FK_DEFINITION
 from ..pipeline.version_results import version_facts, version_result
@@ -286,22 +287,22 @@ def _part_for(
     # dfo-apis names the recipient before the provider here, as its answer for
     # Nigeria's education and health aid does.
     part["names"] = [
-        {"kind": "measure", "label": measure, "node": "amount", "role": "asked"},
+        {"kind": "measure", "label": measure, "node": "amount", "origin": "asked"},
         {
             "kind": "recipient",
             "label": recipient,
             "node": places["destination"],
-            "role": "asked",
+            "origin": "asked",
             "about": "destination:",
         },
         {
             "kind": "provider",
             "label": provider,
             "node": places["origin"],
-            "role": "asked",
+            "origin": "asked",
             "about": "origin:",
         },
-        {"kind": "unit", "label": _unit_label(served), "node": unit, "role": "asked"},
+        {"kind": "unit", "label": _unit_label(served), "node": unit, "origin": "asked"},
     ]
     part["alternatives"] = [
         {
@@ -348,7 +349,7 @@ def in_units(part: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def usd_currency(dataset_id: str, base_years: tuple[int, int] | None = None) -> dict[str, Any]:
-    """Route 7's `role=currency` item for US dollars of `dataset_id`, served in current US
+    """Route 7's `axis=currency` item for US dollars of `dataset_id`, served in current US
     dollars: current prices active with no edit, and constant prices over `base_years`,
     by default the base years `_UNITS` spans, completing an unnamed one to the latest,
     with its edit."""
@@ -921,28 +922,31 @@ class WindowCopies:
                 or not set(body) <= {"base", "set", "clear"}
                 or not set(edit_set) <= {"roles", "facets", "window"}
             ):
-                return httpx2.Response(422, json={"code": "request_invalid"})
+                return problem_response("placement_error")
             self.posted.append(body)
             digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
             copied = "spec_" + digest[:32]
             self._edits[copied] = body
             WINDOW_COPIES[copied] = (str(body["base"]), _edit_scope(edit_set))
-            return httpx2.Response(201, json={"id": copied, "kind": "base"})
+            return dataset_created(copied)
         if request.method == "POST" and path == ANSWER_PATH:
             copied = str(json.loads(request.content).get("base"))
             if copied not in self._edits:
-                return httpx2.Response(404, json={"code": "dataset_unknown"})
+                return problem_response("dataset_unknown")
             definition = self._held(copied)
             window = definition["window"]
             years = (window.get("from") or 2010, window.get("to") or 2024)
             identity = {**SERVED_IDENTITY, **_edit_scope({"roles": definition.get("roles") or {}})}
             part = _part_for(identity, copied, years)
-            return httpx2.Response(
-                200, json={"status": "definite", "release": RELEASE, "parts": [part]}
-            )
+            described = search_answer({**part, "index": 0}, release=RELEASE)
+            return httpx2.Response(200, json=described)
         if request.method == "GET" and path.startswith("/v2/datasets/"):
-            dataset = path.removeprefix("/v2/datasets/")
-            return httpx2.Response(
-                200, json={"id": dataset, "kind": "base", "definition": self._held(dataset)}
+            # Route 7 lists US dollars for each dataset.
+            asked = path.removeprefix("/v2/datasets/").removesuffix("/options")
+            served = (
+                {"items": [{"kind": "currency", **usd_currency(asked)}], "partial": False}
+                if path.endswith("/options")
+                else dataset(asked, definition=dict(self._held(asked)))
             )
-        return httpx2.Response(404, json={"code": "route_unknown"})
+            return httpx2.Response(200, json=served)
+        return problem_response("not_found")

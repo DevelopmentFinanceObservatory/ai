@@ -21,6 +21,7 @@ from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
 from common.apis.errors import LiveApisError
 from common.apis.models import ComponentRead, Current, DatasetVersion, FramePair, Moved, Pending
 from presentation_mcp.assembler.contract import period_members
+from testkit.stub_transport import StubTransport
 
 DATASETS_PRINCIPAL = "datasets-principal-7f3a"
 LIVE_PRINCIPAL = "live-principal-91bc"
@@ -210,7 +211,7 @@ async def test_the_client_sends_the_recorded_request_and_reads_the_recorded_answ
         base_url="http://apis.test",
         datasets_principal=DATASETS_PRINCIPAL,
         live_refresh_principal=LIVE_PRINCIPAL,
-        transport=httpx2.MockTransport(answer),
+        transport=StubTransport(answer, apis="http://apis.test"),
     ) as client:
         try:
             result = await CALLS[name](client)

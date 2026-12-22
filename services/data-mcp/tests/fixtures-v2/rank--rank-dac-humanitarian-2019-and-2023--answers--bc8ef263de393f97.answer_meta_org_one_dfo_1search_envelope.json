@@ -115,269 +115,269 @@
           "kind": "measure",
           "label": "Gross ODA disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "163 recipients",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "the 32 Development Assistance Committee members",
           "node": "groups/OECD.DAC",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:crsPurpose",
           "kind": "slot",
           "label": "emergency response, reconstruction and rehabilitation, and disaster preparedness",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2019 to 2023",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD Creditor Reporting System (CRS)",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "provider",
           "label": "Australia",
           "member_of": "groups/OECD.DAC",
           "node": "country/AUS",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Austria",
           "member_of": "groups/OECD.DAC",
           "node": "country/AUT",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Belgium",
           "member_of": "groups/OECD.DAC",
           "node": "country/BEL",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Canada",
           "member_of": "groups/OECD.DAC",
           "node": "country/CAN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Switzerland",
           "member_of": "groups/OECD.DAC",
           "node": "country/CHE",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Czech Republic",
           "member_of": "groups/OECD.DAC",
           "node": "country/CZE",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Germany",
           "member_of": "groups/OECD.DAC",
           "node": "country/DEU",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Denmark",
           "member_of": "groups/OECD.DAC",
           "node": "country/DNK",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Spain",
           "member_of": "groups/OECD.DAC",
           "node": "country/ESP",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Estonia",
           "member_of": "groups/OECD.DAC",
           "node": "country/EST",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Finland",
           "member_of": "groups/OECD.DAC",
           "node": "country/FIN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "France",
           "member_of": "groups/OECD.DAC",
           "node": "country/FRA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "United Kingdom",
           "member_of": "groups/OECD.DAC",
           "node": "country/GBR",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Greece",
           "member_of": "groups/OECD.DAC",
           "node": "country/GRC",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Hungary",
           "member_of": "groups/OECD.DAC",
           "node": "country/HUN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Ireland",
           "member_of": "groups/OECD.DAC",
           "node": "country/IRL",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Iceland",
           "member_of": "groups/OECD.DAC",
           "node": "country/ISL",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Italy",
           "member_of": "groups/OECD.DAC",
           "node": "country/ITA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Japan",
           "member_of": "groups/OECD.DAC",
           "node": "country/JPN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "South Korea",
           "member_of": "groups/OECD.DAC",
           "node": "country/KOR",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Lithuania",
           "member_of": "groups/OECD.DAC",
           "node": "country/LTU",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Luxembourg",
           "member_of": "groups/OECD.DAC",
           "node": "country/LUX",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Latvia",
           "member_of": "groups/OECD.DAC",
           "node": "country/LVA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Netherlands",
           "member_of": "groups/OECD.DAC",
           "node": "country/NLD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Norway",
           "member_of": "groups/OECD.DAC",
           "node": "country/NOR",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "New Zealand",
           "member_of": "groups/OECD.DAC",
           "node": "country/NZL",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Poland",
           "member_of": "groups/OECD.DAC",
           "node": "country/POL",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Portugal",
           "member_of": "groups/OECD.DAC",
           "node": "country/PRT",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Slovakia",
           "member_of": "groups/OECD.DAC",
           "node": "country/SVK",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Slovenia",
           "member_of": "groups/OECD.DAC",
           "node": "country/SVN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "Sweden",
           "member_of": "groups/OECD.DAC",
           "node": "country/SWE",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "provider",
           "label": "United States of America",
           "member_of": "groups/OECD.DAC",
           "node": "country/USA",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "open_axes": [

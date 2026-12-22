@@ -226,10 +226,10 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
     route 6 says the id is no `/v2` dataset (`_NOT_A_V2_DATASET`, or a 308 to the
     dataset an identity version 1 id maps to), so it goes to the runner as a Spec root.
 
-    Any other answer refuses: a read that got no answer, a 429 or 5xx retryably, a
-    refused credential (401, 403) or a 404 with no problem code, which a dfo-apis that
-    mounts no `/v2` dataset routes answers, as a fault of this deployment no retry
-    mends, and any other problem under its own code with the `action` it states and its
+    Any other answer refuses: a read that got no answer, a 429 or 5xx retryably, an
+    answer with no problem code, such as the 404 of a dfo-apis that mounts no `/v2`
+    dataset routes or a 401 from in front of one, as a fault of this deployment no
+    retry mends, and any other problem under its own code with the `action` it states and its
     detail fenced (`common.mcp.refusal.relayed_problem`)."""
     answer = await runner_holder.get().get(_V2_DATASET_PATH.format(spec_id=segment(spec_id)))
     if isinstance(answer, ToolRefusal):
@@ -256,7 +256,7 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
         if problem is not None
         else status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR
     )
-    misconfigured = code is None or status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+    misconfigured = code is None
     stated_wait = None if problem is None else problem.retry_after_s
     wait = retry_after_s(answer) if stated_wait is None else stated_wait
     if misconfigured and not transient:

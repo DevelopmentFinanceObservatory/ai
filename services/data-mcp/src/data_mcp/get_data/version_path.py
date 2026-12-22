@@ -60,7 +60,7 @@ import httpx2
 import pyarrow as pa
 import pyarrow.csv as pa_csv
 from common.apis.move_facts import MoveFacts
-from common.apis.parsers import segment
+from common.apis.parsers import dataset_ref_id, segment
 from common.apis.v2_problem import v2_problem
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
@@ -334,7 +334,7 @@ async def _version_answered(
     if response.status_code in (200, 201):
         return _answered_facts(response)
     job = json_object(response, what="version request's job")
-    if not follow_job and job.get("status") in ("queued", "running"):
+    if not follow_job and job.get("done") is False:
         job_id = job.get("id")
         if not isinstance(job_id, str):
             raise _unusable("the job names no id")
@@ -347,23 +347,39 @@ async def _version_answered(
     return await read_version_at(client, link, deadline=deadline)
 
 
-def _built_version_link(job: Mapping[str, Any], *, job_id: str) -> str:
-    """The version route of the version a succeeded `job` built: its `result.href`."""
+def _ended_job_link(job: Mapping[str, Any], *, job_id: str) -> str:
+    """The version route of the version an ended `job` built: its `result.href`.
+
+    Raises:
+        Refused: The job's own refusal when it states a `problem` and no `result`, or
+            `upstream_response_unusable` when it states neither, a result of another
+            `kind` than `version`, or a result with no link.
+    """
     result = job.get("result")
-    href = result.get("href") if isinstance(result, Mapping) else None
-    if not isinstance(href, str):
-        raise _unusable(f"the succeeded job {job_id} links no version")
-    return api_path(href, what=f"succeeded job {job_id}")
+    if isinstance(result, Mapping):
+        if (kind := result.get("kind")) != "version":
+            raise _unusable(f"the ended job {job_id} built a {kind}, not a version")
+        href = result.get("href")
+        if not isinstance(href, str):
+            raise _unusable(f"the ended job {job_id} links no version")
+        return api_path(href, what=f"ended job {job_id}")
+    if job.get("problem") is None:
+        raise _unusable(f"the ended job {job_id} states no result or problem")
+    problem = v2_problem(job.get("problem"))
+    if problem is None:
+        raise _unusable(f"the ended job {job_id} states a problem that is not one")
+    raise Refused(refusal_for_v2_problem(problem, tool="get_data"))
 
 
 async def _follow_job(
     client: UpstreamClient, job: Mapping[str, Any], *, deadline: CallDeadline
 ) -> str:
-    """The version route of the version `job` built (`_built_version_link`), read
-    through the job route until it ends or `deadline` passes, when the call refuses
+    """The version route of the version `job` built (`_ended_job_link`), read through
+    the job route until its `done` is true or `deadline` passes, when the call refuses
     `operation_still_processing` naming the job. A job read that fails is read again
-    while time is left, and names its failure in that refusal. One whose problem asks for a
-    wait longer than `_pause_s` is not read again: the call refuses at once with that wait.
+    while time is left, and names its failure in that refusal. One that asks for a wait
+    longer than `_pause_s` is not read again: the call refuses at once with that wait. One
+    no repeat can mend, such as a 4xx other than 408 and 429, refuses as itself.
     A job dfo-apis no longer holds (`not_found`) refuses `service_unavailable`, since the
     same call asks for the version again."""
     started = deadline.clock()
@@ -381,18 +397,15 @@ async def _follow_job(
         )
 
     while True:
-        job_id, status = job.get("id"), job.get("status")
+        job_id, status, done = job.get("id"), job.get("status"), job.get("done")
         if not isinstance(job_id, str):
             raise _unusable("the job names no id")
-        if status == "succeeded":
-            return _built_version_link(job, job_id=job_id)
-        if status == "failed":
-            problem = v2_problem(job.get("problem"))
-            if problem is None:
-                raise _unusable(f"the failed job {job_id} names no problem")
-            raise Refused(refusal_for_v2_problem(problem, tool="get_data"))
-        if status not in ("queued", "running"):
-            raise _unusable(f"the job {job_id} reports status {status!r}")
+        # A job is read by `done`, whatever its status: a status this client does not
+        # list (`cancelled`, or one added later) ends or waits as `done` says.
+        if done is True:
+            return _ended_job_link(job, job_id=job_id)
+        if done is not False:
+            raise _unusable(f"the job {job_id} states no done")
         wait = _wait_s(deadline)
         if wait < 1:
             raise still_processing(job_id, status, retry_after_s=DEADLINE_RETRY_AFTER_S)
@@ -417,10 +430,15 @@ async def _follow_job(
                         retry_after_s=DEADLINE_RETRY_AFTER_S,
                     )
                 ) from exc
-            if problem is not None and not problem.retryable:
+            if not (exc.retryable if problem is None else problem.retryable):
                 raise Refused(refusal_for_v2_error(exc, tool="get_data")) from exc
-            last_error = problem.code if problem is not None else "a transport error"
-            stated_s = None if problem is None else exc.retry_after_s
+            if problem is not None:
+                last_error = problem.code
+            elif exc.status is None:
+                last_error = "a transport error"
+            else:
+                last_error = f"status {exc.status}"
+            stated_s = exc.retry_after_s
             if stated_s is not None and stated_s > _pause_s(deadline):
                 raise still_processing(job_id, status, retry_after_s=stated_s) from exc
             await _pause(deadline)
@@ -476,7 +494,9 @@ def _answered_facts(response: httpx2.Response) -> dict[str, Any]:
     asked = {"dataset": segments[0]}
     if len(segments) == 3:
         asked["id"] = segments[2]
-    answered = {key: facts.get(key) for key in asked}
+    answered = {"dataset": dataset_ref_id(facts.get("dataset"))}
+    if "id" in asked:
+        answered["id"] = facts.get("id")
     if answered != asked:
         raise _unusable(
             f"the version facts name {answered}, not the {asked} of the route that answered"
@@ -1041,7 +1061,7 @@ async def _read_frame(
         )
     try:
         ref = FrameRef.model_validate(
-            {"spec_id": facts.get("dataset"), "content_version": facts.get("id")}
+            {"spec_id": dataset_ref_id(facts.get("dataset")), "content_version": facts.get("id")}
         )
     except ValidationError as exc:
         raise _unusable(shape_mismatch_detail("version facts", exc)) from exc
@@ -1396,5 +1416,5 @@ async def read_recorded_root(
         return to_tool_result(refusal_for_v2_error(exc, tool="get_data"))
     return RootRead(
         frame=ref,
-        dataset=FrameRef(spec_id=str(facts["dataset"]), content_version=str(facts["id"])),
+        dataset=FrameRef(spec_id=str(facts["dataset"]["id"]), content_version=str(facts["id"])),
     )

@@ -859,7 +859,7 @@ async def test_a_slow_attempt_record_spends_none_of_the_step_budget(
         current_spec_uses.reset(token)
 
     assert isinstance(outcome, Accepted), outcome
-    assert uses == [("fetched", manifest()["version"]["dataset"])]
+    assert uses == [("fetched", manifest()["version"]["dataset"]["id"])]
 
 
 async def test_a_statistics_fetch_that_never_answers_stops_at_its_step_budget(
@@ -1185,7 +1185,7 @@ async def test_a_retrieval_reminted_under_another_id_is_still_checked_against_it
     # found by the id the step was compiled to call with, and the drift check compares
     # the version's dataset with it.
     reminted = manifest()
-    reminted["version"]["dataset"] = "spec_" + "e" * 32
+    reminted["version"]["dataset"] = {"id": "spec_" + "e" * 32}
     surface = _surface(real_schemas, reminted)
 
     outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())

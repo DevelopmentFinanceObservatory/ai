@@ -78,6 +78,7 @@ from harness.tools.search import Resolver
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
+from testkit.stub_transport import StubTransport
 
 from evals.planner_entry.house_policy import plan_sources, workflow_spec_ids
 from evals.planner_entry.recordings import RecordingMismatchError, Task
@@ -461,7 +462,11 @@ class RecordedSurface:
             self._results[key] = self.added[key] = answer
         if key not in self._results:
             self.misses.append(key)
-            return httpx2.Response(503, json=_APIS_UNRECORDED)
+            return httpx2.Response(
+                503,
+                json=_APIS_UNRECORDED,
+                headers={"content-type": "application/problem+json", "retry-after": "1"},
+            )
         return _apis_response(self._results[key])
 
     def apis(self) -> contextlib.AbstractAsyncContextManager[LiveApisClient]:
@@ -471,7 +476,7 @@ class RecordedSurface:
         return record_lookup_swapped(
             LiveApisClient(
                 base_url="http://apis.recorded",
-                transport=httpx2.MockTransport(self.apis_exchange),
+                transport=StubTransport(self.apis_exchange, apis="http://apis.recorded"),
                 max_attempts=1,
             )
         )
@@ -515,9 +520,14 @@ class RecordedSurface:
 
 def _apis_response(answer: Mapping[str, Any]) -> httpx2.Response:
     """The response `answer`, a dfo-apis exchange as a recording keeps it, states."""
-    headers = {"location": answer["location"]} if answer.get("location") else None
+    headers = {"location": answer["location"]} if answer.get("location") else {}
+    if answer["status"] in (429, 503):
+        # The contract requires the header, which a recording leaves out.
+        headers["retry-after"] = "1"
     if answer.get("body") is None:
         return httpx2.Response(answer["status"], headers=headers)
+    if answer["status"] >= 400:
+        headers["content-type"] = "application/problem+json"
     return httpx2.Response(answer["status"], json=answer["body"], headers=headers)
 
 

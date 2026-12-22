@@ -37,6 +37,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testkit.asgi import run_lifespan
 from testkit.env import clean_env
+from testkit.stub_transport import checked_body
 
 _clean_env = clean_env(
     (
@@ -147,7 +148,8 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
 
 
 # Route 7's edit binding the recipient to the United States.
-_USA = {"base": "spec_a", "set": {"roles": {"recipient": ["country/USA"]}}}
+_PLACED = "spec_" + "a" * 32
+_USA = {"base": _PLACED, "set": {"roles": {"recipient": ["country/USA"]}}}
 
 
 async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
@@ -163,9 +165,16 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
         async def read_place_options(
             self, *, dataset_id: str, role: str, limit: int
         ) -> tuple[list[dict[str, Any]], bool]:
-            del dataset_id, role, limit
+            del role, limit
             self.reads += 1
-            return [{"id": "country/USA", "label": "United States", "edit": _USA}], False
+            page = {
+                "items": [
+                    {"kind": "entity", "id": "country/USA", "label": "United States", "edit": _USA}
+                ]
+            }
+            path = f"/v2/datasets/{dataset_id}/options"
+            checked = checked_body("GET", path, 200, {**page, "partial": False})
+            return checked["items"], checked["partial"]
 
         async def aclose(self) -> None:
             pass
@@ -176,12 +185,12 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
     places = ApisPlaceOptions(base_url="http://apis.test", client=cast(LiveApisClient, apis))
     app.state.place_options = places
     async with run_lifespan(app):
-        kept = await places(dataset_id="spec_a", role="recipient")
+        kept = await places(dataset_id=_PLACED, role="recipient")
     await built.aclose()
 
     assert kept == ((("country/USA", "United States", _USA),), False)
     with pytest.raises(PlacesUnavailableError):
-        await places(dataset_id="spec_a", role="recipient")
+        await places(dataset_id=_PLACED, role="recipient")
     assert apis.reads == 1
 
 

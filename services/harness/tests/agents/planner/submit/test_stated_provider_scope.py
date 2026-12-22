@@ -100,6 +100,7 @@ from harness.studio.routes import approvals as approvals_module
 from harness.turn.slots.searches import readable_plan
 from harness.turn.store import AgentRecord
 from testkit.harness.scripted_genai import ScriptedGenai
+from testkit.stub_transport import StubTransport
 
 from ....support.agents.basis_alignment import (
     HEALTH,
@@ -232,7 +233,7 @@ class _Reader:
         return ApisStatedScopeReader(
             LiveApisClient(
                 base_url="http://apis.test",
-                transport=httpx2.MockTransport(self.handler),
+                transport=StubTransport(self.handler, apis="http://apis.test"),
                 max_attempts=1,
                 sleep=no_sleep,
             ),
@@ -1039,7 +1040,7 @@ async def test_a_stated_compile_search_refuses_cannot_count_the_scope(
 async def test_a_stated_compile_with_no_part_records_routes_5s_refusal() -> None:
     """G7 aid to Africa declaring imputed multilateral aid, whose compile counted that
     way Search answers with no part: route 5 stores no dataset and refuses the edit
-    (`upstream_error`), so the pin is recorded as refused under that code."""
+    (`placement_error`), so the pin is recorded as refused under that code."""
     ctx = _Context()
     africa = _block("africa_bilateral")
     _show(ctx, africa)
@@ -1051,8 +1052,8 @@ async def test_a_stated_compile_with_no_part_records_routes_5s_refusal() -> None
     result = await _propose(ctx, [requirement], words=_G7, surface=surface)
 
     assert result["code"] == ProblemCode.STATED_PROVIDER_DROPPED.value, result
-    assert result["detail"]["causes"] == {"aid": "upstream_error"}
-    assert stated_uncompiled(ctx.state) == {(africa["spec_id"], _INCLUSIVE): "upstream_error"}
+    assert result["detail"]["causes"] == {"aid": "placement_error"}
+    assert stated_uncompiled(ctx.state) == {(africa["spec_id"], _INCLUSIVE): "placement_error"}
 
 
 async def test_a_stated_compile_that_cannot_reach_search_ends_the_entry() -> None:

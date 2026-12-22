@@ -76,7 +76,9 @@ from testkit.harness.data_mcp_definitions import (
     serving_apis,
     v1_id,
 )
+from testkit.v2_contract import search_answer
 
+from ....support.pipeline.version_results import version_facts, version_result
 from ....support.studio.store_clock import StoreClock
 from ....support.turn.version_1_scope import (
     V1_SCOPED,
@@ -319,28 +321,35 @@ async def test_a_dataset_dfo_apis_refuses_becomes_a_history_stub() -> None:
 
 
 @pytest.mark.parametrize(
-    ("refusal", "refused", "transient"),
+    ("refusal", "refused", "transient", "malformed"),
     [
-        (problem(404, "dataset_unknown", "fix", "gone"), "dataset_unknown", None),
-        (
-            problem(422, "describe_not_definite", "stop", "two parts"),
-            "describe_not_definite",
-            None,
-        ),
-        (problem(503, "upstream_unavailable", "retry", "down"), None, "upstream_unavailable"),
-        (problem(429, "rate_limited", "retry", "slow down"), None, "rate_limited"),
+        (problem(404, "dataset_unknown", "fix", "gone"), "dataset_unknown", None, None),
+        (problem(503, "upstream_unavailable", "retry", "down"), None, "upstream_unavailable", None),
+        (problem(429, "rate_limited", "retry", "slow down"), None, "rate_limited", None),
         # The route group serving the describe is not mounted, so `/v2` answers its own 404.
-        (problem(404, "not_found", "stop", "no route"), None, "route_group_absent"),
-        (problem(403, "forbidden", "stop", "no grant"), None, "forbidden"),
-        # A 4xx with no problem document, as a proxy answers.
-        ({"status": 401}, None, "upstream_unavailable"),
+        (
+            problem(404, "not_found", "stop", "no route"),
+            None,
+            "route_group_absent",
+            "a dfo-apis that mounts no search routes answers its own `not_found`",
+        ),
+        (problem(403, "forbidden", "stop", "no grant"), None, "forbidden", None),
+        (
+            {"status": 401},
+            None,
+            "upstream_unavailable",
+            "a proxy in front of dfo-apis answers with no problem document",
+        ),
     ],
-    ids=["unknown", "not-definite", "5xx", "429", "route-group-absent", "403", "codeless-401"],
+    ids=["unknown", "5xx", "429", "route-group-absent", "403", "codeless-401"],
 )
 async def test_a_describe_refusal_is_history_only_when_it_holds_for_the_dataset(
-    refusal: _Json, refused: str | None, transient: str | None
+    refusal: _Json, refused: str | None, transient: str | None, malformed: str | None
 ) -> None:
-    search = SearchStub(refuse={_IMPORTED.id: refusal})
+    search = SearchStub(
+        refuse={_IMPORTED.id: refusal},
+        malformed={} if malformed is None else {_IMPORTED.id: malformed},
+    )
     async with serving_apis(search):
         conversion = await converted(_values(_record(_DAC2A)))
 
@@ -357,6 +366,16 @@ async def test_a_describe_refusal_is_history_only_when_it_holds_for_the_dataset(
     ]
     assert record["readings"] == []
     assert _V1 not in _strings_and_keys({k: v for k, v in record.items() if k != HISTORY_STUBS_KEY})
+
+
+async def test_a_dataset_described_as_two_parts_becomes_a_history_stub() -> None:
+    part = _IMPORTED.part
+    two = search_answer(part, {**part, "index": 1})
+    async with serving_apis(SearchStub(answer={_IMPORTED.id: two})):
+        conversion = await converted(_values(_record(_DAC2A)))
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    assert conversion.refused == {_V1: "describe_not_definite"}
 
 
 async def test_two_version_1_datasets_imported_to_one_name_it_once() -> None:
@@ -1007,7 +1026,7 @@ async def test_a_card_lineage_holds_the_version_result_of_its_stored_version() -
     assert (lineage["spec_id"], lineage["requested_spec_id"]) == (_V1, _V1)
     assert (member["spec_id"], member["content_version"]) == (_V1, _FRAME_VERSION)
     assert member["requested_spec_id"] == new_id
-    assert (retrieved.version.dataset, retrieved.version.id) == (
+    assert (retrieved.version.dataset.id, retrieved.version.id) == (
         _V1,
         stored["members"][0]["manifest"]["content_version"],
     )
@@ -1020,6 +1039,21 @@ async def test_a_card_lineage_holds_the_version_result_of_its_stored_version() -
         "financingRecipient": "destination",
         "years": None,
     }
+
+
+async def test_a_lineage_mixing_stored_shapes_is_converted_whole() -> None:
+    """An entry holding a version 1 manifest beside a version result that names its dataset
+    by a bare id is kept, with both members read as version results."""
+    stored = _v1_lineage(_DAC2A)
+    result = version_result(version_facts(dataset=_V1, version=_FRAME_VERSION))
+    bare = {**result, "version": {**result["version"], "dataset": _V1}}
+    stored["members"].append({"spec_id": _V1, "content_version": _FRAME_VERSION, "manifest": bare})
+    values = replace(_values(_record(_DAC2A)), lineages={"card_1": stored})
+    async with serving_apis(SearchStub()):
+        conversion = await converted(values)
+
+    members = conversion.values.lineages["card_1"]["members"]
+    assert [parse_retrieved(m["manifest"]).version.dataset.id for m in members] == [_V1, _V1]
 
 
 async def test_a_frame_pair_keeps_its_version_1_dataset() -> None:
@@ -1167,7 +1201,7 @@ async def test_a_converted_card_changes_the_v2_dataset_its_stored_version_was_im
 
     assert card is not None
     # The card draws the served version's dataset, which binds no other places.
-    served = parse_retrieved(lineage.lineage[0].manifest).version.dataset
+    served = parse_retrieved(lineage.lineage[0].manifest).version.dataset.id
     assert (card.spec_id, card.dataset_id, card.places) == (new_id, served, None)
 
 

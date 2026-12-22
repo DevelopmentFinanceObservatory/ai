@@ -29,7 +29,7 @@ answers:
 - `FrameRevoked` when dfo-apis answers that the dataset version is taken down;
 - `NameUnread` when dfo-apis could not be reached, timed out, failed (status 500 and
   up), refused the token (401, logged as an error, since a held token can expire in
-  flight), or answered anything marked retryable (a bare 408, 425, 429 or 5xx included),
+  flight), or answered anything marked retryable (a bare 408, 429 or 5xx included),
   when the HTTP or auth layer raised (`httpx2.HTTPError`, `ApisAuthError`), when the
   call's deadline (`current_call_deadline`) leaves too little time to ask, or when the
   process has closed the lookup on shutdown. A retry may mend it.
@@ -280,7 +280,7 @@ async def served_version(ref: FrameRef, *, logger: logging.Logger) -> FrameRef |
     """The `/v2` dataset version dfo-apis serves under the `spec_` pair `ref`, read from
     the version route (`LiveApisClient.read_dataset_version`) before any version 1 route
     is asked of a pair the store does not hold, or `None` for a pair that is no `/v2`
-    version: a `not_found` or `dataset_unknown`, a 308 for a pinned version 1 `cv_`, any
+    version: a `not_found`, a 308 for a pinned version 1 `cv_`, any
     other refusal of the pair, and a lookup that answers no pair (none installed, an
     answer outside the contract, a fault in this code, each logged). `NameUnread` for a
     read a retry may mend, as `named_record` reads one: a failed or timed-out call, a
@@ -311,7 +311,7 @@ async def _read_version(
             facts = await client.read_dataset_version(
                 dataset_id=ref.spec_id, content_version=ref.content_version
             )
-        return FrameRef(spec_id=str(facts["dataset"]), content_version=str(facts["id"]))
+        return FrameRef(spec_id=str(facts["dataset"]["id"]), content_version=str(facts["id"]))
     except TimeoutError:
         logger.warning(
             "version %s/%s unread within %.1fs", ref.spec_id, ref.content_version, budget
@@ -420,7 +420,7 @@ async def _read(
 def _refused(ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger) -> NamedRecord:
     """What a refused or failed dfo-apis read says of the frame `ref`.
 
-    A transport failure or any answer marked retryable, a bare 408, 425, 429 or 5xx
+    A transport failure or any answer marked retryable, a bare 408, 429 or 5xx
     included, is unread for now. A failure no retry is marked to mend (status 500 and
     up, `identity_quarantined` among them) is unread too, logged as an error, and so is
     a refused token (401), which a held token that expired in flight earns and the next

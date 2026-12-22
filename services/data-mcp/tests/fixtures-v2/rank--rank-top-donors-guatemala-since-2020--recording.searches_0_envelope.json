@@ -129,47 +129,47 @@
           "kind": "measure",
           "label": "Gross disbursements",
           "node": "amount",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Guatemala",
           "node": "country/GTM",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "official donors (DAC)",
           "node": "DACOfficialDonors",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:dac2aAidType",
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2020 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "aid",

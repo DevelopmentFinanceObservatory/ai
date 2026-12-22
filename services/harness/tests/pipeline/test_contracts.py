@@ -60,14 +60,14 @@ def test_a_stored_reading_keeps_a_set_without_its_members() -> None:
             "about": "origin:",
             "node": "DACCountries",
             "label": "DAC countries",
-            "role": "asked",
+            "origin": "asked",
             "total_of": "DACCountries",
         },
         {
             "kind": "provider",
             "node": "country/FRA",
             "label": "France",
-            "role": "asked",
+            "origin": "asked",
             "member_of": "DACCountries",
         },
     ]

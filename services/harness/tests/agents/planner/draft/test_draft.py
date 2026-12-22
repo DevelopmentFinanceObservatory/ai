@@ -2343,14 +2343,14 @@ _WDI = {
     "kind": "source",
     "label": "World Development Indicators",
     "node": "dc/base/WorldDevelopmentIndicators",
-    "role": "provider_reported",
+    "origin": "provider_reported",
 }
 _CURRENT_USD = {
     "about": "unit:",
     "kind": "unit",
     "label": "Current US dollars",
     "node": "USDollar",
-    "role": "assumed",
+    "origin": "assumed",
 }
 _GDP_EVERY_PLACE = "spec_ac6bd09630143829a98233b29828bb76"
 _GUATEMALA_GDP = "spec_b56fab9f3fca626986577032d132d2a6"
@@ -2391,7 +2391,7 @@ def _guatemala_latest() -> Searched:
         "kind": "place",
         "label": "Guatemala",
         "node": "country/GTM",
-        "role": "asked",
+        "origin": "asked",
     }
     parts = [
         {

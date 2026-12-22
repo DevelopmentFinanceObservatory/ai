@@ -34,7 +34,7 @@ def _v2_view(dataset: str) -> dict[str, Any]:
             "kind": "unit",
             "label": "CurrencyUSD",
             "node": "CurrencyUSD",
-            "role": "asked",
+            "origin": "asked",
         }
     ]
     return spec_block_view(part)

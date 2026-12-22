@@ -37,7 +37,6 @@ from types import MappingProxyType
 from typing import Any
 
 import httpx2
-import presentation_mcp
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
@@ -86,6 +85,7 @@ from harness.public_mcp.ops.refusals import (
     UNMAPPED,
     ChildRefusal,
     Row,
+    narrowed,
     public_envelope,
     row_of,
     stamped,
@@ -102,6 +102,7 @@ from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 from testkit.v2_contract import route_codes
 
+from ...support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
 from ...support.public_mcp.public_mcp_macros import stated_move_facts
 from ...support.public_mcp.public_mcp_server import recorded_release_platform
 from ...support.public_mcp.refusal_leaves import unstated
@@ -158,10 +159,6 @@ _V2_ROUTES = (
 
 
 def _presentation_codes() -> set[str]:
-    source = Path(presentation_mcp.__file__).parent
-    built = set().union(
-        *(_keyword_strings(path, call="Refusal", keyword="error") for path in source.rglob("*.py"))
-    )
     passed = {
         entry.code
         for entry in REGISTRY
@@ -170,7 +167,11 @@ def _presentation_codes() -> set[str]:
     }
     # `/v2/components` and its frame views answer these under `V2_COMPONENTS_ENABLED`.
     # A rebuild's refusal reaches the caller under one of them.
-    return built | passed | set().union(*(route_codes(*route) for route in _V2_ROUTES))
+    return (
+        presentation_refusal_codes()
+        | passed
+        | set().union(*(route_codes(*route) for route in _V2_ROUTES))
+    )
 
 
 def _emitted() -> dict[str, set[str]]:
@@ -486,6 +487,8 @@ _DATA_SAMPLES: dict[str, Any] = {
     "value": "GBS",
     "period": "2024",
     "component_id": "cmp_01SAMPLECOMPONENT0000000000",
+    "stored_component": "comp_01SAMPLECOMPONENT000000000",
+    "url": "https://apis.example/v2/components/comp_01SAMPLECOMPONENT000000000",
     "write_token": "cmw_sampletokensampletoken",
     "end_year": 2019,
 }
@@ -717,6 +720,50 @@ def test_a_childs_wait_crosses_unless_the_row_states_another_mode(
     envelope = public_envelope(child, name="chart")
 
     assert (envelope["retry_mode"], envelope.get("retry_after_s")) == (mode, retry_after_s)
+
+
+def test_a_stored_chart_that_cannot_be_read_back_is_named_to_the_caller() -> None:
+    """A write presentation-mcp stored but could not read back names the caller's own
+    component, its id and URL, in the fix and the message, and the public read tool."""
+    component = "comp_" + "7" * 26
+    url = f"https://apis.example/v2/components/{component}"
+    child = narrowed(
+        "write_component",
+        {
+            "code": "component_stored_unread",
+            "retry_mode": "do_not_retry",
+            "message": "stored",
+            "fix": {"stored_component": component, "url": url, "tool": "describe_component"},
+        },
+        upstream_code=None,
+    )
+
+    envelope = public_envelope(child, name="chart")
+
+    assert envelope["retry_mode"] == "do_not_retry"
+    assert envelope["fix"] == {"stored_component": component, "url": url}
+    assert f"The chart is {component} at {url}." in envelope["message"]
+    assert "describe as ref" in envelope["message"]
+
+
+def test_a_stored_chart_with_no_known_id_asks_for_the_identical_call() -> None:
+    child = narrowed(
+        "write_component",
+        {
+            "code": "component_stored_unread",
+            "retry_mode": "retry_after_delay",
+            "retry_after_s": 5,
+            "message": "stored",
+            "fix": {"detail": "Repeat the identical write_component call."},
+        },
+        upstream_code=None,
+    )
+
+    envelope = public_envelope(child, name="chart")
+
+    assert (envelope["retry_mode"], envelope["retry_after_s"]) == ("retry_after_delay", 5)
+    assert "the identical chart call answers the same chart" in envelope["message"]
+    assert "The chart is" not in envelope["message"]
 
 
 def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:

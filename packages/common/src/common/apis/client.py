@@ -16,9 +16,10 @@ Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
   on the recipe routes: `read_recipe`, `find_replay`, and on
   `read_stated_scopes` when it is called `first_party`.
 - `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`,
-  `render` and `stream_render_data`.
+  `render` and `stream_render_data`, and on `read_component` of a native component,
+  which reads the first-party component drawing.
 
-`read_component`, `read_version_definition`, `read_dataset_definition`,
+`read_component` of a legacy card, `read_version_definition`, `read_dataset_definition`,
 `post_dataset_edit`, `post_dataset_whole`, `describe_dataset`, `list_versions`, `read_rendering_name`, `analysis_execution_identity`,
 `read_stated_scopes` (unless `first_party`) and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
@@ -46,7 +47,7 @@ Both carry no status.
 
 Every call returns the same answer on a repeat (a PUT of the same recipe, a
 refresh behind single-flight, a render that appends no revision), so transport
-failures and `retryable` 5xx, 408, 425 and 429 answers are retried up to `max_attempts`,
+failures and `retryable` 5xx, 408 and 429 answers are retried up to `max_attempts`,
 each after a jittered backoff. A `/v2` problem that names a wait is repeated no sooner, and
 not at all when the wait is longer than the backoff or than the time left in the call
 (`common.http.retry_pause_s`, `common.service.call_limit.current_call_deadline`): it is
@@ -71,7 +72,12 @@ from typing import Any, Self
 import httpx2
 
 from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
-from common.apis.components import COMPONENT_ID, COMPONENT_PATH, chart_projection, component_frame
+from common.apis.components import (
+    COMPONENT_ID,
+    COMPONENT_PATH,
+    chart_projection,
+    component_frame,
+)
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
     ApisRouteGroupAbsent,
@@ -96,6 +102,7 @@ from common.apis.models import (
 )
 from common.apis.parsers import (
     TRANSIENT_STATUSES,
+    dataset_ref_id,
     error_from,
     frame_pair,
     invalid,
@@ -130,6 +137,7 @@ _ANSWER_PATH = "/v2/search/resolve"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
 _COMPONENT_PATH = "/api/presentation/components/{component_id}"
+_COMPONENT_DRAWING_PATH = "/internal/presentation/components/{component_id}/drawing"
 _RENDER_PATH = "/api/presentation/components/{component_id}/revisions/{revision}/render"
 _RENDER_DATA_PATH = f"{_RENDER_PATH}/data"
 _CAPABILITIES_PATH = "/api/datasets/capabilities"
@@ -411,21 +419,22 @@ class LiveApisClient:
     ) -> dict[str, Any]:
         """The facts of the `/v2` dataset version `content_version` of `dataset_id`
         (`GET /v2/datasets/{id}/versions/{cv}`, route 10), which name the version by its
-        `id` and its `dataset`. A redirect raises with its status: a `cv_` the id map
-        has as a pinned version's answers 308. The route reads the stored version alone,
-        so the call starts no work on apis.
+        `id` and its dataset by the `id` of its `dataset` reference (`dataset_ref_id`). A
+        redirect raises with its status: a `cv_` the id map has as a pinned version's
+        answers 308. The route reads the stored version alone, so the call starts no work
+        on apis.
 
         Raises:
-            LiveApisError: apis refused the call, `not_found` or `dataset_unknown` for a
-                pair it holds no version under included, answered a redirect, or answered
-                a body outside the contract (`response_invalid`).
+            LiveApisError: apis refused the call, `not_found` for a pair it holds no
+                version under included, answered a redirect, or answered a body outside
+                the contract (`response_invalid`).
         """
         path = _DATASET_VERSION_PATH.format(
             dataset_id=segment(dataset_id), content_version=segment(content_version)
         )
         response = await self._send("GET", path)
         facts = json_object(response, "dataset version")
-        if text(facts.get("id")) is None or text(facts.get("dataset")) is None:
+        if text(facts.get("id")) is None or dataset_ref_id(facts.get("dataset")) is None:
             raise invalid(response, "dataset version")
         return facts
 
@@ -455,10 +464,10 @@ class LiveApisClient:
 
     async def read_currency_options(self, *, dataset_id: str) -> list[dict[str, Any]]:
         """Each currency dfo-apis' unit conversion converts the dataset `dataset_id` to,
-        read from `/v2` route 7 (`GET /v2/datasets/{id}/options?role=currency`), every
-        page of it: each item is `{id, label}`, the ISO 4217 code and its plural noun,
-        with `roles` naming the roles whose one bound entity has it as national
-        currency, and `current` and `constant`, its conversion at each price basis
+        read from `/v2` route 7 (`GET /v2/datasets/{id}/options?axis=currency`), every
+        page of it: each item is `{kind, id, label}`, of kind `currency`, the ISO 4217
+        code and its plural noun, with `roles` naming the roles whose one bound entity
+        has it as national currency, and `current` and `constant`, its conversion at each price basis
         (`coverage`, at constant prices `base_years` and `base_year`, and the `edit`
         stating it), where it converts. An identity version 1 id the id map holds
         answers 308 to its version 2 dataset, which the call follows.
@@ -468,17 +477,17 @@ class LiveApisClient:
                 included, or answered a body outside the contract (`response_invalid`):
                 a page with no `items` list or an item that is no object.
         """
-        return await self._read_options(dataset_id, {"role": "currency"})
+        return await self._read_options(dataset_id, {"axis": "currency"})
 
     async def read_base_year_options(
         self, *, dataset_id: str, currency: str
     ) -> list[dict[str, Any]]:
         """Each base year a constant-price request for the dataset `dataset_id` in
         `currency` converts at, read from `/v2` route 7
-        (`GET /v2/datasets/{id}/options?role=base_year&currency=`), every page of it: each
-        item is `{id, label}`, both the year, with `edit`, the route 5 edit stating
-        constant prices in `currency` at that base year, absent where route 5 refuses
-        it, and `active`, true on the base year of the unit in force. An identity
+        (`GET /v2/datasets/{id}/options?axis=base_year&currency=`), every page of it: each
+        item is `{kind, id, label}`, of kind `base_year`, its id and label the year,
+        with `edit`, the route 5 edit stating constant prices in `currency` at that base
+        year, absent where route 5 refuses it, and `active`, true on the base year of the unit in force. An identity
         version 1 id the id map has answers 308 to its version 2 dataset, which the call
         follows.
 
@@ -487,15 +496,15 @@ class LiveApisClient:
                 dataset does not convert to included, or answered a body outside the
                 contract (`response_invalid`).
         """
-        return await self._read_options(dataset_id, {"role": "base_year", "currency": currency})
+        return await self._read_options(dataset_id, {"axis": "base_year", "currency": currency})
 
     async def read_place_options(
         self, *, dataset_id: str, role: str, limit: int
     ) -> tuple[list[dict[str, Any]], bool]:
         """The places the dataset `dataset_id` can bind on `role` (`provider`, `recipient`
-        or `place`), read from `/v2` route 7 (`GET /v2/datasets/{id}/options?role=`) page
+        or `place`), read from `/v2` route 7 (`GET /v2/datasets/{id}/options?axis=`) page
         by page until `limit` are read, and whether more were listed. Each item is
-        `{id, label}`, the node and its label, with `coverage` (`from`, `to`) over the
+        `{kind, id, label}`, of kind `entity`, the node and its label, with `coverage` (`from`, `to`) over the
         dataset's window and the route 5 `edit` that picks it with the dataset as base;
         route 7 lists only places with data there. A version 1 id the id map holds
         answers 308 to its version 2 dataset, which the call follows.
@@ -506,7 +515,7 @@ class LiveApisClient:
                 or answered a body outside the contract (`response_invalid`).
         """
         items: list[dict[str, Any]] = []
-        async with aclosing(self._option_pages(dataset_id, {"role": role})) as pages:
+        async with aclosing(self._option_pages(dataset_id, {"axis": role})) as pages:
             async for page, more in pages:
                 items.extend(page)
                 if len(items) > limit or not more:
@@ -686,11 +695,18 @@ class LiveApisClient:
     async def _read_native_component(
         self, component_id: str, *, revision: int | None
     ) -> ComponentRead:
-        path = f"{COMPONENT_PATH}/{segment(component_id)}"
+        """The component's drawing (`_COMPONENT_DRAWING_PATH`), the one read that serves
+        `payload.chart`, under `live_refresh_principal`. The visitor token a public read
+        would carry travels beside it, so an owner reads an unpublished component."""
+        public = f"{COMPONENT_PATH}/{segment(component_id)}"
+        headers = {
+            **vouched_caller_headers(self._caller_principal, path=public),
+            **self._live_headers(),
+        }
         response = await self._send(
             "GET",
-            path,
-            headers=vouched_caller_headers(self._caller_principal, path=path),
+            _COMPONENT_DRAWING_PATH.format(component_id=segment(component_id)),
+            headers=headers,
             params=None if revision is None else {"revision": revision},
         )
         body = json_object(response, "v2 component")
@@ -792,7 +808,7 @@ class LiveApisClient:
         return _principal_headers(self._datasets_principal, "DATASETS_FIRST_PARTY_PRINCIPAL")
 
     def _live_headers(self) -> dict[str, str]:
-        return _principal_headers(self._live_refresh_principal, "LIVE_REFRESH_PRINCIPAL")
+        return live_refresh_headers(self._live_refresh_principal)
 
     async def _send(
         self,
@@ -805,12 +821,16 @@ class LiveApisClient:
         follow_redirects: bool = False,
     ) -> httpx2.Response:
         """Issue one call, retrying a transport failure, a `retryable` 5xx, or a
-        `retryable` 408, 425 or 429 (`TRANSIENT_STATUSES`), each after a jittered
-        backoff and no sooner than the wait a `/v2` problem names (`_pause_s`).
+        `retryable` 408 or 429 (`TRANSIENT_STATUSES`), each after a jittered backoff
+        and no sooner than the wait the answer names (`_pause_s`).
 
         Returns the 2xx response.
         """
-        headers = await self._with_auth(headers, v2=path == "/v2" or path.startswith("/v2/"))
+        headers = await self._with_auth(
+            headers,
+            v2=path == "/v2" or path.startswith("/v2/"),
+            internal=path.startswith("/internal/"),
+        )
         attempt = 0
         while True:
             attempt += 1
@@ -847,11 +867,14 @@ class LiveApisClient:
         return pause_s if pause_s < deadline.remaining() else None
 
     async def _with_auth(
-        self, headers: Mapping[str, str] | None, *, v2: bool = False
+        self, headers: Mapping[str, str] | None, *, v2: bool = False, internal: bool = False
     ) -> dict[str, str]:
         """`headers` plus the auth hook's, minted after the principal check has passed.
 
-        The auth hook's headers win over a header of the same name in `headers`.
+        The auth hook's headers win over a header of the same name in `headers`. On a `v2`
+        or `internal` path the hook's `Authorization` moves to `TOKEN_HEADER`, since
+        `Authorization` there is the visitor's; an `internal` call keeps its principal's
+        service-token proof.
 
         Raises:
             LiveApisTransportError: the hook could not mint a token.
@@ -860,7 +883,7 @@ class LiveApisClient:
             auth = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise LiveApisTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
-        if v2 and "Authorization" in auth:
+        if (v2 or internal) and "Authorization" in auth:
             auth.setdefault(TOKEN_HEADER, auth.pop("Authorization"))
         principal = headers is not None and PRINCIPAL_HEADER in headers
         proof = service_token_headers(auth) if principal and not v2 else {}
@@ -911,6 +934,16 @@ def component_render(component: ComponentRead) -> dict[str, Any]:
         "revision": component.body["revision"],
         "frame": component.frame_ref.as_json() if component.frame_ref is not None else None,
     }
+
+
+def live_refresh_headers(principal: str | None) -> dict[str, str]:
+    """The headers presenting `principal`, `LIVE_REFRESH_PRINCIPAL`, as the Datasets
+    principal proof apis' refresh, render and `/internal/` routes take.
+
+    Raises:
+        LiveApisNotConfigured: `principal` is unset or blank, so nothing can be sent.
+    """
+    return _principal_headers(principal, "LIVE_REFRESH_PRINCIPAL")
 
 
 def _principal_headers(principal: str | None, setting: str) -> dict[str, str]:

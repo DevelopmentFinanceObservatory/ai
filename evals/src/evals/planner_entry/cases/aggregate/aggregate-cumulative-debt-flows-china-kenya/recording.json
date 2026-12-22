@@ -195,53 +195,53 @@
                 "kind": "recipient",
                 "label": "Kenya",
                 "node": "country/KEN",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "measure",
                 "label": "financial flow",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "origin:",
                 "kind": "provider",
                 "label": "China",
                 "node": "country/CHN",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "how:financialFlowType",
                 "kind": "slot",
                 "label": "disbursement",
                 "node": "Disbursement",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "how:nettingBasis",
                 "kind": "slot",
                 "label": "net",
                 "node": "Net",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "in 2025",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "CurrencyUSD",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Bank International Debt Statistics (IDS)",
                 "node": "provenance/WorldBankInternationalDebtStatistics",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "exact": false,
@@ -470,7 +470,7 @@
   "task": "aggregate-cumulative-debt-flows-china-kenya",
   "translation": {
     "answers": [
-      "5a6eabb09c90ae3a"
+      "031390e3df4b62e5"
     ],
     "resolved": {}
   }

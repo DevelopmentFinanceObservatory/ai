@@ -695,6 +695,11 @@ def start_harness(
             f"{env_file} sets no DFO_CALLER_PRINCIPAL, which the harness needs to start; "
             "run `just env` to fill it from Secret Manager"
         )
+    if v2_presentation and not env.get("LIVE_REFRESH_PRINCIPAL"):
+        raise SetupError(
+            f"{env_file} sets no LIVE_REFRESH_PRINCIPAL, which the harness needs to start "
+            "with --v2-presentation; run `just env` to fill it from Secret Manager"
+        )
     env |= {
         "PORT": str(port),
         "DFO_APIS_URL": apis_url,

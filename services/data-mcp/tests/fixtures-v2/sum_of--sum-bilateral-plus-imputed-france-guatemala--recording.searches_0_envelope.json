@@ -142,45 +142,45 @@
           "kind": "provider",
           "label": "France",
           "node": "country/FRA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "imputed multilateral ODA",
           "node": "attributedAmount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Guatemala",
           "node": "country/GTM",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2010 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "method",
           "label": "modelled",
           "node": "Modelled",
-          "role": "assumed"
+          "origin": "assumed"
         }
       ],
       "question": "total bilateral and imputed multilateral aid",

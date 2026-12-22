@@ -1,6 +1,6 @@
 """The units a question or a card offers for money DFO converts, read off the `/v2` parts blocks keep.
 
-The currencies dfo-apis converts a dataset to, route 7's `role=currency` items, are held
+The currencies dfo-apis converts a dataset to, route 7's `axis=currency` items, are held
 once per dataset in the conversation's state
 (`harness.turn.slots.units.held_currency_offers`), never on a block, and each reader
 here takes that map (`HeldCurrencies`) beside the blocks: each currency's code and

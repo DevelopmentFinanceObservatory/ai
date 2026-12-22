@@ -746,7 +746,7 @@ class McpExecutor:
         }
         # Only a built outcome counts as the attempt's result: a retry the
         # budget cancels before this tells the turn of no fetched spec.
-        note_spec_use("fetched", retrieved.version.dataset)
+        note_spec_use("fetched", retrieved.version.dataset.id)
         return outcome
 
     async def _described_frame(

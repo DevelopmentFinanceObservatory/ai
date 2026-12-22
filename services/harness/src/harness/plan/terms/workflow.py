@@ -281,8 +281,10 @@ class SelectedSource(StrictModel):
     for CRS 120 and 130, "official development assistance" for DAC1), and
     `published_tables` is `resolved.published_tables`, the tables the figures
     are published in, a composite's joined ("OECD Creditor Reporting System
-    (CRS) and ONE Imputed Multilateral Sectors"). Each is `None` when the
-    envelope states none, as from a Search that predates them or on a source
+    (CRS) and ONE Imputed Multilateral Sectors"), or the sources a `/v2` part
+    serves where they are several (`harness.plan.search.answer.joined_sources`),
+    which leaves `provenance_ref` and `provenance_label` unset. Each is `None` when
+    neither states one, as from a Search that predates them or on a source
     recorded before them; the plan card then names the source by the labels
     Search composed (`harness.cards.plan_card.titles.concept_name`).
 

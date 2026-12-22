@@ -15,6 +15,8 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import Generator
+from importlib import import_module
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -28,9 +30,11 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from testkit.apis_clients import replies_held
 
-# `pg_empty_engine`, which the harness suite and the evals build on.
-pytest_plugins = ["testkit.postgres"]
+# `pg_empty_engine`, which the harness suite and the evals build on, and the failure of a test
+# whose reply dfo-apis' contract refuses, though the code under test caught the refusal.
+pytest_plugins = ["testkit.postgres", "testkit.refusals_plugin"]
 
 # presentation-mcp's `Settings` has no default for `PRESENTATION_PUBLIC_URL`, and
 # any suite that starts presentation-mcp (the harness runs it in process) or calls its
@@ -96,6 +100,29 @@ def pytest_collection_modifyitems(
             config.hook.pytest_deselected(items=dropped)
         items[:] = kept
     return result
+
+
+# Each class that sends dfo-ai's requests to dfo-apis, by its module.
+_APIS_CLIENTS = (
+    ("common.apis.client", "LiveApisClient"),
+    ("data_mcp.upstream.client", "UpstreamClient"),
+    ("presentation_mcp.assembler.client", "PlatformAssembler"),
+    ("analysis_mcp.runner.derived", "RunnerClient"),
+)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _replies_held_to_the_contract() -> Generator[None]:
+    """Every reply a dfo-apis client receives, in any member's suite, is held to the pinned
+    contract (`testkit.apis_clients`). `uv run --package <member>` installs that member and
+    its dependencies alone, so a client whose package is absent is left out."""
+    clients = [
+        getattr(import_module(module), name)
+        for module, name in _APIS_CLIENTS
+        if find_spec(module.partition(".")[0]) is not None
+    ]
+    with replies_held(*clients):
+        yield
 
 
 @pytest.fixture

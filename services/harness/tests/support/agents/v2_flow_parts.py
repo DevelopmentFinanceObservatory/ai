@@ -86,7 +86,7 @@ def flow_part(dataset: FlowDataset) -> dict[str, Any]:
                 "kind": _KINDS.get(column, "place"),
                 "label": group["label"],
                 "node": group["ref"],
-                "role": "asked",
+                "origin": "asked",
             }
         )
     for column, total in dataset.totals.items():
@@ -97,7 +97,7 @@ def flow_part(dataset: FlowDataset) -> dict[str, Any]:
                 "label": total["label"],
                 "node": total["ref"],
                 "total_of": total["ref"],
-                "role": "served",
+                "origin": "served",
             }
         )
     for entity in dataset.entities:
@@ -108,12 +108,18 @@ def flow_part(dataset: FlowDataset) -> dict[str, Any]:
                 "kind": _KINDS.get(column, "place"),
                 "label": entity["label"],
                 "node": entity["ref"],
-                "role": "asked" if entity.get("asked") else "served",
+                "origin": "asked" if entity.get("asked") else "served",
             }
             | ({"member_of": group["ref"]} if group is not None else {"about": f"{column}:"})
         )
     names.append(
-        {"about": "unit:", "kind": "unit", "label": "US dollars", "node": "usd", "role": "assumed"}
+        {
+            "about": "unit:",
+            "kind": "unit",
+            "label": "US dollars",
+            "node": "usd",
+            "origin": "assumed",
+        }
     )
     start, end = dataset.years
     part: dict[str, Any] = {

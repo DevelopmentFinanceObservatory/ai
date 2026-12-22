@@ -53,43 +53,43 @@
           "kind": "measure",
           "label": "Stock value as a percentage of nominal GDP",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "place",
           "label": "Kenya and Nigeria",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1993 to 2025",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Development Indicators",
           "node": "dc/base/WorldDevelopmentIndicators",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "place",
           "label": "Nigeria",
           "node": "country/NGA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "unit",
           "label": "Percent",
           "node": "Percent",
-          "role": "assumed"
+          "origin": "assumed"
         }
       ],
       "question": "external debt stocks as a share of GDP",
@@ -229,45 +229,45 @@
           "kind": "measure",
           "label": "Outstanding external debt",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "all creditors",
-          "role": "assumed"
+          "origin": "assumed"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1970 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Bank International Debt Statistics (IDS)",
           "node": "provenance/WorldBankInternationalDebtStatistics",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "recipient",
           "label": "Nigeria",
           "node": "country/NGA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "exact": true,

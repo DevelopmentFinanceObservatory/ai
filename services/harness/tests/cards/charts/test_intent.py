@@ -836,20 +836,19 @@ def test_a_show_over_the_cap_says_whether_leaving_it_out_cuts(rolls: bool, cuts:
     assert (decided.rule, decided.cuts_without_show) == ("listed_over_cap", cuts)
 
 
-def _recorded_view(key_prefix: str) -> dict[str, Any]:
-    """The first view dev gave for the frame whose `describe` request starts with
-    `key_prefix`, from the parity recordings. A dimension read of the same frame
-    carries a query and is not its view."""
-    recorded = Platform()
-    [key] = [key for key in recorded.replies if key.startswith(key_prefix) and "?" not in key]
-    return recorded.recorded(key)[0]["json"]
+def _derived_view(name: str) -> dict[str, Any]:
+    """dfo-apis' view of a frame analysis-mcp derived from Kenya's aid by provider: its
+    growth over a fixed or a rolling span, or its ranking at one year
+    (`fixtures/cards/derived_frame_views.json`)."""
+    views = Path(__file__).parents[2] / "fixtures" / "cards" / "derived_frame_views.json"
+    return json.loads(views.read_text())[name]
 
 
 def test_a_headline_beside_member_enrichment_columns_is_not_refused_for_its_shape() -> None:
     """dev's view of a ranked frame of 24 providers marks their party class and type
     plural. Those describe a provider and split no series, so a headline of one
     provider is not refused `select_shape` for leaving them unbound."""
-    view = _recorded_view("GET /api/presentation/frames/ops_0ad07fd1b167dbd2696b103417587cdb/")
+    view = _derived_view("ranked_at_one_year")
     request = ChartRequest(
         type="stat_card", compare="financingProvider", show=("EuropeanUnionInstitutions",)
     )
@@ -2730,8 +2729,8 @@ async def test_a_show_restating_a_cuts_members_keeps_its_select_and_period() -> 
 
 # dev's views of the two growth frames the parity test charts, every row of each
 # covering one span: `fixed` (2019/2022) and `rolling` (2021/2024), whose span moves.
-_FIXED_SPAN = "GET /api/presentation/frames/ops_f8e2c2c557f695a03e68dee6d4cff897/"
-_ROLLING_SPAN = "GET /api/presentation/frames/ops_39d307cc6e4df3355071bcfe1814a317/"
+_FIXED_SPAN = "growth_over_a_fixed_span"
+_ROLLING_SPAN = "growth_over_a_rolling_span"
 _SPAN_AID = "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
 _THREE_DONORS = {
     "stat_var": _SPAN_AID,
@@ -2851,7 +2850,7 @@ def test_a_frame_of_one_span_draws_that_span_or_refuses_before_the_write(
     rolls = key == _ROLLING_SPAN
 
     decided = decide(
-        request, _recorded_view(key), ChartFacts(rolls=rolls), Placement(), limits=LIMITS
+        request, _derived_view(key), ChartFacts(rolls=rolls), Placement(), limits=LIMITS
     )
 
     if refused is not None:
@@ -2875,7 +2874,7 @@ def test_an_order_on_a_frame_of_one_span_states_no_period() -> None:
     key, request = _SPAN_ROWS["table-ranked-at-a-year"]
 
     decided = decide(
-        request, _recorded_view(key), ChartFacts(rolls=False), Placement(), limits=LIMITS
+        request, _derived_view(key), ChartFacts(rolls=False), Placement(), limits=LIMITS
     )
 
     assert isinstance(decided, ChartIntent), decided
@@ -2896,7 +2895,7 @@ def test_a_line_on_a_frame_of_one_span_is_offered_a_bar_only_with_members_to_com
     compare, so the refusal of a line chart offers one only when the view holds a
     dimension of several members that is no facet."""
     held = (
-        _recorded_view(view)
+        _derived_view(view)
         if view is not None
         else {
             "dimensions": [{"name": "stat_var", "values": [_SPAN_AID], "plural": False}],

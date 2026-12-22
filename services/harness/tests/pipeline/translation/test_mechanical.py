@@ -1154,8 +1154,8 @@ async def test_a_pin_listing_a_shared_code_ends_in_the_refusal_the_code_search_r
         "debt service paid by Kenya",
         years=(2015, 2024),
         names=[
-            {"kind": "code", "role": "served", "text": "DT.NFL.MIDA.CD"},
-            {"kind": "code", "role": "served", "text": "DT.NFL.IMFC.CD"},
+            {"kind": "code", "origin": "served", "text": "DT.NFL.MIDA.CD"},
+            {"kind": "code", "origin": "served", "text": "DT.NFL.IMFC.CD"},
         ],
     )
     PIN_SOURCES_SLOT.write(

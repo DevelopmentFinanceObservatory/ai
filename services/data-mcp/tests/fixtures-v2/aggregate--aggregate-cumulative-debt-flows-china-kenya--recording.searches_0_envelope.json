@@ -142,53 +142,53 @@
           "kind": "recipient",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "financial flow",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "China",
           "node": "country/CHN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:financialFlowType",
           "kind": "slot",
           "label": "disbursement",
           "node": "Disbursement",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "how:nettingBasis",
           "kind": "slot",
           "label": "net",
           "node": "Net",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "in 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Bank International Debt Statistics (IDS)",
           "node": "provenance/WorldBankInternationalDebtStatistics",
-          "role": "served"
+          "origin": "served"
         },
         {
           "exact": false,

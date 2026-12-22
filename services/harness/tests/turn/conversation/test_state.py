@@ -4971,7 +4971,7 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     for name in part["names"]:
         if name["kind"] == "place":
             name["member_of"] = "africa"
-    part["names"].append({"kind": "place", "node": "africa", "label": "Africa", "role": "asked"})
+    part["names"].append({"kind": "place", "node": "africa", "label": "Africa", "origin": "asked"})
     source = source_from_spec_block(
         spec_block_view(part), definition=block["definition"]["identity"]
     )

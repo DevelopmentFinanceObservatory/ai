@@ -109,6 +109,7 @@ from harness.turn.slots.frames import frame_id_for, register_frames
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from testkit import identity_v2
 from testkit.env import clean_env
+from testkit.stub_transport import StubTransport
 
 from ...support.replay_support import FakeApis, data_mcp_client
 from ...support.resolved_revision import resolved_revision
@@ -1861,7 +1862,8 @@ async def studio(
 
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(registry_handler)
+            base_url="http://apis.test",
+            transport=StubTransport(registry_handler, apis="http://apis.test"),
         )
     )
     try:

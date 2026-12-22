@@ -46,6 +46,7 @@ from common.materialisation.stores.holder import RecordUndecodable, frame_mint_r
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.lifecycle import LIFECYCLE
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
 _SPEC = "spec_" + "a" * 32
@@ -150,7 +151,9 @@ def store() -> Iterator[InMemoryMaterialisationStore]:
 def _install(apis: _Apis) -> None:
     set_record_lookup(
         LiveApisClient(
-            base_url="https://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
+            base_url="https://apis.test",
+            transport=StubTransport(apis, apis="https://apis.test"),
+            max_attempts=1,
         )
     )
 
@@ -239,7 +242,7 @@ async def test_a_version_s_own_pair_resolves_to_the_default_read(
         (_Apis(name=httpx2.Response(404, text="no such host")), NameOutsideContract(), _AS_GIVEN),
         (_Apis(name=httpx2.Response(502, text="bad gateway")), NameUnread(), _APIS_UNREAD),
         (_Apis(name=httpx2.Response(408, text="timed out")), NameUnread(), _APIS_UNREAD),
-        (_Apis(name=httpx2.Response(425, text="too early")), NameUnread(), _APIS_UNREAD),
+        (_Apis(name=httpx2.Response(425, text="too early")), NameOutsideContract(), _AS_GIVEN),
         (_Apis(name=httpx2.Response(429, text="slow down")), NameUnread(), _APIS_UNREAD),
         (
             _Apis(name=_named(artifact_rendering={**_FILE_RENDERING, "columns": "party_kind"})),
@@ -456,7 +459,9 @@ async def test_a_lookup_ends_with_the_calls_deadline(store: InMemoryMaterialisat
 
     set_record_lookup(
         LiveApisClient(
-            base_url="https://apis.test", transport=httpx2.MockTransport(slow), max_attempts=1
+            base_url="https://apis.test",
+            transport=StubTransport(slow, apis="https://apis.test"),
+            max_attempts=1,
         )
     )
     started = time.monotonic()
@@ -626,7 +631,9 @@ async def test_leaving_the_call_cancels_a_read_no_reader_waits_on() -> None:
 
     set_record_lookup(
         LiveApisClient(
-            base_url="https://apis.test", transport=httpx2.MockTransport(slow), max_attempts=1
+            base_url="https://apis.test",
+            transport=StubTransport(slow, apis="https://apis.test"),
+            max_attempts=1,
         )
     )
     set_store(InMemoryMaterialisationStore())

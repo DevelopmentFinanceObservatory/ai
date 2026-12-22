@@ -387,7 +387,7 @@ def version_result(manifest: Mapping[str, Any]) -> dict[str, Any]:
     series = manifest.get("series_count")
     version: dict[str, Any] = {
         "id": content_version,
-        "dataset": dataset_id,
+        "dataset": {"id": dataset_id},
         "built_at": built_at,
         "coverage": {
             key: value

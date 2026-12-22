@@ -7,7 +7,13 @@ import re
 from typing import Self
 from urllib.parse import urlsplit
 
-from common.service.settings import BaseServiceSettings, SettingsAccessor, blank_is_unset
+from common.service.settings import (
+    BaseServiceSettings,
+    SettingsAccessor,
+    blank_is_unset,
+    require_live_refresh_principal,
+    site_origin,
+)
 from pydantic import Field, SecretStr, field_validator, model_validator
 
 # Letters, digits, and hyphens in dot-separated labels. The origin goes into a
@@ -139,7 +145,16 @@ class Settings(BaseServiceSettings):
     the harness runs this service in its process. `rebuild_lost_frames` sends it to
     `POST /api/datasets/frames/refresh` for a lost `spec_` frame whose rows a newest read
     would not hold (`client.PlatformAssembler._refreshed`). Unset or blank, such a frame
-    refuses `rendering_not_recorded`.
+    refuses `rendering_not_recorded`. It is also the principal proof of every
+    `/internal/presentation/*` read (`client.PlatformAssembler.request`): the catalogue
+    `release()` reads with `v2_presentation_enabled`, and with `v2_components_enabled` a
+    component's drawing and a version's frame view. With either flag on, an unset or blank
+    value fails Settings construction, and so startup.
+
+    `dfo_site_origin` (`DFO_SITE_ORIGIN`) is the website's public origin, the value
+    `data_mcp.settings.Settings` reads from the same env var. A reply that names a stored
+    component by link puts the link on it. Unset, the reply names the component's id alone:
+    `dfo_apis_url` is an internal address no caller can open.
 
     `presentation_public_url` is the URL at which this service's routes are
     reachable from a browser, mount path included: the harness serves them
@@ -184,6 +199,7 @@ class Settings(BaseServiceSettings):
     datasets_first_party_principal: str | None = None
     dfo_caller_principal: SecretStr | None = None
     live_refresh_principal: SecretStr | None = None
+    dfo_site_origin: str | None = None
     presentation_public_url: str = Field(default="", validate_default=True)
     chart_render_timeout_s: float = 2.0
     chart_worker_warm: bool = True
@@ -199,6 +215,19 @@ class Settings(BaseServiceSettings):
         "live_refresh_principal",
         mode="before",
     )(blank_is_unset)
+
+    _site_origin_is_an_origin = field_validator("dfo_site_origin", mode="before")(site_origin)
+
+    @model_validator(mode="after")
+    def _first_party_reads_have_their_principal(self) -> Self:
+        require_live_refresh_principal(
+            self.live_refresh_principal,
+            flags={
+                "V2_PRESENTATION_ENABLED": self.v2_presentation_enabled,
+                "V2_COMPONENTS_ENABLED": self.v2_components_enabled,
+            },
+        )
+        return self
 
     @model_validator(mode="after")
     def _deployment_keys_its_charts(self) -> Self:

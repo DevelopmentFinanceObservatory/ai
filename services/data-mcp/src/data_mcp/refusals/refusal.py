@@ -85,6 +85,7 @@ from data_mcp.refusals.upstream_map import (
 )
 from data_mcp.upstream.errors import (
     UpstreamError,
+    UpstreamNotConfigured,
     UpstreamSurfaceUnavailable,
     UpstreamTransportError,
 )
@@ -556,28 +557,32 @@ class ToolRefusal:
         pointer: str | None,
         detail: str | None,
         role: str | None = None,
+        parameter: str | None = None,
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
         # `pointer` is a JSON Pointer into `tool`'s arguments, naming the one at
-        # fault. `role` is `invalid_role_ref`/`role_incompatible`'s own addition
-        # (`mint.py`), which the message names. `fix` takes the shape of the
-        # combined server's validation refusal: the tool, one `field: problem`
-        # line, and the arguments the tool accepts (`TOOL_ARGUMENTS`).
+        # fault. `parameter` is the query parameter or header of a `/v2` problem
+        # with no `pointer`, which names the field instead. `role` is
+        # `invalid_role_ref`/`role_incompatible`'s own addition (`mint.py`), which
+        # the message names. `fix` takes the shape of the combined server's
+        # validation refusal: the tool, one `field: problem` line, and the
+        # arguments the tool accepts (`TOOL_ARGUMENTS`).
         stated = detail_sentence(str(detail))
+        at = pointer or parameter
         if pointer and pointer.startswith(_FACETS_POINTER):
             close = _FACETS_CLOSE
-        elif pointer:
+        elif at:
             close = "Correct that argument and retry."
         else:
             close = "Correct the argument and retry."
-        if pointer and role:
-            message = f"The request was invalid at {pointer} (role {role!r}): {stated} {close}"
-        elif pointer:
-            message = f"The request was invalid at {pointer}: {stated} {close}"
+        if at and role:
+            message = f"The request was invalid at {at} (role {role!r}): {stated} {close}"
+        elif at:
+            message = f"The request was invalid at {at}: {stated} {close}"
         else:
             message = f"The request was invalid: {stated} {close}"
-        field = ".".join(pointer.strip("/").split("/")) if pointer else None
+        field = ".".join(pointer.strip("/").split("/")) if pointer else parameter
         return cls(
             code=ToolErrorCode.REQUEST_INVALID,
             message=message,
@@ -1056,8 +1061,10 @@ def _request_invalid_refusal(exc: UpstreamError, *, tool: str) -> ToolRefusal:
     carrying the offending scope role instead in a single-entry `issues[]`
     (`mint.py`'s `InvalidRoleRef`/`RoleIncompatible` branches) — `role` stays
     unset for the plain shape, which names no axis. The pointer is rebased onto
-    the tool's own arguments (`argument_pointer`).
+    the tool's own arguments (`argument_pointer`). A `/v2` query fault names its
+    query parameter or header in `parameter`, with no `pointer`.
     """
+    parameter = exc.extensions.get("parameter")
     pointer = exc.extensions.get("pointer")
     role = None
     if pointer is None:
@@ -1070,6 +1077,7 @@ def _request_invalid_refusal(exc: UpstreamError, *, tool: str) -> ToolRefusal:
         tool=tool,
         pointer=pointer,
         role=role,
+        parameter=parameter if isinstance(parameter, str) else None,
         detail=exc.detail,
         trace_id=exc.trace_id,
         capability_version=exc.capability_version,
@@ -1279,6 +1287,8 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
         return ToolRefusal.capability_unavailable(
             detail=exc.detail, trace_id=exc.trace_id, capability_version=exc.capability_version
         )
+    if isinstance(exc, UpstreamNotConfigured):
+        return ToolRefusal.capability_unavailable(detail=exc.detail)
     if isinstance(exc, UpstreamTransportError):
         # No response ever came back — closer to "the store is unreachable"
         # than to a graph/SDMX 502, so it gets `retry_after_delay` rather than

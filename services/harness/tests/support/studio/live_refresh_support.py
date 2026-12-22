@@ -27,6 +27,7 @@ from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
 from common.materialisation.frame_ref import FrameRef
 from fastmcp.client.transports import http as fastmcp_http
 from fastmcp.client.transports.http import StreamableHttpTransport
+from testkit.stub_transport import StubTransport
 
 from ..replay_support import PRINCIPAL, FakeApis, Pair, pair
 
@@ -190,7 +191,7 @@ class RecordedApis(FakeApis):
             base_url="http://apis.test",
             datasets_principal=PRINCIPAL,
             live_refresh_principal=LIVE_PRINCIPAL,
-            transport=httpx2.MockTransport(self),
+            transport=StubTransport(self, apis="http://apis.test"),
             sleep=no_sleep,
         )
 

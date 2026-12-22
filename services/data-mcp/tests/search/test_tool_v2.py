@@ -45,6 +45,7 @@ from data_mcp.upstream.errors import UpstreamError
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from jsonschema import Draft202012Validator
+from testkit.stub_transport import off_contract
 from testkit.v2_contract import problem, problem_response
 
 from ..support.skills_fixtures import list_entry
@@ -275,12 +276,16 @@ def test_a_field_with_no_member_refuses(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 _DEFINITE = {
+    "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+    "question": "aid",
     "status": "definite",
+    "as_of": "2026-12-15",
     "parts": [
         {
+            "index": 0,
             "status": "definite",
             "question": "aid",
-            "dataset": {"id": "spec_" + "1" * 32},
+            "dataset": {"id": "spec_" + "1" * 32, "href": "/v2/datasets/spec_" + "1" * 32},
             "sentence": "Aid to Kenya.",
             "coverage": {"kind": "exact", "from": 2000, "to": 2023},
         }
@@ -434,7 +439,7 @@ async def test_a_problem_refuses_as_the_v1_path_refuses_the_same_code(
     )
 
     def v2(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(status, json=v2_problem)
+        return problem_response(code, detail="because", **extra)
 
     v2_result = await _call(v2, [{"variable": "aid", "source_code": "X"}])
 
@@ -498,7 +503,9 @@ async def test_an_unmounted_answer_route_refuses_naming_the_setting_and_no_retry
     status: int, body: dict[str, Any]
 ) -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(status, json=body)
+        return off_contract(
+            httpx2.Response(status, json=body), reason="an unmounted route group answers 404"
+        )
 
     result = await _call(handler, [{"variable": "aid"}])
 

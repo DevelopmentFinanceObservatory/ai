@@ -173,7 +173,7 @@ def scripted_version_result(spec_id: str) -> dict[str, Any]:
     return {
         "version": {
             "id": _MANIFEST_CONTENT_VERSION,
-            "dataset": spec_id,
+            "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
             "built_at": "2026-12-14T10:00:00Z",
             "sentence": "Life expectancy at birth in Kenya, 1960 to 2023.",
             "coverage": {"rows": 64, "series": 1},

@@ -19,6 +19,7 @@ from harness.cards.frames.provenance import (
     CARD_LINEAGE_KEY,
     CardLineage,
     ProvenanceStore,
+    SourceName,
     retrieval_frame_ref,
 )
 from harness.cards.plan_card.sentences import failure_sentence
@@ -612,6 +613,7 @@ class RecordingSurface:
         carried_frame_refs: Sequence[Mapping[str, str | None]],
         summed_reads: Sequence[Mapping[str, Any]] = (),
         warnings: Sequence[Mapping[str, Any]] = (),
+        source_names: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         """Write `frame_ref`'s lineage from the retrieval frames in `evidence_frame_refs`.
 
@@ -633,7 +635,10 @@ class RecordingSurface:
         it as that many. `warnings` are the warnings the terminal step's
         answer raised, held with the lineage so the frame's card states them
         whether or not its derived manifest reads back
-        (`harness.studio.clients.executor.McpExecutor._assemble_component`). Called once
+        (`harness.studio.clients.executor.McpExecutor._assemble_component`).
+        `source_names` names, by a retrieval's frame pair, the source node (`ref`) and
+        `label` the plan's search answer gave it, kept on its lineage member
+        (`ProvenanceInput.source_name`). Called once
         per terminal frame from
         `harness.graph.answer.link_evidence_to_terminal_frames`.
 
@@ -661,6 +666,12 @@ class RecordingSurface:
                 (read["spec_id"], read["content_version"]): read["count"] for read in summed_reads
             },
             warnings=warnings,
+            source_names={
+                (named["spec_id"], named["content_version"]): SourceName(
+                    ref=named["ref"], label=named["label"]
+                )
+                for named in source_names
+            },
         )
         if not linked:
             logger.warning(

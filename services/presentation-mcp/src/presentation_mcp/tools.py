@@ -45,6 +45,7 @@ from presentation_mcp.assembler.contract import (
     period_members,
 )
 from presentation_mcp.assembler.holder import get_assembler
+from presentation_mcp.assembler.tool_schema import ARGUMENT_OF_PARAMETER
 from presentation_mcp.charts.chart_worker import ChartWorker
 from presentation_mcp.projection.frame_words import frame_words
 from presentation_mcp.projection.projection import (
@@ -140,7 +141,8 @@ def _refusal_result(
     what a corrected call can use. For `request_invalid` that is `tool`, one
     `field: problem` line and the arguments `tool` accepts, as the combined
     server's validation refusal does. Otherwise it is `refusal.fix` when that
-    is a mapping, and `{}`, with `pointer` beside it when the refusal names one.
+    is a mapping, and `{}`, with `pointer` or `parameter` beside it when the refusal
+    names one, a parameter as the tool argument it carries (`ARGUMENT_OF_PARAMETER`).
 
     `_meta` is `refusal_meta` of the code, beside `detail`, `advice` and
     `values`. These are the refusal's detail, display-text fix and mapping fix
@@ -157,7 +159,12 @@ def _refusal_result(
     if refusal.error == "request_invalid":
         fix: dict[str, Any] = _request_invalid_fix(refusal, tool=tool)
     else:
-        fix = {**(values or {}), **({"pointer": refusal.pointer} if refusal.pointer else {})}
+        named = {
+            key: value
+            for key, value in (("pointer", refusal.pointer), ("parameter", _argument(refusal)))
+            if value
+        }
+        fix = {**(values or {}), **named}
     ceiling = (
         None
         if refusal.ceiling is None
@@ -186,16 +193,28 @@ def _request_invalid_fix(refusal: Refusal, *, tool: str) -> dict[str, Any]:
     arguments, and one problem.
 
     The problem names the field `refusal.pointer` points at when the pointer
-    starts at one of `tool`'s arguments. A pointer elsewhere, such as into a
-    publish body the caller never wrote, leaves the detail alone.
+    starts at one of `tool`'s arguments. With no pointer it names the argument the query
+    parameter `refusal.parameter` carries (`ARGUMENT_OF_PARAMETER`), or the parameter
+    itself when the table has no row for it. A pointer elsewhere, such as into a publish
+    body the caller never wrote, leaves the detail alone.
     """
     accepted = accepted_arguments.get(tool, ())
-    segments = (refusal.pointer or "").strip("/").split("/")
-    if segments[0] in accepted:
+    argument = _argument(refusal)
+    if refusal.pointer is None and argument is not None:
+        problem = f"{argument}: {refusal.detail}"
+    elif (segments := (refusal.pointer or "").strip("/").split("/"))[0] in accepted:
         problem = f"{'.'.join(segments)}: {refusal.detail}"
     else:
         problem = refusal.detail
     return {"tool": tool, "problems": [problem], "accepted": list(accepted)}
+
+
+def _argument(refusal: Refusal) -> str | None:
+    """The tool argument the query parameter `refusal` names carries, the wire name when
+    `ARGUMENT_OF_PARAMETER` has no row for it, `None` when it names none."""
+    if refusal.parameter is None:
+        return None
+    return ARGUMENT_OF_PARAMETER.get(refusal.parameter, refusal.parameter)
 
 
 def _refusal_message(refusal: Refusal) -> str:

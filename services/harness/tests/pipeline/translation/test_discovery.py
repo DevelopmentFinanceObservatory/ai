@@ -525,7 +525,7 @@ def test_a_source_names_its_measure() -> None:
                 "kind": "measure",
                 "node": "ODA",
                 "label": "Official development assistance",
-                "role": "asked",
+                "origin": "asked",
             }
         ],
         "alternatives": [],
@@ -1859,7 +1859,7 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     reads as confirmed."""
     searched = _kenya_aid({**_SINCE_2015, "include": ["partial"]})
     stored = _kenya_aid(_SINCE_2015, made_from=searched.id)
-    oecd = {"kind": "source", "label": "OECD", "node": "provenance/OECD", "role": "asked"}
+    oecd = {"kind": "source", "label": "OECD", "node": "provenance/OECD", "origin": "asked"}
     part = {**searched.part, "names": [*searched.part["names"], oecd]}
     read = outcome_from_answer(answer(part))
     # The rows a search in words binds, which a `/v2` part states none of.
@@ -3982,7 +3982,7 @@ async def test_a_pin_is_reused_only_when_its_dataset_is_the_source_code_series(
         )
     )
     codes = [
-        {"kind": "code", "role": "served", "text": entry["code"]}
+        {"kind": "code", "origin": "served", "text": entry["code"]}
         | ({"exact": entry["exact"]} if "exact" in entry else {})
         for entry in held
     ]
@@ -4203,7 +4203,7 @@ async def test_a_new_source_constraint_refreshes_an_existing_pin(
     block = held_block(SPEC_KENYA, "debt service paid by Kenya", years=_MATCHING_YEARS)
     _shown(context, SPEC_KENYA, block)
     mention = {"text": "IDS", "ref": ref, "polarity": "exclude" if exclude else "include"}
-    named = {"kind": "source", "label": "IDS", "role": "excluded" if exclude else "asked"}
+    named = {"kind": "source", "label": "IDS", "origin": "excluded" if exclude else "asked"}
     part = answer_part(
         SPEC_KENYA,
         "debt service paid by Kenya",

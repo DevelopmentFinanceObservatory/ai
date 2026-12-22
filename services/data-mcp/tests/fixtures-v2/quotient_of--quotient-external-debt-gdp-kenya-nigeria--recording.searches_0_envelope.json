@@ -24,43 +24,43 @@
           "kind": "measure",
           "label": "Stock value as a percentage of nominal GDP",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "place",
           "label": "Kenya and Nigeria",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1993 to 2025",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Development Indicators",
           "node": "dc/base/WorldDevelopmentIndicators",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "place",
           "label": "Nigeria",
           "node": "country/NGA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "unit",
           "label": "Percent",
           "node": "Percent",
-          "role": "assumed"
+          "origin": "assumed"
         }
       ],
       "question": "external debt as a share of GDP",

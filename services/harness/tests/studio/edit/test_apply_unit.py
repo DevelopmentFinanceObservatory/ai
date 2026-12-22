@@ -108,6 +108,7 @@ from testkit.harness.scripted_tools import (
 )
 from testkit.harness.studio_routes import AUTH
 from testkit.harness.turn_driver import CONVERSATION
+from testkit.v2_contract import problem_response
 
 from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer, switch_datasets
 from ...support.pipeline.version_results import version_facts, version_result
@@ -291,17 +292,32 @@ async def test_a_unit_change_redraws_the_card_in_its_slot_and_records_the_new_sp
     assert card["unit_change"] == created["unit_change"]
 
 
+@pytest.mark.parametrize(
+    ("unread", "offered"), [(False, ["USD", "EUR"]), (True, ["USD"])], ids=["read", "unread"]
+)
 async def test_a_unit_change_reads_the_new_datasets_currencies_for_the_redrawn_card(
-    pg_engine: AsyncEngine,
+    pg_engine: AsyncEngine, unread: bool, offered: list[str]
 ) -> None:
     """The dataset route 5 stores for the new unit lists euros beside US dollars on route 7,
     which the conversation holds none of: the change reads them, and the redrawn card
-    offers both."""
+    offers both. Where route 7 does not answer, the card is still redrawn, offering the
+    units its own part lists."""
     euros = {**usd_currency("x"), "id": "EUR", "label": "Euros"}
     search = Search(
         currencies=lambda dataset_id: (
             usd_currency(dataset_id),
-            {**euros, "constant": {**euros["constant"], "edit": {"base": dataset_id}}},
+            {
+                **euros,
+                "constant": {
+                    **euros["constant"],
+                    "edit": {
+                        "base": dataset_id,
+                        "set": {
+                            "unit": {"currency": "EUR", "prices": "constant", "base_year": 2023}
+                        },
+                    },
+                },
+            },
         )
     )
     executor = ScriptedExecutor(first_turn_results())
@@ -312,7 +328,13 @@ async def test_a_unit_change_reads_the_new_datasets_currencies_for_the_redrawn_c
         tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool the change reads
         engine=pg_engine,
     )
-    async with serving_apis(search.search), app_client(app) as client:
+
+    async def apis(request: httpx2.Request) -> httpx2.Response:
+        if unread and request.url.path.endswith("/options") and SPEC not in request.url.path:
+            return problem_response("service_unavailable")
+        return await search.search(request)
+
+    async with serving_apis(apis), app_client(app) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
         new_spec: str | None = None
 
@@ -336,7 +358,7 @@ async def test_a_unit_change_reads_the_new_datasets_currencies_for_the_redrawn_c
 
     created = frame_of(frames, "component.created")
     assert created["unit_change"]["spec_id"] == new_spec
-    assert [c["code"] for c in created["unit_change"]["offer"]["currencies"]] == ["USD", "EUR"]
+    assert [c["code"] for c in created["unit_change"]["offer"]["currencies"]] == offered
 
 
 async def test_a_held_card_offers_no_unit_change(pg_engine: AsyncEngine) -> None:
@@ -6056,10 +6078,7 @@ async def _count_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
         )
     )
     # The gross count's part offers the net count as another measure.
-    gross = spec_part()
-    gross["names"].append(
-        {"kind": "measure", "label": "gross disbursements", "node": "amount", "role": "assumed"}
-    )
+    gross = spec_part(measure="gross disbursements")
     gross["alternatives"].append(
         {
             "relation": "measure",

@@ -234,14 +234,14 @@
           "kind": "measure",
           "label": "Net disbursements",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "all recipients (DAC)",
           "node": "DACAllRecipients",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "DACAllRecipients"
         },
         {
@@ -249,7 +249,7 @@
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "GroupOfSeven"
         },
         {
@@ -257,33 +257,33 @@
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1970 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "source",
           "label": "DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "net ODA",
@@ -400,7 +400,7 @@
           "kind": "source",
           "label": "DAC2a",
           "node": "provenance/OECDDAC2A",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "net ODA",
@@ -689,14 +689,14 @@
           "kind": "measure",
           "label": "Net disbursements",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "GroupOfSeven"
         },
         {
@@ -704,33 +704,33 @@
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC1AidType1010",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1970 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "source:",
           "kind": "source",
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         },
         {
           "kind": "source",
           "label": "DAC1",
           "node": "provenance/OECDDAC1",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "official development assistance",

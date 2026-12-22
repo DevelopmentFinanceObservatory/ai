@@ -160,10 +160,13 @@ CONCURRENCY = 2
 # `response_invalid`) and a read's (`not_found`, `component_withdrawn`). Each is a check of the
 # executor (`request_invalid`, `capability_unavailable`), presentation-mcp's own check
 # before it calls the platform (`frame_ref_incomplete`, `rendering_not_recorded`,
-# `schema_invalid`, `method_not_allowed`), or a refusal the dfo-apis components door
+# `schema_invalid`, `method_not_allowed`, `not_configured`), or a refusal the dfo-apis components door
 # answers from `assembler.pipeline.write.write_component` or its allowance before the
-# write's transaction commits, which stores nothing: a create that stored its card
-# answers 201 whatever follows (`presentation_api.doors.components`).
+# write's transaction commits, which stores nothing. A `/v2` create can be stored and then
+# not read back, when it answers the read's own code, `version_expired` or
+# `select_limit_exceeded` among them. For an owner its validator turns that answer into
+# `component_stored_unread`, which is not listed here. A caller with no sign-in gets no such
+# sign; the identical call then answers the stored chart, so none is stored twice.
 _PRE_WRITE_CODES = frozenset(
     {
         "request_invalid",
@@ -172,6 +175,7 @@ _PRE_WRITE_CODES = frozenset(
         "rendering_not_recorded",
         "schema_invalid",
         "method_not_allowed",
+        "not_configured",
         "frame_unavailable",
         "allowance_exhausted",
         "binding_invalid",
@@ -197,6 +201,7 @@ _PRE_WRITE_CODES = frozenset(
         "precondition_required",
         "authentication_required",
         "idempotency_key_reused",
+        "unsupported_media_type",
     }
 )
 # The deadline of a plan run with none set, as the public parent sets one: the call

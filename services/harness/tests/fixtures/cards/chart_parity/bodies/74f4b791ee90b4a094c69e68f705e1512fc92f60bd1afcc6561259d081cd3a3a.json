@@ -1,0 +1,1624 @@
+{
+  "built_at": "2026-12-22T01:32:58Z",
+  "citation": [
+    {
+      "licence": "OECD Terms and Conditions",
+      "source": "OECD DAC1",
+      "url": "https://data-explorer.oecd.org/vis?fs[0]=Topic,0%7CDevelopment%23DEV%23&fs[1]=Topic,1%7CDevelopment%23DEV%23%7COfficial%20Development%20Assistance%20%28ODA%29%23DEV_ODA%23&pg=0&fc=Topic&snb=23&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC1%40DF_DAC1&df[ag]=OECD.DCD.FSD&df[vs]=1.7&dq=._Z.....&pd=,&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0"
+    }
+  ],
+  "cite_as": "https://v2.invalid/v/cv_a99d01db155d474af2b1603fab7f55b3",
+  "coverage": {
+    "from": 1965,
+    "gaps_known": true,
+    "places": 0,
+    "rows": 1929,
+    "series": 57,
+    "to": 2025
+  },
+  "dataset": {
+    "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae",
+    "id": "spec_5f1973deba513a335a36788de1c166ae"
+  },
+  "dimensions": [
+    {
+      "axis": "origin",
+      "count": 57,
+      "name": "financingProvider",
+      "noun": {
+        "plural": "providers",
+        "singular": "provider"
+      }
+    },
+    {
+      "count": 61,
+      "name": "years"
+    }
+  ],
+  "expires_at": "2027-01-21T01:07:57Z",
+  "facts_format": 1,
+  "files": {
+    "bundle": {
+      "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_a99d01db155d474af2b1603fab7f55b3/data?format=bundle",
+      "state": "stored"
+    },
+    "csv": {
+      "bytes": 357003,
+      "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_a99d01db155d474af2b1603fab7f55b3/data?format=csv",
+      "sha256": "fd433cf27f88bb862b291d150ba6bba307182d5aa8141cf7e00cd62e76a44486",
+      "state": "stored"
+    },
+    "parquet": {
+      "bytes": 16009,
+      "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_a99d01db155d474af2b1603fab7f55b3/data?format=parquet",
+      "sha256": "ac7aba9364da09d14b4558cf0b82238123068b0e8b783f70093476288625ac33",
+      "state": "stored"
+    },
+    "xlsx": {
+      "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_a99d01db155d474af2b1603fab7f55b3/data?format=xlsx",
+      "state": "stored"
+    }
+  },
+  "id": "cv_a99d01db155d474af2b1603fab7f55b3",
+  "preview": [
+    {
+      "financingProvider": "DAC countries",
+      "period": "1965",
+      "value": 166190000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1966",
+      "value": 7833200000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1967",
+      "value": 8395410000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1968",
+      "value": 8078540000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1969",
+      "value": 7598110000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1970",
+      "value": 8139810000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1971",
+      "value": 9497130000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1972",
+      "value": 11572760000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1973",
+      "value": 12914160000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1974",
+      "value": 15126790000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1975",
+      "value": 16466370000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1976",
+      "value": 19420320000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1977",
+      "value": 21410260000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1978",
+      "value": 26679880000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1979",
+      "value": 30574410000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1980",
+      "value": 31644140000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1981",
+      "value": 30682580000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1982",
+      "value": 30835770000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1983",
+      "value": 31683220000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1984",
+      "value": 34650370000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1985",
+      "value": 33471780000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1986",
+      "value": 41538150000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1987",
+      "value": 47250900000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1988",
+      "value": 58394180000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1989",
+      "value": 51058270000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1990",
+      "value": 71844440000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1991",
+      "value": 75446680000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1992",
+      "value": 68987460000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1993",
+      "value": 68867890000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1994",
+      "value": 69088040000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1995",
+      "value": 75808180000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1996",
+      "value": 68935860000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1997",
+      "value": 59999910000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1998",
+      "value": 61219060000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "1999",
+      "value": 65414970000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2000",
+      "value": 62560620000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2001",
+      "value": 61582980000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2002",
+      "value": 66158940000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2003",
+      "value": 89798610000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2004",
+      "value": 99576840000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2005",
+      "value": 123418910000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2006",
+      "value": 132312830000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2007",
+      "value": 125202850000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2008",
+      "value": 157870580000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2009",
+      "value": 148478930000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2010",
+      "value": 148383350000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2011",
+      "value": 149967617000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2012",
+      "value": 142722968000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2013",
+      "value": 150198284000.0
+    },
+    {
+      "financingProvider": "DAC countries",
+      "period": "2014",
+      "value": 162331480000.0
+    }
+  ],
+  "release": "bddba51906c2c6ae34769a313ce87bf16b60559fbd3806dd48a1d5a007458811",
+  "retention": "temporary",
+  "rows_sha256": "99cc9801ddb3c606dcadc0319bfae3f861f9644f09b8eebb9e62451fea3263b6",
+  "sentence": "Commitments for official development assistance",
+  "series": [
+    {
+      "change": 1130.323,
+      "change_value": 187848350000.0,
+      "first": {
+        "period": "1965",
+        "value": 166190000.0
+      },
+      "highest": {
+        "period": "2023",
+        "value": 248675387638.0
+      },
+      "label": "DAC countries",
+      "latest": {
+        "period": "2025",
+        "value": 188014540000.0
+      },
+      "lowest": {
+        "period": "1965",
+        "value": 166190000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1088.528,
+      "change_value": 95246190000.0,
+      "first": {
+        "period": "1965",
+        "value": 87500000.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 108566231262.0
+      },
+      "label": "DAC EU members",
+      "latest": {
+        "period": "2025",
+        "value": 95333690000.0
+      },
+      "lowest": {
+        "period": "1965",
+        "value": 87500000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 645.178,
+      "change_value": 60130570000.0,
+      "first": {
+        "period": "1970",
+        "value": 93200000.0
+      },
+      "highest": {
+        "period": "2025",
+        "value": 60223770000.0
+      },
+      "label": "multilaterals (DAC)",
+      "latest": {
+        "period": "2025",
+        "value": 60223770000.0
+      },
+      "lowest": {
+        "period": "1970",
+        "value": 93200000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.694,
+      "change_value": 6541589007.0,
+      "first": {
+        "period": "1980",
+        "value": 9428920000.0
+      },
+      "highest": {
+        "period": "2024",
+        "value": 29530221062.0
+      },
+      "label": "non-DAC countries (DAC)",
+      "latest": {
+        "period": "2025",
+        "value": 15970509007.0
+      },
+      "lowest": {
+        "period": "1998",
+        "value": 51870000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -1.0,
+      "change_value": -2027400000.0,
+      "first": {
+        "period": "1980",
+        "value": 2027500000.0
+      },
+      "highest": {
+        "period": "1980",
+        "value": 2027500000.0
+      },
+      "label": "other donor countries (DAC)",
+      "latest": {
+        "period": "1993",
+        "value": 100000.0
+      },
+      "lowest": {
+        "period": "1993",
+        "value": 100000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 645.178,
+      "change_value": 60130570000.0,
+      "first": {
+        "period": "1970",
+        "value": 93200000.0
+      },
+      "highest": {
+        "period": "2025",
+        "value": 60223770000.0
+      },
+      "label": "European Union institutions",
+      "latest": {
+        "period": "2025",
+        "value": 60223770000.0
+      },
+      "lowest": {
+        "period": "1970",
+        "value": 93200000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 17.455,
+      "change_value": 127589740000.0,
+      "first": {
+        "period": "1966",
+        "value": 7309720000.0
+      },
+      "highest": {
+        "period": "2023",
+        "value": 192203200000.0
+      },
+      "label": "Group of Seven",
+      "latest": {
+        "period": "2025",
+        "value": 134899460000.0
+      },
+      "lowest": {
+        "period": "1969",
+        "value": 6813290000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.452,
+      "change_value": 763858443.0,
+      "first": {
+        "period": "2009",
+        "value": 1688340000.0
+      },
+      "highest": {
+        "period": "2013",
+        "value": 7596540000.0
+      },
+      "label": "United Arab Emirates",
+      "latest": {
+        "period": "2025",
+        "value": 2452198443.0
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 442550000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 50.832,
+      "change_value": 3286300000.0,
+      "first": {
+        "period": "1965",
+        "value": 64650000.0
+      },
+      "highest": {
+        "period": "2012",
+        "value": 5514580000.0
+      },
+      "label": "Australia",
+      "latest": {
+        "period": "2025",
+        "value": 3350950000.0
+      },
+      "lowest": {
+        "period": "1965",
+        "value": 64650000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 53.504,
+      "change_value": 1797210000.0,
+      "first": {
+        "period": "1966",
+        "value": 33590000.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 2011560000.0
+      },
+      "label": "Austria",
+      "latest": {
+        "period": "2025",
+        "value": 1830800000.0
+      },
+      "lowest": {
+        "period": "1970",
+        "value": 18660000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.102,
+      "change_value": 20694876.0,
+      "first": {
+        "period": "2017",
+        "value": 18780000.0
+      },
+      "highest": {
+        "period": "2023",
+        "value": 104536582.0
+      },
+      "label": "Azerbaijan",
+      "latest": {
+        "period": "2025",
+        "value": 39474876.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 18780000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 29.843,
+      "change_value": 2577540000.0,
+      "first": {
+        "period": "1966",
+        "value": 86370000.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 3422240000.0
+      },
+      "label": "Belgium",
+      "latest": {
+        "period": "2025",
+        "value": 2663910000.0
+      },
+      "lowest": {
+        "period": "1966",
+        "value": 86370000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.473,
+      "change_value": -123399029.0,
+      "first": {
+        "period": "2022",
+        "value": 260661863.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 260661863.0
+      },
+      "label": "Bulgaria",
+      "latest": {
+        "period": "2025",
+        "value": 137262834.0
+      },
+      "lowest": {
+        "period": "2025",
+        "value": 137262834.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 35.185,
+      "change_value": 7990470000.0,
+      "first": {
+        "period": "1966",
+        "value": 227100000.0
+      },
+      "highest": {
+        "period": "2023",
+        "value": 9212080000.0
+      },
+      "label": "Canada",
+      "latest": {
+        "period": "2025",
+        "value": 8217570000.0
+      },
+      "lowest": {
+        "period": "1968",
+        "value": 186180000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 269.186,
+      "change_value": 4979940000.0,
+      "first": {
+        "period": "1966",
+        "value": 18500000.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 5114840000.0
+      },
+      "label": "Switzerland",
+      "latest": {
+        "period": "2025",
+        "value": 4998440000.0
+      },
+      "lowest": {
+        "period": "1967",
+        "value": 14800000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.078,
+      "change_value": 1548446.0,
+      "first": {
+        "period": "2019",
+        "value": 19970000.0
+      },
+      "highest": {
+        "period": "2025",
+        "value": 21518446.0
+      },
+      "label": "Republic of Cyprus",
+      "latest": {
+        "period": "2025",
+        "value": 21518446.0
+      },
+      "lowest": {
+        "period": "2024",
+        "value": 12894524.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 22.549,
+      "change_value": 417160000.0,
+      "first": {
+        "period": "1998",
+        "value": 18500000.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 1141000000.0
+      },
+      "label": "Czech Republic",
+      "latest": {
+        "period": "2025",
+        "value": 435660000.0
+      },
+      "lowest": {
+        "period": "1998",
+        "value": 18500000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 60.147,
+      "change_value": 34512080000.0,
+      "first": {
+        "period": "1966",
+        "value": 573800000.0
+      },
+      "highest": {
+        "period": "2023",
+        "value": 47141450000.0
+      },
+      "label": "Germany",
+      "latest": {
+        "period": "2025",
+        "value": 35085880000.0
+      },
+      "lowest": {
+        "period": "1966",
+        "value": 573800000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 163.81,
+      "change_value": 3320430000.0,
+      "first": {
+        "period": "1965",
+        "value": 20270000.0
+      },
+      "highest": {
+        "period": "2024",
+        "value": 3389340000.0
+      },
+      "label": "Denmark",
+      "latest": {
+        "period": "2025",
+        "value": 3340700000.0
+      },
+      "lowest": {
+        "period": "1965",
+        "value": 20270000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.856,
+      "change_value": 3293090000.0,
+      "first": {
+        "period": "1991",
+        "value": 1774200000.0
+      },
+      "highest": {
+        "period": "2010",
+        "value": 6968500000.0
+      },
+      "label": "Spain",
+      "latest": {
+        "period": "2025",
+        "value": 5067290000.0
+      },
+      "lowest": {
+        "period": "1994",
+        "value": 973830000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 803.818,
+      "change_value": 88420000.0,
+      "first": {
+        "period": "1998",
+        "value": 110000.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 197840000.0
+      },
+      "label": "Estonia",
+      "latest": {
+        "period": "2025",
+        "value": 88530000.0
+      },
+      "lowest": {
+        "period": "1998",
+        "value": 110000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 42.737,
+      "change_value": 1406050000.0,
+      "first": {
+        "period": "1972",
+        "value": 32900000.0
+      },
+      "highest": {
+        "period": "2013",
+        "value": 2231130000.0
+      },
+      "label": "Finland",
+      "latest": {
+        "period": "2025",
+        "value": 1438950000.0
+      },
+      "lowest": {
+        "period": "1972",
+        "value": 32900000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 16.256,
+      "change_value": 16982640000.0,
+      "first": {
+        "period": "1966",
+        "value": 1044700000.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 24910450000.0
+      },
+      "label": "France",
+      "latest": {
+        "period": "2025",
+        "value": 18027340000.0
+      },
+      "lowest": {
+        "period": "1966",
+        "value": 1044700000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 32.811,
+      "change_value": 16541320000.0,
+      "first": {
+        "period": "1966",
+        "value": 504140000.0
+      },
+      "highest": {
+        "period": "2019",
+        "value": 17099500000.0
+      },
+      "label": "United Kingdom",
+      "latest": {
+        "period": "2025",
+        "value": 17045460000.0
+      },
+      "lowest": {
+        "period": "1969",
+        "value": 487510000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.452,
+      "change_value": 266380000.0,
+      "first": {
+        "period": "1996",
+        "value": 183520000.0
+      },
+      "highest": {
+        "period": "2008",
+        "value": 703160000.0
+      },
+      "label": "Greece",
+      "latest": {
+        "period": "2025",
+        "value": 449900000.0
+      },
+      "lowest": {
+        "period": "1997",
+        "value": 172640000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 3.66,
+      "change_value": 199900066.0,
+      "first": {
+        "period": "2017",
+        "value": 54620000.0
+      },
+      "highest": {
+        "period": "2025",
+        "value": 254520066.0
+      },
+      "label": "Croatia",
+      "latest": {
+        "period": "2025",
+        "value": 254520066.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 54620000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.854,
+      "change_value": 132910000.0,
+      "first": {
+        "period": "2015",
+        "value": 155550000.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 435060000.0
+      },
+      "label": "Hungary",
+      "latest": {
+        "period": "2025",
+        "value": 288460000.0
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 148680000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 349.808,
+      "change_value": 2112840000.0,
+      "first": {
+        "period": "1974",
+        "value": 6040000.0
+      },
+      "highest": {
+        "period": "2023",
+        "value": 2816590000.0
+      },
+      "label": "Ireland",
+      "latest": {
+        "period": "2025",
+        "value": 2118880000.0
+      },
+      "lowest": {
+        "period": "1974",
+        "value": 6040000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 3.971,
+      "change_value": 101540000.0,
+      "first": {
+        "period": "2011",
+        "value": 25570000.0
+      },
+      "highest": {
+        "period": "2025",
+        "value": 127110000.0
+      },
+      "label": "Iceland",
+      "latest": {
+        "period": "2025",
+        "value": 127110000.0
+      },
+      "lowest": {
+        "period": "2011",
+        "value": 25570000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.247,
+      "change_value": -114861225.0,
+      "first": {
+        "period": "2023",
+        "value": 464449182.0
+      },
+      "highest": {
+        "period": "2023",
+        "value": 464449182.0
+      },
+      "label": "Israel",
+      "latest": {
+        "period": "2025",
+        "value": 349587957.0
+      },
+      "lowest": {
+        "period": "2024",
+        "value": 314621102.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 63.304,
+      "change_value": 9361460000.0,
+      "first": {
+        "period": "1966",
+        "value": 147880000.0
+      },
+      "highest": {
+        "period": "2025",
+        "value": 9509340000.0
+      },
+      "label": "Italy",
+      "latest": {
+        "period": "2025",
+        "value": 9509340000.0
+      },
+      "lowest": {
+        "period": "1966",
+        "value": 147880000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 55.755,
+      "change_value": 20133220000.0,
+      "first": {
+        "period": "1966",
+        "value": 361100000.0
+      },
+      "highest": {
+        "period": "2023",
+        "value": 31787790000.0
+      },
+      "label": "Japan",
+      "latest": {
+        "period": "2025",
+        "value": 20494320000.0
+      },
+      "lowest": {
+        "period": "1968",
+        "value": 341700000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.001,
+      "change_value": 33528.0,
+      "first": {
+        "period": "2018",
+        "value": 40350000.0
+      },
+      "highest": {
+        "period": "2024",
+        "value": 50351002.0
+      },
+      "label": "Kazakhstan",
+      "latest": {
+        "period": "2025",
+        "value": 40383528.0
+      },
+      "lowest": {
+        "period": "2023",
+        "value": 31685038.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 195.666,
+      "change_value": 5349510000.0,
+      "first": {
+        "period": "1987",
+        "value": 27340000.0
+      },
+      "highest": {
+        "period": "2024",
+        "value": 7395860000.0
+      },
+      "label": "South Korea",
+      "latest": {
+        "period": "2025",
+        "value": 5376850000.0
+      },
+      "lowest": {
+        "period": "1988",
+        "value": 16200000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.846,
+      "change_value": -1672084633.0,
+      "first": {
+        "period": "1980",
+        "value": 1976370000.0
+      },
+      "highest": {
+        "period": "1990",
+        "value": 2129810000.0
+      },
+      "label": "Kuwait",
+      "latest": {
+        "period": "2025",
+        "value": 304285367.0
+      },
+      "lowest": {
+        "period": "1997",
+        "value": 41590000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.496,
+      "change_value": 13163262.0,
+      "first": {
+        "period": "2021",
+        "value": 26560000.0
+      },
+      "highest": {
+        "period": "2024",
+        "value": 41362250.0
+      },
+      "label": "Liechtenstein",
+      "latest": {
+        "period": "2025",
+        "value": 39723262.0
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 26560000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 3.686,
+      "change_value": 158490000.0,
+      "first": {
+        "period": "2014",
+        "value": 43000000.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 242640000.0
+      },
+      "label": "Lithuania",
+      "latest": {
+        "period": "2025",
+        "value": 201490000.0
+      },
+      "lowest": {
+        "period": "2014",
+        "value": 43000000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 15.683,
+      "change_value": 652730000.0,
+      "first": {
+        "period": "1991",
+        "value": 41620000.0
+      },
+      "highest": {
+        "period": "2025",
+        "value": 694350000.0
+      },
+      "label": "Luxembourg",
+      "latest": {
+        "period": "2025",
+        "value": 694350000.0
+      },
+      "lowest": {
+        "period": "1992",
+        "value": 37700000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 2.281,
+      "change_value": 68840000.0,
+      "first": {
+        "period": "2016",
+        "value": 30180000.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 157246094.0
+      },
+      "label": "Latvia",
+      "latest": {
+        "period": "2025",
+        "value": 99020000.0
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 30180000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 0.349,
+      "change_value": 8631129.0,
+      "first": {
+        "period": "2021",
+        "value": 24702527.0
+      },
+      "highest": {
+        "period": "2025",
+        "value": 33333656.0
+      },
+      "label": "Monaco",
+      "latest": {
+        "period": "2025",
+        "value": 33333656.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 23800928.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.089,
+      "change_value": -5312093.0,
+      "first": {
+        "period": "2022",
+        "value": 59949582.0
+      },
+      "highest": {
+        "period": "2023",
+        "value": 69751515.0
+      },
+      "label": "Malta",
+      "latest": {
+        "period": "2025",
+        "value": 54637489.0
+      },
+      "lowest": {
+        "period": "2025",
+        "value": 54637489.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 56.37,
+      "change_value": 5818460000.0,
+      "first": {
+        "period": "1966",
+        "value": 103220000.0
+      },
+      "highest": {
+        "period": "2006",
+        "value": 12061280000.0
+      },
+      "label": "Netherlands",
+      "latest": {
+        "period": "2025",
+        "value": 5921680000.0
+      },
+      "lowest": {
+        "period": "1966",
+        "value": 103220000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 416.598,
+      "change_value": 5849040000.0,
+      "first": {
+        "period": "1965",
+        "value": 14040000.0
+      },
+      "highest": {
+        "period": "2023",
+        "value": 6621100000.0
+      },
+      "label": "Norway",
+      "latest": {
+        "period": "2025",
+        "value": 5863080000.0
+      },
+      "lowest": {
+        "period": "1965",
+        "value": 14040000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 26.812,
+      "change_value": 662800000.0,
+      "first": {
+        "period": "1972",
+        "value": 24720000.0
+      },
+      "highest": {
+        "period": "2021",
+        "value": 775680000.0
+      },
+      "label": "New Zealand",
+      "latest": {
+        "period": "2025",
+        "value": 687520000.0
+      },
+      "lowest": {
+        "period": "1972",
+        "value": 24720000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 17.592,
+      "change_value": 1661520000.0,
+      "first": {
+        "period": "1998",
+        "value": 94450000.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 3755330000.0
+      },
+      "label": "Poland",
+      "latest": {
+        "period": "2025",
+        "value": 1755970000.0
+      },
+      "lowest": {
+        "period": "2002",
+        "value": 14260000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 2.633,
+      "change_value": 499800000.0,
+      "first": {
+        "period": "1989",
+        "value": 189810000.0
+      },
+      "highest": {
+        "period": "2004",
+        "value": 1035630000.0
+      },
+      "label": "Portugal",
+      "latest": {
+        "period": "2025",
+        "value": 689610000.0
+      },
+      "lowest": {
+        "period": "1990",
+        "value": 57470000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 2.672,
+      "change_value": 736528736.0,
+      "first": {
+        "period": "1980",
+        "value": 275690000.0
+      },
+      "highest": {
+        "period": "2025",
+        "value": 1012218736.0
+      },
+      "label": "Qatar",
+      "latest": {
+        "period": "2025",
+        "value": 1012218736.0
+      },
+      "lowest": {
+        "period": "1992",
+        "value": 20000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 1.64,
+      "change_value": 350490000.0,
+      "first": {
+        "period": "2014",
+        "value": 213660000.0
+      },
+      "highest": {
+        "period": "2024",
+        "value": 586990000.0
+      },
+      "label": "Romania",
+      "latest": {
+        "period": "2025",
+        "value": 564150000.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 129120000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.378,
+      "change_value": -1947101881.0,
+      "first": {
+        "period": "1980",
+        "value": 5149360000.0
+      },
+      "highest": {
+        "period": "2024",
+        "value": 8292546974.0
+      },
+      "label": "Saudi Arabia",
+      "latest": {
+        "period": "2025",
+        "value": 3202258119.0
+      },
+      "lowest": {
+        "period": "1997",
+        "value": 18800000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 38.962,
+      "change_value": 228320000.0,
+      "first": {
+        "period": "2000",
+        "value": 5860000.0
+      },
+      "highest": {
+        "period": "2024",
+        "value": 242130000.0
+      },
+      "label": "Slovakia",
+      "latest": {
+        "period": "2025",
+        "value": 234180000.0
+      },
+      "lowest": {
+        "period": "2000",
+        "value": 5860000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 3.168,
+      "change_value": 153650000.0,
+      "first": {
+        "period": "2012",
+        "value": 48500000.0
+      },
+      "highest": {
+        "period": "2025",
+        "value": 202150000.0
+      },
+      "label": "Slovenia",
+      "latest": {
+        "period": "2025",
+        "value": 202150000.0
+      },
+      "lowest": {
+        "period": "2012",
+        "value": 48500000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 67.8,
+      "change_value": 4558220000.0,
+      "first": {
+        "period": "1965",
+        "value": 67230000.0
+      },
+      "highest": {
+        "period": "2015",
+        "value": 6549540000.0
+      },
+      "label": "Sweden",
+      "latest": {
+        "period": "2025",
+        "value": 4625450000.0
+      },
+      "lowest": {
+        "period": "1967",
+        "value": 63940000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.268,
+      "change_value": -19145383.0,
+      "first": {
+        "period": "2020",
+        "value": 71440000.0
+      },
+      "highest": {
+        "period": "2022",
+        "value": 91593660.0
+      },
+      "label": "Thailand",
+      "latest": {
+        "period": "2024",
+        "value": 52294617.0
+      },
+      "lowest": {
+        "period": "2024",
+        "value": 52294617.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": -0.59,
+      "change_value": -5520000.0,
+      "first": {
+        "period": "2014",
+        "value": 9350000.0
+      },
+      "highest": {
+        "period": "2014",
+        "value": 9350000.0
+      },
+      "label": "Timor-Leste",
+      "latest": {
+        "period": "2015",
+        "value": 3830000.0
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 3830000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 116.637,
+      "change_value": 7477580349.0,
+      "first": {
+        "period": "2001",
+        "value": 64110000.0
+      },
+      "highest": {
+        "period": "2019",
+        "value": 8666808485.0
+      },
+      "label": "Turkey",
+      "latest": {
+        "period": "2025",
+        "value": 7541690349.0
+      },
+      "lowest": {
+        "period": "2001",
+        "value": 64110000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 2.584,
+      "change_value": 351415879.0,
+      "first": {
+        "period": "2020",
+        "value": 136000000.0
+      },
+      "highest": {
+        "period": "2024",
+        "value": 10427626348.0
+      },
+      "label": "Taiwan",
+      "latest": {
+        "period": "2025",
+        "value": 487415879.0
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 55000000.0
+      },
+      "unit": "Current US dollars"
+    },
+    {
+      "change": 4.958,
+      "change_value": 22068550000.0,
+      "first": {
+        "period": "1966",
+        "value": 4451000000.0
+      },
+      "highest": {
+        "period": "2024",
+        "value": 65174030000.0
+      },
+      "label": "United States of America",
+      "latest": {
+        "period": "2025",
+        "value": 26519550000.0
+      },
+      "lowest": {
+        "period": "1969",
+        "value": 3292880000.0
+      },
+      "unit": "Current US dollars"
+    }
+  ],
+  "series_total": 57,
+  "trace": {
+    "facets": [
+      {
+        "axis": "provenance",
+        "basis": "deployment_fallback",
+        "default_policy": "dfo/facet-policy/most-observations",
+        "default_policy_version": "1",
+        "dispatch_facet_id": "8223167158242641624",
+        "ref": "provenance/OECDDAC1",
+        "selection_reason": "sole_candidate"
+      },
+      {
+        "axis": "measurementMethod",
+        "basis": "deployment_fallback",
+        "default_policy": "dfo/facet-policy/most-observations",
+        "default_policy_version": "1",
+        "dispatch_facet_id": "8223167158242641624",
+        "ref": null,
+        "selection_reason": "absent_on_selected_facet"
+      },
+      {
+        "axis": "unit",
+        "basis": "deployment_fallback",
+        "default_policy": "dfo/facet-policy/most-observations",
+        "default_policy_version": "1",
+        "dispatch_facet_id": "8223167158242641624",
+        "ref": "CurrencyUSD",
+        "selection_reason": "sole_candidate"
+      }
+    ],
+    "release": "bddba51906c2c6ae34769a313ce87bf16b60559fbd3806dd48a1d5a007458811",
+    "sources": [
+      {
+        "known_by": "release",
+        "revision": "sha256:acad416aeb4451cb774d3dc774949ac90876dfc2b7ccefe8eeee51f7e4236f77",
+        "source": "provenance/OECDDAC1"
+      }
+    ],
+    "window_end": {
+      "origin": "default",
+      "window": {
+        "end_year": 2025,
+        "kind": "all",
+        "origin": "default",
+        "start_year": 1965
+      }
+    }
+  }
+}

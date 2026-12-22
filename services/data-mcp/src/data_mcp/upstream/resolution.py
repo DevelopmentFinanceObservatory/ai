@@ -1,11 +1,14 @@
 """Entity resolution client: human-typed names to graph dcids, via apis' Graph door.
 
 `get_data`'s scope block carries entities as spoken text ("France", "Sub-Saharan Africa")
-keyed by role. `resolve_entities` posts them to `POST /api/graph/resolve` with the group and
-region members inline (`expand: ["members"]`), validates the answer through the generated
-`data_mcp.upstream.graph_wire` models, and turns each of the four wire statuses (`resolved`,
-`ambiguous`, `not_found`, `not_held`) or a local validation failure into a structured
-outcome. Organisations, aggregates, places below a country and membership groups resolve
+keyed by role. With the v2 graph on, `resolve_entities` reads them from the typed name
+lookup, `GET /internal/graph/names?name=&expand_members=true`, and reads each item by its
+status (`found`, `ambiguous`, `not_held`, any other as `not_held`). With it off, it posts
+them to `POST /api/graph/resolve` with the group and region members inline
+(`expand: ["members"]`), validates the answer through the generated
+`data_mcp.upstream.graph_wire` models, and reads each of the four wire statuses
+(`resolved`, `ambiguous`, `not_found`, `not_held`). Either way a local validation failure
+is an outcome too. Organisations, aggregates, places below a country and membership groups resolve
 alongside countries, continents and subregions.
 
 The calling tool owns the translation into refusals (`data_mcp.refusals.refusal`), which keeps
@@ -23,15 +26,15 @@ from dataclasses import dataclass
 from data_mcp.upstream.client import GRAPH_PREFIX, UpstreamClient
 from data_mcp.upstream.graph_v2 import (
     MEMBERS,
-    NODE,
+    TYPED_NAMES,
     AmbiguousName,
     FoundName,
     LabelledNode,
-    NameLookup,
+    TypedNameLookup,
     UnheldName,
     pages,
 )
-from data_mcp.upstream.graph_wire import EntityRef, ResolveResponse, ResolveResult
+from data_mcp.upstream.graph_wire import EntityRef, NodeRef, ResolveResponse, ResolveResult
 from data_mcp.upstream.holder import get_client
 
 _RESOLVE_ROUTE = f"{GRAPH_PREFIX}/resolve"
@@ -148,18 +151,7 @@ def _outcome_from_result(result: ResolveResult) -> ResolutionOutcome:
     """
     match result.status:
         case "resolved":
-            entity = _entity(result)
-            if entity.kind is None:
-                raise ValueError(f"resolved entity {entity.ref!r} carries no kind")
-            if result.members is None:
-                return ResolvedEntity(dcid=entity.ref, name=entity.label, entity_type=entity.kind)
-            if isinstance(result.members, str) or len(result.members) != result.member_count:
-                raise ValueError(f"{entity.ref!r} did not carry all its members inline")
-            return ResolvedRegion(
-                name=entity.label,
-                entity_type=entity.kind,
-                members=[RegionMember(dcid=m.ref, name=m.label or m.ref) for m in result.members],
-            )
+            return _resolved(_entity(result.entity), result.members, result.member_count)
         case "ambiguous":
             return Ambiguous(
                 candidates=[
@@ -171,11 +163,33 @@ def _outcome_from_result(result: ResolveResult) -> ResolutionOutcome:
             near_matches = _present(result.near_matches, "near_matches")
             return NotFound(near_matches=[NearMatch(name=m.label) for m in near_matches])
         case "not_held":
-            return NotHeld(name=_entity(result).label)
+            return NotHeld(name=_entity(result.entity).label)
 
 
-def _entity(result: ResolveResult) -> EntityRef:
-    return _present(result.entity, "entity")
+def _resolved(
+    entity: EntityRef, members: str | list[NodeRef] | None, member_count: int | None
+) -> ResolvedEntity | ResolvedRegion:
+    """The resolved `entity`, a `ResolvedRegion` when its `members` are inline.
+
+    Raises:
+        ValueError: `entity` names no kind, or its members are a link or do not add up to
+            `member_count`.
+    """
+    if entity.kind is None:
+        raise ValueError(f"resolved entity {entity.ref!r} carries no kind")
+    if members is None:
+        return ResolvedEntity(dcid=entity.ref, name=entity.label, entity_type=entity.kind)
+    if isinstance(members, str) or len(members) != member_count:
+        raise ValueError(f"{entity.ref!r} did not carry all its members inline")
+    return ResolvedRegion(
+        name=entity.label,
+        entity_type=entity.kind,
+        members=[RegionMember(dcid=m.ref, name=m.label or m.ref) for m in members],
+    )
+
+
+def _entity(entity: EntityRef | None) -> EntityRef:
+    return _present(entity, "entity")
 
 
 def _present[T](value: T | None, field: str) -> T:
@@ -196,9 +210,18 @@ def _invalid_reason(stripped: str) -> str | None:
 async def _v2_outcome(
     client: UpstreamClient, result: FoundName | AmbiguousName | UnheldName
 ) -> ResolutionOutcome:
+    """The outcome of one typed lookup item, read by the item's own status: a found name
+    whose `resolution` holds its members inline (or a region the membership policy does not
+    hold, with none) resolves from it; a found group or region whose members are a link
+    reads them from route 14 page by page."""
     resolution = result.resolution
-    if resolution is not None and not isinstance(resolution.members, str):
-        return _outcome_from_result(resolution)
+    if (
+        isinstance(result, FoundName)
+        and resolution is not None
+        and resolution.status == "found"
+        and not isinstance(resolution.members, str)
+    ):
+        return _resolved(_entity(resolution.entity), resolution.members, resolution.member_count)
     match result:
         case AmbiguousName(choices=choices):
             return Ambiguous(
@@ -244,11 +267,11 @@ async def _resolve_v2(
 ) -> dict[str, ResolutionOutcome]:
     response = await client.request(
         "GET",
-        NODE,
-        route=NODE,
-        params={"name": list(chunk), "view": "typed", "expand_members": True},
+        TYPED_NAMES,
+        route=TYPED_NAMES,
+        params={"name": list(chunk), "expand_members": True},
     )
-    results = NameLookup.model_validate(response.json()).items
+    results = TypedNameLookup.model_validate(response.json()).items
     if tuple(result.name for result in results) != chunk:
         raise ValueError("the Graph lookup answered different inputs")
     outcomes = await asyncio.gather(

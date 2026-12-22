@@ -58,6 +58,13 @@ def _slots(block: Mapping[str, Any]) -> dict[str, Any]:
     return slots
 
 
+def open_axis(axis: str, *, summable: bool) -> dict[str, Any]:
+    """The `open_axes` entry of a `/v2` part for `axis`, listing no value: a version 1 block
+    states which axes its family varies along and none of the values, and the harness reads
+    the axis and whether it sums."""
+    return {"axis": axis, "values": [], "distinct": 0, "unstated": 0, "summable": summable}
+
+
 def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
     """The `/v2` part route 4 describes the dataset `block`, a version 1 spec block,
     imports to (`imported`) with: its sentence, coverage, members, the axes its family
@@ -79,7 +86,7 @@ def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
             "about": f"{group.role}:",
             "node": group.total or node,
             "label": group.label,
-            "role": "asked",
+            "origin": "asked",
         }
         if group.total is not None:
             # The set's published total stands for it, read as the total of `node`.
@@ -99,7 +106,7 @@ def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
             "kind": _KIND.get(entity.role, "place"),
             "node": entity.ref,
             "label": entity.label or entity.ref,
-            "role": "served",
+            "origin": "served",
         }
         if (group_node := members_of.get(entity.ref)) is not None:
             name["member_of"] = group_node
@@ -111,7 +118,7 @@ def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
         ("source", read.provenance_ref, read.provenance_label),
     ):
         if ref:
-            names.append({"kind": kind, "node": ref, "label": label or ref, "role": "served"})
+            names.append({"kind": kind, "node": ref, "label": label or ref, "origin": "served"})
     window = read.coverage_window
     part: dict[str, Any] = {
         "index": 0,
@@ -132,9 +139,7 @@ def described_part(block: Mapping[str, Any]) -> dict[str, Any]:
             )
             if value is not None
         },
-        "open_axes": [
-            {"axis": axis.property, "summable": axis.summable} for axis in read.open_axes
-        ],
+        "open_axes": [open_axis(axis.property, summable=axis.summable) for axis in read.open_axes],
         "entity_axes": [
             {"role": _PUBLIC_ROLE[axis.column], "members": axis.member_count}
             for axis in read.open_entity_axes

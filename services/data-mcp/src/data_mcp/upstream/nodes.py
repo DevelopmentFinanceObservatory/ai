@@ -1,6 +1,8 @@
-"""Node lookup client: dcids to node envelopes, via apis' `POST /api/graph/nodes`.
+"""Node lookup client: dcids to node envelopes, via apis' typed node batch.
 
-`describe_nodes` reads every dcid it is given through the node batch route, up to
+`describe_nodes` reads every dcid it is given through the node batch route,
+`GET /internal/graph/nodes?id=` (each item's `detail`) with the v2 graph on and
+`POST /api/graph/nodes` with it off, up to
 `_MAX_DCIDS_PER_REQUEST` per request, and validates each entry through the generated
 `data_mcp.upstream.graph_wire` models. An entry is one envelope per kind (`ref`, `label`, `kind`,
 `types`, `description`, `links`, `gaps`, `built_from` and the kind's block), or a
@@ -25,7 +27,7 @@ from collections.abc import Sequence
 from common.apis.dcid import bare_dcid, is_dcid
 
 from data_mcp.upstream.client import GRAPH_PREFIX, UpstreamClient
-from data_mcp.upstream.graph_v2 import NODE, NodeBatch, NotHeldNode
+from data_mcp.upstream.graph_v2 import TYPED_NODES, NotHeldNode, TypedNodeBatch
 from data_mcp.upstream.graph_wire import (
     AggregateNode,
     CodeNode,
@@ -86,8 +88,8 @@ async def _batch(client: UpstreamClient, dcids: list[str]) -> list[NodeOutcome]:
         )
         return NodesResponse.model_validate(response.json()).nodes
 
-    response = await client.request("GET", NODE, route=NODE, params={"id": dcids, "view": "typed"})
-    items = NodeBatch.model_validate(response.json()).items
+    response = await client.request("GET", TYPED_NODES, route=TYPED_NODES, params={"id": dcids})
+    items = TypedNodeBatch.model_validate(response.json()).items
     return [
         NotHeldEntry(ref=item.id, status="not_held")
         if isinstance(item, NotHeldNode)

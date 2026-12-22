@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+import hashlib
 import math
 
 import pytest
+from analysis_mcp.settings import Settings as AnalysisSettings
+from common.moves.jev import JevSettings
+from data_mcp.settings import Settings as DataSettings
+from harness.langfuse_export import ExportSettings
 from harness.settings import Settings
+from presentation_mcp.settings import Settings as PresentationSettings
+from pydantic import ValidationError
+from pydantic_settings import BaseSettings
 from testkit.env import clean_env
 
 _FIELDS = (
@@ -26,6 +34,51 @@ _FIELDS = (
 
 
 _clean_env = clean_env(_FIELDS)
+
+
+_SECRET_WORDS = ("principal", "token", "secret", "key", "database_url")
+
+
+@pytest.mark.parametrize(
+    ("service", "failing"),
+    [
+        (DataSettings, {"V2_GRAPH_ENABLED": "true"}),
+        (AnalysisSettings, {"V2_GRAPH_ENABLED": "true"}),
+        (PresentationSettings, {"V2_COMPONENTS_ENABLED": "true"}),
+        (Settings, {"SESSION_STORE_DATABASE": "studio"}),
+        (JevSettings, {}),
+        (ExportSettings, {}),
+    ],
+    ids=["data", "analysis", "presentation", "harness", "jev", "export"],
+)
+def test_a_failed_startup_s_error_holds_no_part_of_a_secret(
+    monkeypatch: pytest.MonkeyPatch, service: type[BaseSettings], failing: dict[str, str]
+) -> None:
+    """The error goes uncaught to the service's log, and pydantic quotes its input cut in
+    the middle, so no short run of any secret's characters may be in it."""
+    # The last field set is the one a cut input ends on.
+    names = [name for name in service.model_fields if any(w in name for w in _SECRET_WORDS)]
+    secrets = {name: hashlib.sha256(name.encode()).hexdigest() for name in names}
+    for name, secret in secrets.items():
+        monkeypatch.setenv(name.upper(), secret)
+    for name, value in failing.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PRESENTATION_PUBLIC_URL", "https://ai.example/mcp/presentation")
+    # Its absence is what fails a service with a v2 surface on.
+    monkeypatch.delenv("LIVE_REFRESH_PRINCIPAL", raising=False)
+    secrets.pop("live_refresh_principal", None)
+
+    if not failing:  # A class with no check of its own to fail.
+        assert service.model_config.get("hide_input_in_errors") is True
+        return
+    with pytest.raises(ValidationError) as raised:
+        service()
+
+    assert "input_value" not in str(raised.value)
+    assert secrets
+    for name, secret in secrets.items():
+        runs = {secret[i : i + 6] for i in range(len(secret) - 5)}
+        assert not [run for run in runs if run in str(raised.value)], name
 
 
 def test_defaults_without_env() -> None:

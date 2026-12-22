@@ -35,6 +35,7 @@ from fastmcp.server.http import set_http_request
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from starlette.requests import Request
 from testkit.clock import FakeClock
+from testkit.stub_transport import off_contract
 from testkit.v2_contract import problem_response
 
 from ..support.upstream_client import (
@@ -248,9 +249,7 @@ async def test_unparseable_body_falls_back_to_status_classification() -> None:
     assert len(calls) == 1
     assert exc_info.value.status == 500
     assert exc_info.value.code is None
-    # 500 falls outside the fixed 5xx fallback set (502/503/504), so it's
-    # treated as retryable only when a parsed problem body says so.
-    assert exc_info.value.retryable is False
+    assert exc_info.value.retryable is True
 
 
 async def test_json_body_without_retryable_falls_back_to_status_classification() -> None:
@@ -276,22 +275,30 @@ async def test_json_body_without_retryable_falls_back_to_status_classification()
     assert exc_info.value.code is None
 
 
-@pytest.mark.parametrize("status", [408, 425, 429])
-async def test_a_transient_4xx_without_a_problem_body_is_retryable_for_the_caller(
-    status: int,
+@pytest.mark.parametrize(
+    ("status", "attempts"), [(408, 2), (429, 2), (500, 2), (501, 2), (425, 1), (403, 1)]
+)
+async def test_an_answer_with_no_problem_body_is_read_by_its_status(
+    status: int, attempts: int
 ) -> None:
-    """A proxy's 408, 425 or 429 carries no problem document, and the call can pass later:
-    the error states it `retryable`, so a refusal built from it asks the caller to retry.
-    A 4xx is not repeated by the client's own loop."""
-    calls, handler = _counting_handler(httpx2.Response(status, content=b"slow down"))
+    """A proxy's 408 or 429, and any 5xx, is repeated after the wait its `Retry-After`
+    states; any other 4xx stops."""
+    proxy = httpx2.Response(status, content=b"slow down", headers={"Retry-After": "1"})
+    calls, handler = _counting_handler(off_contract(proxy, reason="a proxy's reply, not dfo-apis'"))
+    delays, sleep = _recording_sleep()
 
-    async with _client(handler) as client:
+    async with _client(
+        handler,
+        settings=_settings(upstream_max_attempts=2, upstream_backoff_base_s=1.0),
+        sleep=sleep,
+    ) as client:
         with pytest.raises(UpstreamError) as exc_info:
             await client.request("POST", "/v2/datasets", route="/v2/datasets")
 
-    assert len(calls) == 1
-    assert exc_info.value.status == status
-    assert exc_info.value.retryable is True
+    error = exc_info.value
+    assert len(calls) == attempts
+    assert list(delays) == [1.0] * (attempts - 1)
+    assert (error.status, error.retryable, error.retry_after_s) == (status, attempts == 2, 1.0)
 
 
 async def test_an_attempt_that_outlives_the_budget_stops_the_loop() -> None:

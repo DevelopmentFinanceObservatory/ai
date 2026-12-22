@@ -8,7 +8,7 @@
           "kind": "source",
           "label": "OECD Creditor Reporting System",
           "node": "provenance/OECDCreditorReportingSystem",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "partial": true,

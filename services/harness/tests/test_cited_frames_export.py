@@ -50,7 +50,12 @@ def _member(spec_id: str, content_version: str, *, served: tuple[str, str] | Non
 
 def _version_member(served: tuple[str, str], **version: Any) -> dict:
     """A member the version 1 conversion wrote: a version result under its own frame key."""
-    facts = {"id": served[1], "dataset": served[0], "built_at": "2026-12-01T00:00:00Z", **version}
+    facts = {
+        "id": served[1],
+        "dataset": {"id": served[0]},
+        "built_at": "2026-12-01T00:00:00Z",
+        **version,
+    }
     frame = {"spec_id": f"spec_{2:032x}", "content_version": f"cv_{2:032x}"}
     manifest = {"version": facts, "frame_ref": frame, "role_keys": [], "stat_var_count": 1}
     return {**frame, "manifest": manifest}

@@ -2424,7 +2424,7 @@ _CONGO_SEARCH_RESPONSE = ToolCallResult(
                     "index": 0,
                     "status": "no_data",
                     "names": [
-                        {"kind": kind, "label": "Congo", "role": "asked"}
+                        {"kind": kind, "label": "Congo", "origin": "asked"}
                         for kind in ("provider", "recipient")
                     ],
                     "refusal": {

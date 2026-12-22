@@ -60,7 +60,7 @@ def _held(
     roles: tuple[str, ...] = (),
     current: bool = True,
 ) -> dict[str, Any]:
-    """Route 7's `role=currency` item for `code` of the dataset `spec_a`: current prices
+    """Route 7's `axis=currency` item for `code` of the dataset `spec_a`: current prices
     stored by an edit where `current`, else listed with neither edit nor active, and
     constant prices over `years`, completing an unnamed base year to `base_year`."""
     coverage = {"from": 2010, "to": 2022}

@@ -244,20 +244,20 @@
           "kind": "measure",
           "label": "Net disbursements including imputed multilateral ODA",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "recipient",
           "label": "181 recipients and 26 unallocated amounts",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "origin:",
           "kind": "provider",
           "label": "Group of Seven",
           "node": "GroupOfSeven",
-          "role": "asked",
+          "origin": "asked",
           "total_of": "GroupOfSeven"
         },
         {
@@ -265,26 +265,26 @@
           "kind": "slot",
           "label": "official development assistance",
           "node": "DAC2aAidType206",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1975 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "OECD DAC2a",
           "node": "provenance/ONEDAC2aBilateralAndImputedMultilateral",
-          "role": "provider_reported"
+          "origin": "provider_reported"
         }
       ],
       "question": "net ODA including imputed multilateral aid",

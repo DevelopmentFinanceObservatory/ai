@@ -7,14 +7,17 @@ frame's `role_keys` and `stat_var_count`, and `entity_labels`. Every harness rea
 retrieval reads it through `parse_retrieved`:
 
 - the columns the frame names, each with its flow axis, come from `version.dimensions`;
-- the dataset the version belongs to is `version.dataset`, which the evidence check
+- the dataset the version belongs to is `version.dataset.id`, which the evidence check
   compares with the approved dataset id;
 - the date the data was retrieved is `version.built_at`;
 - the citation is `version.citation`, and the sources behind it are `version.trace.sources`.
 
 A body of any other shape is not a `Retrieved`, and `parse_retrieved` refuses it. A card's
 stored lineage holds version results once its conversation loads: the load converts each
-version 1 mint manifest it stored (`harness.turn.conversation.store.convert`).
+version 1 mint manifest it stored (`harness.turn.conversation.store.convert`). A version
+result stored while a version named its dataset by a bare id is restated
+(`with_dataset_ref`) wherever a stored lineage decodes, so `parse_retrieved` reads one
+shape.
 """
 
 from __future__ import annotations
@@ -88,12 +91,18 @@ class RetrievedCoverage(_Read):
     held_back_runs: tuple[dict[str, Any], ...] = ()
 
 
+class RetrievedDataset(_Read):
+    """The dataset a version belongs to, as its facts name it (`DatasetRef`)."""
+
+    id: str
+
+
 class RetrievedVersion(_Read):
     """The facts of the version `get_data` read (`VersionFacts` in dfo-apis' `/v2`
     contract), as far as the harness reads them."""
 
     id: str
-    dataset: str
+    dataset: RetrievedDataset
     built_at: datetime
     sentence: str | None = None
     coverage: RetrievedCoverage = RetrievedCoverage()
@@ -120,7 +129,7 @@ class Retrieved(_Read):
         """The pair dfo-apis serves the version under: its dataset and version ids. The
         frame is held under another pair when it carries the places' types
         (`frame_ref`, `common.materialisation.frame_name.frame_ref_for`)."""
-        return FrameRef(spec_id=self.version.dataset, content_version=self.version.id)
+        return FrameRef(spec_id=self.version.dataset.id, content_version=self.version.id)
 
     @property
     def place_types(self) -> bool:
@@ -149,6 +158,16 @@ def parse_retrieved(structured_content: Mapping[str, object]) -> Retrieved:
         return Retrieved.model_validate(dict(structured_content))
     except ValidationError as exc:
         raise RetrievedError(f"the result is not a version result: {exc}") from exc
+
+
+def with_dataset_ref(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """`stored`, a lineage's stored `get_data` result, with its `version.dataset` as the
+    reference dfo-apis serves (`{"id": ...}`) where it holds the bare id a version once
+    named its dataset by. Any other body is as it was."""
+    version = stored.get("version")
+    if not isinstance(version, Mapping) or not isinstance(dataset := version.get("dataset"), str):
+        return dict(stored)
+    return {**stored, "version": {**version, "dataset": {"id": dataset}}}
 
 
 def held_coverage(structured_content: Mapping[str, object]) -> dict[str, Any]:

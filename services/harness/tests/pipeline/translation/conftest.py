@@ -78,17 +78,23 @@ def answer_part(
     `names` follow the part's own, and `entity_axes` states the member count of each
     entity axis the part leaves open."""
     names_of_part: list[dict[str, Any]] = [
-        {"about": "where:", "kind": "recipient", "label": label, "node": node, "role": "asked"}
+        {"about": "where:", "kind": "recipient", "label": label, "node": node, "origin": "asked"}
         for label, node in places
     ]
     names_of_part.append(
-        {"about": "unit:", "kind": "unit", "label": "US dollars", "node": "usd", "role": "assumed"}
+        {
+            "about": "unit:",
+            "kind": "unit",
+            "label": "US dollars",
+            "node": "usd",
+            "origin": "assumed",
+        }
     )
     names_of_part.extend(dict(name) for name in names)
     if source is not None:
         node, label = source
         names_of_part.append(
-            {"about": "source:", "kind": "source", "label": label, "node": node, "role": "served"}
+            {"about": "source:", "kind": "source", "label": label, "node": node, "origin": "served"}
         )
     part: dict[str, Any] = {
         "index": 0,

@@ -50,31 +50,31 @@
           "about": "where:",
           "kind": "place",
           "label": "Guatemala",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "total population",
           "node": "count",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "1960 to 2024",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Development Indicators",
           "node": "dc/base/WorldDevelopmentIndicators",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Guatemala",
           "node": "country/GTM",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "spec_ed2ac8b98a69e9ff5bef7774cf2f82ea",

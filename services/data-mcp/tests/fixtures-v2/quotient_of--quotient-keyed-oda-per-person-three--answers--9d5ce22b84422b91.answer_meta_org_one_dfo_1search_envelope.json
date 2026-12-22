@@ -50,43 +50,43 @@
           "kind": "measure",
           "label": "Total population",
           "node": "count",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "where:",
           "kind": "place",
           "label": "Kenya, Tanzania, and Uganda",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "in 2021",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Development Indicators",
           "node": "dc/base/WorldDevelopmentIndicators",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "place",
           "label": "Tanzania",
           "node": "country/TZA",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "place",
           "label": "Uganda",
           "node": "country/UGA",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "population",

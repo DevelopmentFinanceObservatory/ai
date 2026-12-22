@@ -24,6 +24,8 @@ from harness.plan.search.alternatives import (
     SWITCHED,
     part_alternatives,
 )
+from testkit.stub_transport import StubTransport
+from testkit.v2_contract import dataset_created, problem_response
 
 _ANSWERS = Path(__file__).parents[2] / "fixtures" / "answers_v2"
 
@@ -38,15 +40,8 @@ _BEFORE = _answer("answer-definite-fetch.exchanges_0")
 _AFTER = _answer("choose-part-by-mention.exchanges_1")
 _PART = _BEFORE["parts"][0]
 
-# The `/v2` problem a read the scenarios hold no answer for is refused with.
-_UNRECORDED = {
-    "type": "about:blank",
-    "title": "Not recorded",
-    "status": 503,
-    "code": "upstream_unavailable",
-    "action": "retry",
-    "detail": "the scenarios hold no answer for this read",
-}
+# The detail of the `upstream_unavailable` problem a read the scenarios hold no answer for is refused with.
+_UNRECORDED = "the scenarios hold no answer for this read"
 
 
 @pytest.fixture
@@ -55,19 +50,20 @@ async def requests() -> AsyncIterator[list[httpx2.Request]]:
     The scenarios record no route 6 definition or route 7 currencies for it, so those
     reads are answered as an apis that did not answer."""
     seen: list[httpx2.Request] = []
-    stored = {"id": _AFTER["parts"][0]["dataset"]["id"], "kind": "base"}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
         if request.method == "GET":
-            return httpx2.Response(503, json=_UNRECORDED)
+            return problem_response("upstream_unavailable", detail=_UNRECORDED)
         if request.url.path == "/v2/datasets":
-            return httpx2.Response(201, json=stored)
+            return dataset_created(_AFTER["parts"][0]["dataset"]["id"])
         return httpx2.Response(200, json=_AFTER)
 
     set_record_lookup(
         LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(handler), max_attempts=1
+            base_url="http://apis.test",
+            transport=StubTransport(handler, apis="http://apis.test"),
+            max_attempts=1,
         )
     )
     yield seen

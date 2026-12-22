@@ -122,7 +122,7 @@ from harness.db.price_key_rewrite import (
     StoredValues,
     collect,
 )
-from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
+from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved, with_dataset_ref
 from harness.plan.search.alternatives import (
     RULE_AXES,
     SETTLED_AXES_BLOCK_KEY,
@@ -840,13 +840,14 @@ class _Moves:
                     exc_info=True,
                 )
                 return None
+        manifest = with_dataset_ref(manifest)
         try:
             parse_retrieved(manifest)
         except RetrievedError:
             return None
         return {
             **member,
-            "manifest": dict(manifest),
+            "manifest": manifest,
             **(
                 {"requested_spec_id": self._alias(member["requested_spec_id"])}
                 if member.get("requested_spec_id") is not None

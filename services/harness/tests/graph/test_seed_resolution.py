@@ -55,6 +55,7 @@ from testkit.harness.scripted_tools import (
     scripted_orchestrator,
 )
 from testkit.harness.turn_driver import SegmentRun, TurnDriver, scripted_models
+from testkit.v2_contract import search_answer
 
 from ..support.graph.graph_turns import agent_read, opening_graph, opening_nodes, visited
 from ..support.graph.plan_turns import approve_answer, plan_nodes
@@ -335,25 +336,25 @@ _REFUSED = problem(404, "dataset_unknown", "fix", "No stored definition has the 
 
 _STALE_ANSWERS: dict[str, tuple[dict[str, Any] | None, str]] = {
     "another-spec-id": (
-        {"status": "definite", "parts": [_elsewhere()]},
+        search_answer(_elsewhere()),
         f"Search now resolves it to another dataset ({_dataset('elsewhere').id})",
     ),
     "no-data": (
-        {
-            "status": "no_data",
-            "parts": [
-                {
-                    "index": 0,
-                    "status": "no_data",
-                    "refusal": {"code": "no_series", "detail": "No series", "action": "fix"},
-                }
-            ],
-        },
+        search_answer(
+            {
+                "index": 0,
+                "status": "no_data",
+                "sentence": "Aid to Kenya.",
+                "tokens": [{"kind": "text", "text": "Aid to Kenya.", "segment": "heading"}],
+                "names": [],
+                "refusal": {"code": "no_series", "detail": "No series", "action": "fix"},
+            }
+        ),
         "Search finds no data for it (no_series)",
     ),
     "no-dataset": (
         {
-            "status": "definite",
+            **search_answer(KENYA.part),
             "parts": [{key: value for key, value in KENYA.part.items() if key != "dataset"}],
         },
         "Search's answer for it names no dataset to retrieve",
@@ -374,6 +375,9 @@ async def test_a_seed_search_no_longer_resolves_as_it_did_is_dropped_with_its_re
     search = SearchStub(
         [other],
         answer={KENYA.id: envelope} if envelope is not None else None,
+        malformed={KENYA.id: "a definite part names its dataset"}
+        if answer == "no-dataset"
+        else None,
         refuse={KENYA.id: _REFUSED} if envelope is None else None,
     )
 

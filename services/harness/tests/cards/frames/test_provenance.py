@@ -17,13 +17,15 @@ import pytest
 from harness.cards.frames.provenance import (
     _MAX_CONVERSATIONS,
     _MAX_MANIFESTS_PER_CONVERSATION,
+    CardLineageDecodeError,
     Lineage,
     ProvenanceInput,
     ProvenanceStore,
+    lineage_from_json,
     lineage_retrieval_date,
     merged_manifest,
 )
-from harness.pipeline.surface.retrieved import RetrievedError
+from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
 
 from ...support.pipeline.version_results import BUILT_AT, version_facts, version_result
 
@@ -409,6 +411,31 @@ def test_a_stored_body_that_is_not_a_version_result_is_refused(
 
     with pytest.raises(RetrievedError):
         read((known, stored))
+
+
+@pytest.mark.parametrize("manifest", [None, [], "body"], ids=["null", "list", "text"])
+def test_a_stored_member_whose_manifest_is_no_mapping_does_not_decode(manifest: object) -> None:
+    """The stores skip a row that raises this error, and fail the read on any other."""
+    with pytest.raises(CardLineageDecodeError):
+        lineage_from_json([{"spec_id": _SPEC_A, "content_version": "v1", "manifest": manifest}])
+
+
+def test_a_stored_version_naming_its_dataset_by_a_bare_id_reads_as_a_reference() -> None:
+    """Conversations and turns hold version results stored in that shape, which no load
+    converts once their conversation is stamped."""
+    version = "cv_" + "1" * 32
+    result = version_result(version_facts(dataset=_SPEC_A, version=version))
+    bare = {**result, "version": {**result["version"], "dataset": _SPEC_A}}
+    members = [
+        {"spec_id": spec_id, "content_version": version, "manifest": manifest}
+        for spec_id, manifest in ((_SPEC_A, bare), (_SPEC_B, result))
+    ]
+
+    read = lineage_from_json(members)
+
+    assert [parse_retrieved(m.manifest).version.dataset.id for m in read] == [_SPEC_A, _SPEC_A]
+    assert members[0]["manifest"] is bare
+    assert bare["version"]["dataset"] == _SPEC_A
 
 
 def test_the_retrieval_date_is_the_oldest_versions_build_date() -> None:

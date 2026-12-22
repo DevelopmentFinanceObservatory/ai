@@ -462,11 +462,16 @@ def test_the_digest_reads_references_from_names_and_not_from_the_sentence() -> N
             {"kind": "recipient", "text": "Sentence", "node": "country/KEN", "segment": "heading"},
         ],
         "names": [
-            {"kind": "measure", "label": "Gross disbursements", "node": "amount", "role": "asked"},
+            {
+                "kind": "measure",
+                "label": "Gross disbursements",
+                "node": "amount",
+                "origin": "asked",
+            },
             {"kind": "code", "text": "DT.DOD", "exact": True},
-            {"kind": "source", "label": "CRS", "node": "provenance/CRS", "role": "asked"},
-            {"kind": "source", "label": "IDS", "node": "provenance/IDS", "role": "excluded"},
-            {"kind": "source", "label": "DAC2a", "node": "provenance/DAC2a", "role": "served"},
+            {"kind": "source", "label": "CRS", "node": "provenance/CRS", "origin": "asked"},
+            {"kind": "source", "label": "IDS", "node": "provenance/IDS", "origin": "excluded"},
+            {"kind": "source", "label": "DAC2a", "node": "provenance/DAC2a", "origin": "served"},
         ],
         "alternatives": [
             {
@@ -499,9 +504,9 @@ def test_a_flagged_match_lists_recipients_before_providers_as_v1_does() -> None:
         "sentence": "Aid from France to Guatemala.",
         "refusal": {"code": "qualifier_not_bound"},
         "names": [
-            {"kind": "provider", "label": "France", "node": "country/FRA", "role": "asked"},
-            {"kind": "recipient", "label": "Guatemala", "node": "country/GTM", "role": "asked"},
-            {"kind": "provider", "label": "Spain", "node": "country/ESP", "role": "asked"},
+            {"kind": "provider", "label": "France", "node": "country/FRA", "origin": "asked"},
+            {"kind": "recipient", "label": "Guatemala", "node": "country/GTM", "origin": "asked"},
+            {"kind": "provider", "label": "Spain", "node": "country/ESP", "origin": "asked"},
         ],
     }
 

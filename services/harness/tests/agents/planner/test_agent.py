@@ -424,6 +424,7 @@ from ...support.agents.route5_wholes import (
     Route5Edits,
     compiled_answer,
     definition_of,
+    edited_id,
     minted_id,
     route5_whole,
     route5_wholes,
@@ -4947,7 +4948,7 @@ def _copy_of(ctx: _FakeToolContext, spec_id: str, period: Period = _SUM_PERIOD) 
     part with its definition, which a requirement over `period` pins in its place."""
     definition = PIN_SOURCES_SLOT.read(ctx.state)[spec_id].definition
     assert definition is not None
-    return minted_id({**definition, "window": dataset_window(period_window(period))})
+    return edited_id(spec_id, definition, window=dataset_window(period_window(period)))
 
 
 def _sum_of_health(
@@ -5804,10 +5805,10 @@ async def test_an_unanswered_referral_is_refused_before_a_search_for_an_unpinned
 async def test_a_share_whose_unpinned_input_search_does_not_settle_is_refused(
     decision: DecisionFactory,
 ) -> None:
-    """Search answers the unpinned US total as ambiguous, so one basis cannot be
+    """Search answers the unpinned US total with two candidates, so one basis cannot be
     guaranteed for the share: the plan is refused as unsupported, naming the
     input, and nothing is recorded."""
-    surface = BasisCompiles(searched={"status": "ambiguous"})
+    surface = BasisCompiles(searched={"status": "candidates"})
     ctx = _FakeToolContext()
     show_parts(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
 

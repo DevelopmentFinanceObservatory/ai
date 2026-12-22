@@ -30,6 +30,7 @@ from harness.public_mcp.tools.steps.labels import (
     resolve_labels,
 )
 from mcp.types import TextContent
+from testkit.stub_transport import StubTransport
 
 _FRAME = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
 _RIGHT = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
@@ -383,7 +384,7 @@ def _graph(answer: Callable[[httpx2.Request], httpx2.Response]) -> RunnerClient:
         read_timeout_s=1.0,
         caller_principal=None,
         auth=_no_token,
-        transport=httpx2.MockTransport(answer),
+        transport=StubTransport(answer, apis="http://apis.test"),
     )
 
 

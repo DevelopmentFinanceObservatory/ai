@@ -78,7 +78,7 @@ def test_a_v1_manifest_is_not_a_version_result() -> None:
 
 def test_a_recorded_version_result_is_read_as_a_retrieval() -> None:
     """Every member a reader takes off a retrieval, read from a version dfo-apis served."""
-    pair = {"spec_id": RECORDED_VERSION["dataset"], "content_version": RECORDED_VERSION["id"]}
+    pair = {"spec_id": RECORDED_VERSION["dataset"]["id"], "content_version": RECORDED_VERSION["id"]}
     result = version_result(
         RECORDED_VERSION,
         role_keys=("financingProvider", "financingRecipient"),
@@ -90,7 +90,7 @@ def test_a_recorded_version_result_is_read_as_a_retrieval() -> None:
     assert retrieved.frame_ref.model_dump() == pair
     assert retrieved.version_ref == retrieved.frame_ref
     assert not retrieved.place_types
-    assert retrieved.version.dataset == "spec_2ee84b3cac331a9c197255172106d1b8"
+    assert retrieved.version.dataset.id == "spec_2ee84b3cac331a9c197255172106d1b8"
     assert retrieved.version.built_at.date().isoformat() == "2026-12-16"
     assert retrieved.version.coverage.rows == 3
     assert (retrieved.version.coverage.start, retrieved.version.coverage.end) == (2020, 2022)

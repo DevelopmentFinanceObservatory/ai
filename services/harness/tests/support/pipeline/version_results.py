@@ -40,7 +40,7 @@ def version_facts(*, dataset: str, version: str, rows: int = 10, **facts: Any) -
     and no dimensions, cited to the World Bank; `facts` adds to or overrides them."""
     return {
         "id": version,
-        "dataset": dataset,
+        "dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"},
         "built_at": BUILT_AT,
         "sentence": f"Retrieved dataset {dataset}.",
         "coverage": {"rows": rows},
@@ -64,7 +64,7 @@ def version_result(
 ) -> dict[str, Any]:
     """`get_data`'s structured result for the version `facts` states, its frame held
     under `frame_ref`, by default the version's own pair."""
-    pair = frame_ref or {"spec_id": facts["dataset"], "content_version": facts["id"]}
+    pair = frame_ref or {"spec_id": facts["dataset"]["id"], "content_version": facts["id"]}
     return {
         "version": dict(facts),
         "frame_ref": dict(pair),
@@ -92,6 +92,6 @@ def stub_frame_series_statistics(
 
     async def read(retrieved: Retrieved) -> pa.Table:
         version = retrieved.version
-        return statistics_table(registry.get((version.dataset, version.id), []))
+        return statistics_table(registry.get((version.dataset.id, version.id), []))
 
     monkeypatch.setattr("harness.pipeline.execution.statistics.frame_series_statistics", read)

@@ -1382,7 +1382,8 @@ def _shown_every_year(spec_id: str, definition: dict[str, Any]) -> PinSource:
         "index": 0,
         "status": "definite",
         "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
-        "coverage": {"from": 1990, "to": 2024, "rows": 35},
+        "sentence": "Annual ODA from 1990 to 2024",
+        "coverage": {"kind": "exact", "from": 1990, "to": 2024, "rows": 35},
     }
     return PinSource(block=spec_block_view(part), answer=part, definition=definition)
 

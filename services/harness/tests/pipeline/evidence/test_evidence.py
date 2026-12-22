@@ -3328,7 +3328,7 @@ def test_a_version_result_gives_its_dataset_sources_and_column_axes_as_evidence(
 
     evidence = evidence_from_retrieved(retrieved, series_stats=_default_series_stats())
 
-    assert evidence.spec_id == RECORDED_VERSION["dataset"]
+    assert evidence.spec_id == RECORDED_VERSION["dataset"]["id"]
     assert evidence.rows == 3
     assert evidence.has_data
     assert evidence.provenance_ref == "provenance/OECDDAC2A"

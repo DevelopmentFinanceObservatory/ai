@@ -81,45 +81,45 @@
                 "kind": "measure",
                 "label": "Outstanding external debt",
                 "node": "amount",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "recipient",
                 "label": "Ghana",
                 "node": "country/GHA",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "origin:",
                 "kind": "provider",
                 "label": "all creditors",
-                "role": "assumed"
+                "origin": "assumed"
               },
               {
                 "about": "when:",
                 "kind": "period",
                 "label": "2015 to 2022",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "CurrencyUSD",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "kind": "source",
                 "label": "World Bank International Debt Statistics (IDS)",
                 "node": "provenance/WorldBankInternationalDebtStatistics",
-                "role": "served"
+                "origin": "served"
               },
               {
                 "kind": "recipient",
                 "label": "Kenya",
                 "node": "country/KEN",
-                "role": "asked"
+                "origin": "asked"
               },
               {
                 "exact": true,
@@ -280,9 +280,10 @@
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_27d78339bd2b09042154c3dae46f4da7/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_27d78339bd2b09042154c3dae46f4da7/options?axis=currency&page_size=500 {\"body\":null}": {
           "body": {
-            "items": []
+            "items": [],
+            "partial": false
           },
           "location": null,
           "status": 200
