@@ -290,6 +290,9 @@ from harness.public_mcp.tools.steps.run import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_RECIPE = "trend"
+# The most characters of a component's own warning `chart` states. The sentence names the
+# places it concerns before it says what is wrong with them, so a shorter cap can cut that.
+_COMPONENT_DETAIL_CHARS = 500
 # The chart argument that can set each top-level key of a `write_component` intent, and
 # whether the value a write sends is the one that argument, as the call gave it, set
 # (`_sent`). `order` and `change` are DFO's alone.
@@ -736,7 +739,7 @@ def card_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
 def component_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
     """The warnings of the component itself, as a write or describe reply's `_meta`
     carries it (`COMPONENT_REPLY_META_KEY`), that a model reads (`for_model`), each
-    detail capped. Left out: a code `card_warnings` gives, and `not_kept`, which
+    detail capped at `_COMPONENT_DETAIL_CHARS`. Left out: a code `card_warnings` gives, and `not_kept`, which
     `_native_notes` words."""
     body = (meta or {}).get(COMPONENT_REPLY_META_KEY)
     if not isinstance(body, Mapping):
@@ -746,7 +749,11 @@ def component_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
     for warning in for_model(stated_warnings(body.get("warnings"))):
         code, detail = warning_code(warning), warning.get("detail")
         if code and code not in stated:
-            text = truncate_value(detail) if isinstance(detail, str) and detail else None
+            text = (
+                truncate_value(detail, limit=_COMPONENT_DETAIL_CHARS)
+                if isinstance(detail, str) and detail
+                else None
+            )
             warnings.append(OpWarning(code=code, detail=text))
     return tuple(warnings)
 

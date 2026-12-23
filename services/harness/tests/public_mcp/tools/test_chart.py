@@ -5651,8 +5651,17 @@ async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
         {"kind": "coverage_gap", "detail": "Partial.", "code": "date_coverage_partial"}
     ]
     expires = {"version": DEU["content_version"], "expires_at": "2027-01-22T00:00:00Z"}
+    # Long place names put what is wrong past the 200 characters other details keep.
+    country = "Saint Helena, Ascension and Tristan da Cunha (country/SHN)"
+    overlap = (
+        f"A figure here adds up or averages World (Earth) and {country} for 2016. The "
+        f"two overlap: World (Earth) includes {country}, so the same amounts are "
+        "counted twice."
+    )
+    assert 200 < len(overlap) < 500
     own = [
-        {"code": "places_or_donors_overlap", "detail": "Counted twice."},
+        {"code": "places_or_donors_overlap", "detail": overlap},
+        {"code": "sums_components", "detail": "x" * 600},
         {"code": "date_coverage_partial", "detail": "Partial again."},
         {"code": "not_kept", "detail": "Not kept.", "params": expires},
         {"code": "revision_unavailable", "detail": "Harness only."},
@@ -5679,11 +5688,12 @@ async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
     assert drawn.ok, drawn.text
     assert [(w.code, w.detail) for w in drawn.warnings] == [
         ("date_coverage_partial", "Partial."),
-        ("places_or_donors_overlap", "Counted twice."),
+        ("places_or_donors_overlap", overlap),
+        ("sums_components", "x" * 500 + "...(truncated)"),
         ("members_left_out", None),
     ]
     lines = drawn.text.splitlines()
-    for stated in ("Counted twice.", "members_left_out"):
+    for stated in (overlap, "members_left_out"):
         assert lines.count(stated) == 1
     assert "Partial again." not in drawn.text
     assert "Harness only." not in drawn.text
