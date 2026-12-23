@@ -1102,11 +1102,11 @@ def use_request_span(name: str) -> Generator[RequestSpan]:
     every `current_trace_id` in the block still names one id. A span that
     fails to open leaves the block as it was; it never fails the request.
 
-    A block that raises is recorded as an `ERROR`. Under Langfuse its status
-    message is the exception's class name. The SDK also records the exception
-    itself on the span, text included, as an exception event and the span's
-    OpenTelemetry status description, and the export cuts the credentials out
-    of any URI in that text by the rule in `common.telemetry.uri_redaction`.
+    A block that raises is recorded as an `ERROR` whose status message is the
+    exception's class name. The SDK also records the exception itself on the
+    span, text included, as an exception event, and the export cuts the
+    credentials out of any URI in that text by the rule in
+    `common.telemetry.uri_redaction`.
     """
     from opentelemetry import trace
 
