@@ -2184,6 +2184,26 @@ async def test_the_period_members_reach_the_card_frames_alone(
 
 
 @pytest.mark.parametrize(
+    "stated",
+    [None, [], [{"code": "not_kept", "severity": "warn", "detail": "Not kept."}]],
+    ids=["no-member", "empty", "one"],
+)
+async def test_the_component_warnings_ride_the_card_as_the_platform_states_them(
+    stated: list[dict[str, Any]] | None,
+) -> None:
+    store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
+    executor = McpExecutor(settings=Settings(), provenance=store)
+    reply = {"component_id": "cmp_1", "revision": 1, "fact_summary": facts}
+    if stated is not None:
+        reply["warnings"] = stated
+
+    component = await _assembled_component(executor, reply=reply, envelope=envelope)
+
+    assert component is not None
+    assert component.get("warnings") == (stated or None)
+
+
+@pytest.mark.parametrize(
     "unit",
     [
         None,

@@ -882,7 +882,8 @@ class McpExecutor:
         frame reference (`provenance.inputs[0]`, the frame the stored intent
         names, which a revise patch does not carry). The wire fact summary is
         mapped from the platform's, and the wire provenance is assembled
-        from the cached mint manifest(s) of that frame. A card drawn from a
+        from the cached mint manifest(s) of that frame. The component's own
+        `warnings`, where `reply` states any, ride as given. A card drawn from a
         derived (`ops_`) frame also states the warnings dfo-apis serves in
         that frame's manifest (`derived_frame_warnings`), then those the
         step that produced the frame raised (`ProvenanceStore.warnings`),
@@ -972,6 +973,8 @@ class McpExecutor:
                 frame_warnings=frame_warnings,
             ),
         }
+        if warnings := reply.get("warnings"):
+            component["warnings"] = warnings
         if period:
             component[STREAM_PERIOD_KEY] = dict(period)
         return _Assembled(

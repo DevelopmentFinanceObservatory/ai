@@ -75,6 +75,7 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "sums_components",
             "splices_components",
             "members_left_out",
+            "places_or_donors_overlap",
             "group_total_differs",
             "unit_per_series",
         ),
