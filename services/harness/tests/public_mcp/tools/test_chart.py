@@ -5640,6 +5640,57 @@ def test_a_cards_warnings_are_those_a_model_reads_under_their_codes() -> None:
 _STEP_ID = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
 
 
+@pytest.mark.parametrize("step", [False, True], ids=["chart", "run-steps-step"])
+async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
+    step: bool,
+) -> None:
+    """The component's own warnings are stated as the call's warnings and in its
+    text, each once beside the card's caveats and the `not_kept` note."""
+    envelope = resolved_revision("line_chart")
+    envelope["provenance"]["warnings"] = [
+        {"kind": "coverage_gap", "detail": "Partial.", "code": "date_coverage_partial"}
+    ]
+    expires = {"version": DEU["content_version"], "expires_at": "2027-01-22T00:00:00Z"}
+    own = [
+        {"code": "places_or_donors_overlap", "detail": "Counted twice."},
+        {"code": "date_coverage_partial", "detail": "Partial again."},
+        {"code": "not_kept", "detail": "Not kept.", "params": expires},
+        {"code": "revision_unavailable", "detail": "Harness only."},
+        {"code": "members_left_out"},
+    ]
+    meta = {
+        RESOLVED_PAYLOAD_META_KEY: envelope,
+        COMPONENT_REPLY_META_KEY: {
+            "component_id": "comp_01M8EA9K7RHSEMB9KP4AMG1RE1",
+            "warnings": own,
+        },
+    }
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])],
+        write_component=[ToolResult(content=[], meta=meta)],
+    )
+
+    drawn = await run_chart(
+        {"frame_ref": DEU, "recipe": "trend", "window": {"start": "2019", "end": "2022"}},
+        executor,
+        step=step,
+    )
+
+    assert drawn.ok, drawn.text
+    assert [(w.code, w.detail) for w in drawn.warnings] == [
+        ("date_coverage_partial", "Partial."),
+        ("places_or_donors_overlap", "Counted twice."),
+        ("members_left_out", None),
+    ]
+    lines = drawn.text.splitlines()
+    for stated in ("Counted twice.", "members_left_out"):
+        assert lines.count(stated) == 1
+    assert "Partial again." not in drawn.text
+    assert "Harness only." not in drawn.text
+    assert "Not kept." not in drawn.text
+    assert sum("expires at 2027-01-22" in line for line in lines) == 1
+
+
 def _unframed(member: str) -> dict[str, Any]:
     """The `member` fixture revision whose one input lacks its content_version, so its
     provenance names no whole frame pair."""

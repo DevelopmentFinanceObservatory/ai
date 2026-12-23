@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.mcp.refusal import RetryMode
-from common.mcp.warning_audience import for_model
+from common.mcp.warning_audience import for_model, stated_warnings, warning_code
 from common.reading.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from pydantic import BaseModel, BeforeValidator, Field
 from pydantic_core import PydanticKnownError
@@ -739,8 +739,12 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             logger.exception("make_charts: reading the figures of %r failed", title)
             held = figures_unread()
         entry = {"title": title, **held}
-        if warnings := for_model(component.get("warnings") or ()):
-            entry["warnings"] = [{"code": w["code"], "detail": w["detail"]} for w in warnings]
+        if warnings := [
+            {"code": code} | ({"detail": w["detail"]} if w.get("detail") else {})
+            for w in for_model(stated_warnings(component.get("warnings")))
+            if (code := warning_code(w))
+        ]:
+            entry["warnings"] = warnings
         notes = [
             *([] if whole is None else [_whole_note(whole)]),
             *([] if cut is None else [_cut_note(cut)]),

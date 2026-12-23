@@ -84,6 +84,7 @@ from common.mcp.meta_keys import (
     RESOLVED_PAYLOAD_META_KEY,
 )
 from common.mcp.refusal import RetryMode as WireRetryMode
+from common.mcp.warning_audience import stated_warnings
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from data_mcp.get_data.admission import BACKGROUND_ADMISSION, background_outcome
 from mcp.types import REQUEST_TIMEOUT, ErrorData
@@ -973,7 +974,7 @@ class McpExecutor:
                 frame_warnings=frame_warnings,
             ),
         }
-        if warnings := reply.get("warnings"):
+        if warnings := stated_warnings(reply.get("warnings")):
             component["warnings"] = warnings
         if period:
             component[STREAM_PERIOD_KEY] = dict(period)

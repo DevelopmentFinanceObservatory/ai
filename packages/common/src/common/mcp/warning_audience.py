@@ -241,6 +241,13 @@ def shows_to_model(code: str | None, *, refused: bool = False) -> bool:
     return rule.audience is Audience.MODEL
 
 
+def stated_warnings(value: object) -> list[dict[str, Any]]:
+    """`value`, a reply's `warnings`, when it is a list of objects, else none."""
+    if isinstance(value, list) and all(isinstance(item, dict) for item in value):
+        return value
+    return []
+
+
 def warning_code(warning: object) -> str | None:
     """The `code` of `warning`, a mapping or an object with a `code` attribute."""
     code = warning.get("code") if isinstance(warning, Mapping) else getattr(warning, "code", None)

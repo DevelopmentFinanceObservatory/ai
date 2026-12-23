@@ -2249,10 +2249,14 @@ async def test_the_download_surface_fetches_once_and_never_plans():
 
 async def test_make_charts_draws_several_charts_in_one_call():
     executor = FakeExecutor()
-    # One warning a model reads and one only the harness does.
+    # Two warnings a model reads, one of them with no detail, and one only the
+    # harness does.
     executor.written["warnings"] = [
-        {"code": code, "severity": "warn", "detail": code, "params": {}}
-        for code in ("places_or_donors_overlap", "revision_unavailable")
+        *(
+            {"code": code, "severity": "warn", "detail": code, "params": {}}
+            for code in ("places_or_donors_overlap", "revision_unavailable")
+        ),
+        {"code": "members_left_out", "severity": "warn"},
     ]
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -2272,7 +2276,10 @@ async def test_make_charts_draws_several_charts_in_one_call():
     assert all(w["frame_ref"] == REF for w in writes)
     assert len(executor.landed) == 2
     assert all("reply_figures" in chart for chart in drawn["charts"])
-    read = [{"code": "places_or_donors_overlap", "detail": "places_or_donors_overlap"}]
+    read = [
+        {"code": "places_or_donors_overlap", "detail": "places_or_donors_overlap"},
+        {"code": "members_left_out"},
+    ]
     assert [chart["warnings"] for chart in drawn["charts"]] == [read, read]
     # Asked for again, the card is read back from the canvas with its warnings.
     again = await tools["make_charts"](
