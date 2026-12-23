@@ -64,10 +64,6 @@ _ROLE_COLUMNS: dict[str, str] = {
     "provider": "financingProvider",
 }
 
-# The sentence a no-data part that offers nothing opens its last section with,
-# before the server's pointer to what DFO holds.
-_NOTHING_HELD = "If no wording fits, DFO does not hold this data."
-
 # `provenance` is the facet axis name; the digest renders it as `source`,
 # matching the tool's own field name for the same concept, when naming the
 # field behind an unsupported refusal.
@@ -239,8 +235,9 @@ class FlaggedMatch:
 @dataclass(frozen=True, slots=True)
 class NoDataEntry:
     """A no-data part: Search's message or why it found nothing, the ambiguities to
-    settle, the nearby readings and flagged match it offers, and how many matching
-    indicators it checked."""
+    settle, the nearby readings and flagged match it offers, how many matching
+    indicators it checked, and what its sentence says of a series it names no dataset
+    for (`near_series`)."""
 
     message: str | None = None
     unresolved: bool = False
@@ -250,6 +247,7 @@ class NoDataEntry:
     checked: int = 0
     nearest: tuple[NearbyEntry, ...] = ()
     flagged: FlaggedMatch | None = None
+    near_series: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -475,8 +473,8 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
     (`_ambiguous_entity_lines`), since Search's message names them without the dcid a
     resend needs. A part that
     offers nothing, no nearby reading, no flagged match and no ambiguity, ends
-    by saying DFO may not hold the data and where to read what it holds
-    (`sources_pointer`).
+    by saying where to read what DFO holds (`sources_pointer`). Only Search's own words
+    say whether DFO holds the data.
     """
     entity_lines = _ambiguous_entity_lines(entry.ambiguous_entities)
     ambiguous = bool(entity_lines)
@@ -484,6 +482,8 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
     if not ambiguous:
         sections.append(_no_data_header(entry))
     sections.extend(entity_lines)
+    if entry.near_series:
+        sections.append(entry.near_series)
     if checked := entry.checked:
         sections.append(
             "Checked 1 matching indicator. It has no data for this ask."
@@ -496,7 +496,7 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
         if entry.reason == "qualifier_not_bound":
             sections.extend(_unbound_qualifier_lines(entry.unbound_qualifiers))
     if not (entry.nearest or entry.flagged or ambiguous):
-        sections.append(f"{_NOTHING_HELD} {sources_pointer}")
+        sections.append(sources_pointer)
     return "\n\n".join(sections)
 
 

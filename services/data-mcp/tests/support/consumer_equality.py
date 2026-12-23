@@ -417,10 +417,11 @@ def merged_spec_unrated(v1: Mapping[str, Any], v2: Mapping[str, Any], part: int)
     )
 
 
-def unelected_reading_left_out(v1: Mapping[str, Any], v2: Mapping[str, Any], part: int) -> bool:
-    """Whether v1's `flagged_match` on `part` is a nearest reading that v2 leaves out: v1
-    states no `elected_count`, so the part elected no reading, and v2 names no dataset, as
-    the register's `NoData.flagged_match` path (`no_data[elected_count!=]`) relates them."""
+def unelected_reading_in_words(v1: Mapping[str, Any], v2: Mapping[str, Any], part: int) -> bool:
+    """Whether v1's `flagged_match` on `part` is a nearest reading that v2 states in words
+    alone: v1 states no `elected_count`, so the part elected no reading and v2 names no
+    dataset, as the register's `NoData.flagged_match` path (`no_data[elected_count!=]`)
+    relates them, and both sides give the part one sentence."""
     sides = [(side.get("parts") or [])[part : part + 1] for side in (v1, v2)]
     if not all(sides):
         return False
@@ -431,6 +432,7 @@ def unelected_reading_left_out(v1: Mapping[str, Any], v2: Mapping[str, Any], par
         and no_data.get("elected_count") is None
         and b.get("status") == "no_data"
         and "dataset" not in b
+        and a.get("rendered_sentence") == b.get("sentence")
     )
 
 

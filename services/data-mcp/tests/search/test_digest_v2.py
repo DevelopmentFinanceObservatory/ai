@@ -43,7 +43,13 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from data_mcp.search.digest import DefiniteEntry, DigestEntries, NoDataEntry, render
+from data_mcp.search.digest import (
+    SOURCES_POINTER,
+    DefiniteEntry,
+    DigestEntries,
+    NoDataEntry,
+    render,
+)
 from data_mcp.search.digest_v2 import collect_v2
 
 from ..support import consumer_equality as eq
@@ -103,6 +109,7 @@ _ENTRY_ROWS: Mapping[str, tuple[str, ...]] = {
     ".parts[].body.checked": ("NoData.elected_count",),
     ".parts[].body.nearest": ("NoData.nearest_real",),
     ".parts[].body.flagged": ("NoData.flagged_match", "Spec.spec_id"),
+    ".parts[].body.near_series": ("NoData.flagged_match",),
     ".parts[].body.flagged.entities": ("ResolvedEntity.label", "ResolvedSpec.entities"),
     ".parts[].body.code": ("Unsupported.code",),
     ".parts[].body.detail": ("Unsupported.detail",),
@@ -125,7 +132,8 @@ _ENTRY_RELATIONS: Mapping[str, Callable[[Mapping[str, Any], Mapping[str, Any], i
     ".parts[].body.spec.confidence": eq.merged_spec_unrated,
     ".parts[].body.spec.served_is_asked": eq.clamped_window_served,
     ".parts[].body.scope_choices[].others": eq.unavailable_scope_options_withheld,
-    ".parts[].body.flagged": eq.unelected_reading_left_out,
+    ".parts[].body.flagged": eq.unelected_reading_in_words,
+    ".parts[].body.near_series": eq.unelected_reading_in_words,
 }
 
 # The members that hold an entry's words, and those that hold the id beside them. Words
@@ -594,6 +602,37 @@ def test_a_flagged_match_lists_recipients_before_providers_as_v1_does() -> None:
         ("France", "origin"),
         ("Spain", "origin"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("claim", "near"),
+    [
+        (" No other dataset serves this.", " The closest series is Kenya's GDP."),
+        ("", " Data exists for Kenya's GDP. Check that it measures what you asked for."),
+        (" No other dataset serves this.", ""),
+    ],
+)
+def test_a_refusal_shows_the_series_its_sentence_names_and_claims_no_more_than_search(
+    claim: str, near: str
+) -> None:
+    refused = 'No series for "aid per person" is in the form it asks for.'
+    limit = " This check covered only gross."
+    part = {
+        "status": "no_data",
+        "question": "aid per person",
+        "names": [],
+        "sentence": f"{refused}{near}{limit}",
+        "tokens": [
+            {"kind": "text", "segment": "heading", "text": f"{refused}{near}"},
+            {"kind": "text", "segment": "departure", "text": limit},
+        ],
+        "refusal": {"code": "denominator_not_available", "detail": f"{refused}{claim}"},
+    }
+
+    text = render(collect_v2({"status": "no_data", "parts": [part]}))
+
+    shown = [f"{refused}{claim}", near.strip(), SOURCES_POINTER]
+    assert text.split("\n\n") == [section for section in shown if section]
 
 
 def test_a_served_span_reads_as_asked_only_when_the_request_gave_a_time() -> None:

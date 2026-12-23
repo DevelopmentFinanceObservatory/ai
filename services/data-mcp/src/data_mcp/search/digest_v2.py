@@ -12,8 +12,8 @@ consumer-equality register gives each member the digest reads:
   or no time) leaves the served years to name, as v1's digest names them. Its confidence reads
   from a `loose_match` warning: `LOOSE` with one, `CLOSE` without, since v2 turns the v1
   grade into that flag. A spec whose figures are withheld (`WITHHELD_CODES`) reads no `CLOSE`.
-- A part's references are its `names`; its `tokens` are the sentence's words and are
-  not read. A spec's measure is the label of its `measure` name; its publisher codes are
+- A part's references are its `names`; its `tokens` are the sentence's words, read only
+  for the series a no-data part names without a dataset (`_near_series`). A spec's measure is the label of its `measure` name; its publisher codes are
   its `code` names. The measure choice is that label and the `measure` alternatives.
 - Held-back runs are `coverage.held_back_runs`, kept as v1 keeps its coverage's runs; a
   run's source name is its source node's label among the part's names, and the answer
@@ -28,6 +28,8 @@ consumer-equality register gives each member the digest reads:
   and its flagged match the part's `sentence`, `dataset` and entity names, the places and
   recipients before the providers, as v1 lists a reading's entities. A group the part reads
   as its members (the `member_of` of its member names) is listed as those members only.
+  A part with neither a dataset nor a nearby reading reads what its heading says beyond
+  `refusal.detail`, such as the closest series.
 - An unsupported part reads `refusal.code`, `detail` and `pointer`.
 - Ambiguous entities are the `node`s the refusal's `edit` alternatives set on an entity,
   grouped by the entity's position in the ask, each with the alternative's label. Only a
@@ -46,6 +48,7 @@ name an option id with no label), ambiguous source wordings, and the no-data gat
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -432,6 +435,28 @@ def _candidate(candidate: Mapping[str, Any], withheld: Mapping[str, Any] | None)
     )
 
 
+# The end of a sentence inside a part's text.
+_SENTENCE_END = re.compile(r"[.?!](?=\s|$)")
+
+
+def _near_series(part: Mapping[str, Any], detail: str) -> str | None:
+    """What the part's heading says after the sentences it shares with `detail`, the
+    refusal's own words, or `None` where it says no more. The heading is the text of the
+    `heading` tokens, so the departures, which the digest prints apart, are left out."""
+    heading = "".join(
+        str(t.get("text") or "") for t in part.get("tokens") or [] if t.get("segment") == "heading"
+    ).strip()
+    pairs = zip(heading, detail, strict=False)
+    shared = next(
+        (i for i, (said, refused) in enumerate(pairs) if said != refused),
+        min(len(heading), len(detail)),
+    )
+    if shared == len(heading):
+        return None
+    ends = [m.end() for m in _SENTENCE_END.finditer(heading) if m.end() <= shared]
+    return heading[ends[-1] if ends else 0 :].strip()
+
+
 def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
     refusal = part.get("refusal") or {}
     code = refusal.get("code")
@@ -440,10 +465,11 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
     _, withheld = split_withheld(part.get("warnings") or [], nearest)
     sentence = part.get("sentence")
     dataset = (part.get("dataset") or {}).get("id")
+    detail = str(refusal.get("detail") or "")
     # A group the part reads as its members is listed as those members, as v1 lists them.
     expanded = {n["member_of"] for n in part.get("names") or [] if n.get("member_of")}
     return NoDataEntry(
-        message=str(refusal.get("detail") or "") or None,
+        message=detail or None,
         ambiguous_entities=_ambiguous_entities(refusal),
         unresolved=code in _UNRESOLVED,
         reason=str(code) if code else None,
@@ -474,6 +500,7 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
         )
         if sentence and dataset
         else None,
+        near_series=None if dataset or nearest else _near_series(part, detail),
     )
 
 
