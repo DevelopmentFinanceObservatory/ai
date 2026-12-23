@@ -462,7 +462,7 @@ def create_app(
 
     app = FastAPI(
         title=SERVICE_NAME,
-        # FastAPI 0.165 opens a span per request on the global tracer provider.
+        # FastAPI opens a span per request on the global tracer provider.
         # The turn's own spans, exported under the turn's trace id, are the
         # only ones the service exports.
         telemetry={"tracing": False},
@@ -714,7 +714,7 @@ def create_app(
 
 # Seconds `uvicorn` waits for open responses after SIGTERM before it cancels
 # them, which makes each stream's owner cut its turn and write its close.
-# Cloud Run sends SIGKILL 10 s after SIGTERM. uvicorn 0.55 sees the signal at its
+# Cloud Run sends SIGKILL 10 s after SIGTERM. uvicorn 0.57 sees the signal at its
 # next 0.1 s tick, gives connections 0.1 s to take the shutdown, waits up to this
 # 1 s for open responses, then cancels the rest and starts the lifespan shutdown in
 # the same step: 1.2 s at most. `_lifespan` exits first and shuts the process's gate,
