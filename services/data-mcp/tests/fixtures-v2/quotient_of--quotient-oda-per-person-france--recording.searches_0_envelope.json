@@ -5,10 +5,6 @@
   ],
   "parts": [
     {
-      "dataset": {
-        "href": "/v2/datasets/spec_f63b5cbfc992e875d6fea078da4b9109",
-        "id": "spec_f63b5cbfc992e875d6fea078da4b9109"
-      },
       "departures": [
         {
           "about": "how:financialFlowType",
@@ -17,83 +13,25 @@
         }
       ],
       "index": 0,
-      "members": {
-        "count": 1,
-        "digest": "377d206a9dd44b96b41e1e6701d594ceef898f8737bb81c1afcb8616fd9d7570",
-        "exact": true,
-        "served": 6310
-      },
-      "names": [
-        {
-          "about": "origin:",
-          "kind": "provider",
-          "label": "France",
-          "node": "country/FRA",
-          "origin": "asked"
-        },
-        {
-          "kind": "measure",
-          "label": "private development finance gross disbursements for emergency food assistance (standard grant, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes)",
-          "node": "amount",
-          "origin": "asked"
-        },
-        {
-          "about": "where:",
-          "kind": "recipient",
-          "label": "all recipients",
-          "origin": "asked"
-        },
-        {
-          "kind": "measure",
-          "label": "aid per person",
-          "origin": "asked"
-        }
-      ],
+      "names": [],
       "question": "aid per person",
       "refusal": {
         "action": "fix",
         "code": "denominator_not_available",
         "detail": "No series for \"aid per person\" is in the form it asks for. No other dataset serves this."
       },
-      "sentence": "France's private development finance gross disbursements for emergency food assistance (standard grant, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients.",
+      "sentence": "No series for \"aid per person\" is in the form it asks for. The closest series is France's private development finance gross disbursements for emergency food assistance (standard grant, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients. This check covered only disbursement and gross.",
       "status": "no_data",
       "tokens": [
         {
-          "about": "origin:",
-          "kind": "provider",
-          "node": "country/FRA",
-          "origin": "asked",
+          "kind": "text",
           "segment": "heading",
-          "text": "France"
+          "text": "No series for \"aid per person\" is in the form it asks for. The closest series is France's private development finance gross disbursements for emergency food assistance (standard grant, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients."
         },
         {
           "kind": "text",
-          "segment": "heading",
-          "text": "'s "
-        },
-        {
-          "kind": "measure",
-          "node": "amount",
-          "origin": "asked",
-          "segment": "heading",
-          "text": "private development finance gross disbursements for emergency food assistance (standard grant, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes)"
-        },
-        {
-          "kind": "text",
-          "segment": "heading",
-          "text": " to "
-        },
-        {
-          "about": "where:",
-          "kind": "recipient",
-          "origin": "asked",
-          "segment": "heading",
-          "text": "all recipients"
-        },
-        {
-          "kind": "text",
-          "segment": "heading",
-          "text": "."
+          "segment": "departure",
+          "text": " This check covered only disbursement and gross."
         }
       ],
       "warnings": [

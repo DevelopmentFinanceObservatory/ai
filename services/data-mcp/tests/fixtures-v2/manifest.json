@@ -1,9 +1,9 @@
 {
-  "apis_commit": "8c927d04c71523326aeda7c54c6c82c174e0b7fc",
+  "apis_commit": "ab53a309903fb9d7bf14792ad1ac31c8b0929516",
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "ai",
-  "contract_sha256": "94fba51996ac1c851b5f9b16827d2022287f35a357c853cb0af6801488127141",
+  "contract_sha256": "b1f6971aadc354713bc6c5aebdca49f9adc50da4f601933583fb2b1672e4aae8",
   "counts": {
     "valid": 230
   },
@@ -531,8 +531,8 @@
     },
     "NoData.flagged_match": {
       "different": 0,
-      "equal": 9,
-      "not_evidenced": 221
+      "equal": 7,
+      "not_evidenced": 223
     },
     "NoData.gate": {
       "different": 0,
@@ -1494,7 +1494,7 @@
       "not_evidenced": 0
     },
     "SentenceToken.text": {
-      "different": 40,
+      "different": 39,
       "different_pairs": [
         "aggregate--aggregate-cumulative-debt-flows-china-kenya--recording.searches_0_envelope.json",
         "aggregate--aggregate-health-population-oda-all-donors--recording.searches_2_envelope.json",
@@ -1517,7 +1517,6 @@
         "quotient_of--quotient-oda-per-person-france--recording.searches_0_envelope.json",
         "quotient_of--quotient-oda-per-person-malawi--recording.searches_0_envelope.json",
         "share_of--share-france-of-dac-total-oda-2022--recording.searches_0_envelope.json",
-        "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_0_envelope.json",
         "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_1_envelope.json",
         "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_2_envelope.json",
         "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_4_envelope.json",
@@ -1537,7 +1536,7 @@
         "sum_of--sum-oda-debt-disbursements-kenya--recording.searches_0_envelope.json",
         "sum_of--sum-then-quotient-germany-tanzania--recording.searches_0_envelope.json"
       ],
-      "equal": 190,
+      "equal": 191,
       "not_evidenced": 0
     },
     "SeriesAxisRef.label": {
@@ -1670,8 +1669,8 @@
     },
     "Spec.spec_id": {
       "different": 0,
-      "equal": 224,
-      "not_evidenced": 6
+      "equal": 223,
+      "not_evidenced": 7
     },
     "SpecAlternativeMeasure.axis": {
       "different": 0,
@@ -2385,7 +2384,7 @@
     "dataset--series-population-three--recording.searches_0_envelope.json": "1bbead2454c99a21b62dfff2d655e4567e96f6b82e19c6c796f1feae29b8d9bc",
     "dataset--series-zambia-debt-to-china--answers--ffc4fcdee1d52a7a.answer_meta_org_one_dfo_1search_envelope.json": "046c73bea254df0e5ecf0db434d25211b67486a45c1d4e27926a272d001da881",
     "dataset--series-zambia-debt-to-china--recording.searches_0_envelope.json": "bddceee51272327489c43d53e39e9969178167934a22cdfe4bd64258467d9475",
-    "equality.json": "a9957f046ab2b0e13ddc4290a3077cec7500782480f1574f927a4c46eb4dbf29",
+    "equality.json": "eb19f44db76c475b22c0f1ff2370974266274de22df6937f3ac64125d9615192",
     "filter--filter-donors-above-10b-2021--answers--8ee6ffec777e3b4b.answer_meta_org_one_dfo_1search_envelope.json": "1e18c35f005fb8b0001dad7674fc2bf8ea58e02c2aa7f79e18281fa958c21052",
     "filter--filter-donors-above-10b-2021--recording.searches_0_envelope.json": "139d0eca4281383c73cd520d4ec6cbeb3c2a841da2df2738f597f8400c20c1d3",
     "filter--filter-donors-above-200m-kenya--recording.searches_0_envelope.json": "41584ce953d8709a7afef4351760ffc3cc71bf0db4358a7724ba46bd9436fee4",
@@ -2409,7 +2408,7 @@
     "growth--growth-uk-oda-kenya--recording.searches_0_envelope.json": "dcb699084a58a5189801370f341d5751da52d23c375d97e273da363917d860db",
     "growth--growth-uk-total-oda-2010-2025--answers--51d4a330c22c1db2.answer_meta_org_one_dfo_1search_envelope.json": "1ca734ce4a05928da099272d53384762b25cd139b3c766ec1f8975eba6a0fe9d",
     "growth--growth-uk-total-oda-2010-2025--recording.searches_0_envelope.json": "c7e5543367414449b9c5431e50da4391298d10a5cc8984cb6b2b5848e76924ae",
-    "imports.json": "8761b0c3229b8964f841254a33abf3d1187d3ac5774cb8e7f009661f94d5b7ff",
+    "imports.json": "c3b9baeb63db77d818e2bb45d8403cb3651c2954f8e2f70d4e50b8339fc0e59e",
     "join--join-gdp-debt-service-ghana--answers--57d03ff61f8b85b4.answer_meta_org_one_dfo_1search_envelope.json": "ae58b6ec2fd8cb40af0b3541a614a0ed3d996ab3082e7de46469f58b2190066f",
     "join--join-gdp-debt-service-ghana--answers--adc9b86609c195a0.answer_meta_org_one_dfo_1search_envelope.json": "0c576c571da1f711a8a1a56411b8a1793cd267048222a6f912c94d09fcf452f0",
     "join--join-gdp-debt-service-ghana--recording.searches_0_envelope.json": "7fd8b5e012567a439dd6086817f83857fa225fac40aa49c6db23d474de5cc436",
@@ -2441,7 +2440,7 @@
     "quotient_of--quotient-oda-per-person-every-recipient-2021--recording.searches_0_envelope.json": "88063ca83da156bccb81f866580339053732ffaa983f9bc14b0df2895ec2f28e",
     "quotient_of--quotient-oda-per-person-france--answers--3ab04eea619b4a39.answer_meta_org_one_dfo_1search_envelope.json": "cea5b0ca80c6c964a4491ebd5375c9198765e982eff30a93edc0685a7e69493d",
     "quotient_of--quotient-oda-per-person-france--answers--72a4f6f49b1f1fd1.answer_meta_org_one_dfo_1search_envelope.json": "388ca1afcab24ce307b36cf86e440452f9e3938e2a08ecda193c52b174060010",
-    "quotient_of--quotient-oda-per-person-france--recording.searches_0_envelope.json": "2ec2ccff8c809627a1cc69b1ffee7eb0d35860f1f88c5767e58410ea6b19e782",
+    "quotient_of--quotient-oda-per-person-france--recording.searches_0_envelope.json": "a5b016d1985b83e486987a5636d03b42d64445882950a1465dfbd6e30b8ecf01",
     "quotient_of--quotient-oda-per-person-malawi--answers--3323ddfd8558ab22.answer_meta_org_one_dfo_1search_envelope.json": "8de70501d63a8346fa8d0d2ef33fdc5602535ed16c0cd8b1caadd91399ff8167",
     "quotient_of--quotient-oda-per-person-malawi--answers--9743f6a1ade85ff8.answer_meta_org_one_dfo_1search_envelope.json": "f1e64f05ae98abc7168aa4bad642a1dc89cb29cbdbe8fc49acf355e798817eb4",
     "quotient_of--quotient-oda-per-person-malawi--recording.searches_0_envelope.json": "e4dcfc633d3fbaf8fed232010cafa5709a22eaa44bd84d678b705e852c58f581",
@@ -2486,7 +2485,7 @@
     "share_of--share-france-of-dac-total-oda-2022--recording.searches_0_envelope.json": "d400c3cfed10ad67172aeecae39bcb34d3ec3928c0e7a1c254cbbf0e96f7b500",
     "share_of--share-g7-africa-of-g7-developing-inclusive--answers--2a143b02a29bae5a.answer_meta_org_one_dfo_1search_envelope.json": "1370a089f75c94a51ff991249f662e3487024a2ef75fcc1482ad5f500b1df2c2",
     "share_of--share-g7-africa-of-g7-developing-inclusive--answers--cdf85e2bab0737f3.answer_meta_org_one_dfo_1search_envelope.json": "bce008f4a658a8edcacabbfb7b064790b1e4a5a71e981b12cb8db548ca2e27d8",
-    "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_0_envelope.json": "c407ef6f4989e358fa9dbee233a83c06b796db5c24ce204b10d845a34f236a2b",
+    "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_0_envelope.json": "0d5268c3520a67233998af181e17f34d3a9e598a9e2cb50947fe8afd3f7a3541",
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_1_envelope.json": "2a00184fa0d7ed1f9ca7774218c7df0e73964e57e8b2a068726fb586eaca4156",
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_2_envelope.json": "ef8df5b2cb85093b6d50f5532a921fc37930c5ea7744e2dfc721864895461d71",
     "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_3_envelope.json": "2b0aa98f51a1ed8a74338b5ffd81415f039d25b8ee8bfd57ff80a204ec3e2bb9",

@@ -1,5 +1,5 @@
 {
-  "copied_from": "dfo-apis tests/fixtures/chart_count_vectors.json at 8c927d04c, as tests/assembler/count_vectors.py writes it; copy it again whenever that file changes",
+  "copied_from": "dfo-apis tests/fixtures/chart_count_vectors.json at ab53a3099, as tests/assembler/count_vectors.py writes it; copy it again whenever that file changes",
   "format_version": 2,
   "fields": {
     "format_version": "the version of this file's layout",

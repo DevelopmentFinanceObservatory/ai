@@ -417,6 +417,23 @@ def merged_spec_unrated(v1: Mapping[str, Any], v2: Mapping[str, Any], part: int)
     )
 
 
+def unelected_reading_left_out(v1: Mapping[str, Any], v2: Mapping[str, Any], part: int) -> bool:
+    """Whether v1's `flagged_match` on `part` is a nearest reading that v2 leaves out: v1
+    states no `elected_count`, so the part elected no reading, and v2 names no dataset, as
+    the register's `NoData.flagged_match` path (`no_data[elected_count!=]`) relates them."""
+    sides = [(side.get("parts") or [])[part : part + 1] for side in (v1, v2)]
+    if not all(sides):
+        return False
+    a, b = (parts[0] for parts in sides)
+    no_data = a.get("no_data") or {}
+    return (
+        bool(no_data.get("flagged_match"))
+        and no_data.get("elected_count") is None
+        and b.get("status") == "no_data"
+        and "dataset" not in b
+    )
+
+
 def _closed_span(window: object) -> tuple[int, int] | None:
     if not isinstance(window, Mapping):
         return None

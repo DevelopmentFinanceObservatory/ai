@@ -474,8 +474,8 @@ async def test_options_whose_withdrawals_were_not_checked_are_not_read(
 ) -> None:
     """An empty list beside `observations_withdrawn` is the list of a withdrawn dataset. One
     beside `withdrawal_check_failed` is no list at all."""
-    page = {"items": [], "partial": True, "warnings": [{"code": code, "severity": "warn"}]}
-    calls = Calls(off_contract(ok(page), reason="the pinned page lists no warnings"))
+    page = _option_page("entity", partial=True, warnings=[{"code": code, "severity": "warn"}])
+    calls = Calls(ok(page))
 
     async with make_client(calls) as client:
         reads = {

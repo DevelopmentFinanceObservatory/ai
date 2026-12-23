@@ -78,6 +78,9 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "group_total_differs",
             "unit_per_series",
         ),
+        # Which currencies an exchange rate's question means, and which way the source
+        # publishes the rate, so what each value is an amount of.
+        **_rows(_MODEL, "exchange_rate_currency_unsettled", "exchange_rate_direction"),
         # What became of the data behind a stored chart: it was not refreshed, or its
         # version is held only until a date.
         **_rows(_MODEL, "not_refreshed", "not_kept"),
