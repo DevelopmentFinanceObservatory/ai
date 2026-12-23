@@ -12,8 +12,8 @@ consumer-equality register gives each member the digest reads:
   or no time) leaves the served years to name, as v1's digest names them. Its confidence reads
   from a `loose_match` warning: `LOOSE` with one, `CLOSE` without, since v2 turns the v1
   grade into that flag. A spec whose figures are withheld (`WITHHELD_CODES`) reads no `CLOSE`.
-- A part's references are its `names`; its `tokens` are the sentence's words and are
-  not read. A spec's measure is the label of its `measure` name; its publisher codes are
+- A part's references are its `names`; its `tokens` are the sentence's words, read only
+  for the series a no-data part names without a dataset (`_near_series`). A spec's measure is the label of its `measure` name; its publisher codes are
   its `code` names. The measure choice is that label and the `measure` alternatives.
 - Held-back runs are `coverage.held_back_runs`, kept as v1 keeps its coverage's runs; a
   run's source name is its source node's label among the part's names, and the answer
@@ -24,10 +24,13 @@ consumer-equality register gives each member the digest reads:
 - Candidates are `candidates[].dataset.id` and `sentence`, counted by `candidates_total`.
 - A no-data part's message is `refusal.detail`, its reason `refusal.code`, its checked
   count `refusal.params.elected_count`, its unbound qualifiers the `measure_not_applied`
-  and `measure_not_recognised` departures, its nearby readings the `nearest` alternatives,
-  and its flagged match the part's `sentence`, `dataset` and entity names, the places and
-  recipients before the providers, as v1 lists a reading's entities. A group the part reads
-  as its members (the `member_of` of its member names) is listed as those members only.
+  and `measure_not_recognised` departures, its nearby readings the `nearest` alternatives
+  and the `alternate` its heading names, and its flagged match the part's `sentence`, `dataset` and entity names, the
+  places and recipients before the providers, as v1 lists a reading's entities. A group the
+  part reads as its members (the `member_of` of its member names) is listed as those members
+  only.
+  A part with neither a dataset nor a nearby reading reads the sentences of its heading
+  that `refusal.detail` does not hold, such as the closest series.
 - An unsupported part reads `refusal.code`, `detail` and `pointer`.
 - Ambiguous entities are the `node`s the refusal's `edit` alternatives set on an entity,
   grouped by the entity's position in the ask, each with the alternative's label. Only a
@@ -46,6 +49,7 @@ name an option id with no label), ambiguous source wordings, and the no-data gat
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -216,11 +220,16 @@ def _part(part: Mapping[str, Any], *, years_asked: bool) -> PartEntry:
 
 def offered_by(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """Every entry the part offers in place of one dataset: its candidates, or a no-data
-    part's nearest alternatives."""
+    part's readings with data, its `nearest` alternatives and the `alternate` its heading
+    names."""
     if part.get("status") == "candidates":
         return list(part.get("candidates") or [])
     if part.get("status") == "no_data":
-        return [a for a in part.get("alternatives") or [] if a.get("relation") == "nearest"]
+        # dfo-apis lists an `alternate` whose provider and recipient do not match the
+        # question, and only leaves it out of the heading. This check can go once the pinned
+        # dfo-apis leaves such an alternate out of `alternatives`.
+        relations = {"nearest", "alternate"} if _near_series(part) else {"nearest"}
+        return [a for a in part.get("alternatives") or [] if a.get("relation") in relations]
     return []
 
 
@@ -328,7 +337,8 @@ def _definite(part: Mapping[str, Any], *, years_asked: bool) -> DefiniteEntry:
         if measure.label and siblings
         else None,
         scope_choices=_scope_choices(alternatives),
-        per_series_axes=("unit",) if per_series else (),
+        # The warning names the series and does not say which of the facets varies.
+        per_series_axes=("unit", "provenance", "measurementMethod") if per_series else (),
         held_back=_held_back(part, years_asked=years_asked),
     )
 
@@ -431,6 +441,22 @@ def _candidate(candidate: Mapping[str, Any], withheld: Mapping[str, Any] | None)
     )
 
 
+# The space after a sentence's end.
+_BETWEEN_SENTENCES = re.compile(r"(?<=[.?!])\s+")
+
+
+def _near_series(part: Mapping[str, Any]) -> str | None:
+    """The sentences of the part's heading that `refusal.detail` does not hold, or `None`
+    where it holds them all. The heading is the text of the `heading` tokens, so the
+    departures, which the digest prints apart, are left out."""
+    detail = str((part.get("refusal") or {}).get("detail") or "")
+    heading = "".join(
+        str(t.get("text") or "") for t in part.get("tokens") or [] if t.get("segment") == "heading"
+    )
+    said = [s for s in _BETWEEN_SENTENCES.split(heading.strip()) if s not in detail]
+    return " ".join(said) or None
+
+
 def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
     refusal = part.get("refusal") or {}
     code = refusal.get("code")
@@ -456,6 +482,7 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
             NearbyEntry(
                 _summary(a.get("dataset"), a.get("sentence"), withheld=withheld_text(w)),
                 str(axis) if (axis := a.get("axis")) else None,
+                other_measure=a.get("relation") == "alternate",
             )
             for a, w in zip(nearest[:NEAREST_REAL_CAP], withheld, strict=False)
         ),
@@ -473,6 +500,7 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
         )
         if sentence and dataset
         else None,
+        near_series=None if dataset or nearest else _near_series(part),
     )
 
 

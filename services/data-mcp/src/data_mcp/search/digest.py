@@ -64,10 +64,6 @@ _ROLE_COLUMNS: dict[str, str] = {
     "provider": "financingProvider",
 }
 
-# The sentence a no-data part that offers nothing opens its last section with,
-# before the server's pointer to what DFO holds.
-_NOTHING_HELD = "If no wording fits, DFO does not hold this data."
-
 # `provenance` is the facet axis name; the digest renders it as `source`,
 # matching the tool's own field name for the same concept, when naming the
 # field behind an unsupported refusal.
@@ -161,7 +157,8 @@ class ScopeChoiceEntry:
 
 @dataclass(frozen=True, slots=True)
 class DefiniteEntry:
-    """A definite part: its spec and the choices and notes its block shows."""
+    """A definite part: its spec and the choices and notes its block shows.
+    `per_series_axes` are the facet axes of which one or more vary by series."""
 
     spec: SpecSummary
     measure_choice: MeasureChoiceEntry | None = None
@@ -210,10 +207,12 @@ class UnboundQualifier:
 
 @dataclass(frozen=True, slots=True)
 class NearbyEntry:
-    """A nearby reading that has data, with the axis Search relaxed to reach it."""
+    """A nearby reading that has data, with the axis Search relaxed to reach it, or
+    `other_measure` where it reads another variable than the one asked for."""
 
     spec: SpecSummary
     relaxed_axis: str | None
+    other_measure: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,8 +237,9 @@ class FlaggedMatch:
 @dataclass(frozen=True, slots=True)
 class NoDataEntry:
     """A no-data part: Search's message or why it found nothing, the ambiguities to
-    settle, the nearby readings and flagged match it offers, and how many matching
-    indicators it checked."""
+    settle, the nearby readings and flagged match it offers, how many matching
+    indicators it checked, and what its sentence says of a series it names no dataset
+    for (`near_series`)."""
 
     message: str | None = None
     unresolved: bool = False
@@ -249,6 +249,7 @@ class NoDataEntry:
     checked: int = 0
     nearest: tuple[NearbyEntry, ...] = ()
     flagged: FlaggedMatch | None = None
+    near_series: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -474,8 +475,8 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
     (`_ambiguous_entity_lines`), since Search's message names them without the dcid a
     resend needs. A part that
     offers nothing, no nearby reading, no flagged match and no ambiguity, ends
-    by saying DFO may not hold the data and where to read what it holds
-    (`sources_pointer`).
+    by saying where to read what DFO holds (`sources_pointer`). Only Search's own words
+    say whether DFO holds the data.
     """
     entity_lines = _ambiguous_entity_lines(entry.ambiguous_entities)
     ambiguous = bool(entity_lines)
@@ -483,6 +484,8 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
     if not ambiguous:
         sections.append(_no_data_header(entry))
     sections.extend(entity_lines)
+    if entry.near_series:
+        sections.append(entry.near_series)
     if checked := entry.checked:
         sections.append(
             "Checked 1 matching indicator. It has no data for this ask."
@@ -495,7 +498,7 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
         if entry.reason == "qualifier_not_bound":
             sections.extend(_unbound_qualifier_lines(entry.unbound_qualifiers))
     if not (entry.nearest or entry.flagged or ambiguous):
-        sections.append(f"{_NOTHING_HELD} {sources_pointer}")
+        sections.append(sources_pointer)
     return "\n\n".join(sections)
 
 
@@ -607,9 +610,10 @@ def _spec_block(entry: DefiniteEntry) -> str:
     if entry.measure_choice is not None:
         lines.append(_measure_choice_line(entry.measure_choice))
     lines.extend(_scope_choice_lines(entry.scope_choices, served=spec.served))
-    lines.extend(
-        f"{_axis_noun(axis).capitalize()} varies by series." for axis in entry.per_series_axes
-    )
+    if entry.per_series_axes:
+        *others, last = map(_axis_noun, entry.per_series_axes)
+        named = f"{', '.join(others)} or {last}" if others else last
+        lines.append(f"{named.capitalize()} varies by series.")
     # How to include a run left out belongs to get_data's `scope.window`, so no line
     # says it here.
     lines.extend(held_fact_line(run) for run in entry.held_back)
@@ -722,7 +726,12 @@ def _coverage_line(spec: SpecSummary) -> str:
 
 def _nearest_real_line(nearby: NearbyEntry) -> str:
     spec = nearby.spec
-    lead = f"Nearby, with {nearby.relaxed_axis} relaxed" if nearby.relaxed_axis else "Nearby"
+    if nearby.other_measure:
+        lead = "Nearby, for another measure"
+    elif nearby.relaxed_axis:
+        lead = f"Nearby, with {nearby.relaxed_axis} relaxed"
+    else:
+        lead = "Nearby"
     line = f'{lead}: "{spec.sentence}"  [{spec.spec_id}]'
     return "\n".join(text for text in (line, _measure_line(spec.measure), spec.withheld) if text)
 

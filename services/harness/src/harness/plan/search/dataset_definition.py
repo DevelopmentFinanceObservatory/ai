@@ -196,8 +196,9 @@ async def read_currency_offer(dataset_id: str) -> tuple[CurrencyOption, ...] | N
     route 7 (`LiveApisClient.read_currency_options`), in its order.
 
     `None` when the process holds no dfo-apis client, or dfo-apis refused the read,
-    failed to answer or answered outside the contract, each logged as a warning under
-    `CURRENCY_OFFER_UNREAD`: the dataset then has no conversion offer on record.
+    failed to answer, could not check whether the figures were withdrawn or answered
+    outside the contract, each logged as a warning under `CURRENCY_OFFER_UNREAD`: the
+    dataset then has no conversion offer on record, and a later turn reads it again.
     """
     client = record_lookup_client()
     if client is None:

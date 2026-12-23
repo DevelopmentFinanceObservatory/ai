@@ -1,7 +1,7 @@
 {
   "approved_list_sha256": "3eba8a8b18fc5917bf40a1deb14684cd6286a9615f667ba913e2e62adcaedc70",
   "consumer": "ai",
-  "contract_sha256": "94fba51996ac1c851b5f9b16827d2022287f35a357c853cb0af6801488127141",
+  "contract_sha256": "b1f6971aadc354713bc6c5aebdca49f9adc50da4f601933583fb2b1672e4aae8",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
@@ -2287,11 +2287,6 @@
         "part": 0
       },
       {
-        "entry": "tokens_per_part",
-        "name": "SentenceToken.text",
-        "part": null
-      },
-      {
         "entry": "undeclared_warnings_left_out",
         "name": "Warning.code",
         "part": 0
@@ -4548,9 +4543,7 @@
           "v1_only": {
             "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
           },
-          "v2_only": {
-            "warning:sums_components": "component_flags_as_warnings"
-          }
+          "v2_only": {}
         }
       }
     ],
@@ -5928,8 +5921,8 @@
       "map": "",
       "member": "NoData.flagged_match",
       "read_by": "ai website",
-      "v1_paths": "parts[].no_data.flagged_match",
-      "v2_home": "parts[].sentence and parts[].tokens of the no_data part (the elected reading)",
+      "v1_paths": "parts[].no_data[elected_count!=].flagged_match",
+      "v2_home": "parts[].sentence and parts[].tokens of the no_data part (the elected reading; a nearest reading with none elected is no part of the answer)",
       "v2_path": "parts[].sentence"
     },
     {
@@ -7754,8 +7747,8 @@
       "map": "",
       "member": "Spec.spec_id",
       "read_by": "ai sdk-python sdk-typescript website",
-      "v1_paths": "parts[].spec.spec_id parts[].no_data.flagged_match.spec_id",
-      "v2_home": "parts[].dataset.id (a no_data part names the reading it elected)",
+      "v1_paths": "parts[].spec.spec_id parts[].no_data[elected_count!=].flagged_match.spec_id",
+      "v2_home": "parts[].dataset.id (a no_data part names the reading it elected and none where it elected none)",
       "v2_path": "parts[].dataset.id"
     },
     {

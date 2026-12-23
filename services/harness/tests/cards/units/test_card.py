@@ -17,6 +17,7 @@ from common.apis.client import LiveApisClient
 from common.apis.edit import DatasetEdit
 from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
 from common.apis.identity_view import without_window
+from common.apis.models import PlaceListing
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
@@ -570,6 +571,7 @@ class _Client:
             {"kind": "entity", "id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")}
         ]
         self.fails: BaseException | None = None
+        self.partial = False
         # Set, the reason `items` are outside the contract on purpose.
         self.off_contract: str | None = None
         self.asked = 0
@@ -581,9 +583,7 @@ class _Client:
         self.reading = 0
         self.reading_at_close: list[int] = []
 
-    async def read_place_options(
-        self, *, dataset_id: str, role: str, limit: int
-    ) -> tuple[list[dict[str, Any]], bool]:
+    async def read_place_options(self, *, dataset_id: str, role: str, limit: int) -> PlaceListing:
         self.asked += 1
         self.asked_for.append((dataset_id, role))
         self.reading += 1
@@ -594,10 +594,12 @@ class _Client:
             self.reading -= 1
         if self.fails is not None:
             raise self.fails
-        page = {"items": self.items[:limit], "partial": len(self.items) > limit}
+        page = {"items": self.items[:limit], "partial": self.partial}
         path = f"/v2/datasets/{dataset_id}/options"
         checked = checked_body("GET", path, 200, page, off_contract_reason=self.off_contract)
-        return checked["items"], checked["partial"]
+        return PlaceListing(
+            items=checked["items"], more=len(self.items) > limit, partial=checked["partial"]
+        )
 
     async def aclose(self) -> None:
         self.reading_at_close.append(self.reading)
@@ -829,7 +831,7 @@ async def test_a_lookup_reads_join_holds_nothing_of_the_read_that_started_it() -
     class Seen(_Client):
         async def read_place_options(
             self, *, dataset_id: str, role: str, limit: int
-        ) -> tuple[list[dict[str, Any]], bool]:
+        ) -> PlaceListing:
             span = trace.get_current_span().get_span_context()
             seen.append((in_shared_work(), current_call_deadline(), span.is_valid))
             return await super().read_place_options(dataset_id=dataset_id, role=role, limit=limit)
@@ -864,6 +866,20 @@ def test_a_roles_places_are_read_once_a_minute() -> None:
     asyncio.run(reads())
 
     assert client.asked == 3
+
+
+async def test_a_partial_list_of_places_is_served_and_read_again() -> None:
+    client = _Client()
+    client.partial = True
+    reader = _reader(client, [0.0])
+
+    partial = await reader(dataset_id=_DATASET, role="destination")
+    client.partial = False
+    for _ in range(2):
+        assert await reader(dataset_id=_DATASET, role="destination") == partial
+
+    assert [ref for ref, _, _ in partial[0]] == ["country/UGA"]
+    assert client.asked == 2
 
 
 @pytest.mark.parametrize("fails", [False, True], ids=["answers", "fails"])

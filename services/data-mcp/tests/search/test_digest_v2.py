@@ -43,7 +43,13 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from data_mcp.search.digest import DefiniteEntry, DigestEntries, NoDataEntry, render
+from data_mcp.search.digest import (
+    SOURCES_POINTER,
+    DefiniteEntry,
+    DigestEntries,
+    NoDataEntry,
+    render,
+)
 from data_mcp.search.digest_v2 import collect_v2
 
 from ..support import consumer_equality as eq
@@ -103,6 +109,7 @@ _ENTRY_ROWS: Mapping[str, tuple[str, ...]] = {
     ".parts[].body.checked": ("NoData.elected_count",),
     ".parts[].body.nearest": ("NoData.nearest_real",),
     ".parts[].body.flagged": ("NoData.flagged_match", "Spec.spec_id"),
+    ".parts[].body.near_series": ("NoData.flagged_match",),
     ".parts[].body.flagged.entities": ("ResolvedEntity.label", "ResolvedSpec.entities"),
     ".parts[].body.code": ("Unsupported.code",),
     ".parts[].body.detail": ("Unsupported.detail",),
@@ -125,6 +132,8 @@ _ENTRY_RELATIONS: Mapping[str, Callable[[Mapping[str, Any], Mapping[str, Any], i
     ".parts[].body.spec.confidence": eq.merged_spec_unrated,
     ".parts[].body.spec.served_is_asked": eq.clamped_window_served,
     ".parts[].body.scope_choices[].others": eq.unavailable_scope_options_withheld,
+    ".parts[].body.flagged": eq.unelected_reading_in_words,
+    ".parts[].body.near_series": eq.unelected_reading_in_words,
 }
 
 # The members that hold an entry's words, and those that hold the id beside them. Words
@@ -531,6 +540,22 @@ def test_withheld_figures_are_stated_once_beside_their_dataset_and_never_as_high
     assert ("Confidence high" in other) == (status == "candidates")
 
 
+def test_series_with_their_own_facets_are_said_to_vary_by_unit_source_or_method() -> None:
+    part = {
+        "status": "definite",
+        "question": "aid",
+        "dataset": {"id": "spec_" + "1" * 32},
+        "sentence": "Aid.",
+        "warnings": [
+            {"code": "unit_per_series", "params": {"members": [{"id": "sv", "label": "Aid"}]}}
+        ],
+    }
+
+    text = render(collect_v2({"status": "definite", "parts": [part]}))
+
+    assert "Unit, source or method varies by series." in text
+
+
 @pytest.mark.parametrize(
     ("alternative", "named"),
     [({"label": "Net aid"}, "Net aid"), ({}, "spec_gone")],
@@ -543,7 +568,7 @@ def test_a_withheld_dataset_the_part_does_not_offer_is_named(
     part = {
         "status": "no_data",
         "refusal": {"code": "no_observations", "detail": "None."},
-        "alternatives": [{"relation": "alternate", "dataset": dataset, **alternative}],
+        "alternatives": [{"relation": "related", "dataset": dataset, **alternative}],
         "warnings": [
             {"code": "observations_withdrawn", "detail": "No figures shown.", "dataset": dataset}
         ],
@@ -577,6 +602,76 @@ def test_a_flagged_match_lists_recipients_before_providers_as_v1_does() -> None:
         ("France", "origin"),
         ("Spain", "origin"),
     ]
+
+
+_REFUSED = 'No series for "aid per person" is in the form it asks for.'
+
+
+def _refused(heading: str, detail: str, **members: Any) -> str:
+    """The digest of a refused part with `heading`, a departure after it, and `detail`."""
+    limit = " This check covered only gross."
+    part = {
+        "status": "no_data",
+        "question": "aid per person",
+        "names": [],
+        "sentence": f"{heading}{limit}",
+        "tokens": [
+            {"kind": "text", "segment": "heading", "text": heading},
+            {"kind": "text", "segment": "departure", "text": limit},
+        ],
+        "refusal": {"code": "no_observations", "detail": detail},
+        **members,
+    }
+    return render(collect_v2({"status": "no_data", "parts": [part]}))
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "near"),
+    [
+        ("", " No other dataset serves this.", "The closest series is Kenya's GDP."),
+        ("", "", "Data exists for Kenya's GDP. Check that it measures what you asked for."),
+        ("DFO elected 1 reading. ", " No other dataset serves this.", ""),
+        ("DFO elected 1 reading. ", "", "The closest series is the U.S. GDP."),
+    ],
+)
+def test_a_refusal_shows_the_series_its_sentence_names_and_claims_no_more_than_search(
+    before: str, after: str, near: str
+) -> None:
+    detail = f"{before}{_REFUSED}{after}"
+
+    text = _refused(f"{_REFUSED} {near}".strip(), detail)
+
+    shown = [detail, near, SOURCES_POINTER]
+    assert text.split("\n\n") == [section for section in shown if section]
+
+
+_OTHER_ID = "spec_" + "1" * 32
+
+
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        (
+            " Data exists for Kenya's GDP.",
+            f'Nearby, for another measure: "Kenya\'s GDP."  [{_OTHER_ID}]',
+        ),
+        # dfo-apis leaves an alternate with the question's sides swapped out of the heading.
+        ("", SOURCES_POINTER),
+    ],
+)
+def test_a_reading_of_another_measure_is_offered_as_one_where_the_heading_names_it(
+    said: str, shown: str
+) -> None:
+    other = {
+        "relation": "alternate",
+        "label": "Kenya's GDP",
+        "sentence": "Kenya's GDP.",
+        "dataset": {"id": _OTHER_ID},
+    }
+
+    text = _refused(f"{_REFUSED}{said}", _REFUSED, alternatives=[other])
+
+    assert text.split("\n\n") == [_REFUSED, shown]
 
 
 def test_a_served_span_reads_as_asked_only_when_the_request_gave_a_time() -> None:

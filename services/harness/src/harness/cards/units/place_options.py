@@ -19,7 +19,8 @@ model.
 `read_role_places` waits at most `PLACE_OPTIONS_DEADLINE_S` and keeps at most
 `PLACE_OPTIONS_CAP` places, sorted by label. `ApisPlaceOptions` keeps a
 role's places for `PLACE_OPTIONS_TTL_S`, so a picker's read and the change
-applied from it make one call. A pick posts the edit route 7 wrote for the place picked
+applied from it make one call; a list route 7 marks `partial` is served and not kept,
+so the next read asks again. A pick posts the edit route 7 wrote for the place picked
 as written, and a pick of several places one edit holding every listed edit's places
 on the role (`picked_edit`); the change reads route 5's copy of the dataset under it
 (`harness.pipeline.window_copy.read_as_stored`). A route 5 answer of
@@ -118,11 +119,11 @@ class ApisPlaceOptions:
     with the Cloud Run ID token `common.apis.auth.apis_auth_provider` mints.
     Build it once for the process and close it at shutdown (`aclose`).
 
-    Each answer is kept for `PLACE_OPTIONS_TTL_S` by the dataset and the role, read by
-    `clock`. Reads of one key while its lookup runs wait on that lookup, so concurrent
-    reads make one call; a lookup that fails is kept for no one and raises its failure
-    in every read waiting on it. An apis that mounts no `/v2` datasets routes stops the
-    offers for `PLACE_OPTIONS_TTL_S` (`offering`)."""
+    Each answer but a `partial` one is kept for `PLACE_OPTIONS_TTL_S` by the dataset and
+    the role, read by `clock`. Reads of one key while its lookup runs wait on that
+    lookup, so concurrent reads make one call; a lookup that fails is kept for no one
+    and raises its failure in every read waiting on it. An apis that mounts no `/v2`
+    datasets routes stops the offers for `PLACE_OPTIONS_TTL_S` (`offering`)."""
 
     def __init__(
         self,
@@ -185,11 +186,11 @@ class ApisPlaceOptions:
 
     async def _read(self, key: tuple[str, str]) -> tuple[tuple[PlaceItem, ...], bool]:
         """Read the places of `key`, a dataset and a definition role, from route 7 and
-        keep them under `key`."""
+        keep them under `key`, unless a read behind the list was cut (`partial`)."""
         now = self._clock()
         dataset_id, role = key
         try:
-            items, truncated = await self._client.read_place_options(
+            listing = await self._client.read_place_options(
                 dataset_id=dataset_id, role=role, limit=PLACE_OPTIONS_CAP
             )
         except LiveApisError as exc:
@@ -202,7 +203,9 @@ class ApisPlaceOptions:
                 )
                 raise PlacesNotServedError(role) from exc
             raise
-        answer = (_listed(items), truncated)
+        answer = (_listed(listing.items), listing.more)
+        if listing.partial:
+            return answer
         self._kept = {k: v for k, v in self._kept.items() if now < v[0]}
         self._kept[key] = (now + PLACE_OPTIONS_TTL_S, answer)
         return answer

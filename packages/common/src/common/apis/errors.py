@@ -57,6 +57,11 @@ class LiveApisNotConfigured(RuntimeError):  # noqa: N818 -- a configuration stat
     """A principal this call needs is unset or blank. No request was made."""
 
 
+WITHDRAWAL_CHECK_FAILED = "withdrawal_check_failed"
+"""The warning of an answer whose figures dfo-apis left out because it could not check whether
+they were withdrawn, and the code of the `LiveApisError` for one a caller cannot use."""
+
+
 class LiveApisError(Exception):
     """An apis service call failed.
 

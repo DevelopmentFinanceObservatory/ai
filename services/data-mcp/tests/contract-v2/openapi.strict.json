@@ -156,7 +156,15 @@
    "params": [
     "members"
    ],
-   "x-members": "The members of the group the answer left out."
+   "optional-params": [
+    "kind",
+    "rows",
+    "step"
+   ],
+   "x-members": "The members of the group the answer left out. On a derived dataset, the group totals or the unallocated amounts one of its steps left out.",
+   "x-kind": "total where a derived step left out group totals, because the rows beside them can include the same amounts, or residual where it left out amounts that name no single member.",
+   "x-rows": "The number of rows the step left out.",
+   "x-step": "The as of the step that left them out. Absent where more than one step runs the same operation."
   },
   "group_total_differs": {
    "severity": "warn",
@@ -170,24 +178,24 @@
    "params": [
     "members"
    ],
-   "x-members": "The series that are each served in their own unit",
-   "as a selection of one unit per series.": null
+   "optional-params": [
+    "total"
+   ],
+   "x-members": "The variables of the series the part serves, where each series has its own unit, source or method. Each variable is named once, and at most the first 20 are. total counts the variables, and is there only where the list was cut and the count is known."
   },
   "sums_components": {
    "severity": "info",
    "optional-params": [
     "members"
    ],
-   "x-members": "The components the series the part states sums",
-   "where the answer lists them.": null
+   "x-members": "The components the series the part states sums, where the answer lists them."
   },
   "splices_components": {
    "severity": "info",
    "optional-params": [
     "members"
    ],
-   "x-members": "The components the series the part states splices end to end",
-   "where the answer lists them.": null
+   "x-members": "The components the series the part states splices end to end, where the answer lists them."
   },
   "alternates_unevaluated": {
    "severity": "info"
@@ -248,6 +256,34 @@
     "elected"
    ]
   },
+  "exchange_rate_currency_unsettled": {
+   "severity": "warn",
+   "params": [
+    "cause"
+   ],
+   "optional-params": [
+    "words",
+    "currencies",
+    "currency_labels"
+   ],
+   "x-cause": "several_fit where words of the question name several currencies the source publishes and the question does not say which, or unread where the currencies it names were not checked, which carries no other param.",
+   "x-words": "The question's words for the currency.",
+   "x-currencies": "The codes of the currencies the words fit, the likeliest first.",
+   "x-currency_labels": "The name of each of currencies, in the same order."
+  },
+  "exchange_rate_direction": {
+   "severity": "info",
+   "optional-params": [
+    "from_currency",
+    "from_label",
+    "to_currencies",
+    "to_labels"
+   ],
+   "x-from_currency": "The code of the currency the source converts from.",
+   "x-from_label": "The name of from_currency.",
+   "x-to_currencies": "The codes of the currencies the question names that the source converts into. Each value is an amount of one of them per unit of from_currency.",
+   "x-to_labels": "The name of each of to_currencies, in the same order."
+  },
   "family_total_absent": {
    "severity": "warn"
   },
@@ -258,6 +294,9 @@
    "severity": "warn"
   },
   "observations_no_matching_source": {
+   "severity": "warn"
+  },
+  "observations_withdrawn": {
    "severity": "warn"
   },
   "origin_catalogue_stale": {
@@ -336,6 +375,9 @@
     "total_label",
     "whole_of"
    ]
+  },
+  "withdrawal_check_failed": {
+   "severity": "warn"
   },
   "withheld_by_registry": {
    "severity": "warn"
@@ -1601,7 +1643,7 @@
     "x-caller": "any; a signed-in user's token with scope builds over 100,000 rows or 40 source requests",
     "x-row-checks": "Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with next naming POST /v2/datasets, where it stores a narrower definition. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.",
     "x-build-slots": "One inline slot per instance is kept for signed-in and first-party callers. An inline build runs only while its request waits. A request still waiting at its deadline answers 202, and the job continues on the worker. A signed-in request that does not wait gets a worker job. An anonymous caller inserts no worker job. An anonymous request with Prefer wait=0 joins a live job for the same version or answers 401 unauthenticated with the builds scope challenge, and a body with priority background answers it 401 unauthenticated. An anonymous request that would wait and finds no room joins the live job for the same key or answers 503 capacity_exhausted. With class admission enabled and no build seat available, an otherwise inline build also joins for any tier and answers 503 capacity_exhausted if there is none to join. An anonymous build past the synchronous budget, which only the worker runs, joins the live job or answers 401 unauthenticated with next naming POST /v2/datasets.",
-    "x-job-limits": "A job holds no tier. Every caller is admitted at the door by its own limits before it joins a job, so callers of every tier share one job, and each worker attempt is held to the contract ceilings of 2,000,000 rows or 800 source requests, failing 422 too_many_rows past them.",
+    "x-job-limits": "A job holds no tier. Every caller is admitted at the door by its own limits before it joins a job, so callers of every tier share one job, and each worker attempt is held to the contract ceilings of 2,000,000 rows or 800 source requests, failing 422 too_many_rows past them. A caller may have 4 queued worker jobs besides those a new build waits on, and 9 in all. A request that would queue one more answers 429 rate_limited, and can be repeated once one of the caller's queued builds has started. A request that joins a live job meets neither limit.",
     "x-withdrawal": "A withdrawn latest version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, while the dataset's head is fresh. A build whose result is a withdrawn version answers the same 410. The version is read again when the answer is written, so a request that waited on a build and wakes after a takedown withdrew the version answers its 410.",
     "x-cors": "first-party allow-list",
     "x-join": "The join key is the request before any input is resolved, the dataset, the mode (latest, or rebuild of a named version) and the build-rule revision. Input versions are outside it. The job resolves them once per attempt and records them on its row, and the publication check reads the recorded ones. Prefer wait, format= and the body's priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.",
@@ -4036,7 +4078,7 @@
      "internal"
     ],
     "summary": "A component's drawing for Studio",
-    "description": "The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A withdrawn component answers 410 component_withdrawn, and one whose drawn version is gone 410 version_expired, version_withdrawn or version_replaced. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
@@ -4057,8 +4099,18 @@
     "x-problem-codes": [
      "request_invalid",
      "unauthenticated",
+     "invalid_api_key",
      "forbidden",
      "not_found",
+     "component_withdrawn",
+     "version_expired",
+     "version_replaced",
+     "version_withdrawn",
+     "binding_invalid",
+     "select_limit_exceeded",
+     "rate_limited",
+     "allowance_exhausted",
+     "capacity_exhausted",
      "internal_error",
      "service_unavailable"
     ],
@@ -4108,6 +4160,12 @@
       "$ref": "#/components/responses/Problem"
      },
      "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "422": {
       "$ref": "#/components/responses/Problem"
      },
      "500": {
@@ -4167,11 +4225,17 @@
     "x-problem-codes": [
      "request_invalid",
      "unauthenticated",
+     "invalid_api_key",
      "forbidden",
      "not_found",
      "component_withdrawn",
+     "version_expired",
+     "version_replaced",
+     "version_withdrawn",
      "select_limit_exceeded",
      "rate_limited",
+     "allowance_exhausted",
+     "capacity_exhausted",
      "internal_error",
      "service_unavailable"
     ],
@@ -6083,7 +6147,8 @@
      },
      "status": {
       "type": "string",
-      "const": "definite"
+      "const": "definite",
+      "description": "The part names one dataset. A warning may withhold its data (observations_withdrawn or withdrawal_check_failed), and the part then states no figure."
      }
     },
     "additionalProperties": false
@@ -7156,6 +7221,107 @@
        "properties": {
         "code": {
          "enum": [
+          "members_left_out"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states what one step left out of its rows.",
+       "properties": {
+        "params": {
+         "type": "object",
+         "properties": {
+          "kind": {
+           "type": "string",
+           "enum": [
+            "total",
+            "residual"
+           ]
+          },
+          "rows": {
+           "type": "integer",
+           "minimum": 1
+          },
+          "step": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "unit_per_series"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "properties": {
+        "params": {
+         "type": "object",
+         "properties": {
+          "members": {
+           "maxItems": 20
+          },
+          "total": {
+           "type": "integer",
+           "minimum": 21,
+           "description": "How many variables there are, where members names only the first 20. Absent where members was not cut, and where the count is not known."
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "exchange_rate_currency_unsettled"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "cause"
+         ],
+         "properties": {
+          "cause": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
           "sums_components",
           "splices_components"
          ]
@@ -8010,12 +8176,34 @@
       "type": "array",
       "maxItems": 2,
       "uniqueItems": true,
-      "description": "The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.",
+      "description": "The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role. Name creditor and debtor for debt, and provider and recipient for everything else. provider and creditor open one side, as recipient and debtor do, and two words for one side answer 400 request_invalid. Answers and definitions keep provider and recipient.",
       "items": {
        "type": "string",
        "enum": [
         "provider",
-        "recipient"
+        "recipient",
+        "creditor",
+        "debtor"
+       ]
+      },
+      "not": {
+       "enum": [
+        [
+         "provider",
+         "creditor"
+        ],
+        [
+         "creditor",
+         "provider"
+        ],
+        [
+         "recipient",
+         "debtor"
+        ],
+        [
+         "debtor",
+         "recipient"
+        ]
        ]
       }
      },
@@ -10421,7 +10609,7 @@
      },
      "edit": {
       "$ref": "#/components/schemas/Edit",
-      "description": "The edit that binds the slot to this code (set.slots), ready to post to route 5. Absent when route 5 refuses it."
+      "description": "The edit that binds the slot to this code (set.slots), ready to post to route 5. Absent when route 5 refuses it, and on an option with no counted rows, whose edit route 5 may still accept."
      }
     },
     "additionalProperties": false
@@ -12419,6 +12607,15 @@
      "citation"
     ]
    },
+   "ComponentView": {
+    "type": "string",
+    "enum": [
+     "line",
+     "bar",
+     "table"
+    ],
+    "description": "How a line or bar component is shown, as lines, as bars or as a table."
+   },
    "ComponentSourceRequest": {
     "type": "object",
     "additionalProperties": false,
@@ -12517,7 +12714,7 @@
      "listed",
      "created_at"
     ],
-    "description": "A revision is the component's editing state, kind, title, text, source, select, items and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
+    "description": "A revision is the component's editing state, kind, view, title, text, source, select, items and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/ComponentId"
@@ -12525,6 +12722,10 @@
      "kind": {
       "$ref": "#/components/schemas/ComponentKind",
       "description": "The component's kind. A kind the client does not know is a component it shows by its links.image, or by id alone."
+     },
+     "view": {
+      "$ref": "#/components/schemas/ComponentView",
+      "description": "How a line or bar component is shown. Absent when none is stored, and the component is then shown as its kind. A view the client does not know is shown as the kind too. The selection, the rows, the CSV and the drawing are those of the kind whatever the view, and so is the image, which draws the chart by its kind. A client that shows a chart as a table lays out the table itself."
      },
      "revision": {
       "type": "integer",
@@ -12770,6 +12971,10 @@
      "kind": {
       "$ref": "#/components/schemas/ComponentKind"
      },
+     "view": {
+      "$ref": "#/components/schemas/ComponentView",
+      "description": "How a line or bar component is shown. Leave it out to show the component as its kind. It changes neither the rows nor the image, which draws the chart by its kind. A view on another kind answers 400 request_invalid at /view."
+     },
      "title": {
       "type": "string",
       "minLength": 1,
@@ -12912,6 +13117,17 @@
       "$ref": "#/components/schemas/ComponentKind",
       "description": "The component's own kind only. A different kind answers 400 request_invalid."
      },
+     "view": {
+      "description": "The new view of a line or bar component, or null to remove it, which shows the component as its kind again. It changes neither the rows nor the image, which draws the chart by its kind. A view on another kind answers 400 request_invalid at /view.",
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/ComponentView"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "title": {
       "type": [
        "string",
@@ -12966,13 +13182,14 @@
     "properties": {
      "items": {
       "type": "array",
+      "description": "Empty with partial false when the axis has nothing to pick; for a constraint slot, no code found for it gives rows for the dataset's entities and years.",
       "items": {
        "$ref": "#/components/schemas/OptionItem"
       }
      },
      "partial": {
       "type": "boolean",
-      "description": "true when a read behind the listing was cut, on every page of that listing, or when the edit check of an item on this page went unanswered. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
+      "description": "true when a read behind the listing was cut, on every page of that listing, when the edit check of an item on this page went unanswered, or when the page left figures out because the withdrawals could not be read. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
      },
      "next_page_token": {
       "type": "string"
@@ -12980,6 +13197,13 @@
      "clear": {
       "$ref": "#/components/schemas/Edit",
       "description": "On a page of provider, recipient or place, the edit that leaves the role unstated, clearing its members or its open_roles entry, ready to post to route 5. Absent when the dataset states no such role, on every other role, and where route 5 refuses the edit."
+     },
+     "warnings": {
+      "type": "array",
+      "description": "Why the page leaves figures out. observations_withdrawn says the dataset's published figures are withdrawn, so no option has coverage or rows, and axis=currency and axis=base_year list none. withdrawal_check_failed says that the withdrawals could not be read, so the page is the same, or, naming no dataset, that a fault left some options without coverage and rows. An option of an entity role or a constraint slot whose edit gives a withdrawn dataset has neither coverage nor rows, and its page has no warning for that. The years of a currency are those the listed dataset converts, so they stay while the dataset its edit gives is withdrawn.",
+      "items": {
+       "$ref": "#/components/schemas/Warning"
+      }
      }
     },
     "additionalProperties": false
@@ -14082,7 +14306,7 @@
      "listed",
      "created_at"
     ],
-    "description": "A revision is the component's editing state, kind, title, text, source, select, items and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
+    "description": "A revision is the component's editing state, kind, view, title, text, source, select, items and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/ComponentId"
@@ -14090,6 +14314,10 @@
      "kind": {
       "$ref": "#/components/schemas/ComponentKind",
       "description": "The component's kind. A kind the client does not know is a component it shows by its links.image, or by id alone."
+     },
+     "view": {
+      "$ref": "#/components/schemas/ComponentView",
+      "description": "How a line or bar component is shown. Absent when none is stored, and the component is then shown as its kind. A view the client does not know is shown as the kind too. The selection, the rows, the CSV and the drawing are those of the kind whatever the view, and so is the image, which draws the chart by its kind. A client that shows a chart as a table lays out the table itself."
      },
      "revision": {
       "type": "integer",

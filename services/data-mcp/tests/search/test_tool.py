@@ -247,8 +247,7 @@ def test_docstring_ranking_example_opens_the_creditor_side() -> None:
     body = to_answer_request([part])
 
     (wire_part,) = body["parts"]
-    # Route 4 names the creditor's side of a flow `provider`.
-    assert wire_part["open_roles"] == ["provider"]
+    assert wire_part["open_roles"] == ["creditor"]
     assert "operations" not in wire_part
 
 

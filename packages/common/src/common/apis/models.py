@@ -24,6 +24,17 @@ VersionRendering = Literal["plain", "groupby", "without_party_totals", "not_reco
 
 
 @dataclass(frozen=True)
+class PlaceListing:
+    """The places route 7 lists for a role: its `items`, whether `more` were listed than
+    were read, and whether a read behind them was cut (`partial`), so that asking again can
+    list others."""
+
+    items: list[dict[str, Any]]
+    more: bool
+    partial: bool
+
+
+@dataclass(frozen=True)
 class DatasetVersion:
     """One stored version of a dataset. `base_content_version` names the raw
     version a derived version (a groupby collapse, a party-totals cut, or both) was

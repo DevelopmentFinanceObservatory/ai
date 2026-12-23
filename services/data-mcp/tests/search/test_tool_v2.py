@@ -216,7 +216,7 @@ def test_every_search_part_field_reaches_its_v2_member() -> None:
                 ],
                 "time": "2015 to 2020",
                 "unit": "constant 2015 US dollars",
-                "open_roles": ["provider"],
+                "open_roles": ["creditor"],
                 "sources": [
                     {"text": "IDS", "node": "dc/s/WorldBankIDS"},
                     {"text": "CRS", "exclude": True},
@@ -247,12 +247,15 @@ def test_every_role_word_states_a_contract_role(word: str) -> None:
 @pytest.mark.parametrize(
     ("words", "roles"),
     [
-        (["origin", "Creditor"], ["provider"]),
-        (["destination", "borrower"], ["recipient"]),
-        (["borrower", "donor"], ["recipient", "provider"]),
+        (["Creditor", "borrower"], ["creditor", "debtor"]),
+        (["donor", "destination"], ["provider", "recipient"]),
+        (["origin", "lender"], ["provider"]),
+        (["debtor", "recipient"], ["debtor"]),
     ],
 )
-def test_open_role_words_map_to_flow_sides(words: list[str], roles: list[str]) -> None:
+def test_an_open_role_states_its_v2_role_once_for_each_flow_side(
+    words: list[str], roles: list[str]
+) -> None:
     body = to_answer_request([SearchPart(variable="aid", open_roles=words)])
 
     assert body["parts"][0]["open_roles"] == roles
