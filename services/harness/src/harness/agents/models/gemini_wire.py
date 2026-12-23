@@ -484,11 +484,13 @@ def record_usage(span: trace.Span, usage: Usage | None) -> None:
     and thought tokens), cached and thought tokens, each only when Gemini
     reported it, and nothing when it reported neither input nor output.
     Langfuse takes the cached tokens out of the input and the thought tokens
-    out of the output. Pydantic AI records the thought tokens only as a
-    `gen_ai.usage.details.*` attribute, and Langfuse adds each of those to the
-    call's total, so the thought tokens go on under `_REASONING_TOKENS` and the
-    usage Langfuse derives goes on as its usage details, which it reads ahead
-    of the rest.
+    out of the output. When a `GoogleModel` call's span ends, Pydantic AI
+    records the last attempt's usage alone, its thought tokens under
+    `_REASONING_TOKENS` and as a `gen_ai.usage.details.*` attribute, and Langfuse
+    adds each of those details to the call's total. So the usage Langfuse derives
+    goes on as its usage details, which it reads ahead of the rest. The thought
+    tokens go on under `_REASONING_TOKENS` too, for a call that raises or is made
+    outside `GoogleModel`, where Pydantic AI records none.
     """
     if not span.is_recording():
         return

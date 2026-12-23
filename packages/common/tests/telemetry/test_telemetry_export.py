@@ -800,6 +800,7 @@ def _sdk_default_exporter() -> OTLPSpanExporter:
         {},
         {"LANGFUSE_TIMEOUT": "7", "LANGFUSE_OTEL_TRACES_EXPORT_PATH": "custom/v1/traces"},
         {"LANGFUSE_OTEL_MAX_BATCH_SIZE_BYTES": "1000000"},
+        {"LANGFUSE_BASE_URL": "https://langfuse.example/"},
     ],
 )
 def test_the_langfuse_exporter_matches_the_one_the_sdk_builds_by_default(

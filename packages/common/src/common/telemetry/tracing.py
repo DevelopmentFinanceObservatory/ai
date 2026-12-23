@@ -338,10 +338,11 @@ def _langfuse_exporter() -> Any:
     public_key = os.environ["LANGFUSE_PUBLIC_KEY"]
     secret_key = os.environ["LANGFUSE_SECRET_KEY"]
     credentials = base64.b64encode(f"{public_key}:{secret_key}".encode()).decode("ascii")
+    base_url = os.environ["LANGFUSE_BASE_URL"].rstrip("/")
     path = os.getenv("LANGFUSE_OTEL_TRACES_EXPORT_PATH") or "api/public/otel/v1/traces"
     return UriRedactingExporter(
         OTLPSpanExporter(
-            endpoint=f"{os.environ['LANGFUSE_BASE_URL']}/{path}",
+            endpoint=f"{base_url}/{path}",
             headers={
                 "Authorization": f"Basic {credentials}",
                 "x-langfuse-sdk-name": "python",

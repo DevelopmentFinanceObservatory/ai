@@ -794,7 +794,8 @@ async def test_the_usage_the_model_records_on_its_span_is_left_as_it_is(
 ) -> None:
     # `harness.agents.models.gemini_wire` writes the thought tokens under `_REASONING_TOKENS` and
     # the usage Langfuse reads ahead of the rest while the call runs. Pydantic AI
-    # writes its own usage when the span ends and must leave those two alone.
+    # writes its own usage when the span ends: the last attempt's thought tokens
+    # under that same key, and nothing over the usage Langfuse reads.
     usage = usage_metadata(prompt=120, cached=40, candidates=9, thoughts=4)
 
     await _traced_run([_BARE], [reply(text_part("done"), usage=usage)])
