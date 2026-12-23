@@ -30,7 +30,7 @@ from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import row_budget
 from data_mcp.definitions.holder import set_store
-from data_mcp.export.tool import download_data
+from data_mcp.export.tool import ExportFrameRef, download_data
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY, background_outcome
@@ -251,6 +251,47 @@ async def test_a_stored_version_is_one_tool_call_and_two_api_calls(
     assert "Aid to Kenya and Uganda in 2023." in text_of(result)
     held = await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV))
     assert held is not None
+
+
+@pytest.mark.parametrize("form", ["parquet_only", "named_parquet", "named_parquet_pending"])
+async def test_the_canonical_file_is_the_one_the_facts_list(
+    frame_store: InMemoryMaterialisationStore, form: str
+) -> None:
+    """Facts that list `files.frame` hold the canonical rows there, and `parquet` is
+    then a file with names, pending until written. A download stays `parquet`."""
+    facts = _facts()
+    canonical = facts["files"]["parquet"]
+    if form != "parquet_only":
+        named: dict[str, Any] = {"href": f"{_ROWS}?format=parquet", "state": "pending"}
+        if form == "named_parquet":
+            named |= {"bytes": 9, "sha256": "a" * 64, "state": "stored"}
+        facts["files"] = {
+            "frame": {**canonical, "href": f"{_ROWS}?format=frame"},
+            "parquet": named,
+        }
+        check_body("VersionFacts", facts)
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [httpx2.Response(200, json=facts)],
+            ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=facts)],
+            **_STORED_FILE,
+        }
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.is_error is False, result.structured_content
+    expected = "parquet" if form == "parquet_only" else "frame"
+    assert apis.calls[-1].url.params["format"] == expected
+    assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is not None
+
+    if form != "named_parquet_pending":
+        client_holder.set_client(_client(apis))
+        pair = ExportFrameRef(spec_id=_DATASET, content_version=_CV)
+        linked = await download_data(frame_ref=pair, format="parquet")
+        assert linked.structured_content is not None, str(linked.content)
+        assert linked.structured_content["url"].endswith(f"{_ROWS}?format=parquet")
+        assert ("no _label columns" in str(linked.content)) == (form == "parquet_only")
 
 
 async def test_the_registered_tool_reads_a_stored_version_in_two_api_calls(

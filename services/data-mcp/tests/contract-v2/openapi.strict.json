@@ -11256,6 +11256,9 @@
      "parquet": {
       "$ref": "#/components/schemas/FileDigest"
      },
+     "frame": {
+      "$ref": "#/components/schemas/FileDigest"
+     },
      "xlsx": {
       "$ref": "#/components/schemas/FileLink"
      },
