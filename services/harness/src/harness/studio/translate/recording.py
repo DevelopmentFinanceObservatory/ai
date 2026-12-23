@@ -10,6 +10,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
+from common.apis.components import COMPONENT_ID
 from common.mcp.refusal import RetryMode, refusal_code
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 
@@ -370,19 +371,22 @@ class RecordingExecutor:
         graph or the Edit Card route can read the result, into the call's
         record (`ExecutorRecord.write_token`). The token is the grant
         `harness.studio.edit` needs to revise that component. The stream's
-        owner keeps it in the conversation with the card. A successful
-        create that returns no token is logged at error level, since that
-        card is rebuilt as a new card on its next edit."""
+        owner keeps it in the conversation with the card. A `/v2` component
+        (`COMPONENT_ID`) has no token and is revised without one. Any other
+        successful create that returns no token is logged at error level,
+        since that card is rebuilt as a new card on its next edit."""
         token = result.pop(WRITE_TOKEN_KEY, None)
         component = result.get("component")
         if not isinstance(component, dict):
             return None
         if not token:
-            if tool == "write_component" and "component_id" not in args:
+            component_id = component.get("component_id")
+            native = isinstance(component_id, str) and COMPONENT_ID.fullmatch(component_id)
+            if tool == "write_component" and "component_id" not in args and not native:
                 logger.error(
                     "write_component created component_id=%r in conversation=%r with no "
                     "write token; its next edit will rebuild it as a new card",
-                    component.get("component_id"),
+                    component_id,
                     current_conversation_id.get(),
                 )
             return None
