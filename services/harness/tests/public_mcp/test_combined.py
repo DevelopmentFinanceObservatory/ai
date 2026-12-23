@@ -2861,8 +2861,14 @@ async def test_the_in_flight_count_returns_to_zero_after_a_stopped_and_a_raised_
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
     """With a cap of one, each call below is admitted only if the one before it
-    released its slot, whichever way it ended."""
-    app, in_flight = _probe_app(call_limit_s=LIMIT_S, max_in_flight=1)
+    released its slot, whichever way it ended. Only the held call runs under the short
+    limit, since a slow machine can take longer than that to answer the others."""
+    limits = _probe_limits(max_in_flight=1)
+    in_flight = limits.in_flight
+    parent = _probe_parent(limits, call_limit_s=LIMIT_S)
+    parent.mount(_PROBE)
+    [limit] = [m for m in parent.middleware if isinstance(m, admission.CallLimit)]
+    app = public_http_app(parent)
 
     async with (
         running_lifespan(app),
@@ -2870,6 +2876,7 @@ async def test_the_in_flight_count_returns_to_zero_after_a_stopped_and_a_raised_
     ):
         stopped = await client.call_tool("hold", {}, raise_on_error=False)
         after_stopped = in_flight.count
+        limit._limit_s = EXTERNAL_CALL_LIMIT_S
         raised = await client.call_tool("explode", {}, raise_on_error=False)
         after_raised = in_flight.count
         admitted = await client.call_tool("quick", {}, raise_on_error=False)
