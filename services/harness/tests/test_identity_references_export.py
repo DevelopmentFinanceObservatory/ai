@@ -482,14 +482,14 @@ async def test_a_combined_datasets_component_digests_are_left_out_and_any_other_
         **result["trace"],
         "components": [
             {**first, "base_version": _cv(5)},
-            {**second, "content_version": f"{_spec(7)}@{_cv(7)}"},
+            {**second, "content_version": f"was {_cv(7)}"},
         ],
         "content_version": _cv(6),
         "read_version": digests[0],
     }
     await store_lineage("card_2", {**result, "trace": trace})
     _, trailer = await exported("strays.jsonl")
-    assert trailer["unextracted_versions"] == sorted([_cv(5), _cv(6), digests[0]])
+    assert trailer["unextracted_versions"] == sorted([_cv(5), _cv(6), _cv(7), digests[0]])
 
 
 async def test_a_database_without_the_backup_table_gives_an_absent_source(
