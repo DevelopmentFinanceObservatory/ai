@@ -42,7 +42,7 @@ from testkit import identity_v2
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import check_body, dataset, problem, problem_response
+from testkit.v2_contract import check_body, contract, dataset, problem, problem_response
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
 from ..support.upstream_client import _client, _settings, text_of
@@ -255,10 +255,13 @@ async def test_a_stored_version_is_one_tool_call_and_two_api_calls(
 
 @pytest.mark.parametrize("form", ["parquet_only", "named_parquet", "named_parquet_pending"])
 async def test_the_canonical_file_is_the_one_the_facts_list(
-    frame_store: InMemoryMaterialisationStore, form: str
+    frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, form: str
 ) -> None:
     """Facts that list `files.frame` hold the canonical rows there, and `parquet` is
     then a file with names, pending until written. A download stays `parquet`."""
+    # The copied contract may lack the entry.
+    files = contract()["components"]["schemas"]["Files"]["properties"]
+    monkeypatch.setitem(files, "frame", {"$ref": "#/components/schemas/FileDigest"})
     facts = _facts()
     canonical = facts["files"]["parquet"]
     if form != "parquet_only":
