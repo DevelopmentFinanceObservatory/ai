@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.mcp.refusal import RetryMode
+from common.mcp.warning_audience import for_model, stated_warnings, warning_code
 from common.reading.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from pydantic import BaseModel, BeforeValidator, Field
 from pydantic_core import PydanticKnownError
@@ -709,6 +710,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             "revision": body.get("revision"),
             "payload": payload,
             "fact_summary": body.get("fact_summary") or {},
+            "warnings": body.get("warnings"),
         }
 
     async def _card_entry(
@@ -724,7 +726,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         window_dropped: bool,
     ) -> dict[str, Any]:
         """What `make_charts` returns of a card on the canvas: its title,
-        `_card_result` and a note of the `whole` its title leaves out, on
+        `_card_result`, the component's own warnings a model reads and a note of the `whole` its title leaves out, on
         a cut card of what the cut leaves out, and on a card whose
         `latest_periods` were left out (`window_dropped`) why."""
         try:
@@ -737,6 +739,12 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             logger.exception("make_charts: reading the figures of %r failed", title)
             held = figures_unread()
         entry = {"title": title, **held}
+        if warnings := [
+            {"code": code} | ({"detail": w["detail"]} if w.get("detail") else {})
+            for w in for_model(stated_warnings(component.get("warnings")))
+            if (code := warning_code(w))
+        ]:
+            entry["warnings"] = warnings
         notes = [
             *([] if whole is None else [_whole_note(whole)]),
             *([] if cut is None else [_cut_note(cut)]),

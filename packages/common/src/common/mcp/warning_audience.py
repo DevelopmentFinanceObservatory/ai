@@ -75,6 +75,7 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "sums_components",
             "splices_components",
             "members_left_out",
+            "places_or_donors_overlap",
             "group_total_differs",
             "unit_per_series",
         ),
@@ -238,6 +239,13 @@ def shows_to_model(code: str | None, *, refused: bool = False) -> bool:
     if refused:
         return rule.on_refusal
     return rule.audience is Audience.MODEL
+
+
+def stated_warnings(value: object) -> list[dict[str, Any]]:
+    """`value`, a reply's `warnings`, when it is a list of objects, else none."""
+    if isinstance(value, list) and all(isinstance(item, dict) for item in value):
+        return value
+    return []
 
 
 def warning_code(warning: object) -> str | None:

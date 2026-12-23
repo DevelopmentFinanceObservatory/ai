@@ -72,6 +72,7 @@ from harness.turn.conversation.state import ConversationState, next_manifest
 from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.frames import frame_store_ref
 from harness.wire.cards import CompositionActor
+from harness.wire.frames import revised_warnings
 from harness.wire.units import CardChanges, PlacesChange, WindowChange
 
 logger = logging.getLogger(__name__)
@@ -1173,6 +1174,10 @@ def record_revision(
     entry = dict(conversation.components.get(component_id) or digest_entry(component))
     entry["revision"] = revision
     entry["fact_summary"] = component.get("fact_summary") or entry.get("fact_summary")
+    if (warnings := revised_warnings(component, entry.get("warnings"))) is None:
+        entry.pop("warnings", None)
+    else:
+        entry["warnings"] = warnings
     entry.update(drawn_series_ids(component))
     if title:
         entry["title"] = title

@@ -101,6 +101,7 @@ class FakeExecutor:
                 "component_id": self.written["component_id"],
                 "revision": self.written["revision"],
                 "fact_summary": self.written["fact_summary"],
+                "warnings": self.written.get("warnings"),
             },
             "resolved_payload": self.written["payload"],
         }

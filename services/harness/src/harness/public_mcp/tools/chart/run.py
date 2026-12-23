@@ -156,9 +156,10 @@ from common.materialisation.records.record_verdict import (
     lookups_for_call,
 )
 from common.mcp.echoed_text import truncate_value
-from common.mcp.meta_keys import RESOLVED_PAYLOAD_META_KEY
+from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.mcp.refusal import RetryMode
 from common.mcp.tool_annotations import STORES_NEW_PUBLIC_COPIES, STORES_PUBLIC_COPIES
+from common.mcp.warning_audience import for_model, stated_warnings, warning_code
 from common.reading.lists import joined
 from common.reading.role_nouns import role_nouns
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
@@ -289,6 +290,9 @@ from harness.public_mcp.tools.steps.run import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_RECIPE = "trend"
+# The most characters of a component's own warning `chart` states. The sentence names the
+# places it concerns before it says what is wrong with them, so a shorter cap can cut that.
+_COMPONENT_DETAIL_CHARS = 500
 # The chart argument that can set each top-level key of a `write_component` intent, and
 # whether the value a write sends is the one that argument, as the call gave it, set
 # (`_sent`). `order` and `change` are DFO's alone.
@@ -349,6 +353,7 @@ def answer_text(
     frame_note = body.get(FRAME_NOTE_KEY)
     if isinstance(component_id, str) and COMPONENT_ID.fullmatch(component_id):
         notes = (*notes, *_native_notes(body))
+    notes = (*notes, *(w.detail or w.code for w in component_warnings(result.meta)))
     return reply_text(
         envelope=envelope,
         views=views,
@@ -511,7 +516,8 @@ class _Run:
         the view `write_component` does (`app_meta`) and the view reads its shell, its
         values and its pin there; so does `structuredContent`, which presentation-mcp
         leaves empty (`presentation_mcp.tools.SHELL_IN_STRUCTURED_CONTENT`). The caveats
-        of the card it wrote are its warnings (`card_warnings`), and `component` is the
+        of the card it wrote are its warnings (`card_warnings`), then the component's
+        own (`component_warnings`), and `component` is the
         handle of the component it wrote."""
         if not result.ok:
             return self.child_refused(result)
@@ -530,7 +536,7 @@ class _Run:
             meta=without_write_token(result.meta),
             structured_content=without_write_token(result.structured_content),
             expansion=tuple(self.expansion),
-            warnings=card_warnings(result.meta),
+            warnings=(*card_warnings(result.meta), *component_warnings(result.meta)),
             component=component,
         )
 
@@ -728,6 +734,28 @@ def card_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
         OpWarning(code=caveat.code or caveat.kind, detail=truncate_value(caveat.detail))
         for caveat in caveats
     )
+
+
+def component_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
+    """The warnings of the component itself, as a write or describe reply's `_meta`
+    carries it (`COMPONENT_REPLY_META_KEY`), that a model reads (`for_model`), each
+    detail capped at `_COMPONENT_DETAIL_CHARS`. Left out: a code `card_warnings` gives, and `not_kept`, which
+    `_native_notes` words."""
+    body = (meta or {}).get(COMPONENT_REPLY_META_KEY)
+    if not isinstance(body, Mapping):
+        return ()
+    stated = {warning.code for warning in card_warnings(meta)} | {"not_kept"}
+    warnings = []
+    for warning in for_model(stated_warnings(body.get("warnings"))):
+        code, detail = warning_code(warning), warning.get("detail")
+        if code and code not in stated:
+            text = (
+                truncate_value(detail, limit=_COMPONENT_DETAIL_CHARS)
+                if isinstance(detail, str) and detail
+                else None
+            )
+            warnings.append(OpWarning(code=code, detail=text))
+    return tuple(warnings)
 
 
 async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _Run) -> OpResult:

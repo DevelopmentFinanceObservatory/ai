@@ -41,7 +41,7 @@ from harness.studio.edit.reads import (
 from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.digest import block_title, card_runs
 from harness.turn.conversation.state import ConversationState
-from harness.wire.frames import StepProduced, component_revised
+from harness.wire.frames import StepProduced, component_revised, revised_warnings
 
 logger = logging.getLogger(__name__)
 
@@ -261,7 +261,13 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                 places=places,
                 cut=cut,
             )
-            revised = revised.model_copy(update={"card_changes": offered.changes})
+            held = c.components.get(component_id) or {}
+            revised = revised.model_copy(
+                update={
+                    "card_changes": offered.changes,
+                    "warnings": revised_warnings(component, held.get("warnings")),
+                }
+            )
             frames: list[EditEvent] = [revised]
 
             def revise(work: ConversationState) -> bool:

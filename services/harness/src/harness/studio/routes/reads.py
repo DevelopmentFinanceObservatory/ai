@@ -121,6 +121,7 @@ def _stored_card(
         title=str(entry["title"]),
         revision=int(entry.get("revision") or 1),
         fact_summary=summary,
+        warnings=entry.get("warnings"),
         unit_change=unit_change,
         card_changes=card_changes,
         replaces=replaces if isinstance(replaces, str) else None,

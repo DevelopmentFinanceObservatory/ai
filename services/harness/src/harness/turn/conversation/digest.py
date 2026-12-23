@@ -409,6 +409,7 @@ def digest_entry(component: dict[str, Any]) -> dict[str, Any]:
         "title": block_title(component),
         "revision": int(component.get("revision") or 1),
         "fact_summary": component.get("fact_summary"),
+        **({"warnings": w} if (w := component.get("warnings")) else {}),
         **_digest_shows(component),
         **drawn_series_ids(component),
     }
@@ -428,11 +429,20 @@ def drawn_series_ids(component: dict[str, Any]) -> dict[str, list[str]]:
 
 def model_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """A stored entry as a model may read it, without its `SERIES_IDS`,
-    `DRAWN_CARD`, `CARD_UNIT_KEY`, `REPLACED_CARD_KEY` and `PLAN_LINK_KEY`."""
+    `DRAWN_CARD`, `CARD_UNIT_KEY`, `REPLACED_CARD_KEY`, `PLAN_LINK_KEY` and
+    `warnings`, which the state read gives the website and no model view states."""
     return {
         key: value
         for key, value in entry.items()
-        if key not in {SERIES_IDS, DRAWN_CARD, CARD_UNIT_KEY, REPLACED_CARD_KEY, PLAN_LINK_KEY}
+        if key
+        not in {
+            SERIES_IDS,
+            DRAWN_CARD,
+            CARD_UNIT_KEY,
+            REPLACED_CARD_KEY,
+            PLAN_LINK_KEY,
+            "warnings",
+        }
     }
 
 

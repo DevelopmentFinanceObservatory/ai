@@ -5900,15 +5900,41 @@ class ScriptedEditModel:
         return self.result
 
 
-async def test_component_ref_edit_patch_streams_component_revised() -> None:
+_OVERLAP = {
+    "code": "places_or_donors_overlap",
+    "severity": "warn",
+    "detail": "World includes Kenya, so the same amounts are counted twice.",
+    "params": {"shared": {"id": "country/KEN", "label": "Kenya"}},
+}
+_NOT_KEPT = {"code": "not_kept", "severity": "warn", "detail": "Not kept."}
+
+
+@pytest.mark.parametrize(
+    ("drawn_warnings", "stored_warnings", "stated"),
+    [
+        (None, None, None),
+        ([_OVERLAP], [_NOT_KEPT, _OVERLAP], [_NOT_KEPT, _OVERLAP]),
+        ([_OVERLAP], None, []),
+    ],
+    ids=["none", "changed", "dropped"],
+)
+async def test_component_ref_edit_patch_streams_component_revised(
+    drawn_warnings: list[dict[str, Any]] | None,
+    stored_warnings: list[dict[str, Any]] | None,
+    stated: list[dict[str, Any]] | None,
+) -> None:
+    """A card's `warnings` reach both frames and the state read's stored card,
+    as an empty list on a revision that drops the ones the card held."""
+    first = {**COMPONENT, **({"warnings": drawn_warnings} if drawn_warnings else {})}
     revised_component = {
         **COMPONENT,
         "revision": 2,
         "fact_summary": {**COMPONENT["fact_summary"], "revision": 2},
+        **({"warnings": stored_warnings} if stored_warnings else {}),
     }
     executor = ScriptedExecutor(
         [
-            *card_results(write_token=WRITE_TOKEN),
+            *card_results(first, write_token=WRITE_TOKEN),
             described_view(),
             VIEW,
             {"outcome": "ok", "frame_refs": [], "component": revised_component},
@@ -5929,12 +5955,21 @@ async def test_component_ref_edit_patch_streams_component_revised() -> None:
         edit_model=edit_model,
     )
     async with app_client(app) as client:
-        await _conversation_with_component(client)
+        created = await stream_frames(client, "/api/studio/turn", studio_turn_body())
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         drawn = [card["component_id"] for card in conversation.canvas_cards()]
         frames = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
+        read = await client.get(
+            "/api/studio/state",
+            params={"conversation_id": CONVERSATION, "since": 1},
+            headers=AUTH,
+        )
 
     assert frame_events(frames)[-1] == "done"
+    assert frame_of(created, "component.created").get("warnings") == drawn_warnings
+    assert frame_of(frames, "component.revised").get("warnings") == stated
+    ((card,),) = [turn["cards"] for turn in read.json()["closed_since"]]
+    assert card.get("warnings") == stated
     # A revised card no longer draws the intent make_charts wrote it from.
     assert (drawn, conversation.canvas_cards()) == (["cmp_01test0001"], [])
     revised = frame_of(frames, "component.revised")
