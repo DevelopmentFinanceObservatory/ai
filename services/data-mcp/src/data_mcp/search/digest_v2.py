@@ -24,8 +24,8 @@ consumer-equality register gives each member the digest reads:
 - Candidates are `candidates[].dataset.id` and `sentence`, counted by `candidates_total`.
 - A no-data part's message is `refusal.detail`, its reason `refusal.code`, its checked
   count `refusal.params.elected_count`, its unbound qualifiers the `measure_not_applied`
-  and `measure_not_recognised` departures, its nearby readings the `nearest` and `alternate`
-  alternatives, and its flagged match the part's `sentence`, `dataset` and entity names, the
+  and `measure_not_recognised` departures, its nearby readings the `nearest` alternatives
+  and the `alternate` its heading names, and its flagged match the part's `sentence`, `dataset` and entity names, the
   places and recipients before the providers, as v1 lists a reading's entities. A group the
   part reads as its members (the `member_of` of its member names) is listed as those members
   only.
@@ -218,17 +218,18 @@ def _part(part: Mapping[str, Any], *, years_asked: bool) -> PartEntry:
     )
 
 
-# The relations of the alternatives a no-data part offers as readings with data.
-_WITH_DATA = frozenset({"nearest", "alternate"})
-
-
 def offered_by(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """Every entry the part offers in place of one dataset: its candidates, or a no-data
-    part's readings with data, its `nearest` and `alternate` alternatives."""
+    part's readings with data, its `nearest` alternatives and the `alternate` its heading
+    names."""
     if part.get("status") == "candidates":
         return list(part.get("candidates") or [])
     if part.get("status") == "no_data":
-        return [a for a in part.get("alternatives") or [] if a.get("relation") in _WITH_DATA]
+        # dfo-apis lists an `alternate` whose provider and recipient do not match the
+        # question, and only leaves it out of the heading. This check can go once the pinned
+        # dfo-apis leaves such an alternate out of `alternatives`.
+        relations = {"nearest", "alternate"} if _near_series(part) else {"nearest"}
+        return [a for a in part.get("alternatives") or [] if a.get("relation") in relations]
     return []
 
 
@@ -444,10 +445,11 @@ def _candidate(candidate: Mapping[str, Any], withheld: Mapping[str, Any] | None)
 _BETWEEN_SENTENCES = re.compile(r"(?<=[.?!])\s+")
 
 
-def _near_series(part: Mapping[str, Any], detail: str) -> str | None:
-    """The sentences of the part's heading that `detail`, the refusal's own words, does not
-    hold, or `None` where it holds them all. The heading is the text of the `heading`
-    tokens, so the departures, which the digest prints apart, are left out."""
+def _near_series(part: Mapping[str, Any]) -> str | None:
+    """The sentences of the part's heading that `refusal.detail` does not hold, or `None`
+    where it holds them all. The heading is the text of the `heading` tokens, so the
+    departures, which the digest prints apart, are left out."""
+    detail = str((part.get("refusal") or {}).get("detail") or "")
     heading = "".join(
         str(t.get("text") or "") for t in part.get("tokens") or [] if t.get("segment") == "heading"
     )
@@ -463,11 +465,10 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
     _, withheld = split_withheld(part.get("warnings") or [], nearest)
     sentence = part.get("sentence")
     dataset = (part.get("dataset") or {}).get("id")
-    detail = str(refusal.get("detail") or "")
     # A group the part reads as its members is listed as those members, as v1 lists them.
     expanded = {n["member_of"] for n in part.get("names") or [] if n.get("member_of")}
     return NoDataEntry(
-        message=detail or None,
+        message=str(refusal.get("detail") or "") or None,
         ambiguous_entities=_ambiguous_entities(refusal),
         unresolved=code in _UNRESOLVED,
         reason=str(code) if code else None,
@@ -481,6 +482,7 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
             NearbyEntry(
                 _summary(a.get("dataset"), a.get("sentence"), withheld=withheld_text(w)),
                 str(axis) if (axis := a.get("axis")) else None,
+                other_measure=a.get("relation") == "alternate",
             )
             for a, w in zip(nearest[:NEAREST_REAL_CAP], withheld, strict=False)
         ),
@@ -498,7 +500,7 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
         )
         if sentence and dataset
         else None,
-        near_series=None if dataset or nearest else _near_series(part, detail),
+        near_series=None if dataset or nearest else _near_series(part),
     )
 
 

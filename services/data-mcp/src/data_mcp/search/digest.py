@@ -207,10 +207,12 @@ class UnboundQualifier:
 
 @dataclass(frozen=True, slots=True)
 class NearbyEntry:
-    """A nearby reading that has data, with the axis Search relaxed to reach it."""
+    """A nearby reading that has data, with the axis Search relaxed to reach it, or
+    `other_measure` where it reads another variable than the one asked for."""
 
     spec: SpecSummary
     relaxed_axis: str | None
+    other_measure: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -724,7 +726,12 @@ def _coverage_line(spec: SpecSummary) -> str:
 
 def _nearest_real_line(nearby: NearbyEntry) -> str:
     spec = nearby.spec
-    lead = f"Nearby, with {nearby.relaxed_axis} relaxed" if nearby.relaxed_axis else "Nearby"
+    if nearby.other_measure:
+        lead = "Nearby, for another measure"
+    elif nearby.relaxed_axis:
+        lead = f"Nearby, with {nearby.relaxed_axis} relaxed"
+    else:
+        lead = "Nearby"
     line = f'{lead}: "{spec.sentence}"  [{spec.spec_id}]'
     return "\n".join(text for text in (line, _measure_line(spec.measure), spec.withheld) if text)
 

@@ -645,18 +645,33 @@ def test_a_refusal_shows_the_series_its_sentence_names_and_claims_no_more_than_s
     assert text.split("\n\n") == [section for section in shown if section]
 
 
-def test_the_other_reading_with_data_is_offered_by_its_dataset() -> None:
-    dataset = "spec_" + "1" * 32
+_OTHER_ID = "spec_" + "1" * 32
+
+
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        (
+            " Data exists for Kenya's GDP.",
+            f'Nearby, for another measure: "Kenya\'s GDP."  [{_OTHER_ID}]',
+        ),
+        # dfo-apis leaves an alternate with the question's sides swapped out of the heading.
+        ("", SOURCES_POINTER),
+    ],
+)
+def test_a_reading_of_another_measure_is_offered_as_one_where_the_heading_names_it(
+    said: str, shown: str
+) -> None:
     other = {
         "relation": "alternate",
         "label": "Kenya's GDP",
         "sentence": "Kenya's GDP.",
-        "dataset": {"id": dataset},
+        "dataset": {"id": _OTHER_ID},
     }
 
-    text = _refused(f"{_REFUSED} Data exists for Kenya's GDP.", _REFUSED, alternatives=[other])
+    text = _refused(f"{_REFUSED}{said}", _REFUSED, alternatives=[other])
 
-    assert text.split("\n\n") == [_REFUSED, f'Nearby: "Kenya\'s GDP."  [{dataset}]']
+    assert text.split("\n\n") == [_REFUSED, shown]
 
 
 def test_a_served_span_reads_as_asked_only_when_the_request_gave_a_time() -> None:
