@@ -234,7 +234,9 @@ def _digest(
     elif terms:
         lines.append("Licences:")
         lines += [f"- {term}" for term in terms]
-    if file_key == "parquet":
+    files = facts.get("files")
+    # Facts that list `frame` have a `parquet` file with the CSV's columns.
+    if file_key == "parquet" and not (isinstance(files, Mapping) and "frame" in files):
         lines.append("Columns: the frame's columns, with node ids and codes and no _label columns.")
     else:
         lines.append(

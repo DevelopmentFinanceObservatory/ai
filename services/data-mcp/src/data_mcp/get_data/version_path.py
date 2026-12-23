@@ -3,8 +3,8 @@
 A call that asks for the dataset as it stands, one `derived_asks` finds nothing in,
 reads the latest version in two API calls when it is stored: the
 version request (`POST /v2/datasets/{id}/versions`, route 8) answers the version's
-facts, which link its Parquet file, and the rows route
-(`GET /v2/datasets/{id}/versions/{cv}/data?format=parquet`, route 11) answers 302 to a
+facts, which link its canonical Parquet file, and the rows route
+(`GET /v2/datasets/{id}/versions/{cv}/data?format=`, route 11) answers 302 to a
 signed storage URL, whose GET is not a dfo-apis call. The facts carry the sentence,
 coverage, series figures, citation and warnings the digest names, so the call reads them
 in the same two calls and never asks route 8 for a `format=` redirect, which answers
@@ -22,7 +22,8 @@ A problem refuses as the v1 problem of the same code does
 (`data_mcp.refusals.v2_problem`). A code that says dfo-apis holds no such dataset
 refuses `definition_not_held` only when the version request (route 8, after its one
 308 too) answers it; the same code from a failed job, the job, version or rows route
-refuses with that code. The Parquet file is the version's canonical frame. It
+refuses with that code. The canonical file is the facts' `files.frame` when they list
+one, else their `files.parquet` (`_canonical_format`). It
 registers through `data_mcp.frames.register.register_canonical`, the registration a v1
 mint of the canonical frame uses, under `{dataset, cv}`: a pair the store already holds
 is read back with no file request, a fetched file registers once its rows hash to the
@@ -32,7 +33,7 @@ version (`MaterialisationTrace.dataset_content_version`) and marks it a `/v2` ve
 a `/v2` frame (`common.materialisation.stores.holder.stored_version`), which no version 1
 route serves.
 
-A call that asks for `place_types` reads the version's CSV file beside the Parquet file
+A call that asks for `place_types` reads the version's CSV file beside the canonical file
 (route 11 `format=csv`, a third API call), the two fetched at once. The CSV holds the same rows in the same order,
 then per role its `_label` and `_code` and the enrichment columns a v1 mint's
 `options.enrichment: "default"` gave: `{role}_type`, and on a flow party role
@@ -527,8 +528,16 @@ async def get_following(
     raise _unusable(f"{route} redirected twice")
 
 
+def _canonical_format(facts: Mapping[str, Any]) -> str:
+    """The format of the file that holds the version's canonical frame: `frame` when the
+    facts list it, where `parquet` has names and extra columns and does not hash to
+    `rows_sha256`, else `parquet`."""
+    files = facts.get("files")
+    return "frame" if isinstance(files, Mapping) and "frame" in files else "parquet"
+
+
 def _file_link(facts: Mapping[str, Any], file_format: str, *, dataset: str, cv: str) -> str:
-    """The rows route of the version's file in `file_format` (`parquet`, `csv`): the
+    """The rows route of the version's file in `file_format` (`frame`, `parquet`, `csv`): the
     link its facts name, or the route itself when they name none."""
     files = facts.get("files")
     entry = files.get(file_format) if isinstance(files, Mapping) else None
@@ -600,9 +609,7 @@ async def _fetch_file(
     return stored.content
 
 
-def _checked_against_facts(
-    data: bytes, facts: Mapping[str, Any], *, file_format: str = "parquet"
-) -> None:
+def _checked_against_facts(data: bytes, facts: Mapping[str, Any], *, file_format: str) -> None:
     files = facts.get("files")
     entry = files.get(file_format) if isinstance(files, Mapping) else None
     sha256 = entry.get("sha256") if isinstance(entry, Mapping) else None
@@ -703,25 +710,26 @@ async def _register(
     and return the pair the frame read is held under, its role keys and its distinct
     StatVar count.
 
-    A pair the store holds is read back with no file request. Otherwise the Parquet file
+    A pair the store holds is read back with no file request. Otherwise the canonical file
     is fetched (`_fetch_file`), checked against the facts' `sha256`, and registered once
     its rows hash to their `rows_sha256`. No mint record is written: the trace names the
     version. With `csv_fetch`,
     the running fetch of the version's CSV file, the frame read holds the places' types
     (`with_place_types`) and is held as a rendering of `ref`, under the pair its columns
     and the CSV's digest name (`frame_ref_for`, `register_rendering`). The CSV downloads
-    while the store is read and the Parquet file fetched, and is awaited once
+    while the store is read and the canonical file fetched, and is awaited once
     `register_canonical` returns: outside the store read's timeout, with no row claim
     held across the download. `register_rendering` claims the rows again for its write.
 
     Raises:
         Refused: A refusal, or a degrade that leaves no registered frame.
     """
-    link = _file_link(facts, "parquet", dataset=ref.spec_id, cv=ref.content_version)
+    file_format = _canonical_format(facts)
+    link = _file_link(facts, file_format, dataset=ref.spec_id, cv=ref.content_version)
 
     async def load(budget_s: float, _failure_reason: DegradedReason) -> bytes:
         data = await _fetch_file(client, link, deadline=deadline, budget_s=budget_s)
-        _checked_against_facts(data, facts)
+        _checked_against_facts(data, facts, file_format=file_format)
         return data
 
     def verify(rows_sha256: str) -> ToolRefusal | None:
