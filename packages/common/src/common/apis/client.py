@@ -135,6 +135,8 @@ _DATASET_OPTIONS_PATH = "/v2/datasets/{dataset_id}/options"
 _DATASET_VERSION_PATH = "/v2/datasets/{dataset_id}/versions/{content_version}"
 # The most options route 7 lists a page.
 _OPTIONS_PAGE_SIZE = 500
+# The route 7 axes that list nothing while the withdrawal check cannot be made.
+_EMPTIED_AXES = frozenset({"currency", "base_year"})
 _ANSWER_PATH = "/v2/search/resolve"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
@@ -517,9 +519,7 @@ class LiveApisClient:
         Raises:
             LiveApisError: apis refused the call, `request_invalid` for a role the
                 dataset does not take and `not_found` for a derived dataset included,
-                could not check whether the figures were withdrawn
-                (`withdrawal_check_failed`), or answered a body outside the contract
-                (`response_invalid`).
+                or answered a body outside the contract (`response_invalid`).
         """
         items: list[dict[str, Any]] = []
         partial = False
@@ -549,9 +549,10 @@ class LiveApisClient:
         """Each page of route 7 for `dataset_id` asked with `query`, in order, with
         whether another follows it. A page naming a page token an earlier page named is
         outside the contract, since reading on would ask for the same pages without end.
-        A page that warns `withdrawal_check_failed` leaves out what a later read can list,
-        so it raises as a failure that can pass; one that warns `observations_withdrawn`
-        lists what there is."""
+        A currency or base year page that warns `withdrawal_check_failed` lists nothing a
+        later read may list, so it raises as a failure that can pass. A role's page under
+        that warning lists every place, and one that warns `observations_withdrawn` lists
+        what there is."""
         path = _DATASET_OPTIONS_PATH.format(dataset_id=segment(dataset_id))
         token: str | None = None
         seen: set[str] = set()
@@ -564,7 +565,7 @@ class LiveApisClient:
             listed = page.get("items")
             if not isinstance(listed, list) or not all(isinstance(i, dict) for i in listed):
                 raise invalid(response, "options page")
-            if any(
+            if query.get("axis") in _EMPTIED_AXES and any(
                 isinstance(warning, Mapping) and warning.get("code") == WITHDRAWAL_CHECK_FAILED
                 for warning in page.get("warnings") or ()
             ):

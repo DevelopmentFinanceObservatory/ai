@@ -568,7 +568,7 @@ def test_a_withheld_dataset_the_part_does_not_offer_is_named(
     part = {
         "status": "no_data",
         "refusal": {"code": "no_observations", "detail": "None."},
-        "alternatives": [{"relation": "alternate", "dataset": dataset, **alternative}],
+        "alternatives": [{"relation": "related", "dataset": dataset, **alternative}],
         "warnings": [
             {"code": "observations_withdrawn", "detail": "No figures shown.", "dataset": dataset}
         ],
@@ -604,35 +604,59 @@ def test_a_flagged_match_lists_recipients_before_providers_as_v1_does() -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    ("claim", "near"),
-    [
-        (" No other dataset serves this.", " The closest series is Kenya's GDP."),
-        ("", " Data exists for Kenya's GDP. Check that it measures what you asked for."),
-        (" No other dataset serves this.", ""),
-    ],
-)
-def test_a_refusal_shows_the_series_its_sentence_names_and_claims_no_more_than_search(
-    claim: str, near: str
-) -> None:
-    refused = 'No series for "aid per person" is in the form it asks for.'
+_REFUSED = 'No series for "aid per person" is in the form it asks for.'
+
+
+def _refused(heading: str, detail: str, **members: Any) -> str:
+    """The digest of a refused part with `heading`, a departure after it, and `detail`."""
     limit = " This check covered only gross."
     part = {
         "status": "no_data",
         "question": "aid per person",
         "names": [],
-        "sentence": f"{refused}{near}{limit}",
+        "sentence": f"{heading}{limit}",
         "tokens": [
-            {"kind": "text", "segment": "heading", "text": f"{refused}{near}"},
+            {"kind": "text", "segment": "heading", "text": heading},
             {"kind": "text", "segment": "departure", "text": limit},
         ],
-        "refusal": {"code": "denominator_not_available", "detail": f"{refused}{claim}"},
+        "refusal": {"code": "no_observations", "detail": detail},
+        **members,
+    }
+    return render(collect_v2({"status": "no_data", "parts": [part]}))
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "near"),
+    [
+        ("", " No other dataset serves this.", "The closest series is Kenya's GDP."),
+        ("", "", "Data exists for Kenya's GDP. Check that it measures what you asked for."),
+        ("DFO elected 1 reading. ", " No other dataset serves this.", ""),
+        ("DFO elected 1 reading. ", "", "The closest series is the U.S. GDP."),
+    ],
+)
+def test_a_refusal_shows_the_series_its_sentence_names_and_claims_no_more_than_search(
+    before: str, after: str, near: str
+) -> None:
+    detail = f"{before}{_REFUSED}{after}"
+
+    text = _refused(f"{_REFUSED} {near}".strip(), detail)
+
+    shown = [detail, near, SOURCES_POINTER]
+    assert text.split("\n\n") == [section for section in shown if section]
+
+
+def test_the_other_reading_with_data_is_offered_by_its_dataset() -> None:
+    dataset = "spec_" + "1" * 32
+    other = {
+        "relation": "alternate",
+        "label": "Kenya's GDP",
+        "sentence": "Kenya's GDP.",
+        "dataset": {"id": dataset},
     }
 
-    text = render(collect_v2({"status": "no_data", "parts": [part]}))
+    text = _refused(f"{_REFUSED} Data exists for Kenya's GDP.", _REFUSED, alternatives=[other])
 
-    shown = [f"{refused}{claim}", near.strip(), SOURCES_POINTER]
-    assert text.split("\n\n") == [section for section in shown if section]
+    assert text.split("\n\n") == [_REFUSED, f'Nearby: "Kenya\'s GDP."  [{dataset}]']
 
 
 def test_a_served_span_reads_as_asked_only_when_the_request_gave_a_time() -> None:

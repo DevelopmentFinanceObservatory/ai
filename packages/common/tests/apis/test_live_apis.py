@@ -467,9 +467,9 @@ async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page
     assert (second_page["currency"], second_page["page_token"]) == ("EUR", "t")
 
 
-@pytest.mark.parametrize("read", ["currency", "base_year", "place"])
+@pytest.mark.parametrize("read", ["currency", "base_year"])
 @pytest.mark.parametrize("code", [WITHDRAWAL_CHECK_FAILED, "observations_withdrawn"])
-async def test_options_whose_withdrawals_were_not_checked_are_not_read(
+async def test_amount_options_whose_withdrawals_were_not_checked_are_not_read(
     code: str, read: str
 ) -> None:
     """An empty list beside `observations_withdrawn` is the list of a withdrawn dataset. One
@@ -481,15 +481,26 @@ async def test_options_whose_withdrawals_were_not_checked_are_not_read(
         reads = {
             "currency": lambda: client.read_currency_options(dataset_id=SPEC),
             "base_year": lambda: client.read_base_year_options(dataset_id=SPEC, currency="EUR"),
-            "place": lambda: client.read_place_options(dataset_id=SPEC, role="place", limit=5),
         }
         if code == WITHDRAWAL_CHECK_FAILED:
             with pytest.raises(LiveApisError) as raised:
                 await reads[read]()
             assert (raised.value.code, raised.value.retryable) == (code, True)
         else:
-            listed = await reads[read]()
-            assert (listed.items if isinstance(listed, PlaceListing) else listed) == []
+            assert await reads[read]() == []
+
+
+@pytest.mark.parametrize("partial", [True, False])
+async def test_places_are_listed_where_the_withdrawals_were_not_checked(partial: bool) -> None:
+    """A role's page under `withdrawal_check_failed` names every place."""
+    kenya = {"id": "country/KEN", "label": "Kenya"}
+    warning = {"code": WITHDRAWAL_CHECK_FAILED, "severity": "warn"}
+    calls = Calls(ok(_option_page("entity", kenya, partial=partial, warnings=[warning])))
+
+    async with make_client(calls) as client:
+        listed = await client.read_place_options(dataset_id=SPEC, role="recipient", limit=5)
+
+    assert listed == PlaceListing(items=[{"kind": "entity", **kenya}], more=False, partial=partial)
 
 
 async def test_an_options_page_repeating_a_page_token_is_invalid() -> None:

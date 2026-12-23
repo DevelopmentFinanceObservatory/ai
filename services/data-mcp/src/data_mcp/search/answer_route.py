@@ -472,7 +472,7 @@ def _structured_part(part: Mapping[str, Any]) -> dict[str, Any]:
 
 def _offered(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """What the digest offers for `part`, in its order and under its caps: a definite
-    part itself, the candidates, or a no-data part's nearest alternatives."""
+    part itself, the candidates, or a no-data part's readings with data."""
     status = part.get("status")
     if status == "definite":
         return [part] if part.get("dataset") else []
