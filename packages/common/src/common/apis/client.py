@@ -80,6 +80,7 @@ from common.apis.components import (
 )
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
+    WITHDRAWAL_CHECK_FAILED,
     ApisRouteGroupAbsent,
     LiveApisError,
     LiveApisNotConfigured,
@@ -95,6 +96,7 @@ from common.apis.models import (
     FramePair,
     Moved,
     Pending,
+    PlaceListing,
     RefreshResult,
     RenderDataStream,
     RenderingName,
@@ -469,13 +471,16 @@ class LiveApisClient:
         code and its plural noun, with `roles` naming the roles whose one bound entity
         has it as national currency, and `current` and `constant`, its conversion at each price basis
         (`coverage`, at constant prices `base_years` and `base_year`, and the `edit`
-        stating it), where it converts. An identity version 1 id the id map holds
-        answers 308 to its version 2 dataset, which the call follows.
+        stating it), where it converts. Empty for a dataset whose figures are withdrawn.
+        An identity version 1 id the id map holds answers 308 to its version 2 dataset,
+        which the call follows.
 
         Raises:
             LiveApisError: apis refused the call, `not_found` for a derived dataset
-                included, or answered a body outside the contract (`response_invalid`):
-                a page with no `items` list or an item that is no object.
+                included, could not check whether the figures were withdrawn
+                (`withdrawal_check_failed`), or answered a body outside the contract
+                (`response_invalid`): a page with no `items` list or an item that is no
+                object.
         """
         return await self._read_options(dataset_id, {"axis": "currency"})
 
@@ -493,17 +498,17 @@ class LiveApisClient:
 
         Raises:
             LiveApisError: apis refused the call, `request_invalid` for a currency the
-                dataset does not convert to included, or answered a body outside the
+                dataset does not convert to included, could not check whether the figures
+                were withdrawn (`withdrawal_check_failed`), or answered a body outside the
                 contract (`response_invalid`).
         """
         return await self._read_options(dataset_id, {"axis": "base_year", "currency": currency})
 
-    async def read_place_options(
-        self, *, dataset_id: str, role: str, limit: int
-    ) -> tuple[list[dict[str, Any]], bool]:
+    async def read_place_options(self, *, dataset_id: str, role: str, limit: int) -> PlaceListing:
         """The places the dataset `dataset_id` can bind on `role` (`provider`, `recipient`
         or `place`), read from `/v2` route 7 (`GET /v2/datasets/{id}/options?axis=`) page
-        by page until `limit` are read, and whether more were listed. Each item is
+        by page until `limit` are read, whether more were listed, and whether a page read
+        was `partial`, which another read may list in full. Each item is
         `{kind, id, label}`, of kind `entity`, the node and its label, with `coverage` (`from`, `to`) over the
         dataset's window and the route 5 `edit` that picks it with the dataset as base;
         route 7 lists only places with data there. A version 1 id the id map holds
@@ -512,28 +517,41 @@ class LiveApisClient:
         Raises:
             LiveApisError: apis refused the call, `request_invalid` for a role the
                 dataset does not take and `not_found` for a derived dataset included,
-                or answered a body outside the contract (`response_invalid`).
+                could not check whether the figures were withdrawn
+                (`withdrawal_check_failed`), or answered a body outside the contract
+                (`response_invalid`).
         """
         items: list[dict[str, Any]] = []
+        partial = False
         async with aclosing(self._option_pages(dataset_id, {"axis": role})) as pages:
             async for page, more in pages:
-                items.extend(page)
+                items.extend(page["items"])
+                partial = partial or page.get("partial") is True
                 if len(items) > limit or not more:
-                    return items[:limit], len(items) > limit or more
-        return items[:limit], False
+                    return PlaceListing(
+                        items=items[:limit], more=len(items) > limit or more, partial=partial
+                    )
+        return PlaceListing(items=items[:limit], more=False, partial=partial)
 
     async def _read_options(
         self, dataset_id: str, query: Mapping[str, str]
     ) -> list[dict[str, Any]]:
         """Every item of route 7 for `dataset_id` asked with `query`, page by page."""
-        return [item async for page, _ in self._option_pages(dataset_id, query) for item in page]
+        return [
+            item
+            async for page, _ in self._option_pages(dataset_id, query)
+            for item in page["items"]
+        ]
 
     async def _option_pages(
         self, dataset_id: str, query: Mapping[str, str]
-    ) -> AsyncGenerator[tuple[list[dict[str, Any]], bool]]:
+    ) -> AsyncGenerator[tuple[dict[str, Any], bool]]:
         """Each page of route 7 for `dataset_id` asked with `query`, in order, with
         whether another follows it. A page naming a page token an earlier page named is
-        outside the contract, since reading on would ask for the same pages without end."""
+        outside the contract, since reading on would ask for the same pages without end.
+        A page that warns `withdrawal_check_failed` leaves out what a later read can list,
+        so it raises as a failure that can pass; one that warns `observations_withdrawn`
+        lists what there is."""
         path = _DATASET_OPTIONS_PATH.format(dataset_id=segment(dataset_id))
         token: str | None = None
         seen: set[str] = set()
@@ -546,12 +564,19 @@ class LiveApisClient:
             listed = page.get("items")
             if not isinstance(listed, list) or not all(isinstance(i, dict) for i in listed):
                 raise invalid(response, "options page")
+            if any(
+                isinstance(warning, Mapping) and warning.get("code") == WITHDRAWAL_CHECK_FAILED
+                for warning in page.get("warnings") or ()
+            ):
+                raise LiveApisError(
+                    status=response.status_code, code=WITHDRAWAL_CHECK_FAILED, retryable=True
+                )
             token = text(page.get("next_page_token"))
             if token is not None:
                 if token in seen:
                     raise invalid(response, "options page")
                 seen.add(token)
-            yield listed, token is not None
+            yield page, token is not None
             if token is None:
                 return
 

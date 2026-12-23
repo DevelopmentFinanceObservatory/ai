@@ -21,6 +21,7 @@ from common.apis.edit import DatasetEdit
 from common.apis.errors import (
     RESPONSE_INVALID,
     ROUTE_GROUP_ABSENT,
+    WITHDRAWAL_CHECK_FAILED,
     ApisRouteGroupAbsent,
     LiveApisError,
     LiveApisNotConfigured,
@@ -33,6 +34,7 @@ from common.apis.models import (
     FramePair,
     Moved,
     Pending,
+    PlaceListing,
     StatedScopeEntry,
     StatedScopeReading,
 )
@@ -463,6 +465,31 @@ async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page
         False,
     )
     assert (second_page["currency"], second_page["page_token"]) == ("EUR", "t")
+
+
+@pytest.mark.parametrize("read", ["currency", "base_year", "place"])
+@pytest.mark.parametrize("code", [WITHDRAWAL_CHECK_FAILED, "observations_withdrawn"])
+async def test_options_whose_withdrawals_were_not_checked_are_not_read(
+    code: str, read: str
+) -> None:
+    """An empty list beside `observations_withdrawn` is the list of a withdrawn dataset. One
+    beside `withdrawal_check_failed` is no list at all."""
+    page = {"items": [], "partial": True, "warnings": [{"code": code, "severity": "warn"}]}
+    calls = Calls(off_contract(ok(page), reason="the pinned page lists no warnings"))
+
+    async with make_client(calls) as client:
+        reads = {
+            "currency": lambda: client.read_currency_options(dataset_id=SPEC),
+            "base_year": lambda: client.read_base_year_options(dataset_id=SPEC, currency="EUR"),
+            "place": lambda: client.read_place_options(dataset_id=SPEC, role="place", limit=5),
+        }
+        if code == WITHDRAWAL_CHECK_FAILED:
+            with pytest.raises(LiveApisError) as raised:
+                await reads[read]()
+            assert (raised.value.code, raised.value.retryable) == (code, True)
+        else:
+            listed = await reads[read]()
+            assert (listed.items if isinstance(listed, PlaceListing) else listed) == []
 
 
 async def test_an_options_page_repeating_a_page_token_is_invalid() -> None:
@@ -1116,21 +1143,22 @@ async def test_read_place_options_reads_route_7_for_the_role_until_its_limit(
     limit: int, pages: int, listed: list[str], truncated: bool
 ) -> None:
     """Route 7 is read page by page for the role, and stops once more places than
-    `limit` are listed, which it reports as truncated."""
+    `limit` are listed, which it reports as truncated. A read is partial when a page of it
+    is."""
     first = _option_page(
         "entity",
         {"id": "country/KEN", "label": "Kenya", "coverage": {"from": 2000, "to": 2023}},
         {"id": "country/UGA", "label": "Uganda"},
         next_page_token="t",
     )
-    calls = Calls(ok(first), ok(_option_page("entity", {"id": "country/TZA", "label": "Tanzania"})))
+    last = _option_page("entity", {"id": "country/TZA", "label": "Tanzania"}, partial=True)
+    calls = Calls(ok(first), ok(last))
 
     async with make_client(calls) as client:
-        items, more = await client.read_place_options(
-            dataset_id=SPEC, role="recipient", limit=limit
-        )
+        read = await client.read_place_options(dataset_id=SPEC, role="recipient", limit=limit)
 
-    assert ([item["id"] for item in items], more) == (listed, truncated)
+    assert ([item["id"] for item in read.items], read.more) == (listed, truncated)
+    assert read.partial is (pages == 2)
     assert len(calls.requests) == pages
     for request in calls.requests:
         assert (request.method, request.url.path) == ("GET", f"/v2/datasets/{SPEC}/options")

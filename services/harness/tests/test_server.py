@@ -13,6 +13,7 @@ import asyncpg
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
+from common.apis.models import PlaceListing
 from common.service.lifecycle import LIFECYCLE
 from common.telemetry import tracing as telemetry
 from fastapi import FastAPI
@@ -164,7 +165,7 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
 
         async def read_place_options(
             self, *, dataset_id: str, role: str, limit: int
-        ) -> tuple[list[dict[str, Any]], bool]:
+        ) -> PlaceListing:
             del role, limit
             self.reads += 1
             page = {
@@ -174,7 +175,7 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
             }
             path = f"/v2/datasets/{dataset_id}/options"
             checked = checked_body("GET", path, 200, {**page, "partial": False})
-            return checked["items"], checked["partial"]
+            return PlaceListing(items=checked["items"], more=False, partial=checked["partial"])
 
         async def aclose(self) -> None:
             pass
