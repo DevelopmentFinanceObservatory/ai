@@ -328,7 +328,8 @@ def _definite(part: Mapping[str, Any], *, years_asked: bool) -> DefiniteEntry:
         if measure.label and siblings
         else None,
         scope_choices=_scope_choices(alternatives),
-        per_series_axes=("unit",) if per_series else (),
+        # The warning names the series and does not say which of the facets varies.
+        per_series_axes=("unit", "provenance", "measurementMethod") if per_series else (),
         held_back=_held_back(part, years_asked=years_asked),
     )
 

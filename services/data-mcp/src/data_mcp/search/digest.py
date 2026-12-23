@@ -161,7 +161,8 @@ class ScopeChoiceEntry:
 
 @dataclass(frozen=True, slots=True)
 class DefiniteEntry:
-    """A definite part: its spec and the choices and notes its block shows."""
+    """A definite part: its spec and the choices and notes its block shows.
+    `per_series_axes` are the facet axes of which one or more vary by series."""
 
     spec: SpecSummary
     measure_choice: MeasureChoiceEntry | None = None
@@ -607,9 +608,10 @@ def _spec_block(entry: DefiniteEntry) -> str:
     if entry.measure_choice is not None:
         lines.append(_measure_choice_line(entry.measure_choice))
     lines.extend(_scope_choice_lines(entry.scope_choices, served=spec.served))
-    lines.extend(
-        f"{_axis_noun(axis).capitalize()} varies by series." for axis in entry.per_series_axes
-    )
+    if entry.per_series_axes:
+        *others, last = map(_axis_noun, entry.per_series_axes)
+        named = f"{', '.join(others)} or {last}" if others else last
+        lines.append(f"{named.capitalize()} varies by series.")
     # How to include a run left out belongs to get_data's `scope.window`, so no line
     # says it here.
     lines.extend(held_fact_line(run) for run in entry.held_back)

@@ -531,6 +531,22 @@ def test_withheld_figures_are_stated_once_beside_their_dataset_and_never_as_high
     assert ("Confidence high" in other) == (status == "candidates")
 
 
+def test_series_with_their_own_facets_are_said_to_vary_by_unit_source_or_method() -> None:
+    part = {
+        "status": "definite",
+        "question": "aid",
+        "dataset": {"id": "spec_" + "1" * 32},
+        "sentence": "Aid.",
+        "warnings": [
+            {"code": "unit_per_series", "params": {"members": [{"id": "sv", "label": "Aid"}]}}
+        ],
+    }
+
+    text = render(collect_v2({"status": "definite", "parts": [part]}))
+
+    assert "Unit, source or method varies by series." in text
+
+
 @pytest.mark.parametrize(
     ("alternative", "named"),
     [({"label": "Net aid"}, "Net aid"), ({}, "spec_gone")],
