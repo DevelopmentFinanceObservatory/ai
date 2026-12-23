@@ -32,6 +32,7 @@ _CATALOGUE_TYPES = {
 _PATCH_MEMBERS = frozenset(
     {
         "kind",
+        "view",
         "title",
         "text",
         "source",
@@ -43,7 +44,7 @@ _PATCH_MEMBERS = frozenset(
     }
 )
 # The members of `ComponentPatch` null clears. The contract takes null for no other.
-_CLEARABLE_MEMBERS = frozenset({"title", "text"})
+_CLEARABLE_MEMBERS = frozenset({"view", "title", "text"})
 _SELECT_MEMBERS = frozenset({"series", "limit", "intent"})
 
 

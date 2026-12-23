@@ -34,7 +34,7 @@ from presentation_mcp.assembler.contract import (
 )
 from presentation_mcp.assembler.errors import PlatformError
 from presentation_mcp.assembler.holder import set_assembler
-from presentation_mcp.assembler.native import _PATCH_MEMBERS
+from presentation_mcp.assembler.native import _CLEARABLE_MEMBERS, _PATCH_MEMBERS
 from presentation_mcp.assembler.tool_schema import ARGUMENT_OF_PARAMETER
 from presentation_mcp.settings import Settings
 from presentation_mcp.tools import (
@@ -1156,10 +1156,12 @@ _SELECTED = {"select": _INTENT["select"], "window": _INTENT["window"]}
             {"select": {"intent": _SELECTED}}, {"select": {"intent": _SELECTED}}, id="whole-intent"
         ),
         pytest.param({"text": None}, {"text": None}, id="clear-text"),
+        pytest.param({"view": "table"}, {"view": "table"}, id="set-view"),
+        pytest.param({"view": None}, {"view": None}, id="clear-view"),
         pytest.param(
             {
                 "title": "New",
-                **dict.fromkeys(_PATCH_MEMBERS - {"title", "text"}),
+                **dict.fromkeys(_PATCH_MEMBERS - _CLEARABLE_MEMBERS),
                 "select": {"series": None, "limit": 5, "intent": None},
             },
             {"title": "New", "select": {"limit": 5}},
@@ -1498,6 +1500,13 @@ async def test_a_native_create_posts_a_body_the_contract_takes(intent: dict[str,
 
 
 def test_the_patch_members_are_the_contracts() -> None:
-    stated = set(contract()["components"]["schemas"]["ComponentPatch"]["properties"])
+    stated = contract()["components"]["schemas"]["ComponentPatch"]["properties"]
 
-    assert stated - {"select"} == _PATCH_MEMBERS
+    assert stated.keys() - {"select"} == _PATCH_MEMBERS
+    assert {
+        name
+        for name, member in stated.items()
+        if member.get("type") == "null"
+        or "null" in member.get("type", ())
+        or {"type": "null"} in [*member.get("oneOf", ()), *member.get("anyOf", ())]
+    } == _CLEARABLE_MEMBERS
