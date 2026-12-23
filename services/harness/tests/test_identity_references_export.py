@@ -13,15 +13,20 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from data_mcp.frames.stat_var_list import without_long_stat_var_list
 from google.api_core.exceptions import PreconditionFailed
 from harness import identity_references_export as export
+from harness.cards.frames.provenance import ProvenanceInput, lineage_json
 from harness.db.migrate import apply_pending
+from harness.pipeline.execution.ledger import ManifestEntry, Seal, Start
+from harness.pipeline.surface.context import current_conversation_key
 from harness.turn import transcript
+from harness.turn.ledger import StudioRunLedger
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from .support.db.adk_tables import ADK_V1_DDL, execute, migrate_through_0004
-from .support.db.plan_rewrite import seed
+from .support.db.plan_rewrite import PRINCIPAL, seed
 from .support.studio.store_clock import StoreClock
 
 type _Json = dict[str, Any]
@@ -30,6 +35,13 @@ type _Pair = tuple[str, str | None]
 _FIXTURES: Final = Path(__file__).parent / "fixtures"
 _BLOCK: Final[_Json] = json.loads(
     (_FIXTURES / "agents/dac2a_inclusive_spec_block.json").read_text()
+)
+# What dfo-apis answered to the version 1 mint of a dataset combining two tables.
+_COMBINED: Final[_Json] = json.loads(
+    (
+        Path(__file__).parents[2]
+        / "data-mcp/tests/fixtures/get_data/mint_composite_kenya_education.json"
+    ).read_text()
 )
 _DEFINED: Final[str] = _BLOCK["spec_id"]
 _IDENTITY: Final[_Json] = _BLOCK["definition"]["identity"]
@@ -400,6 +412,84 @@ async def test_the_part_of_a_database_the_stores_wrote(
     assert trailer["absent"] == {}
     for secret in _SECRETS:
         assert secret not in out.read_text() + printed
+
+
+async def test_a_combined_datasets_component_digests_are_left_out_and_any_other_key_is_listed(
+    pg_engine: AsyncEngine, tmp_path: Path
+) -> None:
+    """The run ledger and the card lineage hold a `get_data` result whole, its trace included."""
+    seeded = await seed(
+        pg_engine, await StoreClock.start(pg_engine), "conv-combined", user_text="Aid?"
+    )
+    digests = [component["content_version"] for component in _COMBINED["trace"]["components"]]
+    spec_id, version = _COMBINED["definition"]["spec_id"], _COMBINED["content_version"]
+    assert len({version, *digests}) == 3
+    result = without_long_stat_var_list(_COMBINED)
+    await seeded.store.load(PRINCIPAL, seeded.conversation_id)
+    seeded.store.claim_segment(PRINCIPAL, seeded.conversation_id)
+    await seeded.store.save(PRINCIPAL, seeded.conversation_id)
+    token = current_conversation_key.set((PRINCIPAL, seeded.conversation_id))
+    try:
+        ledger = StudioRunLedger(seeded.store)
+        run = await ledger.record(seeded.run_id, Start())
+        approved = run.authorisation.source_policy.sources[0]
+        await ledger.record(
+            seeded.run_id,
+            Seal((ManifestEntry(spec_id=approved, content_version=version),), retrievals=(result,)),
+        )
+    finally:
+        current_conversation_key.reset(token)
+
+    async def store_lineage(card: str, manifest: _Json) -> None:
+        members = lineage_json((ProvenanceInput(spec_id, version, manifest),))
+        await _insert(
+            pg_engine,
+            "conversation_card_lineage",
+            conversation=seeded.pk,
+            component_id=card,
+            spec_id=spec_id,
+            content_version=version,
+            members=members,
+        )
+        # The before-image a conversion keeps holds the row as a member.
+        await _insert(
+            pg_engine,
+            "plan_rewrite_backup",
+            rewrite_id="r",
+            conversation=seeded.pk,
+            table_name="conversation_card_lineage",
+            row={"component_id": card, "members": members},
+        )
+
+    async def exported(name: str) -> tuple[_Json, _Json]:
+        status, summary, _ = await _run(pg_engine, tmp_path / name)
+        assert status == 0, summary
+        return summary, json.loads((tmp_path / name).read_text().splitlines()[-1])
+
+    await store_lineage("card_1", result)
+    summary, trailer = await exported("stored.jsonl")
+    assert trailer["unextracted_versions"] == []
+    assert {c.split(".", 1)[1]: n for c, n in summary["component_digests"].items()} == {
+        "conversation_card_lineage.members": 2,
+        "plan_rewrite_backup.row": 2,
+        "runs.retrievals": 2,
+    }
+
+    # A version under another key of a component, one beside the components, the digest itself
+    # under another key, and a longer value at the known key.
+    first, second = result["trace"]["components"]
+    trace = {
+        **result["trace"],
+        "components": [
+            {**first, "base_version": _cv(5)},
+            {**second, "content_version": f"was {_cv(7)}"},
+        ],
+        "content_version": _cv(6),
+        "read_version": digests[0],
+    }
+    await store_lineage("card_2", {**result, "trace": trace})
+    _, trailer = await exported("strays.jsonl")
+    assert trailer["unextracted_versions"] == sorted([_cv(5), _cv(6), _cv(7), digests[0]])
 
 
 async def test_a_database_without_the_backup_table_gives_an_absent_source(

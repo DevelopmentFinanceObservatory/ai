@@ -23,7 +23,9 @@ stops the run, and so does a table outside the harness's schema that is no archi
 The database searches the text of every read and unread column for ids and versions, and returns
 those alone. The trailer lists the ids no line names, and the versions no line names, as
 `<id>@<version>` where the text states the version straight after an id. The assembler refuses
-both until an operator accepts them.
+both until an operator accepts them. Two members hold the digest of a frame in the form of a
+version, and the search leaves out both: a computed frame's `frame_content_version`, and the
+`content_version` of each entry of a combined dataset's `trace.components`.
 
 Two statements check the extraction, which walks the decoded JSON. The database counts the ids
 in each column's text and its `spec_id` members that name none, and the run stops when a
@@ -113,6 +115,7 @@ VERSION_IN_TEXT: Final = rf"(?:{ID_IN_TEXT}{_BETWEEN})?({_VERSION})(?![0-9a-f])"
 # The digest of a computed frame's bytes, in JSON or in JSON held as a string. The frame's reference
 # is its `ops_` id and `ocv_` version, so the search for versions passes over this member.
 _FRAME_DIGEST: Final = r'\\*"frame_content_version\\*"\s*:\s*\\*"cv_[0-9a-f]{32}(?![0-9a-f])'
+_IS_DIGEST: Final = re.compile(r"cv_[0-9a-f]{32}")
 # A member that names a dataset (`spec_id`, `source_spec_id`, `requested_spec_id`).
 _ID_KEY: Final = re.compile(r"[a-z_]*spec_id")
 
@@ -279,12 +282,14 @@ class Reference:
 class Found:
     """What a document holds: its references, and its `spec_id` members that name no id, by whether
     they name a retired collection. Members of JSON held as a string are in `damaged_in_text`,
-    since the database cannot count those."""
+    since the database cannot count those. `component_digests` counts each digest a combined
+    dataset's trace states for a component (`_component_digests`)."""
 
     references: list[Reference] = field(default_factory=list)
     collections: int = 0
     other_ids: int = 0
     damaged_in_text: int = 0
+    component_digests: Counter[str] = field(default_factory=Counter)
 
 
 def document_references(document: object) -> Found:
@@ -317,6 +322,7 @@ def _walk_object(
 ) -> None:
     versions = _versions(value, version)
     identities = _identities(value)
+    found.component_digests.update(_component_digests(value))
     for key, member in value.items():
         for spec_id in _FIND_ID.findall(key):
             held = (member, *_identities(member)) if isinstance(member, Mapping) else ()
@@ -382,6 +388,18 @@ def _identities(value: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
     return tuple(one for one in candidates if isinstance(one, Mapping))
 
 
+def _component_digests(value: Mapping[str, Any]) -> Iterator[str]:
+    """The digest under `trace.components[].content_version` of `value`, a version 1 `get_data`
+    manifest of a combined dataset: that of the frame the component's rows alone make. dfo-apis
+    composes that frame in memory and stores nothing under the digest, so it names no version."""
+    trace = value.get("trace")
+    components = trace.get("components") if isinstance(trace, Mapping) else None
+    for component in components if isinstance(components, list) else ():
+        digest = component.get("content_version") if isinstance(component, Mapping) else None
+        if isinstance(digest, str) and _IS_DIGEST.fullmatch(digest):
+            yield digest
+
+
 def _walk_text(value: str, found: Found, *, version: str | None = None) -> None:
     """Add the ids of a string. One that is a JSON document, or has a line that is, is read as
     that document, unless decoding loses an id the text holds."""
@@ -392,6 +410,7 @@ def _walk_text(value: str, found: Found, *, version: str | None = None) -> None:
             if len(inner.references) == len(_FIND_ID.findall(line)):
                 found.references += inner.references
                 found.damaged_in_text += inner.damaged_in_text
+                found.component_digests += inner.component_digests
                 continue
         for match in _FIND_ID.finditer(line):
             after = _VERSION_AFTER.match(line, match.end())
@@ -418,6 +437,7 @@ class _Part:
     collections: Counter[str] = field(default_factory=Counter)
     other_ids: Counter[str] = field(default_factory=Counter)
     damaged_in_text: Counter[str] = field(default_factory=Counter)
+    component_digests: dict[str, Counter[str]] = field(default_factory=dict)
     columns: dict[str, dict[str, Any]] = field(default_factory=dict)
     absent: dict[str, str] = field(default_factory=dict)
     ids: dict[str, set[str]] = field(default_factory=dict)
@@ -610,6 +630,7 @@ async def _collect_source(conn: Any, part: _Part, home: str, source: Source) -> 
             read[column] += len(found.references) + found.collections + found.other_ids
             name = f"{home}.{source.table}.{column}"
             part.damaged_in_text[name] += found.damaged_in_text
+            part.component_digests.setdefault(name, Counter()).update(found.component_digests)
     counted: Counter[str] = Counter()
     ids = [column for column, _ in source.pairs]
     counts = ", ".join(
@@ -651,10 +672,13 @@ def _row_references(
 
 
 async def _search(conn: Any, part: _Part, table: tuple[str, str], columns: Sequence[str]) -> None:
-    """Record the ids and versions in the text of `columns`. The database returns no other text."""
+    """Record the ids and versions in the text of `columns`. The database returns no other text.
+    As many occurrences of a version as the extraction read as a component's digest are left out,
+    so the same version under any other key is recorded."""
     names = [".".join((*table, column)) for column in columns]
     for name in names:
-        part.ids[name], part.versions[name] = set(), set()
+        part.ids[name] = set()
+    stated: dict[str, Counter[str]] = {name: Counter() for name in names}
     wanted = ", ".join(
         f"ARRAY(SELECT m[1] FROM {_found_sql(column)}), ARRAY(SELECT concat_ws('@', v[1], v[2]) "
         f"FROM regexp_matches(regexp_replace({_quoted(column)}::text, '{_FRAME_DIGEST}', '', 'g'), "
@@ -665,7 +689,9 @@ async def _search(conn: Any, part: _Part, table: tuple[str, str], columns: Seque
         for name, ids, versions in zip(names, row[::2], row[1::2], strict=True):
             part.ids[name].update(ids)
             part.occurrences[name] += len(ids)
-            part.versions[name].update(versions)
+            stated[name].update(versions)
+    for name, versions in stated.items():
+        part.versions[name] = set(versions - part.component_digests.get(name, Counter()))
 
 
 async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str, Any]:
@@ -716,6 +742,9 @@ async def collect(engine: AsyncEngine, out: TextIO, *, release: str) -> dict[str
             if ids["unextracted"]
         },
         "damaged_in_text": dict(+part.damaged_in_text),
+        "component_digests": {
+            column: digests.total() for column, digests in part.component_digests.items() if digests
+        },
         "unextracted_versions": {
             column: len(unnamed)
             for column, versions in part.versions.items()

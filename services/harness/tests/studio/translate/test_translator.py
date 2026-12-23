@@ -3237,6 +3237,21 @@ async def test_a_create_that_returns_no_write_token_is_logged_at_error_level(
     assert "alice/c1" in errors[0].getMessage()
 
 
+async def test_a_v2_create_logs_no_error_for_its_missing_write_token(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A `/v2` component has no write token and is revised in place without one."""
+    component = _written_component("comp_01M6GWWZ42CJ68FDEDEY0VGK0Z")
+    recorder = RecordingExecutor(
+        _returning({"outcome": "ok", "component": component}), store=unconnected_store()
+    )
+
+    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.recording"):
+        await recorder(tool="write_component", args={"intent": {"title": "x"}})
+
+    assert not [record for record in caplog.records if record.levelno == logging.ERROR]
+
+
 async def test_a_revise_returning_no_write_token_logs_nothing(
     caplog: pytest.LogCaptureFixture, pg_engine: AsyncEngine
 ) -> None:
