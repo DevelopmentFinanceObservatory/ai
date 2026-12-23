@@ -7,7 +7,7 @@ call. So a change to the planner's rules, the planner brief or the orchestrator'
 search storage that leaves a reference plan refused, a plan whose translation no
 longer compiles, or a recording that no longer replays or lacks a first-year read or a
 call the translation makes, fails here rather than in a paid run. No model, no
-network. The full-set test takes about 45 s.
+network.
 """
 
 from __future__ import annotations
@@ -75,16 +75,28 @@ _SUM_OVERLAP_UNDECIDED = pytest.mark.xfail(
 )
 
 
-@_SUM_OVERLAP_UNDECIDED
-async def test_every_task_validates_and_the_set_covers_every_kind() -> None:
+@pytest.mark.parametrize(
+    "task",
+    [
+        pytest.param(
+            task,
+            id=task.id,
+            marks=_SUM_OVERLAP_UNDECIDED if task.id == "sum-net-flows-aid-debt-ghana" else (),
+        )
+        for task in recordings_.load_tasks()
+    ],
+)
+async def test_every_task_validates(task: recordings_.Task) -> None:
     # Each recorded plan has to compile, so a task dividing by `share_of` fails
     # where the share's denominator shows it does not hold a party its numerator
     # names (`share_part_outside_whole`).
     entry.quiet_logs()
 
-    faults = await validate.check_all(recordings_.load_tasks())
+    assert await validate.check_task(task) == []
 
-    assert faults == {}
+
+def test_the_task_set_covers_every_kind() -> None:
+    assert validate.coverage_faults(recordings_.load_tasks()) == []
 
 
 @pytest.mark.parametrize(
