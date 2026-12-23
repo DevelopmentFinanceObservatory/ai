@@ -130,8 +130,13 @@ _ARGUMENT_OF_ROW_MEMBER = {
     "sources": {member: field for field, member in SOURCE_MEMBERS.items()},
 }
 
-# The flow side a debt party sits on.
-_FLOW_SIDE = {"creditor": "provider", "debtor": "recipient"}
+# The flow side of each role `ROLE_WORDS` states.
+_FLOW_SIDE = {
+    "provider": "provider",
+    "creditor": "provider",
+    "recipient": "recipient",
+    "debtor": "recipient",
+}
 # The `time` forms that name a closed range of years.
 _CLOSED_YEARS = re.compile(r"\d{4}(?: to \d{4})?")
 
@@ -187,13 +192,12 @@ def _part(part: SearchPart, index: int) -> dict[str, Any]:
     if part.unit is not None:
         body["unit"] = part.unit
     if part.open_roles is not None:
-        # Two words for one flow side ask for it once: the route's roles are unique.
-        body["open_roles"] = list(
-            dict.fromkeys(
-                _open_role(word, f"/parts/{index}/open_roles/{row}")
-                for row, word in enumerate(part.open_roles)
-            )
-        )
+        # The route refuses two words for one flow side, so the first word asks for it.
+        opened: dict[str, str] = {}
+        for row, word in enumerate(part.open_roles):
+            role = _open_role(word, f"/parts/{index}/open_roles/{row}")
+            opened.setdefault(_FLOW_SIDE[role], role)
+        body["open_roles"] = list(opened.values())
     if part.sources is not None:
         body["sources"] = [
             _source(source, f"/parts/{index}/sources/{row}")
@@ -208,8 +212,8 @@ def _part(part: SearchPart, index: int) -> dict[str, Any]:
 
 
 def _open_role(word: str, pointer: str) -> str:
-    """The flow side a v1 role word lists member by member: `provider` or `recipient`, the
-    only values the route's `open_roles` takes, so a debt party reads as its flow side."""
+    """The v2 role a v1 role word lists member by member (`ROLE_WORDS`). dfo-apis elects the
+    table by this word, so a debt party goes as itself."""
     role = ROLE_WORDS.get(word.casefold())
     if role is None:
         raise UnstatableArgumentError(
@@ -217,7 +221,7 @@ def _open_role(word: str, pointer: str) -> str:
             "receiving side",
             pointer=pointer,
         )
-    return _FLOW_SIDE.get(role, role)
+    return role
 
 
 def _entity(entity: SearchEntity, pointer: str) -> dict[str, Any]:
