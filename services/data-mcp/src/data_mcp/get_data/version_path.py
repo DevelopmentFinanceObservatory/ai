@@ -1037,6 +1037,7 @@ async def _read_frame(
     deadline: CallDeadline,
     place_types: bool,
     follow_job: bool = True,
+    wait: bool = True,
     content_version: str | None = None,
     fixed_inputs: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, Any], FrameRef, tuple[str, ...], int]:
@@ -1045,7 +1046,8 @@ async def _read_frame(
     and StatVar count its frame is registered under (`_register`), read with the
     places' types when `place_types` is set. The version request and the job read wait
     until the call's post-mint reserve (`CallBudget.post_mint_reserve_s`), which the
-    version read, the file read, the parse and the store write share.
+    version read, the file read, the parse and the store write share. With `wait` false
+    the version request sends `Prefer: wait=0`.
 
     Raises:
         Refused: The read refused.
@@ -1059,7 +1061,10 @@ async def _read_frame(
     else:
         try:
             response = await _post_version_request(
-                client, dataset_id, wait_s=_wait_s(waits_until), deadline=waits_until
+                client,
+                dataset_id,
+                wait_s=_wait_s(waits_until) if wait else 0,
+                deadline=waits_until,
             )
         except UpstreamError as exc:
             _refuse_not_held(exc, dataset_id=dataset_id)
@@ -1199,12 +1204,18 @@ async def read_stored_version(
     writer: str,
     deadline: CallDeadline,
     place_types: bool = False,
+    wait_for_build: bool = True,
 ) -> ToolResult:
     """`get_data`'s result for the latest version of `dataset_id`, read through the
     `/v2` version routes, or its refusal. `place_types` reads the version's CSV file too
     and adds the places' types to the frame (`with_place_types`).
 
-    The version request and the job read wait as `_read_frame` says. The result's text is the digest (`_digest`), and
+    The version request and the job read wait as `_read_frame` says. With
+    `wait_for_build` false neither waits: a version dfo-apis does not store starts
+    building as a job, and the call refuses `operation_still_processing` at once, which
+    leaves the next request for the dataset to join that job.
+
+    The result's text is the digest (`_digest`), and
     its `_meta` names the frame's pair under `FRAME_REF_META_KEY`, the digest's series
     lines under `DIGEST_LIST_LINES_META_KEY`, and the frame's moves (`frame_moves_meta`),
     which the combined server renders as the digest's `Next:` line, as a mint's. Its structured
@@ -1219,6 +1230,18 @@ async def read_stored_version(
             writer=writer,
             deadline=deadline,
             place_types=place_types,
+            follow_job=wait_for_build,
+            wait=wait_for_build,
+        )
+    except _Pending as pending:
+        return to_tool_result(
+            ToolRefusal.operation_still_processing(
+                operation_id=pending.pending.job_id,
+                last_status=pending.pending.status,
+                last_poll_error=None,
+                elapsed_s=0.0,
+                retry_after_s=pending.pending.retry_after_s,
+            )
         )
     except Refused as refused:
         return to_tool_result(refused.refusal)

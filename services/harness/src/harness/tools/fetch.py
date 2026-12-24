@@ -36,7 +36,7 @@ from harness.plan.state.plan_slots import (
     recorded_identity,
     requested_window,
 )
-from harness.plan.state.slot import Slot, view_of_dict
+from harness.plan.state.slot import SessionState, Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
 from harness.tools.budgets import (
@@ -152,6 +152,17 @@ def _definition_path(path: str) -> str:
     """`path`, a clear path, with a role it names keyed as `_edit_arg` keys the set's."""
     member, name = path.split(".", 1)
     return f"{member}.{definition_role(name)}" if member in ("roles", "open_roles") else path
+
+
+def fetched_spec_ids(state: SessionState) -> set[str]:
+    """Every spec_id whose data this turn's fetches hold, those of its earlier
+    segments included: each one the model fetched, and each one `get_data` was
+    called with for a frame the turn holds, such as the series a part was served
+    through. A fetch that was refused counts only where its answer is kept, as an
+    empty one is."""
+    asked = {entry["spec_id"] for entry in _FETCHES_SLOT.read(state).values()}
+    frames = ORCHESTRATOR_FRAMES_SLOT.read(state).values()
+    return asked | {frame["fetch_args"]["spec_id"] for frame in frames if "fetch_args" in frame}
 
 
 def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | None:

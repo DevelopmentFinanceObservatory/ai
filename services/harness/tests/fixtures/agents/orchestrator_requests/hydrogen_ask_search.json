@@ -835,7 +835,7 @@
                       },
                       "by": {
                         "default": [],
-                        "description": "Parties listed one by one, e.g. ['creditor']; [] for a total; not also in over.",
+                        "description": "Listed one by one; 'country' where no flow; [] for a total; not in over.",
                         "items": {
                           "enum": [
                             "donor",
@@ -843,7 +843,8 @@
                             "creditor",
                             "debtor",
                             "exporter",
-                            "importer"
+                            "importer",
+                            "country"
                           ],
                           "type": "string"
                         },
@@ -1979,7 +1980,7 @@
                       },
                       "by": {
                         "default": [],
-                        "description": "Parties listed one by one, e.g. ['creditor']; [] for a total; not also in over.",
+                        "description": "Listed one by one; 'country' where no flow; [] for a total; not in over.",
                         "items": {
                           "enum": [
                             "donor",
@@ -1987,7 +1988,8 @@
                             "creditor",
                             "debtor",
                             "exporter",
-                            "importer"
+                            "importer",
+                            "country"
                           ],
                           "type": "string"
                         },

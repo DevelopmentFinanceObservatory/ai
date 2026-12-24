@@ -20,7 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from harness import __version__
 from harness import server as server_module
-from harness.agents.models.surface import ModelNameRefusedError
+from harness.agents.models.surface import ModelNameRefusedError, SurfaceRefusedError
 from harness.cards.rolling.cards import WindowUnread
 from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailableError
 from harness.server import create_app
@@ -28,6 +28,8 @@ from harness.settings import (
     PRESENTATION_MCP_MOUNT_PATH,
     Settings,
 )
+from harness.studio.clients.early_load import EarlyLoadSurface, start_early_load
+from harness.studio.clients.executor import McpExecutor
 from harness.studio.stream.stream import SHUTDOWN_WAIT_S
 from harness.studio.translate.recording import RecordingSurface
 from harness.wire.frames import TURN_INDEX_HEADER
@@ -60,6 +62,77 @@ def test_create_app_refuses_a_missing_or_non_postgres_database(database_url: str
     database, or one that is not Postgres, is refused at construction."""
     with pytest.raises(RuntimeError, match="Postgres"):
         create_app(settings=Settings(database_url=database_url))
+
+
+@pytest.mark.parametrize(("model", "writes"), [("gemma-4-31b-it", True), ("", False)])
+def test_create_app_builds_the_title_writer_with_no_key(
+    monkeypatch: pytest.MonkeyPatch, model: str, writes: bool
+) -> None:
+    """The writer reaches the runner without a genai client being built, and a
+    blank model leaves titles off."""
+    for key in ("GOOGLE_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("STUDIO_TITLE_MODEL", model)
+
+    app = create_app(settings=Settings(database_url="postgresql+asyncpg://localhost/unused"))
+
+    assert (app.state.studio.write_title is not None) == writes
+
+
+def test_create_app_refuses_a_title_model_that_takes_no_minimal_thinking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("STUDIO_TITLE_MODEL", "gemini-3.8-flash")
+
+    with pytest.raises(SurfaceRefusedError, match="STUDIO_TITLE_MODEL"):
+        create_app(settings=Settings(database_url="postgresql+asyncpg://localhost/unused"))
+
+
+async def test_the_title_writer_has_a_genai_client_apart_from_the_agents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A client is a connection pool, so the title's request cannot take the
+    agent's warm connection."""
+    monkeypatch.setenv("GOOGLE_API_KEY", "k")
+    monkeypatch.setenv("STUDIO_TITLE_MODEL", "gemma-4-31b-it")
+    built: dict[str, Any] = {}
+    graph = server_module.studio_graph
+
+    def recorded(**kwargs: Any) -> Any:
+        built.update(kwargs)
+        return graph(**kwargs)
+
+    monkeypatch.setattr(server_module, "studio_graph", recorded)
+    monkeypatch.setattr(server_module, "gemini_model", lambda *_, client, **__: client)
+    app = create_app(settings=Settings(database_url="postgresql+asyncpg://localhost/unused"))
+
+    assert await app.state.studio.write_title._shared_client() is not built["model"]()
+
+
+async def test_lifespan_shutdown_ends_a_title_before_it_closes_the_titles_client(
+    pg_database_url: str,
+) -> None:
+    app = create_app(settings=Settings(database_url=pg_database_url))
+    order: list[str] = []
+    started = asyncio.Event()
+
+    class Writer:
+        async def aclose(self) -> None:
+            order.append("client closed")
+
+    async def title() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            order.append("title ended")
+
+    async with run_lifespan(app):
+        app.state.write_title = Writer()
+        LIFECYCLE.keep(asyncio.create_task(title()))
+        await started.wait()
+
+    assert order == ["title ended", "client closed"]
 
 
 async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_the_database(
@@ -304,6 +377,35 @@ def test_the_server_says_at_startup_that_early_mints_are_on(
 
     assert app.state.studio.early_mints is not None
     assert any(line.startswith("early mints: on") for line in infos)
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_early_load_decides_whether_a_search_can_start_one(
+    monkeypatch: pytest.MonkeyPatch, pg_database_url: str, on: bool
+) -> None:
+    """On, the early fetch and the model's go through the two sides of one kept answer.
+    Off, the tools get nothing to start a load with and the bare definition surface."""
+    captured: dict[str, Any] = {}
+    real_build = server_module.build_orchestrator_tools
+
+    def _spy(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return real_build(**kwargs)
+
+    monkeypatch.setattr(server_module, "build_orchestrator_tools", _spy)
+
+    create_app(settings=Settings(database_url=pg_database_url, early_load=on))
+
+    early, definitions = captured["early"], captured["definition_surface"]
+    if not on:
+        assert early is None
+        assert definitions is captured["dfo_faq_surface"]
+        return
+    bare = captured["dfo_faq_surface"]
+    assert early.start is start_early_load
+    assert early.executor.__func__ is McpExecutor.early
+    assert early.definition_surface == EarlyLoadSurface(bare=bare, early=True)
+    assert definitions == EarlyLoadSurface(bare=bare, early=False)
 
 
 def test_the_execute_node_runs_against_the_recorded_surface(
@@ -663,11 +765,11 @@ CLOUD_RUN_SIGKILL_AFTER_S = 10.0
 @pytest.mark.parametrize(
     ("name", "resolved"),
     [
-        ("gemini-4-hydrogen", "gemini-4-hydrogen"),
-        ("Gemini:gemini-4-hydrogen", "gemini-4-hydrogen"),
-        ("gemini:gemini-4-hydrogen", "gemini-4-hydrogen"),
-        ("models/gemini-4-hydrogen", "gemini-4-hydrogen"),
-        ("Gemini:models/gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("gemini-helium", "gemini-helium"),
+        ("Gemini:gemini-helium", "gemini-helium"),
+        ("gemini:gemini-helium", "gemini-helium"),
+        ("models/gemini-helium", "gemini-helium"),
+        ("Gemini:models/gemini-helium", "gemini-helium"),
     ],
 )
 def test_the_model_name_is_resolved_to_the_one_the_developer_api_is_sent(
@@ -679,10 +781,10 @@ def test_the_model_name_is_resolved_to_the_one_the_developer_api_is_sent(
 @pytest.mark.parametrize(
     "name",
     [
-        "projects/p/locations/l/publishers/google/models/gemini-4-hydrogen",
-        "Gemini:projects/p/locations/l/publishers/google/models/gemini-4-hydrogen",
+        "projects/p/locations/l/publishers/google/models/gemini-helium",
+        "Gemini:projects/p/locations/l/publishers/google/models/gemini-helium",
         "claude-sonnet-5-5",
-        "Other:gemini-4-hydrogen",
+        "Other:gemini-helium",
         "Gemini:",
         "Gemini:models/",
     ],
@@ -698,13 +800,13 @@ def test_create_app_gives_the_orchestrator_and_edit_card_one_resolved_model_name
     pg_database_url: str,
 ) -> None:
     app = create_app(
-        settings=Settings(database_url=pg_database_url, model_name="Gemini:gemini-4-hydrogen")
+        settings=Settings(database_url=pg_database_url, model_name="Gemini:gemini-helium")
     )
 
-    assert app.state.studio.edit_model.model_name == "gemini-4-hydrogen"
+    assert app.state.studio.edit_model.model_name == "gemini-helium"
 
 
-@pytest.mark.parametrize("name", ["models/gemini-4-hydrogen", "Gemini:models/gemini-4-hydrogen"])
+@pytest.mark.parametrize("name", ["models/gemini-helium", "Gemini:models/gemini-helium"])
 def test_create_app_runs_the_planner_and_orchestrator_on_one_resolved_model_name(
     name: str, pg_database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -724,9 +826,9 @@ def test_create_app_runs_the_planner_and_orchestrator_on_one_resolved_model_name
     app = create_app(settings=Settings(database_url=pg_database_url, model_name=name))
     graph["model"]()
 
-    assert graph["planner"]._planner._model_name == "gemini-4-hydrogen"
-    assert orchestrated == ["gemini-4-hydrogen"]
-    assert app.state.studio.edit_model.model_name == "gemini-4-hydrogen"
+    assert graph["planner"]._planner._model_name == "gemini-helium"
+    assert orchestrated == ["gemini-helium"]
+    assert app.state.studio.edit_model.model_name == "gemini-helium"
 
 
 def test_main_bounds_the_request_drain_so_the_owners_close_before_sigkill(

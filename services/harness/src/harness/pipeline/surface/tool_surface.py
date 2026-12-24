@@ -304,6 +304,11 @@ current_spec_uses: ContextVar[Callable[[SpecUse, str], None] | None] = ContextVa
 # or for a step with no budget.
 step_budget: ContextVar[asyncio.Timeout | None] = ContextVar("executor_step_budget", default=None)
 
+# Whether the current task runs an early load (`harness.studio.clients.early_load`),
+# which sets it. Every call made in one is recorded as a background call is, so a count
+# of a turn's calls leaves out those the model never asked for.
+early_call: ContextVar[bool] = ContextVar("early_call", default=False)
+
 # The name of the observation `record_tool_result` adds to the current trace.
 TOOL_RESULT_EVENT = "dfo.tool_result"
 
@@ -348,7 +353,8 @@ def record_tool_result(
 ) -> None:
     """Add one `TOOL_RESULT_EVENT` observation for a finished tool call to the
     current trace. A `background` call (an early mint, `harness.pipeline.early_mint`)
-    only warms a frame, so its observation carries `mint: background`. The
+    only warms a frame, so its observation carries `mint: background`, as that of
+    every call an early load makes does (`early_call`). The
     turn hears a fetched spec from whoever accepts the result
     (`note_spec_use`): `harness.pipeline.execution.run` once a plan step's evidence check
     passes, `harness.studio.clients.executor.McpExecutor._get_data` once it has built its
@@ -368,7 +374,10 @@ def record_tool_result(
     """
     try:
         _record_tool_result(
-            tool, is_error=is_error, body=structured_content or {}, background=background
+            tool,
+            is_error=is_error,
+            body=structured_content or {},
+            background=background or early_call.get(),
         )
     except Exception:
         logger.debug(
@@ -444,12 +453,12 @@ def record_tool_failure(
     whose routing listing ran past `list_timeout_s`,
     `cancelled` for one cancelled before either, `transport_failed` for one
     the connection or protocol failed, and `unrouted_op` for one whose op the
-    surface's listing gives no single server. A `background` call's carries
+    surface's listing gives no single server. A `background` or early call's carries
     `mint: background`, as `record_tool_result`'s does. Never raises, as
     `record_tool_result` never does."""
     try:
         metadata = {"tool": tool, "outcome": outcome}
-        if background:
+        if background or early_call.get():
             metadata["mint"] = "background"
         record_event(TOOL_RESULT_EVENT, level="WARNING", metadata=metadata)
     except Exception:

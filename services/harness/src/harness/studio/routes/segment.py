@@ -21,6 +21,7 @@ from harness.pipeline.surface.context import (
 from harness.pipeline.surface.tool_surface import SpecUse, current_spec_uses
 from harness.plan.state.plan_slots import current_earlier_blocks, current_recorded_identity
 from harness.settings import Settings
+from harness.studio.clients.early_load import EarlyLoads, current_early_loads
 from harness.studio.routes.claim import release_claim
 from harness.studio.runner import SegmentWork, StudioRunner
 from harness.studio.stream.relay import StudioStream
@@ -98,7 +99,8 @@ def set_turn_context(
     by PRINCIPAL as well as conversation, since two principals minting the
     same conversation_id must not share a canvas. The user's words are what
     a search sends. The budget bounds every model call the segment makes
-    (`harness.turn.budget`). The turn's history arm, fixed as it began, names
+    (`harness.turn.budget`). An `EarlyLoads` holds the segment's early loads
+    (`harness.studio.clients.early_load`). The turn's history arm, fixed as it began, names
     every model span of the segment (`harness.pipeline.surface.context.current_history`)."""
     current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
     current_conversation_key.set((principal, conversation_id))
@@ -112,6 +114,7 @@ def set_turn_context(
         )
     )
     start_turn_budget(settings, fallback_model=resolved_fallback_model(settings))
+    current_early_loads.set(EarlyLoads())
 
 
 def run_segment(

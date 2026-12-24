@@ -22,11 +22,14 @@ from harness.plan.terms.records import warn_left_out
 
 
 class SessionState(Protocol):
-    """What the agents need of session state: read a key, write a key."""
+    """What the agents need of session state: read a key, write a key, and copy
+    the whole, into a dict whose later writes are its own."""
 
     def get(self, key: str, default: Any = None, /) -> Any: ...
 
     def __setitem__(self, key: str, value: Any, /) -> None: ...
+
+    def copy(self) -> dict[str, Any]: ...
 
 
 def _same(value: Any) -> Any:

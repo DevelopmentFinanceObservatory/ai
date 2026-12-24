@@ -1,0 +1,17 @@
+{
+  "kind": "turn.request",
+  "schema_version": 1,
+  "conversation_id": "sess_01j9zc0001",
+  "message": "Earlier in this conversation:\nUser: How much did health aid to Ethiopia fall after 2021?\nAssistant: It fell by a fifth between 2021 and 2023.\n\nAnd to Kenya?",
+  "authored": {
+    "message": "And to Kenya?",
+    "earlier": [
+      "How much did health aid to Ethiopia fall after 2021?"
+    ]
+  },
+  "client_features": [
+    "unit_question",
+    "multi_select",
+    "session_title"
+  ]
+}

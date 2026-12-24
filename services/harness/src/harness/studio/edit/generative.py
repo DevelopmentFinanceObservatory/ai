@@ -13,7 +13,7 @@ Each call runs at its `thinking_level` (`EDIT_THINKING_LEVEL`) and inside a
 `chat <model>` span that carries the attributes Pydantic AI puts on the
 orchestrator's and the planner's model calls (`gen_ai.*`, under the agent
 name `EDIT_AGENT_NAME`), the model surface (`harness.agents.models.gemini_wire.surface_attributes`)
-and the usage Langfuse reads from a GenAI span (`harness.agents.models.gemini_wire.record_usage`).
+and the usage Langfuse reads from a GenAI span (`harness.agents.models.gemini_wire.record_response`).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from typing import Any
 from google.genai import Client, types
 from opentelemetry import trace
 
-from harness.agents.models.gemini_wire import record_usage, surface_attributes
+from harness.agents.models.gemini_wire import record_response, surface_attributes
 from harness.agents.models.usage import log_usage
 from harness.pipeline.surface.context import note_model_usage
 from harness.settings import DEFAULT_EDIT_THINKING_LEVEL, ThinkingLevelName
@@ -117,38 +117,10 @@ class _ModelCall:
             except Exception as exc:
                 span.set_attribute("dfo.model.error", type(exc).__name__)
                 raise
-            _record_response(span, response, model_name=self.model_name)
+            record_response(span, response, model_name=self.model_name)
         note_model_usage(response.usage_metadata, model=self.model_name, role="edit")
         log_usage(type(self).__name__, response.usage_metadata)
         return json.loads(response.text or "{}")
-
-
-def _record_response(
-    span: trace.Span, response: types.GenerateContentResponse, *, model_name: str
-) -> None:
-    """Put on `span` the response model, finish reason and token usage of
-    `response`, under the names Pydantic AI and `harness.agents.models.gemini_wire` give
-    them on the orchestrator's and the planner's model calls."""
-    if not span.is_recording():
-        return
-    span.set_attribute("gen_ai.response.model", response.model_version or model_name)
-    candidates = response.candidates or []
-    reason = candidates[0].finish_reason if candidates else None
-    span.set_attribute("dfo.model.finish_reason", reason.name if reason else "none")
-    if reason:
-        span.set_attribute("gen_ai.response.finish_reasons", (reason.name.lower(),))
-    usage = response.usage_metadata
-    if usage is None:
-        return
-    prompt = (usage.prompt_token_count or 0) + (usage.tool_use_prompt_token_count or 0)
-    span.set_attribute("gen_ai.usage.input_tokens", prompt)
-    span.set_attribute(
-        "gen_ai.usage.output_tokens",
-        (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
-    )
-    if usage.cached_content_token_count is not None:
-        span.set_attribute("gen_ai.usage.cache_read.input_tokens", usage.cached_content_token_count)
-    record_usage(span, usage)
 
 
 _EDIT_INSTRUCTION = """\

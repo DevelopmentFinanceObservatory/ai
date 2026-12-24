@@ -16,6 +16,6 @@ Test support the workspace's suites share.
 | `testkit.refusals`      | the record of refused replies, and `testkit.refusals_plugin`, which fails the test of each        |
 | `testkit.v2_contract`   | the checks on bodies and replies, and builders of answers, version facts and problems             |
 | `testkit.postgres`      | the pytest plugin giving `pg_empty_engine` and the helpers behind the harness's Postgres fixtures |
-| `testkit.harness`       | the harness test doubles, the harness suites' autouse guards, `hydrogen_studio` and `pg_engine`   |
+| `testkit.harness`       | the harness test doubles, the harness suites' autouse guards, `helium_studio` and `pg_engine`     |
 
 `testkit` imports only `common`, apart from `testkit.harness`, which imports the harness and the three MCP services.

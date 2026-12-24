@@ -105,7 +105,8 @@ union). `GET /api/studio/state` takes query parameters and no body.
   default `"studio"`**: the parse is lenient, and the fixtures omit it. It sets what a turn may
   do: on `download` the agent fetches one dataset and plans nothing.
   `component_ref` scopes the turn to one card ("Ask follow
-  up" / agent-driven "Edit Card"). `seed_spec` is the Search handoff
+  up" / agent-driven "Edit Card"). `authored` is what the user typed when
+  `message` opens with a recap (see "The session's title"). `seed_spec` is the Search handoff
   (see "Seeds from Search" below). `auto_add`
   (optional, default `true`): when `false`, components the turn
   creates still stream as `component.created` but are NOT appended to the
@@ -145,7 +146,7 @@ union). `GET /api/studio/state` takes query parameters and no body.
 ## The SSE stream
 
 Frames are SSE `data:` lines, one JSON object per frame, discriminated on
-`event` (`STUDIO_FRAME_ADAPTER`). Thirteen frame types; at least one fixture
+`event` (`STUDIO_FRAME_ADAPTER`). Fourteen frame types; at least one fixture
 each in `wire_fixtures/studio/` (elicitation has three: the plain
 question, the skippable free-text question, and two questions in one
 pause; `plan.proposed` has a second showing a failed switch).
@@ -163,6 +164,7 @@ pause; `plan.proposed` has a second showing a failed switch).
 | `composition.updated` | the authoritative canvas manifest                                                                                                                                                                                                    |
 | `elicitation.request` | one to three clarifying questions; **pauses and ends the stream**                                                                                                                                                                    |
 | `suggestions`         | follow-up chips (may be empty)                                                                                                                                                                                                       |
+| `session.title`       | a new title for the session, at most once in a turn, at any time before the stream ends (see "The session's title")                                                                                                                  |
 | `error`               | stream-fatal tool error                                                                                                                                                                                                              |
 | `done`                | turn complete: `trace_id` + final composition or null, and `new_question`                                                                                                                                                            |
 
@@ -621,6 +623,7 @@ Every stream, from `/turn`, `/interrupt` and `/resume`, names the index of the t
 | `closed_total` | how many closed turns the conversation holds, which is the index of the last one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `pause`        | when `turn.status` is `paused`: the `interrupt_id` to answer, its `kind` (`plan` or `elicitation`), and `frames`, the frames the pause was sent as, its `plan.proposed` or `elicitation.request` last, each with the `seq` it went out with                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `manifest`     | the composition manifest; absent when the conversation has no canvas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `title`        | the session's title as the last stream to close stored it; absent until one did, and for a client that did not declare `session_title` (see "The session's title")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 `user_message` is the turn's record. It holds the message, with a `(then: ...)` line for each amendment, answer or switch on the turn's cards.
 
@@ -767,7 +770,7 @@ A `multi_select` question has `options` set and `allow_free_text` is `true`. Its
 
 ### Question forms a client declares
 
-`turn.request` and `interrupt.response` carry `client_features`, an optional list of at most 16 strings: `"unit_question"` when the client renders a question whose `input` is `unit`, and `"multi_select"` when it renders one whose `input` is `multi_select`. The harness ignores a value it does not know, and refuses a longer list with 422. The conversation stores the list the latest request carrying the field declared (`ConversationState.client_features`); a request without it leaves the list as it was, empty on a new conversation, and every question the turn asks, before and after a resume and on any instance, takes the forms it names (`harness.studio.translate.questions.asked_question`).
+`turn.request` and `interrupt.response` carry `client_features`, an optional list of at most 16 strings: `"unit_question"` when the client renders a question whose `input` is `unit`, `"multi_select"` when it renders one whose `input` is `multi_select`, and `"session_title"` when it shows the session's title (see "The session's title"). The harness ignores a value it does not know, and refuses a longer list with 422. The conversation stores the list the latest request carrying the field declared (`ConversationState.client_features`); a request without it leaves the list as it was, empty on a new conversation, and every question the turn asks, before and after a resume and on any instance, takes the forms it names (`harness.studio.translate.questions.asked_question`).
 
 Without `"unit_question"`, a unit question is sent as `input: "single_select"` with no `unit` and `allow_free_text: false`. Its options are both price bases of the offer's start currency, or, when that currency serves one basis, of the first offered currency that serves both, the start's basis first, each id naming its unit (`harness.cards.units.offer.whole_units`). A constant unit takes the start's base year when the currency's range holds it, else the currency's latest.
 
@@ -934,6 +937,35 @@ On `conversation_converting`, send the same request again after `retry_after_sec
 
 A dataset dfo-apis refuses to import stays in the conversation as history only: its turns keep their replies, and no chip, unit change or card change can name it. On `dataset_history_only`, search again for the data. A request naming a version 1 id the conversation converted reads the `/v2` dataset it became.
 
+## The cards a turn is likely to draw
+
+A turn shows nothing new on the canvas until it announces its first card. The harness guesses its cards as the turn starts, so a page can hold places for them sooner.
+
+- The turn's first status line, the `activity.step` "Reading your question" or the line for what the turn opens with, such as datasets from Search, may carry `expected_cards`, `[{type}]`, one to three entries in the order the cards are likely to land. `type` is `"line_chart"`, `"bar_chart"`, `"stat_card"` or `"table"`. The harness sends one or two, both of one type, and `"table"` only when the user asks for a table by name. It comes on a second `running` frame of that line, with the line's `step_id` and `label`, ahead of the model's first output, at most once for each run of the node. A `/resume` that reruns the node may send it again.
+- Any `/turn` with a message the user wrote may carry it, whatever the canvas holds. A chip (`apply_choice`) does not, since the harness writes its message. A stream that carries on after a question or a plan card does not, since it brings no new question. The harness asks a small model, Jev, about the user's message and what they wrote in their last three turns, leaving out chips and card changes, beside the agent's first call (`harness.graph.nodes.expected_card`), and does not wait for it. The member is absent when Jev is unset, slow or failing, or when it expects the turn to draw nothing.
+- It is a guess and names no title or id. The turn may draw other types, more cards, fewer, or none, and no card's `created_from` names an entry. Ignore an entry of any other `type`.
+- It outlives its line, which closes on the agent's first call. It ends with the turn's first `coming`, its first `component.created`, an opening that gets no data (next bullet), or the stream's end (`done`, a pause, `error`) or drop. No frame withdraws it, and nothing is stored.
+- A turn's opening is every `running` `activity.step` with a `tool` that comes before the first of those lines is sent again as `complete` or `failed`, matched by `step_id`. The harness sends the `running` lines of all the calls of one model response before any of them closes. When the `tool` of any line in the opening is exactly `search` or `fetch`, the agent is getting data, and a page may then move its view to the places it holds. When one of the lines closes and none was `search` or `fetch`, a page may drop the places for the rest of the turn. After a conversation's first turn a page may instead hold no place until the turn's first `search` or `fetch`, whatever ran before it, since a follow-up that runs neither mostly talks about or edits the cards on show. A line without `tool`, or one sent only as `complete` or `failed`, such as the receipt of datasets from Search, is no part of the opening and does not end it.
+- A turn's cards land in a new last row, so places held there move nothing. On a turn with `auto_add: false` the cards do not join the canvas, so a page holds none. The cards of a question asked about one card land after that card's row. When rows stand below it, a page holds none, since they would push them down.
+
+`event-25-activity-step-expected-cards.json` shows the frame.
+
+## The session's title
+
+The harness names a session from the user's own questions, so a page can show a short title in place of the first question.
+
+- `session.title` carries `title`, one line of 1 to 80 characters. A turn sends it at most once, at any time before the frame that ends the stream, often between two unrelated frames. It comes on the turn's `/turn` stream, or on the `/interrupt` or `/resume` stream that carries on a turn whose title had not come. It belongs to no step and no message.
+- Only a client that lists `"session_title"` in `client_features` is sent the frame and the state read's `title`. For any other the harness writes no title.
+- The first turn with a message the user wrote gets a title about a second after it starts. A later turn gets a new one only when the user has moved to a topic the title does not cover, or when the title names no measure, such as "Data on Kenya". A question that insults or demeans people, small talk or an order to the assistant names no session, and neither does a question whose title fails its check or whose request Gemini blocks. A conversation's first turn then sends `New session`, and a later turn sends nothing. A session with no title, or with that one, is named by the next question that can name it. A chip (`apply_choice`), a card change and a card edit send none, and an answer to a question or a plan card is not read for one.
+- The title is written from the turn's opening message and the newest ten opening messages before it that passed the check (`ConversationState.title_questions`).
+- `authored` on a `turn.request` says what the user typed when `message` opens with a recap of an earlier conversation, as on the first turn of a fork. It is `{message, earlier}`, this turn's question and the questions typed in that conversation, oldest first. The title is written from `authored`, the newest ten of `earlier` included, and the rest of the turn reads `message`. A first turn that carries it sends no `New session`. It cannot come with `apply_choice`, `apply_unit` or `apply_change`, and an Edit Card turn ignores it.
+- Nothing in the turn waits for the title (`harness.studio.session_title`). A stream that ends before the title is ready carries none, and neither does one whose checks or model call fail. The session then keeps the title it has, and the turn's next stream, or else the next turn, tries again.
+- The write that closes the stream stores the title, whether the turn is done, paused, failed, stopped or left by its client. A closing write that fails, or a segment that lost its lease, stores none, though the frame went out, and a turn carried on after that can send another.
+- `GET /api/studio/state` answers the stored title as `title`. While a turn runs that is the title from before the stream opened, or none on a first turn, so a page keeps the one the frame gave it until the stream ends.
+- The harness knows only the titles it wrote. A page that lets the user name the session ignores the frame and the state read's `title` once they have.
+
+`request-24-turn-authored.json` shows `authored`. `event-26-session-title.json` shows the frame.
+
 ## Sample fixture values
 
 Fixture values that are samples:
@@ -941,8 +973,10 @@ Fixture values that are samples:
 - The fixtures' `interrupt_id: "approve"` literal is a sample value (see "`interrupt_id` is opaque").
 - Forward-dated catalogue versions in fixtures (e.g. `2026.10.0`) are
   sample values.
-- Fixture tool names (e.g. `datasets.get`) are samples; `tool` in
-  `activity.step` is a display string.
+- Fixture tool names (e.g. `datasets.get`) are samples. `search` and
+  `fetch` are the values of `tool` in `activity.step` a page may match on
+  (see "The cards a turn is likely to draw"). Any other is
+  a display string.
 - The `component.created` fixture's `fact_summary.series[].change`
   arithmetic is a sample value.
 - The `component.created` fixture's `payload` holds only `schema_version` and the component's `type` and `title`. A served `payload` is the full resolved revision.

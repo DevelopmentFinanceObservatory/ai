@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import asyncpg
 import pytest
 from harness.db.engine import _engine
 from harness.db.errors import driver_connection, own_refusal
+from harness.db.migrate import apply_pending
+from harness.turn import loop
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -129,7 +133,7 @@ async def test_a_database_error_keeps_its_names_and_loses_its_text(
         one = one.__cause__ or one.__context__
 
 
-async def test_a_log_line_and_an_exported_span_hold_no_row(
+async def test_a_log_line_an_exported_span_and_a_stored_turn_error_hold_no_row(
     engine: AsyncEngine, caplog: pytest.LogCaptureFixture
 ) -> None:
     exported = InMemorySpanExporter()
@@ -143,9 +147,27 @@ async def test_a_log_line_and_an_exported_span_hold_no_row(
         await _execute(engine)
     logging.getLogger("harness").error("failed: %r", raised.value, exc_info=raised.value)
 
-    for shown in (caplog.text, exported.get_finished_spans()[0].to_json()):
+    stored = json.dumps(loop.failure("planner", raised.value))
+    for shown in (caplog.text, exported.get_finished_spans()[0].to_json(), stored):
         assert "SQLSTATE 23505" in shown
         assert MARKER not in shown
+
+
+async def test_a_failed_migration_leaves_no_stored_value(
+    pg_empty_engine: AsyncEngine, tmp_path: Path
+) -> None:
+    (tmp_path / "0001_kept.sql").write_text(
+        "CREATE TABLE kept (note text);"
+        f"INSERT INTO kept VALUES ('{MARKER}');"
+        "ALTER TABLE kept ADD CONSTRAINT short CHECK (length(note) < 3) NOT VALID;"
+        "UPDATE kept SET note = note || '!';"
+    )
+    with pytest.raises(asyncpg.CheckViolationError) as raised:
+        await apply_pending(pg_empty_engine, directory=tmp_path)
+
+    shown = "".join(traceback.format_exception(raised.value))
+    assert "constraint short" in shown
+    assert MARKER not in shown
 
 
 async def test_a_refusal_of_our_own_sql_keeps_its_text_and_names_no_session(

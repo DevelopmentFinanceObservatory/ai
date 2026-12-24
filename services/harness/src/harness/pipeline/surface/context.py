@@ -93,8 +93,9 @@ current_history: ContextVar[TurnHistory | None] = ContextVar("studio_history", d
 
 
 # The agent a model call serves: the orchestrator, the planner, the minimal planner
-# (`harness.agents.planner.run`), or the Edit Card (`harness.studio.edit.generative.GeminiEdit`).
-type ModelRole = Literal["orchestrator", "planner", "minimal_planner", "edit"]
+# (`harness.agents.planner.run`), the Edit Card (`harness.studio.edit.generative.GeminiEdit`),
+# or the session's title (`harness.agents.models.title.TitleWriter`).
+type ModelRole = Literal["orchestrator", "planner", "minimal_planner", "edit", "title"]
 
 
 class ModelCall(NamedTuple):

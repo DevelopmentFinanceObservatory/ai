@@ -26,7 +26,10 @@ from harness.agents.planner.draft.model import (
     Problem,
     Reading,
     Step,
+    inputs,
 )
+
+_SHARES = (Op.SHARE_OF, Op.SHARE_OF_TOTAL)
 
 
 def lower_read(state: Lowering, step: Step) -> None:
@@ -273,21 +276,69 @@ def party(party: Party) -> dict[str, Any]:
 
 def collapses_years(state: Lowering, step: Step) -> bool:
     """Whether an aggregate puts its years to one figure: stated with `over='years'`, or
-    the nearest aggregate to asks that are all marked across years."""
+    the nearest aggregate to asks that are all marked across years, unless it keeps
+    them for a change (`keeps_years`)."""
     if step.over == YEARS:
         return True
-    if not state.marked(state.asks_reached(step)):
-        return False
-    return not any(
-        _aggregates_downstream(state, consumer) for consumer in state.consumers.get(step.id, ())
+    return _nearest_to_marked(state, step) and not keeps_years(state, step)
+
+
+def keeps_years(state: Lowering, step: Step) -> bool:
+    """Whether the nearest aggregate to asks all marked across years keeps its years for
+    a change after it, which compares two of them. It keeps none where another step
+    after it answers an ask with no change between, since that ask would get a figure per
+    year; where it totals a share, since yearly shares add up to no share; nor where a
+    share reads its average or peak, which is no whole or part of one."""
+    return (
+        step.over != YEARS
+        and _nearest_to_marked(state, step)
+        and feeds(state, step, Op.CHANGE_OVER)
+        and not _answered_beside_change(state, step)
+        and not _rests_on_share(state, step)
+        and not (step.how in ("mean", "max") and feeds(state, step, *_SHARES))
     )
 
 
-def _aggregates_downstream(state: Lowering, step: Step) -> bool:
-    """Whether `step` or a step reading its result reduces rows itself: an aggregate,
-    or a ranking, which sums each entity's years first."""
-    if step.op in (Op.AGGREGATE, Op.TOP_N):
-        return True
+def _nearest_to_marked(state: Lowering, step: Step) -> bool:
+    """Whether every ask `step` answers or feeds is marked across years, with no step
+    after it that reduces rows itself: an aggregate, or a ranking, which sums each
+    entity's years first."""
+    return state.marked(state.asks_reached(step)) and not feeds(state, step, Op.AGGREGATE, Op.TOP_N)
+
+
+def feeds(state: Lowering, step: Step, *ops: Op) -> bool:
+    """Whether a step of one of `ops` reads the result of `step`, directly or through
+    other steps."""
     return any(
-        _aggregates_downstream(state, consumer) for consumer in state.consumers.get(step.id, ())
+        consumer.op in ops or feeds(state, consumer, *ops)
+        for consumer in state.consumers.get(step.id, ())
+    )
+
+
+def change_asks(state: Lowering, step: Step) -> set[int]:
+    """The asks answered by a change that reads the result of `step`, directly or
+    through other steps, or by a step after that change."""
+    asks: set[int] = set()
+    for consumer in state.consumers.get(step.id, ()):
+        if consumer.op is Op.CHANGE_OVER:
+            asks |= state.asks_reached(consumer)
+        else:
+            asks |= change_asks(state, consumer)
+    return asks
+
+
+def _rests_on_share(state: Lowering, step: Step) -> bool:
+    """Whether the result of `step` is computed from a share's."""
+    return any(
+        state.steps[ref].op in _SHARES or _rests_on_share(state, state.steps[ref])
+        for ref in inputs(step)
+    )
+
+
+def _answered_beside_change(state: Lowering, step: Step) -> bool:
+    """Whether a step after `step` answers an ask with no change between the two."""
+    return any(
+        bool(consumer.ask) or _answered_beside_change(state, consumer)
+        for consumer in state.consumers.get(step.id, ())
+        if consumer.op is not Op.CHANGE_OVER
     )
