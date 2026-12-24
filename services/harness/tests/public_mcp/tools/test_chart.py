@@ -5566,10 +5566,16 @@ async def test_a_drawn_chart_gives_each_reason_members_were_left_out_in_a_reader
             },
         }
 
-    own = [left_out("unmatched", "Kenya"), left_out("zero_denominator", "Chad")]
+    own = [
+        left_out("unmatched", "Kenya"),
+        left_out("zero_denominator", "Chad"),
+        # An input's own calculation left this one out.
+        {**left_out("unmatched", "Mali"), "inputs": ["in1"]},
+    ]
     kept = [
         "1 member of the numerator is left out, because the denominator lacks it: Kenya.",
         "1 member of the numerator is left out, because it would be divided by zero: Chad.",
+        "In the calculation of the denominator: 1 member is left out: Mali.",
     ]
     envelope = resolved_revision("line_chart")
     envelope["provenance"]["inputs"] = [dict(DEU)]
@@ -5613,12 +5619,13 @@ async def test_a_drawn_chart_gives_each_reason_members_were_left_out_in_a_reader
         set_store(None)
 
     assert drawn.ok, drawn.text
-    assert [warning.code for warning in drawn.warnings] == ["members_left_out"] * 2
+    assert [warning.code for warning in drawn.warnings] == ["members_left_out"] * 3
     said = [str(warning.detail) for warning in drawn.warnings]
     if stored:
         assert said == kept
-    assert ["Kenya" in said[0], "Chad" in said[1]] == [True, True]
-    assert [drawn.text.count(sentence) for sentence in said] == [1, 1]
+    assert ["Kenya" in said[0], "Chad" in said[1], "Mali" in said[2]] == [True] * 3
+    assert [each.startswith("In the calculation of ") for each in said] == [False, False, True]
+    assert [drawn.text.count(sentence) for sentence in said] == [1, 1, 1]
     assert "The step step1" not in f"{said} {drawn.text} {drawn.meta}"
 
 

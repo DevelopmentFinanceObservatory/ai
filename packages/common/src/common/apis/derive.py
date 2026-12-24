@@ -115,12 +115,16 @@ class InputVersion:
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedWarning:
-    """A warning of the version. `params` holds the values it names."""
+    """A warning of the version. `params` holds the values it names. `inputs` names the inputs
+    of the calculation that carry the warning, which it passes on: the step and the input in
+    `params` are then names in the definition of that input. Empty for a warning of the
+    calculation's own build."""
 
     code: str
     severity: str | None
     detail: str | None
     params: Mapping[str, Any] = field(default_factory=dict)
+    inputs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -154,7 +158,8 @@ class ResolvedPeriods:
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedVersion:
-    """A built version of a derived dataset. `facts` is dfo-apis' whole answer, which holds
+    """A built version of a derived dataset. `members_left_out` is of its own steps, and none
+    that an input passed on. `facts` is dfo-apis' whole answer, which holds
     the sentence, series, coverage and citation where it states them."""
 
     dataset_id: str
@@ -358,6 +363,7 @@ def _version(
             severity=text(entry.get("severity")),
             detail=text(entry.get("detail")),
             params=entry.get("params") or {},
+            inputs=tuple(map(str, entry.get("inputs") or ())),
         )
         for entry in facts.get("warnings") or ()
     )
@@ -370,7 +376,9 @@ def _version(
         ),
         warnings=warnings,
         members_left_out=tuple(
-            _left_out(warning.params) for warning in warnings if warning.code == MEMBERS_LEFT_OUT
+            _left_out(warning.params)
+            for warning in warnings
+            if warning.code == MEMBERS_LEFT_OUT and not warning.inputs
         ),
         resolved_periods=_resolved_periods(facts.get("resolved_periods")),
         facts=facts,

@@ -33,7 +33,7 @@ from fastmcp.tools import ToolResult
 from testkit.derives import APIS, RecordedDerives, recording
 from testkit.derives.record import CALLS
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import contract, problem_response
+from testkit.v2_contract import check_body, contract, problem_response
 
 _READ = recording("sources").read
 _AID, _TOTALS = _READ
@@ -616,60 +616,113 @@ async def test_a_year_that_no_member_has_is_held_against_none(
     assert [warning["message"] for warning in _answered(result)["warnings"]] == [message]
 
 
-@pytest.mark.parametrize("in_detail", [True, False], ids=["named-in-the-text", "named-beside-it"])
+def _ahead_of_the_pin(facts: Mapping[str, Any]) -> httpx2.Response:
+    """The answer of `facts`, whose warnings name the `inputs` that pass them on. The pinned
+    contract states no such member, and a pin that does fails here: answer with `_facts_reply`
+    then."""
+    with pytest.raises(AssertionError, match="inputs"):
+        check_body("Warning", facts["warnings"][0])
+    return off_contract(
+        httpx2.Response(200, json=facts), reason="the pin states no `inputs` of a warning"
+    )
+
+
+_SOMALIA = {"places": [{"id": "country/SOM", "label": "Somalia"}], "count": 1}
+_SEVEN = {"places": [{"id": f"p{n}", "label": f"Place {n}"} for n in range(1, 6)], "count": 7}
+
+
+def _short(reason: str, **params: Any) -> dict[str, Any]:
+    return {"code": "coverage_below_scope", "params": {"reasons": [reason], **params}}
+
+
 @pytest.mark.parametrize(
-    ("verb", "arguments", "name", "read"),
+    ("warning", "inputs", "said"),
     [
-        (verbs.aggregate, _AGGREGATE, "call_aggregate", ["the data"]),
-        (verbs.share_of, _SHARE, "call_share", ["the numerator", "the denominator"]),
+        (
+            _short("places_without_data", **_SOMALIA),
+            ["in1"],
+            "The denominator has no figures for Somalia.",
+        ),
+        (
+            _short("places_without_data", **_SEVEN),
+            ["in0", "in1"],
+            "The numerator and the denominator have no figures for 7 of the places asked for, "
+            "such as Place 1, Place 2, Place 3, Place 4, and Place 5.",
+        ),
+        (
+            _short("countries_with_data"),
+            ["in0"],
+            "The numerator covers only the countries that have figures, not all countries.",
+        ),
+        (
+            _short("years_without_data"),
+            ["in0"],
+            "The numerator has figures for fewer years than were asked for.",
+        ),
+        (
+            _short("series_without_data"),
+            ["in0"],
+            "The numerator has no figures for some of the series asked for.",
+        ),
+        (
+            {"code": "coverage_below_scope", "detail": "In in1: Chad has none."},
+            ["in1"],
+            "In the denominator: Chad has none.",
+        ),
+        (
+            {"code": "loose_match", "detail": "In in1: In in0: The match is loose."},
+            ["in1"],
+            "In the denominator: The match is loose.",
+        ),
+        (
+            # Both definitions have a `step0` and a `step2`.
+            {
+                "code": "members_left_out",
+                "params": {"kind": "unmatched", "step": "step2", "input": "step0", **_ONE_MEMBER},
+            },
+            ["in1"],
+            "In the calculation of the denominator: 1 member is left out, because the other side "
+            "has no figures for them: Place in need.",
+        ),
     ],
-    ids=["one-input", "two-inputs"],
+    ids=[
+        "one-place",
+        "more-places-than-named",
+        "countries",
+        "years",
+        "series",
+        "no-reasons",
+        "passed-on-twice",
+        "members-of-another-definition",
+    ],
 )
-async def test_an_input_without_figures_for_a_stated_country_is_said_everywhere(
-    apis: RecordedDerives,
-    verb: Verb,
-    arguments: dict[str, Any],
-    name: str,
-    read: list[str],
-    in_detail: bool,
+async def test_a_caution_an_input_passes_on_is_said_everywhere_of_the_side_that_reads_it(
+    apis: RecordedDerives, warning: dict[str, Any], inputs: list[str], said: str
 ) -> None:
     """The digest, the caveats of a public step and the trace that a card reads say the same
     sentence, which names the side of the call and no name that the derive gives its input."""
     # The result is in no store yet, so its frame is stored with this answer's trace.
     store = InMemoryMaterialisationStore()
     set_store(store)
-    for ref in (_AID_FRAME, _TOTALS_FRAME)[: len(read)]:
+    for ref in (_AID_FRAME, _TOTALS_FRAME):
         await _put(store, ref)
-    held = recording(name)
-    warnings = [
-        {
-            "code": "coverage_below_scope",
-            "severity": "warn",
-            "detail": f"{source} holds no figures for Chad." if in_detail else "Chad has none.",
-            "params": {"input": source},
-        }
-        for source in held.derive["inputs"]
-    ]
-    facts = _facts(name, f"/v2/datasets/{held.dataset_id}/versions")
-    apis.answer_next("POST", _VERSIONS, _facts_reply(facts | {"warnings": warnings}))
+    held = recording("call_share")
+    stated = {"severity": "warn", "detail": f"In {inputs[0]}: So.", **warning, "inputs": inputs}
+    facts = _facts("call_share", f"/v2/datasets/{held.dataset_id}/versions")
+    apis.answer_next("POST", _VERSIONS, _ahead_of_the_pin(facts | {"warnings": [stated]}))
 
-    result = await verb(**arguments)
+    result = await verbs.share_of(**_SHARE)
 
-    said = [
-        f"{side[0].upper()}{side[1:]} holds no figures for Chad."
-        if in_detail
-        else f"In {side}: Chad has none."
-        for side in read
-    ]
     answer = _answered(result)
-    assert [warning["message"] for warning in answer["warnings"]] == said
-    assert all(sentence in _text(result) for sentence in said)
+    assert [each["message"] for each in answer["warnings"]] == [said]
+    assert said in _text(result)
     assert result.meta is not None
-    assert result.meta[RESULT_CAVEATS_META_KEY] == said
+    assert result.meta[RESULT_CAVEATS_META_KEY] == [said]
     trace = await store.get_trace(FrameRef(**_pair(answer)))
     assert isinstance(trace, MaterialisationTrace)
-    kept = (trace.derivation or {})["warnings"]
-    assert [warning["detail"] for warning in kept] == said
+    assert [each["detail"] for each in (trace.derivation or {})["warnings"]] == [said]
+    # A member an input's own calculation left out is no unmatched member of this one.
+    assert (answer["dropped_key_count"], answer["right_dropped_key_count"]) == (0, 0)
 
 
 @pytest.mark.parametrize(

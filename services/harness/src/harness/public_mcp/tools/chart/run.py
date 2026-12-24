@@ -760,7 +760,13 @@ async def in_readers_words(meta: Mapping[str, Any] | None) -> Mapping[str, Any] 
         if stored := kept.get(_stated(warning)):
             sentence = stored.pop(0)
         else:
-            unworded = DerivedWarning(code=str(code), severity=None, detail=detail, params=params)
+            unworded = DerivedWarning(
+                code=str(code),
+                severity=None,
+                detail=detail,
+                params=params,
+                inputs=tuple(map(str, warning.get("inputs") or ())),
+            )
             sentence = left_out_text(unworded, words=None)
         if sentence:
             said[code, detail] = sentence

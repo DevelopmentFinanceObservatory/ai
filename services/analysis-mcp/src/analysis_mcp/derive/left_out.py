@@ -23,7 +23,7 @@ YEARS_LACKING = "date_coverage_partial"
 """The warning of one value made of several years, some of which have no figure."""
 
 SCOPE_LACKING = "coverage_below_scope"
-"""The warning that an input holds no figures for part of what its definition states."""
+"""The warning that data has less than its definition asks for."""
 
 # The most members a sentence names.
 _NAMED = 5
@@ -73,11 +73,12 @@ def in_readers_words(version: DerivedVersion, *, words: CallWords) -> DerivedVer
 def left_out_text(warning: DerivedWarning, *, words: CallWords | None) -> str | None:
     """What `warning` says was left out, or `None` where it is no such warning, is of a kind
     this module has no words for, or lacks a value the sentence needs. Without the `words` of a
-    call the sentence names no side of it."""
+    call the sentence names no side of it. A warning that the call's inputs pass on is worded by
+    the side they are read for."""
+    if warning.inputs:
+        return _passed_on_text(warning, words=words)
     if warning.code == YEARS_LACKING:
         return _years_text(warning.params)
-    if warning.code == SCOPE_LACKING:
-        return None if words is None else _scope_text(warning, words=words)
     if warning.code != MEMBERS_LEFT_OUT:
         return None
     kind = warning.params.get("kind")
@@ -147,14 +148,60 @@ def _reason_text(params: Mapping[str, Any], reason: str, *, words: CallWords | N
     return f"{what} {_are(size)} left out, because {reason.format(other=other)}{named}."
 
 
-def _scope_text(warning: DerivedWarning, *, words: CallWords) -> str | None:
-    """The sentence of an input's own version, said of the side of the call that reads it."""
-    name, text = warning.params.get("input"), warning.detail
-    if name not in words.derive.inputs or not text:
+def _passed_on_text(warning: DerivedWarning, *, words: CallWords | None) -> str | None:
+    """The sentence of a warning that inputs of the call pass on. The step and the input its
+    `params` name are of another definition, so only `inputs` says which side it is about."""
+    read, one = _reads(warning.inputs, words=words)
+    if warning.code == SCOPE_LACKING and (reasons := warning.params.get("reasons")):
+        said = [_scope_text(reason, warning.params, read=read, one=one) for reason in reasons]
+        if None not in said:
+            return " ".join(map(str, said))
+    text = left_out_text(replace(warning, inputs=()), words=None)
+    if text is not None:
+        return f"In the calculation of {read}: {text}"
+    if warning.detail is None:
         return None
-    read = _read_as(name, words=words)
-    said, found = re.subn(rf"(?<!\w){re.escape(name)}(?!\w)", lambda _: read, text)
-    return said[0].upper() + said[1:] if found else f"In {read}: {text}"
+    detail = warning.detail.removeprefix(f"In {' and '.join(warning.inputs)}: ")
+    return f"In {read}: {_FROM_BELOW.sub('', detail)}"
+
+
+# How the text of a warning starts that an input's own inputs passed on to it.
+_FROM_BELOW = re.compile(r"^(?:In in\d+(?: and in\d+)*: )+")
+
+
+def _scope_text(reason: object, params: Mapping[str, Any], *, read: str, one: bool) -> str | None:
+    """Why the data behind `read` has less than was asked for, or `None` for a `reason` with
+    no words here."""
+    side, has = f"{read[0].upper()}{read[1:]}", "has" if one else "have"
+    match reason:
+        case "countries_with_data":
+            covers = "covers" if one else "cover"
+            return f"{side} {covers} only the countries that have figures, not all countries."
+        case "years_without_data":
+            return f"{side} {has} figures for fewer years than were asked for."
+        case "places_without_data":
+            return f"{side} {has} no figures for {_places_text(params)}."
+        case "series_without_data":
+            return f"{side} {has} no figures for some of the series asked for."
+    return None
+
+
+def _places_text(params: Mapping[str, Any]) -> str:
+    names = [_label(place) for place in params.get("places") or ()]
+    if not names:
+        return "some of the places asked for"
+    count = int(params.get("count") or len(names))
+    if count <= len(names):
+        return listed(names)
+    return f"{count:,} of the places asked for, such as {listed(names)}"
+
+
+def _reads(inputs: Sequence[str], *, words: CallWords | None) -> tuple[str, bool]:
+    """The sides of the call that `inputs` are read for, and whether they are one."""
+    sides = {} if words is None else {_read_as(name, words=words): None for name in inputs}
+    if not sides or "the data" in sides:
+        return "the data", True
+    return " and ".join(sides), len(sides) == 1
 
 
 def _read_as(name: str, *, words: CallWords) -> str:
