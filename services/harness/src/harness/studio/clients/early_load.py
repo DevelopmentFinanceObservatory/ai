@@ -22,10 +22,9 @@ answer holds, the pair dfo-apis names on its delivery lines.
 
 Nothing here writes the provenance store or the turn's state. The early `get_data` is
 marked a background load (`data_mcp.get_data.admission.BACKGROUND_LOAD`), which waits for
-no build: where dfo-apis has yet to build the version, the call starts the job and is
-refused `operation_still_processing`, which ends the load, and the model's own call joins
-that job. Each
-`dfo.tool_result` a load's calls leave is marked early
+no build: where dfo-apis has yet to build the version, the call queues a background job
+and is refused `operation_still_processing`, which ends the load, and the model's own
+call joins that job. Each `dfo.tool_result` a load's calls leave is marked early
 (`harness.pipeline.surface.tool_surface.early_call`).
 
 `harness.studio.routes.segment.set_turn_context` makes a holder current for each

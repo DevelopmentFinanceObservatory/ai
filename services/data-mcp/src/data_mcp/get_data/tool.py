@@ -195,5 +195,5 @@ async def get_data(
         writer=current_writer(),
         deadline=deadline,
         place_types=place_types,
-        wait_for_build=admission != BACKGROUND_LOAD,
+        background=admission == BACKGROUND_LOAD,
     )

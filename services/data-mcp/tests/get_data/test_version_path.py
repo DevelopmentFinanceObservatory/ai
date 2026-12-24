@@ -1340,6 +1340,7 @@ async def test_a_background_load_of_a_stored_version_reads_its_frame(
     assert result.is_error is False, result.structured_content
     assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}"]
     assert apis.calls[0].headers["Prefer"] == "wait=0"
+    assert json.loads(apis.calls[0].content) == {"priority": "background"}
     assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is not None
     spans = exported_spans.get_finished_spans()
     assert any((s.attributes or {}).get(BACKGROUND_MINT_SPAN_ATTRIBUTE) for s in spans)
@@ -1359,6 +1360,7 @@ async def test_a_background_load_starts_a_build_and_waits_for_none(
     assert background_outcome(result.structured_content) == "operation_still_processing"
     assert apis.routes() == [f"POST {_VERSIONS}"]
     assert apis.calls[0].headers["Prefer"] == "wait=0"
+    assert json.loads(apis.calls[0].content) == {"priority": "background"}
     assert await frame_store.list_frames() == []
 
 
@@ -1367,7 +1369,7 @@ async def test_a_background_load_starts_a_build_and_waits_for_none(
     [(_LOAD_META, False), ({MINT_ADMISSION_META_KEY: "foreground"}, True), (None, True)],
     ids=["load_not_the_harness", "other_value", "unmarked"],
 )
-async def test_any_other_call_waits_for_the_build(
+async def test_any_other_call_asks_for_a_foreground_build_and_waits(
     frame_store: InMemoryMaterialisationStore, meta: dict[str, Any] | None, harness: bool
 ) -> None:
     apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
@@ -1377,6 +1379,7 @@ async def test_any_other_call_waits_for_the_build(
 
     assert result.is_error is False, result.structured_content
     assert apis.calls[0].headers["Prefer"] == "wait=60"
+    assert json.loads(apis.calls[0].content) == {}
 
 
 @pytest.mark.parametrize(
