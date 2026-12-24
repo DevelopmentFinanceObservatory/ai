@@ -4,8 +4,9 @@ lines apart and the periods those lines hold.
 dfo-apis reads the same facts from a definition to check a posted derive
 (`dfo_apis.datasets.analysis.builds.lines`). `base_lines` reads a public base definition as it
 does: a role bound to several members, an open role, and a slot bound to a set are `keys`, and a
-role bound to one member is a column that tells no line apart. A column the frame holds and its
-definition leaves unbound is in neither set there, so no step can name it. It is `unbound` here,
+role bound to one member is a column that tells no line apart. An unbound place is a key, since
+the dataset holds every place. Any other column the frame holds and its definition leaves unbound
+is in neither set, so no step can name it. It is `unbound` here,
 for a refusal to say so. `step_lines` gives the lines of one step from those of what it reads,
 and `derived_lines` those of a derived dataset.
 
@@ -92,16 +93,21 @@ def base_lines(
     Args:
         definition: The dataset's definition, as `GET /v2/datasets/{id}` serves it.
         columns: The role columns of the dataset's frame, which name the ones the
-            definition leaves unbound.
+            definition leaves unbound. A place among them is a key all the same, since a
+            definition that binds no place holds every one.
         unit: The one unit of the frame's values. Left out, it is the unit the definition
             binds, when it binds one.
     """
     opened = {column_word(role) for role in definition.get("open_roles") or ()}
+    named = frozenset(map(column_word, columns))
     keys = set(opened)
     single: set[str] = set()
     for role, members in (definition.get("roles") or {}).items():
         several = isinstance(members, list) and len(members) > 1
         (keys if several else single).add(column_word(role))
+    if "place" in named - single:
+        # A definition with no place holds every place.
+        keys.add("place")
     bound = (definition.get("shape") or {}).get("slots") or {}
     slots = (opened - PLACE_WORDS) | {
         slot
@@ -114,7 +120,7 @@ def base_lines(
     return Lines(
         keys=frozenset(keys | slots),
         columns=frozenset(single),
-        unbound=frozenset(map(column_word, columns)) - keys - slots - single,
+        unbound=named - keys - slots - single,
         slots=frozenset(slots),
         one_period=window.get("kind") == "latest" or (start is not None and start == end),
         base=True,

@@ -888,8 +888,9 @@ def _span(start: object, end: object) -> dict[str, object]:
 
 
 def _all_years(node: _Node) -> dict[str, Any]:
-    """The periods of a rank over every year of `node`, which has one row for each line. The
-    default, a sum, leaves that row as it is, and a rate has a mean alone."""
+    """The periods of a rank over every year of `node`, which has one row for each line and is
+    ranked by that row's own value. The default, a sum, leaves one value as it is. The engine
+    sums no rate, and the mean of one value is that value."""
     return {"period": "all", **({"operation": "mean"} if node.lines.rate else {})}
 
 

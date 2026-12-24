@@ -26,7 +26,7 @@ outcome = compile_derive(steps, frames={(ref.spec_id, ref.content_version): fram
 
 `base_lines` takes two more facts.
 
-`columns` is the role columns of the rows, such as `origin` or `stat_var_crsPurpose`. They show which roles the definition leaves unbound.
+`columns` is the role columns of the rows, such as `origin` or `stat_var_crsPurpose`. They show which roles the definition leaves unbound. Always include `observationAbout` when the rows have it: a definition that binds no place holds every place, and `base_lines` then makes `place` a key with no edit.
 
 `unit` is the one unit of the rows. Leave it out when the definition binds it: `unit` for a converted currency, or `facets.unit` for a unit named by id. Otherwise read the rows' `unit` cells, and pass the unit when they all hold the same one. `series[].unit` in the facts is a label for readers and matches no pin.
 
@@ -38,7 +38,7 @@ A `Derive` holds the `lines` and `depth` of its result. Keep them to read that r
 
 ## Refusals the caller can act on
 
-`role_not_open` names in `columns` the roles a step needs and the definition leaves unbound. Edit the dataset with `{"base": id, "set": {"open_roles": [...]}}`, listing the roles already open too, because the edit replaces the list. Then pass the frame of the dataset that gives. A breakdown by a code system the definition does not bind needs this edit, and so does a verb by `place` over a dataset of every place.
+`role_not_open` names in `columns` the roles a step needs and the definition leaves unbound. Edit the dataset with `{"base": id, "set": {"open_roles": [...]}}`, listing the roles already open too, because the edit replaces the list. Then pass the frame of the dataset that gives. A breakdown by a code system the definition does not bind needs this edit. An unbound place does not.
 
 `unit_pin` means that the verb picks a unit the frame is not known to hold alone. A derive has no step for a unit, because the unit belongs to the input dataset. Pass `unit` when the rows hold one. When they hold several, set `unit` or `facets.unit` on the dataset, and pass the frame of the dataset that gives.
 

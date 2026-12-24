@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -613,6 +614,23 @@ def test_each_form_over_years_and_groups_is_one_step(
     assert derive.steps == steps
 
 
+def test_a_rank_of_one_year_of_rates_reads_each_line_s_own_value() -> None:
+    year = {digit: _frame(digit, replace(_FRAMES[digit], one_period=True)) for digit in "ad"}
+
+    derive = _compiled(
+        (
+            "quotient_of",
+            {"frame_ref": _AID, "denominator_frame_ref": _DEBT, "numerator_by": ["origin"]},
+        ),
+        ("rank", {"frame_ref": _result(0), "rank_by": ["origin"]}),
+        frames=_frames(**year),
+    )
+
+    # The mean of the one value a line has. The engine refuses the default, a sum.
+    assert isinstance(derive, Derive), derive
+    assert derive.steps[1] == _rank("step1", "step0", "all", "all", operation="mean")
+
+
 _LEVELS = {"crsPurpose": 1}
 _BY_SECTOR = {"role": "crsPurpose", "level": 1}
 
@@ -1117,18 +1135,11 @@ _PLANS: list[dict[str, Any]] = json.loads(
 )
 # The calculations that name a role their dataset's definition leaves unbound.
 _ROLES_TO_OPEN = {
-    ("filter-gdp-above-trillion-2022", "above_trillion"): {"place"},
-    ("quotient-gdp-per-person-every-country-2022", "per_person"): {"place"},
-    ("quotient-oda-per-person-every-recipient-2021", "per_person"): {"place"},
     ("rank-dac-humanitarian-2019-and-2023", "rank_donors"): {"recipient"},
-    ("rank-fastest-gdp-growth", "fastest"): {"place"},
     ("rank-france-oda-by-sector-2024", "sector_ranking"): {"crsPurpose"},
     ("rank-france-oda-by-sector-2024", "sector_shares"): {"crsPurpose", "recipient"},
-    ("rank-gdp-every-country-2022", "top"): {"place"},
     ("rank-sectors-kenya", "top_sectors"): {"crsPurpose"},
-    ("rank-top-gdp-2022", "top"): {"place"},
     ("series-oda-by-sector-kenya", "by_sector"): {"crsPurpose"},
-    ("share-gdp-each-country-of-world-2022", "share"): {"place"},
 }
 
 
@@ -1273,6 +1284,8 @@ def test_a_derived_dataset_has_the_lines_its_compile_gave() -> None:
             ("observationAbout", "origin"),
             _lines("place", unbound={"provider"}),
         ),
+        # A definition that binds no place holds every place.
+        ({"window": {"kind": "all"}}, ("observationAbout",), _lines("place")),
         ({"window": {"kind": "latest"}}, (), _lines(one_period=True)),
     ],
 )
