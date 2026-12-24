@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -26,10 +26,11 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
-from analysis_mcp.derive.lines import Lines, base_lines, column_word
+from analysis_mcp.derive.lines import Lines, base_lines, column_word, derived_lines
 from analysis_mcp.opspec.models import OpSpec
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
+from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 from dfo_spec_kit.identity import canonicalize
 from pydantic import TypeAdapter
 
@@ -110,9 +111,15 @@ def _aggregate(name: str, source: str, *by: Any, operation: str = "sum") -> dict
     return {"as": name, "op": "aggregate", "input": source, "by": [*by], "operation": operation}
 
 
-def _rank(name: str, source: str, period: object, limit: int = 3) -> dict[str, Any]:
+def _rank(
+    name: str, source: str, period: object, limit: object = 3, **members: Any
+) -> dict[str, Any]:
     step = {"as": name, "op": "rank", "input": source, "by": "value", "order": "desc"}
-    return {**step, "limit": limit, "period": period}
+    return {**step, "limit": limit, "period": period, **members}
+
+
+def _share(name: str, source: str, of: str, operation: str = "share", **members: Any) -> Any:
+    return _pair(name, "share", source, of, operation=operation, **members)
 
 
 def _pair(name: str, op: str, source: str, of: str, **members: Any) -> dict[str, Any]:
@@ -211,21 +218,10 @@ _BY_RECIPIENT: Call = (
             [_rank("step0", "in0", 2022)],
             id="rank-of-a-year",
         ),
-        # The other side has the donors, so dfo-apis would match on them.
+        # The other side has the donors, and is still one total.
         pytest.param(
             [("share_of", {"frame_ref": _AID, "numerator_by": ["origin"]})],
-            [
-                _aggregate("step0", "in0"),
-                _pair(
-                    "step1",
-                    "share",
-                    "in0",
-                    "step0",
-                    operation="share",
-                    by="provider",
-                    match="pooled",
-                ),
-            ],
+            [_share("step0", "in0", "in0", by="provider", match="pooled")],
             id="share-of-the-total",
         ),
         pytest.param(
@@ -267,19 +263,93 @@ _BY_RECIPIENT: Call = (
                     },
                 )
             ],
+            [_share("step0", "in0", "in1", operation="quotient", by="recipient", match="keyed")],
+            id="keyed-by-one-member",
+        ),
+        pytest.param(
             [
-                _aggregate("step0", "in1", "recipient"),
-                _pair(
-                    "step1",
-                    "share",
-                    "in0",
+                (
+                    "quotient_of",
+                    {
+                        "frame_ref": _AID,
+                        "denominator_frame_ref": _PEOPLE,
+                        "numerator_by": ["destination"],
+                        "denominator_by": {"destination": "observationAbout"},
+                    },
+                )
+            ],
+            [
+                _share(
                     "step0",
+                    "in0",
+                    "in1",
                     operation="quotient",
-                    by="recipient",
+                    by={"recipient": "place"},
                     match="keyed",
+                )
+            ],
+            id="share-by-a-renamed-key",
+        ),
+        pytest.param(
+            [
+                (
+                    "share_of",
+                    {
+                        "frame_ref": _AID,
+                        "numerator_by": ["origin", "destination"],
+                        "denominator_by": {"origin": "origin", "destination": "destination"},
+                    },
+                )
+            ],
+            [_share("step0", "in0", "in0", by=["provider", "recipient"], match="keyed")],
+            id="share-by-two-keys",
+        ),
+        # A total of every donor and recipient, whichever two columns key the parts.
+        pytest.param(
+            [("share_of", {"frame_ref": _AID, "numerator_by": ["origin", "destination"]})],
+            [_share("step0", "in0", "in0", by=["provider", "recipient"], match="pooled")],
+            id="pooled-share-by-two-keys",
+        ),
+        # `on` runs from the left side to the right, and `by` from the input to `of`.
+        pytest.param(
+            [
+                _BY_RECIPIENT,
+                (
+                    "compare",
+                    {
+                        "frame_ref": _PEOPLE,
+                        "right_frame_ref": _result(0),
+                        "on": {"observationAbout": "destination"},
+                    },
                 ),
             ],
-            id="keyed-by-one-member",
+            [
+                _aggregate("step0", "in0", "recipient"),
+                _pair(
+                    "step1",
+                    "compare",
+                    "step0",
+                    "in1",
+                    operation="difference",
+                    by={"recipient": "place"},
+                ),
+            ],
+            id="compare-by-a-renamed-key",
+        ),
+        # One recipient is no key of its side, so the pairing is stated.
+        pytest.param(
+            [
+                _BY_RECIPIENT,
+                (
+                    "sum_of",
+                    {"frame_ref": _result(0), "right_frame_ref": _DEBT, "on": ["destination"]},
+                ),
+            ],
+            [
+                _aggregate("step0", "in0", "recipient"),
+                _pair("step1", "compare", "step0", "in1", operation="sum", by="recipient"),
+            ],
+            id="sum-by-one-member",
         ),
         # A difference is the right side less the left.
         pytest.param(
@@ -342,6 +412,21 @@ _BY_RECIPIENT: Call = (
             id="compare-two-rates",
         ),
         pytest.param(
+            [
+                (
+                    "join",
+                    {
+                        "frame_ref": _AID,
+                        "right_frame_ref": _PEOPLE,
+                        "join_keys": ["destination"],
+                        "right_keys": {"destination": "observationAbout"},
+                    },
+                )
+            ],
+            [_pair("step0", "join", "in0", "in1", by={"recipient": "place"})],
+            id="join-by-a-renamed-key",
+        ),
+        pytest.param(
             [("join", {"frame_ref": _AID, "right_frame_ref": _DEBT})],
             [_pair("step0", "join", "in0", "in1", by="recipient")],
             id="join-on-the-shared-column",
@@ -402,6 +487,130 @@ def test_each_unit_becomes_these_steps(calls: list[Call], steps: list[dict[str, 
     # dfo-apis refuses a step no later one reads.
     read = {step[side] for step in steps for side in ("input", "of") if side in step}
     assert {step["as"] for step in steps[:-1]} <= read
+
+
+def _ranked(**arguments: Any) -> Call:
+    return "rank", {"frame_ref": _AID, "rank_by": ["origin", "destination"], **arguments}
+
+
+def _where(**predicate: Any) -> Call:
+    return "filter", {"frame_ref": _AID, "predicates": [predicate]}
+
+
+def _where_step(name: str, source: str, **where: Any) -> dict[str, Any]:
+    return {"as": name, "op": "filter", "input": source, "where": where}
+
+
+_WINDOW = {"window_start": "2020", "window_end": "2022"}
+_YEAR = {"window_start": "2022", "window_end": "2022"}
+_LAST_THREE = {"window_start": _latest(-2), "window_end": _latest(0)}
+_SPAN = {"from": 2020, "to": 2022}
+_LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value=2022)
+
+
+@pytest.mark.parametrize(
+    ("call", "steps"),
+    [
+        # A sum over a span is the default, which the definition leaves out.
+        (_ranked(limit=3, aggregation="sum", **_WINDOW), [_rank("step0", "in0", _SPAN)]),
+        (
+            _ranked(limit=3, aggregation="max", **_LAST_THREE),
+            [_rank("step0", "in0", {"last": 3}, operation="max")],
+        ),
+        (_ranked(limit=3, aggregation="sum"), [_rank("step0", "in0", "all")]),
+        (_ranked(**_YEAR), [_rank("step0", "in0", 2022, "all")]),
+        (
+            _ranked(limit=1, per_period=True, **_WINDOW),
+            [_rank("step0", "in0", _SPAN, 1, per_period=True)],
+        ),
+        # With no limit, the values of a rank of each year are positions.
+        (
+            _ranked(per_period=True),
+            [_rank("step0", "in0", "all", "all", per_period=True, output="position")],
+        ),
+        (
+            _ranked(per_period=True, **_YEAR),
+            [
+                _LINES_2022,
+                _rank("step1", "step0", "all", "all", per_period=True, output="position"),
+            ],
+        ),
+        (
+            _ranked(rank_by=["origin"], partition_by=["destination"], limit=3, **_YEAR),
+            [_rank("step0", "in0", 2022, partition_by=["recipient"])],
+        ),
+        # The mean over every row differs from the mean of each year's mean.
+        (
+            _ranked(rank_by=["origin"], aggregation="mean", limit=3, **_WINDOW),
+            [
+                _where_step("step0", "in0", column="period", comparison=">=", value=2020),
+                _where_step("step1", "step0", column="period", comparison="<=", value=2022),
+                {**_aggregate("step2", "step1", "provider", operation="mean"), "period": "all"},
+                _rank("step3", "step2", "latest"),
+            ],
+        ),
+        (
+            _ranked(rank_by=["origin"], aggregation="max", limit=3, **_WINDOW),
+            [
+                _aggregate("step0", "in0", "provider", operation="max"),
+                _rank("step1", "step0", _SPAN, operation="max"),
+            ],
+        ),
+        (
+            _ranked(
+                rank_by=["origin"],
+                aggregation="sum",
+                allow_sparse_breakdowns=True,
+                limit=3,
+                **_YEAR,
+            ),
+            [
+                {**_aggregate("step0", "in0", "provider"), "allow_sparse": True},
+                _rank("step1", "step0", 2022, allow_sparse=True),
+            ],
+        ),
+        # The verb's own level is a filter on the ranked party.
+        (
+            _ranked(place_level="Country", limit=3, **_YEAR),
+            [
+                _where_step("step0", "in0", column="provider", place_level="Country"),
+                _rank("step1", "step0", 2022),
+            ],
+        ),
+        (
+            ("aggregate", {"frame_ref": _AID, "aggregation": "mean", "group_by": ["origin"]}),
+            [{**_aggregate("step0", "in0", "provider", operation="mean"), "period": "all"}],
+        ),
+        (
+            ("aggregate", {"frame_ref": _AID, "aggregation": "max"}),
+            [{**_aggregate("step0", "in0", operation="max"), "by": [], "period": "all"}],
+        ),
+        (
+            _where(
+                column="financingRecipient_type",
+                kind="place_level",
+                level="Country",
+                strict=True,
+            ),
+            [_where_step("step0", "in0", column="recipient", place_level="Country", strict=True)],
+        ),
+        (
+            _where(column="time_period", kind="ordered_threshold", op="gte", value=_latest(-4)),
+            [_where_step("step0", "in0", column="period", comparison=">=", value={"latest": -4})],
+        ),
+        (
+            _where(column="time_period", kind="ordered_threshold", op="eq", value=_latest(0)),
+            [_where_step("step0", "in0", column="period", comparison="=", value="latest")],
+        ),
+    ],
+)
+def test_each_form_over_years_and_groups_is_one_step(
+    call: Call, steps: list[dict[str, Any]]
+) -> None:
+    derive = _compiled(call)
+
+    assert isinstance(derive, Derive), derive
+    assert derive.steps == steps
 
 
 _LEVELS = {"crsPurpose": 1}
@@ -504,7 +713,7 @@ def test_a_verb_the_result_does_not_read_neither_shows_nor_refuses() -> None:
     assert isinstance(first, Derive)
     assert first.steps == [_aggregate("step0", "in0", "recipient")]
     assert isinstance(second, DeriveRefusal)
-    assert (second.reason, second.step) == (Reason.RANK_NO_LIMIT, steps[1].ref)
+    assert (second.reason, second.step) == (Reason.SEVERAL_PERIODS, steps[1].ref)
 
 
 # --- The mapper of version 1 recipes ---------------------------------------------------
@@ -547,15 +756,6 @@ def _recipe_unit(
     return steps, frames
 
 
-def _pooled_over_its_own_column(definition: Mapping[str, Any]) -> bool:
-    """Whether a share of a total in `definition` divides by an input that has its column,
-    which `POST /v2/datasets` refuses: it reads that match as `keyed`."""
-    return any(
-        step.get("match") == "pooled" and step["of"] in definition["inputs"]
-        for step in definition["steps"]
-    )
-
-
 @pytest.mark.parametrize("case", _RECIPES, ids=[str(index) for index in range(len(_RECIPES))])
 def test_a_calculation_and_its_mapped_recipe_have_one_definition(case: dict[str, Any]) -> None:
     steps, frames = _recipe_unit(case["recipe"])
@@ -564,99 +764,117 @@ def test_a_calculation_and_its_mapped_recipe_have_one_definition(case: dict[str,
 
     assert isinstance(derive, Derive), derive
     mapped = {key: case["definition"][key] for key in ("inputs", "steps")}
-    if _pooled_over_its_own_column(mapped):
-        total, share = derive.steps
-        assert total == _aggregate("step0", "in1")
-        assert {**share, "as": "step0", "of": "in1"} == mapped["steps"][0]
-        return
     assert canonicalize(derive.body["derive"]) == canonicalize(mapped)
 
 
 # --- Refusals ----------------------------------------------------------------------------
 
 
-def _where(**predicate: Any) -> Call:
-    return "filter", {"frame_ref": _AID, "predicates": [predicate]}
-
-
-def _ranked(**arguments: Any) -> Call:
-    return "rank", {"frame_ref": _AID, "rank_by": ["origin"], "limit": 3, **arguments}
-
-
-_WINDOW = {"window_start": "2020", "window_end": "2022"}
+_RATE: Call = (
+    "quotient_of",
+    {"frame_ref": _AID, "denominator_frame_ref": _DEBT, "numerator_by": ["origin"]},
+)
+_POSITIONS = _ranked(per_period=True)
+_MANY = {f"key{index}": f"key{index}" for index in range(9)}
 
 
 @pytest.mark.parametrize(
     ("calls", "reason"),
     [
+        # Forms `/v2` has no step for.
         (
-            [("aggregate", {"frame_ref": _AID, "aggregation": "mean", "group_by": ["origin"]})],
-            Reason.AGGREGATE_OVER_PERIODS,
-        ),
-        ([_ranked(allow_sparse_breakdowns=True)], Reason.ALLOW_SPARSE),
-        ([_ranked(partition_by=["destination"])], Reason.PARTITION_BY),
-        ([_ranked(place_level="Country")], Reason.PLACE_LEVEL),
-        ([_ranked(limit=None)], Reason.RANK_NO_LIMIT),
-        ([_ranked(aggregation="sum")], Reason.RANK_OVER_PERIODS),
-        ([_ranked(aggregation="sum", **_WINDOW)], Reason.RANK_OVER_PERIODS),
-        (
-            [_ranked(aggregation="mean", window_start=_latest(-2), window_end=_latest(0))],
-            Reason.RANK_OVER_PERIODS,
-        ),
-        ([_ranked(per_period=True)], Reason.RANK_PER_PERIOD),
-        (
-            [_where(column="time_period", kind="ordered_threshold", op="gte", value=_latest(-2))],
-            Reason.FILTER_RELATIVE_PERIOD,
+            [
+                _ranked(
+                    frame_ref=_SECTOR,
+                    rank_by=["destination"],
+                    partition_by=["stat_var_crsPurpose"],
+                    **_YEAR,
+                )
+            ],
+            Reason.PARTITION_EVERY_KEY,
         ),
         (
-            [_where(column="financingRecipient_type", kind="place_level", level="Country")],
-            Reason.PLACE_LEVEL,
+            [
+                _BY_RECIPIENT,
+                (
+                    "filter",
+                    {
+                        "frame_ref": _result(0),
+                        "predicates": [
+                            {
+                                "column": "financingRecipient_party_class",
+                                "kind": "category_match",
+                                "values": ["official"],
+                            }
+                        ],
+                    },
+                ),
+            ],
+            Reason.PARTY_ATTRIBUTE,
         ),
-        # A share by a renamed key divides by its partner, so it is not read as pooled.
+        ([_ranked(rank_by=["financingProvider_party_class"], **_YEAR)], Reason.PARTY_ATTRIBUTE),
+        (
+            [
+                ("growth", {"frame_ref": _DEBT, **_WINDOW}),
+                _ranked(frame_ref=_result(0), rank_by=["destination"], per_period=True),
+            ],
+            Reason.RANK_PER_SPAN,
+        ),
+        # A rank of several years for each line states how to reduce them.
+        ([_ranked(limit=3)], Reason.SEVERAL_PERIODS),
+        ([_ranked(limit=3, **_WINDOW)], Reason.SEVERAL_PERIODS),
+        # Positions are no amounts, and rates have no sum.
+        ([_POSITIONS, _ranked(frame_ref=_result(0), **_YEAR)], Reason.POSITIONS),
+        ([_POSITIONS, ("share_of", {"frame_ref": _result(0)})], Reason.POSITIONS),
+        (
+            [
+                _POSITIONS,
+                (
+                    "growth",
+                    {
+                        "frame_ref": _result(0),
+                        "entity_by": ["origin", "destination"],
+                        **_WINDOW,
+                    },
+                ),
+            ],
+            Reason.POSITIONS,
+        ),
+        (
+            [
+                _RATE,
+                (
+                    "aggregate",
+                    {"frame_ref": _result(0), "aggregation": "sum", "group_by": ["time_period"]},
+                ),
+            ],
+            Reason.RATE_SUM,
+        ),
+        (
+            [_RATE, _ranked(frame_ref=_result(0), rank_by=["origin"], aggregation="sum")],
+            Reason.RATE_SUM,
+        ),
+        (
+            [
+                (
+                    "aggregate",
+                    {
+                        "frame_ref": _AID,
+                        "aggregation": "sum",
+                        "group_by": ["origin", "financingExtender", "time_period"],
+                    },
+                )
+            ],
+            Reason.COLUMN_AMBIGUOUS,
+        ),
         (
             [
                 (
                     "share_of",
-                    {
-                        "frame_ref": _AID,
-                        "denominator_frame_ref": _PEOPLE,
-                        "numerator_by": ["destination"],
-                        "denominator_by": {"destination": "observationAbout"},
-                    },
+                    {"frame_ref": _AID, "numerator_by": [*_MANY], "denominator_by": _MANY},
                 )
             ],
-            Reason.RENAMED_KEY,
-        ),
-        (
-            [
-                (
-                    "compare",
-                    {
-                        "frame_ref": _AID,
-                        "right_frame_ref": _PEOPLE,
-                        "on": {"destination": "observationAbout"},
-                    },
-                )
-            ],
-            Reason.RENAMED_KEY,
-        ),
-        (
-            [
-                (
-                    "join",
-                    {
-                        "frame_ref": _AID,
-                        "right_frame_ref": _PEOPLE,
-                        "join_keys": ["destination"],
-                        "right_keys": {"destination": "observationAbout"},
-                    },
-                )
-            ],
-            Reason.RENAMED_KEY,
-        ),
-        (
-            [("share_of", {"frame_ref": _AID, "numerator_by": ["origin", "destination"]})],
-            Reason.SEVERAL_KEYS,
+            Reason.TOO_MANY_KEYS,
         ),
         (
             [
@@ -667,7 +885,7 @@ _WINDOW = {"window_start": "2020", "window_end": "2022"}
             ],
             Reason.AGGREGATION_UNKNOWN,
         ),
-        ([_ranked(rank_by=["sector"], window_start="2022", window_end="2022")], "column_unknown"),
+        ([_ranked(rank_by=["sector"], **_YEAR)], Reason.COLUMN_UNKNOWN),
         ([_where(column="value", kind="category_match", values=["1"])], Reason.FILTER_TYPE),
         (
             [_where(column="time_period", kind="ordered_threshold", op="gte", value="2020-06")],
@@ -692,7 +910,7 @@ _WINDOW = {"window_start": "2020", "window_end": "2022"}
         ),
         # Growth, a rank with no aggregation and a comparison add up no series.
         ([("growth", {"frame_ref": _AID, "entity_by": ["origin"], **_WINDOW})], "several_series"),
-        ([_ranked(window_start="2022", window_end="2022")], Reason.SEVERAL_SERIES),
+        ([_ranked(rank_by=["origin"], **_YEAR)], Reason.SEVERAL_SERIES),
         ([("sum_of", {"frame_ref": _AID, "right_frame_ref": _DEBT})], Reason.SEVERAL_SERIES),
         (
             [
@@ -819,8 +1037,9 @@ def _named_columns(op_spec: Any) -> tuple[set[str], set[str]]:
 
 
 def _recorded(call: dict[str, Any]) -> str:
-    """What a recorded call compiles to, over frames keyed by the columns the call names and
-    in no known unit."""
+    """What a recorded call compiles to. The recording holds no fact of its frames, so each has
+    the columns the call names as keys, the unit the call pins, and one year when the call
+    ranks it by neither a year nor an aggregation."""
     if "refused" in call["sent"]:
         return "no op-spec"
     op_spec: Any = op_spec_of(call["op"], call["arguments"])
@@ -830,12 +1049,32 @@ def _recorded(call: dict[str, Any]) -> str:
         or getattr(op_spec, "denominator_frame_ref", None)
         or first
     )
+    left_unit, right_unit = (
+        next((unit for name in names if (unit := getattr(op_spec, name, None))), None)
+        for names in (
+            ("unit", "left_unit", "numerator_unit"),
+            ("right_unit", "denominator_unit"),
+        )
+    )
+    one_period = call["op"] == "rank" and op_spec.aggregation is None and not op_spec.per_period
     keys: dict[tuple[str, str], set[str]] = {}
-    for ref, columns in zip((first, second), _named_columns(op_spec), strict=True):
-        keys.setdefault((ref.spec_id, ref.content_version), set()).update(columns)
+    units: dict[tuple[str, str], Any] = {}
+    sides = zip((first, second), _named_columns(op_spec), (left_unit, right_unit), strict=True)
+    for ref, columns, unit in sides:
+        pair = (ref.spec_id, ref.content_version)
+        roles = {column for column in columns if not column.endswith("_party_class")}
+        keys.setdefault(pair, set()).update(roles)
+        units[pair] = units.get(pair) or unit
     frames = {
         pair: SourceFrame(
-            dataset_id=pair[0], version_id=pair[1], lines=_lines(*map(column_word, columns))
+            dataset_id=pair[0],
+            version_id=pair[1],
+            lines=_lines(
+                *map(column_word, columns),
+                unit=units[pair],
+                rate=isinstance(units[pair], ComposedUnit),
+                one_period=one_period,
+            ),
         )
         for pair, columns in keys.items()
     }
@@ -852,27 +1091,159 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
     outcomes = Counter(map(_recorded, _CALLS))
 
     assert outcomes == {
-        "compiled": 79,
+        "compiled": 150,
         "no op-spec": 42,
-        # Forms `/v2` has no step for.
-        Reason.RENAMED_KEY: 21,
-        Reason.AGGREGATE_OVER_PERIODS: 19,
-        Reason.RANK_NO_LIMIT: 18,
-        Reason.PLACE_LEVEL: 4,
-        Reason.PARTITION_BY: 2,
-        Reason.ALLOW_SPARSE: 1,
-        Reason.FILTER_RELATIVE_PERIOD: 1,
-        Reason.RANK_PER_PERIOD: 1,
-        # The unit is set on the dataset, by a request of its own.
-        Reason.UNIT_PIN: 11,
-        # Joins that name no key, over frames that share none here.
-        Reason.COLUMN_UNKNOWN: 4,
-        Reason.NO_STEP: 1,
+        # The one form here that `/v2` has no step for: a rank by the class of a provider.
+        Reason.PARTY_ATTRIBUTE: 1,
+        # Version 1 refuses these too: a rate summed.
+        Reason.RATE_SUM: 3,
+        # Joins that name no key, over frames whose columns the recording does not hold.
+        Reason.COLUMN_UNKNOWN: 5,
+        # A frame paired with itself by two of its own columns.
+        Reason.SEVERAL_SERIES: 2,
         Reason.SEVERAL_VERSIONS: 1,
+        # A filter with no predicate.
+        Reason.NO_STEP: 1,
     }
 
 
+# --- Reference plans -----------------------------------------------------------------------
+
+# Each reference plan's calculations, as the harness compiles the plan: the datasets it reads
+# with their definitions, the `get_data` reading of each, and the verbs over them. The plans
+# themselves are drafts that the harness turns into verbs over a replayed session.
+_PLANS: list[dict[str, Any]] = json.loads(
+    (_FIXTURES / "reference_plan_calculations.json").read_text()
+)
+# The calculations that name a role their dataset's definition leaves unbound.
+_ROLES_TO_OPEN = {
+    ("filter-gdp-above-trillion-2022", "above_trillion"): {"place"},
+    ("quotient-gdp-per-person-every-country-2022", "per_person"): {"place"},
+    ("quotient-oda-per-person-every-recipient-2021", "per_person"): {"place"},
+    ("rank-dac-humanitarian-2019-and-2023", "rank_donors"): {"recipient"},
+    ("rank-fastest-gdp-growth", "fastest"): {"place"},
+    ("rank-france-oda-by-sector-2024", "sector_ranking"): {"crsPurpose"},
+    ("rank-france-oda-by-sector-2024", "sector_shares"): {"crsPurpose", "recipient"},
+    ("rank-gdp-every-country-2022", "top"): {"place"},
+    ("rank-sectors-kenya", "top_sectors"): {"crsPurpose"},
+    ("rank-top-gdp-2022", "top"): {"place"},
+    ("series-oda-by-sector-kenya", "by_sector"): {"crsPurpose"},
+    ("share-gdp-each-country-of-world-2022", "share"): {"place"},
+}
+
+
+def _planned(
+    plan: Mapping[str, Any], result: str, *, opened: Collection[str] = ()
+) -> Derive | DeriveRefusal:
+    """The calculation `result` of `plan`, over datasets with the roles `opened` open wherever
+    their frame has one unbound."""
+    refs: dict[str, dict[str, str]] = {}
+    frames: dict[tuple[str, str], SourceFrame] = {}
+    for index, (name, frame) in enumerate(plan["frames"].items()):
+        dataset = plan["datasets"][frame["dataset"]]
+        definition = dataset["definition"]
+        lines = base_lines(definition, columns=frame["columns"], unit=dataset["unit"])
+        if roles := lines.unbound & set(opened):
+            definition = {
+                **definition,
+                "open_roles": [*definition.get("open_roles", ()), *sorted(roles)],
+            }
+            lines = base_lines(definition, columns=frame["columns"], unit=dataset["unit"])
+        breakdown = frame["breakdown"]
+        levels = {breakdown["code_system"]: breakdown["level"]} if breakdown else {}
+        refs[name] = {"spec_id": frame["dataset"], "content_version": f"cv_{index:032x}"}
+        frames[frame["dataset"], f"cv_{index:032x}"] = SourceFrame(
+            dataset_id=frame["dataset"],
+            version_id="cv_0",
+            lines=lines,
+            levels=levels,
+            summed=lines.slots - levels.keys() if frame["stat_vars"] == "sum" else frozenset(),
+        )
+    refs |= {step["id"]: _result(index) for index, step in enumerate(plan["steps"])}
+    steps = [
+        VerbStep(
+            ref=FrameRef(**refs[step["id"]]),
+            op_spec=op_spec_of(
+                step["verb"],
+                step["arguments"] | {slot: refs[name] for slot, name in step["reads"].items()},
+            ),
+        )
+        for step in plan["steps"]
+    ]
+    return compile_derive(steps, frames=frames, result=FrameRef(**refs[result]))
+
+
+@pytest.mark.parametrize(
+    ("plan", "result"),
+    [
+        pytest.param(plan, result, id=f"{plan['plan']}-{result}")
+        for plan in _PLANS
+        for result in plan["results"]
+    ],
+)
+def test_each_reference_plan_compiles_once_its_roles_are_open(
+    plan: dict[str, Any], result: str
+) -> None:
+    opened: set[str] = set()
+    outcome = _planned(plan, result)
+    # A refusal names the roles its verb needs, and a later verb may need another.
+    while isinstance(outcome, DeriveRefusal) and not opened.issuperset(outcome.columns):
+        opened.update(outcome.columns)
+        outcome = _planned(plan, result, opened=opened)
+
+    assert opened == _ROLES_TO_OPEN.get((plan["plan"], result), set())
+    assert isinstance(outcome, Derive), outcome
+
+
 # --- Lines ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("bound", "unit"),
+    [
+        (
+            {"unit": {"currency": "USD", "prices": "constant", "base_year": 2020}},
+            UnitRequest(currency="USD", prices="constant", base_year=2020),
+        ),
+        ({"facets": {"unit": "USDollar"}}, "USDollar"),
+        # Each recipient's own currency, or a set of units, is several units.
+        ({"unit": {"currency": {"role": "recipient"}, "prices": "current"}}, None),
+        ({"facets": {"unit": {"set": ["USDollar", "Euro"]}}}, None),
+    ],
+)
+def test_the_unit_a_definition_binds_answers_a_pin_of_it(bound: dict[str, Any], unit: Any) -> None:
+    lines = base_lines({"roles": {"recipient": ["country/KEN"]}, **bound})
+    pin = {"currency": "USD", "prices": "constant", "base_year": 2020}
+    pinned = pin if isinstance(unit, UnitRequest) else "USDollar"
+
+    outcome = _compiled(
+        ("growth", {"frame_ref": _DEBT, "unit": pinned, **_WINDOW}),
+        frames=_frames(d=_frame("d", lines)),
+    )
+
+    assert lines.unit == unit
+    assert isinstance(outcome, DeriveRefusal) == (unit is None)
+
+
+def test_a_derived_dataset_has_the_lines_its_compile_gave() -> None:
+    derive = _compiled(
+        _BY_RECIPIENT,
+        (
+            "quotient_of",
+            {
+                "frame_ref": _result(0),
+                "denominator_frame_ref": _PEOPLE,
+                "numerator_by": ["destination"],
+                "denominator_by": {"destination": "observationAbout"},
+            },
+        ),
+        ("growth", {"frame_ref": _result(1), "entity_by": ["destination"], **_WINDOW}),
+    )
+    assert isinstance(derive, Derive)
+    inputs = {"in0": _FRAMES["a"], "in1": _FRAMES["e"]}
+
+    assert derived_lines({"inputs": derive.inputs, "steps": derive.steps}, inputs) == derive.lines
+    assert (derive.lines.keys, derive.lines.kind) == ({"recipient"}, "span")
 
 
 @pytest.mark.parametrize(
@@ -886,7 +1257,13 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
                 "window": {"kind": "range", "from": 2022, "to": 2022},
             },
             ("origin", "destination"),
-            _lines("recipient", "crsPurpose", columns={"provider"}, one_period=True),
+            _lines(
+                "recipient",
+                "crsPurpose",
+                columns={"provider"},
+                slots={"crsPurpose"},
+                one_period=True,
+            ),
         ),
         (
             {
