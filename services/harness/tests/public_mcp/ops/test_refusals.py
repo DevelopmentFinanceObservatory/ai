@@ -216,7 +216,6 @@ _NOT_CARRIED = {
     "quotient_of_side_unit_unsupported": {"reason", "side", "unit"},
     "role_ambiguous": {"parameter"},
     "snapshot_not_found": {"spec_id", "content_version", "latest"},
-    "stat_var_unresolved": {"groupby", "reason"},
     "unit_heterogeneous": {"parameter", "disambiguation"},
     "coverage_insufficient": set(),
 }

@@ -918,6 +918,7 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "skill_resource_not_found": Remedy.USER,
     # analysis-mcp: a frame, unit, join or method a different plan avoids.
     "stat_var_unresolved": Remedy.REPLAN,
+    "several_members": Remedy.REPLAN,
     "frame_too_large": Remedy.REPLAN,
     # A narrower scope gets past a frame data-mcp minted that failed its
     # integrity check, since it mints another content version. Any other

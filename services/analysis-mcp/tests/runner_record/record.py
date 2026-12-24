@@ -28,6 +28,11 @@ test paths to run, as the harness does:
     uv run --package harness python services/analysis-mcp/tests/runner_record/record.py \\
         <dfo-apis checkout> <scratch dir> --package harness \\
         --fixture services/harness/tests/fixtures/runner_replies.json services/harness/tests
+
+Sync this workspace with `uv sync --frozen --all-packages` first. The harness tests
+take their database from `testkit.postgres`, whose fixture needs pytest-xdist, a
+dependency of the workspace root alone. After `uv sync --package harness` every test
+that uses the database fails at setup.
 """
 
 from __future__ import annotations
