@@ -26,11 +26,11 @@ from fastmcp.tools import ToolResult
 from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
+from harness.pipeline.translation.discovery.deadline import SEARCH
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
     DISCOVERY_CALL_BUDGET,
     DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
-    SEARCH,
     build_discover_source,
 )
 from harness.pipeline.translation.discovery.log import load_log

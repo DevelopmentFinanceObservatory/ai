@@ -26,13 +26,14 @@ from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnsw
 from harness.cards.charts.binding import TopMembers
 from harness.cards.charts.reply_figures import DrawnSeries, card_holds
 from harness.cards.frames.provenance import ProvenanceStore
-from harness.cards.plan_card.sentence_tables import StopCode, refusal_sentence
+from harness.cards.plan_card.sentence_tables import StopCode, decline_reason, refusal_sentence
 from harness.cards.plan_card.sentences import failure_sentence
 from harness.pipeline.execution.records import current_step_id
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from harness.plan.model.plan import plan_revision
+from harness.plan.model.requirements import UnsupportedOperation
 from harness.studio.translate.details import (
     MODEL_SWITCH_LABEL,
     MODEL_SWITCH_NOTE,
@@ -480,6 +481,15 @@ async def test_a_plan_the_planner_refused_shows_its_code_s_sentence_and_none_of_
 
     assert failed.detail == classed_sentence(code)
     assert not [value for value in _FILLED_VALUES if value in failed.detail]
+    assert is_user_sentence(failed.detail)
+
+
+async def test_a_plan_declined_whole_shows_the_cause_its_declines_share():
+    because = decline_reason(UnsupportedOperation.UNSUPPORTED_ASK, "timed_out")
+
+    failed = await _plan_failed_step({"code": "nothing_to_plan", "fix": {"because": because}})
+
+    assert because in failed.detail
     assert is_user_sentence(failed.detail)
 
 

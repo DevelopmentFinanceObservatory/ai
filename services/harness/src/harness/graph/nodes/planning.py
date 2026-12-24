@@ -370,6 +370,7 @@ def _refused_entry(
             "final": bool(refused.get("final")),
             "code": refused.get("code"),
             **({"last_refusal": last} if isinstance(last, str) else {}),
+            **({"because": refused["because"]} if refused.get("because") else {}),
         },
     )
 

@@ -1383,8 +1383,8 @@ class Translator:
         frames: list[ActivityStep] = []
         if event.text == ORCHESTRATOR_PLAN_FAILED_STATUS:
             frames.extend(self._close_status())
-            code = event.failure.get("code") if isinstance(event.failure, Mapping) else None
-            detail = failure_detail({"code": code})
+            failure = event.failure if isinstance(event.failure, Mapping) else {}
+            detail = failure_detail({key: failure.get(key) for key in ("code", "fix")})
             frames.append(
                 self._failed_step(
                     _PLAN_MADE, self._step(None, _PLAN_FAILED, StepStatus.FAILED, detail=detail)

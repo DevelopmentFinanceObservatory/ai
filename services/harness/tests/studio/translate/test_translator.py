@@ -42,7 +42,11 @@ from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.cards.plan_card.display import decision_choice_id, decision_option_id
-from harness.cards.plan_card.sentence_tables import DECLINE_REASONS, DROPPED_REASON
+from harness.cards.plan_card.sentence_tables import (
+    DECLINE_REASONS,
+    DROPPED_REASON,
+    decline_reason,
+)
 from harness.cards.plan_card.sentences import failure_sentence
 from harness.graph.nodes.planning import planner_ask_pause
 from harness.graph.seeds import SEED_STEP_TOOL
@@ -86,7 +90,7 @@ from harness.plan.model.requirements import (
     WholeOf,
 )
 from harness.plan.search.answer import spec_block_view
-from harness.plan.state.plan_slots import PLAN_STATE_KEY, PinSource
+from harness.plan.state.plan_slots import DECLINE_REASONS_STATE_KEY, PLAN_STATE_KEY, PinSource
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
     EntityCandidate,
@@ -1315,16 +1319,19 @@ def test_a_plan_proposed_card_shows_each_ask_with_its_steps_or_why_it_is_decline
         dropped_asks=[3],
     )
 
-    (frame,) = _translator()._interrupt_frames(_card(payload))
+    kept = {DECLINE_REASONS_STATE_KEY: {"2": "timed_out"}}
+
+    (frame,) = _translator()._interrupt_frames(_card(payload, state=kept))
 
     assert frame.asks is not None
     answered, declined, in_part, dropped = frame.asks
     reason = DECLINE_REASONS[UnsupportedOperation.UNSUPPORTED_ASK]
+    timed_out = decline_reason(UnsupportedOperation.UNSUPPORTED_ASK, "timed_out")
     assert answered == PlanAsk(ask=asks[0], answered_by=[step_id])
     assert step_id in {step.id for step in frame.steps}
     assert declined == PlanAsk(ask=asks[1], declined=reason)
     assert in_part == PlanAsk(
-        ask=asks[2], answered_by=[step_id], declined=reason, not_computed="its rank"
+        ask=asks[2], answered_by=[step_id], declined=timed_out, not_computed="its rank"
     )
     assert dropped == PlanAsk(ask=asks[3], declined=DROPPED_REASON)
 

@@ -24,6 +24,7 @@ from data_mcp.get_data import version_path
 from data_mcp.get_data.admission import background_outcome
 from dfo_frame_grammar import Frame, frame_sha256
 from fastmcp.client.client import CallToolResult
+from testkit.identity_v2 import edited
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import dataset, dataset_created, job, problem, problem_response
@@ -38,20 +39,20 @@ _EDITED = "spec_" + "b" * 32
 _DERIVED = "spec_" + "d" * 32
 _READ, _BUILT, _SUMMED = ("cv_" + letter * 32 for letter in "123")
 _SECTORS = {"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}
-_AID: dict[str, Any] = {
-    "identity_version": 2,
-    "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
-    "shape": {
+_AID: dict[str, Any] = edited(
+    "no-family",
+    family="provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+    shape={
         "measure": "amount",
         "measurement_qualifier": "Nominal",
         "population_type": "FinancialFlow",
         "stat_type": "measuredValue",
         "slots": {"crsPurpose": _SECTORS, "nettingBasis": "Gross"},
     },
-    "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
-    "facets": {"provenance": "provenance/OECDCreditorReportingSystem"},
-    "window": {"kind": "range", "from": 2018, "to": 2022},
-}
+    roles={"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+    facets={"provenance": "provenance/OECDCreditorReportingSystem"},
+    window={"kind": "range", "from": 2018, "to": 2022},
+)
 
 
 def _aid(**members: Any) -> dict[str, Any]:
@@ -207,7 +208,7 @@ class _Apis:
                 pointer="/derive/steps/0/by/0",
             )
         return dataset_created(
-            _DERIVED, kind="derived", definition={"identity_version": 2, **body["derive"]}
+            _DERIVED, kind="derived", definition=edited("groupby-level", **body["derive"])
         )
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
@@ -859,7 +860,7 @@ async def test_an_unknown_or_a_calculated_spec_id_is_refused(ask: Any) -> None:
         json=dataset(
             _BASE,
             kind="derived",
-            definition={"identity_version": 2, "inputs": {"data": _EDITED}, "steps": [step]},
+            definition=edited("groupby-level", inputs={"data": _EDITED}, steps=[step]),
         ),
     )
 

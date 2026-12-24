@@ -21,7 +21,7 @@ from harness.agents.host.events import GraphEvent
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import populations
 from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
+from harness.cards.plan_card.sentence_tables import decline_reason
 from harness.cards.plan_card.sentences import failure_cause, failure_sentence
 from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.cards.records.text import AlignedBasis, aligned_basis
@@ -30,12 +30,14 @@ from harness.graph.nodes.orchestrate import AgentHandBack
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.ledger import RunLedger
 from harness.pipeline.execution.outcomes import ListLines, Remedy, StepRecord, remedy
+from harness.pipeline.results import ProblemCode
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.text import authored_text
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_SLOT,
     ASKS_ACROSS_YEARS_SLOT,
     ASKS_SLOT,
+    DECLINE_REASONS_SLOT,
     WINDOWED_PINS_SLOT,
     aligned_pins,
     aligned_stated_pins,
@@ -282,7 +284,8 @@ def _left_out(count: int) -> str:
 
 def _give_plan_back(ctx: NodeCtx[GraphEvent]) -> bool:
     """Give the orchestrator its plan call back (`BUDGETS`), once a turn, for
-    one brief that avoids the failure. It runs for a planner refusal the
+    one brief that avoids the failure, or the same one after a search that ran out
+    of time. It runs for a planner refusal the
     planner did not mark final, and for a stopped run, or a planner refusal
     to replan past one, only when a new plan is its remedy
     (`harness.pipeline.execution.outcomes.remedy`). Answers whether it gave the
@@ -460,6 +463,7 @@ def _ask_status(
     ran: Mapping[str, dict[str, Any]],
     failed: Mapping[str, Any] | None,
     stopped: Mapping[str, str],
+    reason: str | None = None,
 ) -> dict[str, Any]:
     """One ask as `plan_done` reports it: removed by the user's amendment
     (`dropped`), declined, with the plain reason, or each step answering it
@@ -476,7 +480,7 @@ def _ask_status(
     if ask.dropped:
         return _dropped_status(ask.ask)
     if ask.declined is not None and not ask.outputs:
-        return {"ask": ask.ask, "declined": DECLINE_REASONS[ask.declined]}
+        return {"ask": ask.ask, "declined": decline_reason(ask.declined, reason)}
 
     def failure(step: str) -> dict[str, str]:
         entry = {"status": "failed"}
@@ -499,7 +503,7 @@ def _ask_status(
     if ask.declined is not None:
         status["not_computed"] = {
             "part": ask.not_computed or ask.ask,
-            "reason": DECLINE_REASONS[ask.declined],
+            "reason": decline_reason(ask.declined, reason),
         }
     return status
 
@@ -1088,11 +1092,14 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     ctx, replanned_stop, readable_plan(ctx, ctx.state.get("plan"))
                 )
             else:
-                after = (
-                    " A brief that avoids the problem may be planned once more."
-                    if _give_plan_back(ctx)
-                    else ""
+                # A question declined whole is not final only where a search ran out of
+                # time, which no other brief avoids.
+                brief = (
+                    "The same brief"
+                    if node_input.get("code") == ProblemCode.NOTHING_TO_PLAN
+                    else "A brief that avoids the problem"
                 )
+                after = f" {brief} may be planned once more." if _give_plan_back(ctx) else ""
             computed = ""
             listing: dict[str, Any] = {}
             # A run of this call stopped, and the stored plan is the one it
@@ -1124,11 +1131,15 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     )
                 if removed:
                     computed += f"{_removed_asks([brief_asks[n] for n in sorted(removed)])} "
+            because = node_input.get("because")
             refused = AgentHandBack(
                 answers="plan",
                 status=ORCHESTRATOR_PLAN_FAILED_STATUS,
-                # The refusal's code, which words the failed step the user sees.
-                failure={"code": node_input.get("code")},
+                # The refusal's code and cause, which word the failed step the user sees.
+                failure={
+                    "code": node_input.get("code"),
+                    **({"fix": {"because": because}} if because else {}),
+                },
                 text="The planner could not make a plan: "
                 f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{_refusal_step()}" + after,
                 body={
@@ -1189,7 +1200,11 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             record["plan_record"] = plan_record.render(budget=_PLAN_RECORD_CHARS)
             removed = [ask.ask for ask in plan_record.asks if ask.dropped]
             if plan_record.asks and not unrecorded:
-                asks = [_ask_status(ask, ran, failed, stopped) for ask in plan_record.asks]
+                reasons = DECLINE_REASONS_SLOT.read(ctx.state)
+                asks = [
+                    _ask_status(ask, ran, failed, stopped, reasons.get(number))
+                    for number, ask in enumerate(plan_record.asks)
+                ]
         if (failed or unfinished) and asks:
             asks = [
                 await earlier(number, status["ask"])
