@@ -243,7 +243,8 @@ class SearchReading(StrictModel):
     (`origin`, `destination`) for a word that names a side of the flow
     alone (`harness.plan.terms.parties.open_party`). `refusal_code` is the
     reason code a `no_data` part gave, and `category` its category: `unresolved` when search
-    could not read the words, `absent` when it read them and found nothing.
+    could not read the words, `unread` when it ran out of time or could not read a source,
+    `withheld` when the figures are left out, `absent` when it read them and found nothing.
     `unbound_qualifiers` and `flagged_match` explain a
     `qualifier_not_bound` refusal: its rejected phrase and the broader match
     search left unused. `fetch` is what a later `fetch` of `spec_id` returned.
@@ -933,7 +934,8 @@ def _ledger(
 
 
 def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: bool) -> list[str]:
-    status = f"no data: {reading.refusal_code}" if reading.refusal_code else reading.status
+    outcome = {"unread": "not read", "withheld": "withheld"}.get(reading.category or "", "no data")
+    status = f"{outcome}: {reading.refusal_code}" if reading.refusal_code else reading.status
     if reading.category:
         status += f" ({reading.category})"
     head = (

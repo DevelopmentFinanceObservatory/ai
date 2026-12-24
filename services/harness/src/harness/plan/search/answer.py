@@ -25,6 +25,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any, TypeIs
 
 from common.apis.held_back import HeldBack, held_back_runs_of
+from common.mcp.search_gap import Gap, part_gap
 from common.mcp.warning_audience import split_withheld
 from common.reading.lists import joined
 from pydantic import ValidationError
@@ -735,6 +736,14 @@ def part_warnings(
     return [*sequence(answer.get("warnings")), *sequence(part.get("warnings"))]
 
 
+def answered_gap(answer: Mapping[str, object], part: Mapping[str, object]) -> Gap:
+    """Why `part` of `answer` has no series (`common.mcp.search_gap.part_gap`), read from
+    its refusal and the warnings that concern the part itself."""
+    own, _ = split_withheld(part_warnings(answer, part), offered_entries(part))
+    code = text(mapping(part.get("refusal")).get("code"))
+    return part_gap(code, [warning_code(warning) for warning in own])
+
+
 def outcome_from_answer(
     answer: Mapping[str, object],
     *,
@@ -748,7 +757,8 @@ def outcome_from_answer(
     (`source_of_answer`, `source_of_offered_entry`), beside its block
     (`spec_block_view`, `offered_block_view`) for the readers that read blocks. A
     `no_data` or `unsupported` part's refusal code is the outcome's `reason` (`no_data`
-    only) and its detail the outcome's `detail`. Each warning names the dataset it is about
+    only), its detail the outcome's `detail`, and why it has no series the outcome's `gap`
+    (`answered_gap`, `no_data` only). Each warning names the dataset it is about
     as its `spec_id`, and the part's are followed by those that an offered entry's figures
     are withheld (`common.mcp.warning_audience.split_withheld`). A `no_data` part refused
     `entity_ambiguous` states its readings as `ambiguous_entities`
@@ -810,6 +820,7 @@ def outcome_from_answer(
         blocks=blocks,
         detail=text(refusal.get("detail")) or code,
         reason=code if no_data else None,
+        gap=answered_gap(answer, part) if no_data else None,
         warnings=warnings,
         ambiguous_sources=(
             ambiguous_source_readings(refusal) if no_data and code in SOURCE_AMBIGUITY_CODES else ()

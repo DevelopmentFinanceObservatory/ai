@@ -810,10 +810,14 @@ async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_repo
     assert run.budget_closed == reported
 
 
-def _search_answering(window: bool) -> Any:
-    """A tools surface over the recording's that answers `search` with the Malawi
-    task's recorded route 4 answer, whose dataset covers 1960 to 2024, or with a refusal."""
-    answer = recordings.load_recording(MALAWI)["searches"][0]["answer"]
+def _recorded_answer() -> Mapping[str, Any]:
+    """The Malawi task's recorded route 4 answer, whose dataset covers 1960 to 2024."""
+    return recordings.load_recording(MALAWI)["searches"][0]["answer"]
+
+
+def _search_answering(answer: Mapping[str, Any] | None) -> Any:
+    """A tools surface over the recording's that answers `search` with the route 4
+    `answer`, or with a failed call when there is none."""
 
     class Surface:
         def __init__(self, recorded: Any, recording: Mapping[str, Any]) -> None:
@@ -831,11 +835,52 @@ def _search_answering(window: bool) -> Any:
             if op != "search":
                 return await self.recorded.call_tool(op=op, arguments=arguments)
             self.searched.append(arguments)
-            if not window:
+            if answer is None:
                 return ToolCallResult(is_error=True, text="no data")
             return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: answer})
 
     return Surface
+
+
+@pytest.mark.parametrize(
+    ("part", "code"),
+    [
+        ({"refusal": {"code": "no_observations"}}, "no_data_found"),
+        ({"refusal": {"code": "timed_out"}}, "timed_out"),
+        (
+            {
+                "refusal": {"code": "no_observations"},
+                "warnings": [{"code": "un_system_unavailable"}],
+            },
+            "unread",
+        ),
+        ({"refusal": {"code": "a_code_not_in_the_contract"}}, "unknown"),
+        (None, "unknown"),
+    ],
+    ids=["read", "timed-out", "unread", "unknown-code", "failed-call"],
+)
+async def test_a_read_search_gives_no_years_for_says_why(
+    part: dict[str, Any] | None, code: str
+) -> None:
+    program = {
+        "steps": [
+            {
+                "id": "oda",
+                "op": "read",
+                "measure": "official development assistance",
+                "who": [{"name": "Malawi", "role": "recipient"}],
+                "ask": [0],
+            }
+        ]
+    }
+    answer = None if part is None else {"parts": [{"index": 0, "status": "no_data", **part}]}
+
+    _, model = await run_minimal([[("plan", program)]], tools=_search_answering(answer))
+
+    (answered,) = _answers(model.requests[1])
+    [problem] = answered["problems"]
+    assert problem["code"] == code
+    assert ("no data" in problem["say"]) is (code == "no_data_found")
 
 
 @pytest.mark.parametrize(
@@ -864,15 +909,17 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
             {"id": "top_donors", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]},
         ]
     }
-    run, model = await run_minimal([[("plan", program)]], tools=_search_answering(window))
+    run, model = await run_minimal(
+        [[("plan", program)]], tools=_search_answering(_recorded_answer() if window else None)
+    )
 
     if window:
         (read, *_) = run.fields["proposals"][0]["args"]["evidence_requirements"]
         assert read["period"] == period
     else:
         (answer,) = _answers(model.requests[1])
-        assert [p["code"] for p in answer["problems"]] == ["no_data_found"]
-        assert [p["code"] for p in run.fields["proposals"]] == ["no_data_found"]
+        assert [p["code"] for p in answer["problems"]] == ["unknown"]
+        assert [p["code"] for p in run.fields["proposals"]] == ["unknown"]
 
 
 @pytest.mark.parametrize(
@@ -964,7 +1011,9 @@ async def test_an_unpinned_read_no_requirement_states_is_a_bad_field_not_missing
             }
         ]
     }
-    _, model = await run_minimal([[("plan", program)], []], tools=_search_answering(True))
+    _, model = await run_minimal(
+        [[("plan", program)], []], tools=_search_answering(_recorded_answer())
+    )
 
     (answer,) = _answers(model.requests[1])
     assert [(p["step"], p["code"]) for p in answer["problems"]] == [("oda", "bad_field")]

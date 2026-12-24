@@ -373,8 +373,10 @@ async def search(
         Search's reading of the question. For a question that names data, a
         digest with one block per part, each keyed by that part's own
         status: `definite` (a resolved spec_id), `candidates` (several
-        plausible readings, choose one by spec_id), `no_data` (nothing
-        available; may suggest nearby alternatives), or `unsupported` (out of
+        plausible readings, choose one by spec_id), `no_data` (no
+        series to give: its block says whether there is no data, the ask was
+        not understood, a source could not be read, or the figures are
+        withheld, and may suggest nearby alternatives), or `unsupported` (out of
         scope, with the reason). Beneath the blocks, one line naming the
         methodology guides for these results by id; `get_skill` returns a guide
         by id. Structured content repeats each part's status and spec_ids, and

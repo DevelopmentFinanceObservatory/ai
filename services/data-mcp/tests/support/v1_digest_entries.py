@@ -8,7 +8,8 @@ equality tests compare `collect_v2` with these recorded entries.
 The file encodes a dataclass or `HeldBack` as an object whose `$` member names its class,
 beside its fields; a tuple as a list; and every other value as itself. A recorded member
 the digest class has no field for (scope entries, facet value lines, ambiguous source
-wordings, the no-data gate) is left out when decoding.
+wordings, the no-data gate) is left out when decoding. A no-data entry's `gap`, which v1
+does not state, is read from its `reason`.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from common.apis.held_back import HeldBack
+from common.mcp.search_gap import part_gap
 from data_mcp.search import digest
 
 _PATH = Path(__file__).resolve().parents[1] / "fixtures" / "v1_digest_entries.json"
@@ -38,7 +40,10 @@ def _decode(value: Any) -> Any:
         return HeldBack(**{key: _decode(item) for key, item in members.items()})
     cls = getattr(digest, name)
     held = {field.name for field in dataclasses.fields(cls)}
-    return cls(**{key: _decode(item) for key, item in members.items() if key in held})
+    entry = cls(**{key: _decode(item) for key, item in members.items() if key in held})
+    if isinstance(entry, digest.NoDataEntry):
+        return dataclasses.replace(entry, gap=part_gap(entry.reason))
+    return entry
 
 
 @cache

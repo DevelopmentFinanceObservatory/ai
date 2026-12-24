@@ -88,6 +88,7 @@ from collections.abc import Collection, Mapping, Sequence
 from enum import StrEnum
 from typing import Final
 
+from common.mcp.search_gap import Gap
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -404,6 +405,8 @@ class Referral(StrictModel):
     requirement_id: Identifier | None = None
     candidates: tuple[SelectedSource, ...] = ()
     no_data_reason: str | None = None
+    # Why a `no_data` answer has no series, which the referral's words read.
+    gap: Gap | None = Field(default=None, exclude_if=lambda gap: gap is None)
     ambiguous_sources: tuple[AmbiguousSourceReading, ...] = ()
     ambiguous_entities: tuple[AmbiguousEntityReading, ...] = Field(
         default=(), exclude_if=lambda groups: not groups
@@ -522,7 +525,9 @@ class Referral(StrictModel):
                 "a requirement_unmeetable referral carries candidates only for a stated "
                 "source the sources found do not name"
             )
-        if self.kind is not ReferralKind.NO_DATA and self.no_data_reason is not None:
+        if self.kind is not ReferralKind.NO_DATA and (
+            self.no_data_reason is not None or self.gap is not None
+        ):
             raise ValueError(f"a {self.kind.value} referral carries no reason code")
         if self.stale_pins and self.kind is not ReferralKind.PINNED_SOURCE_NOT_FOUND:
             raise ValueError(f"a {self.kind.value} referral carries no stale pins")

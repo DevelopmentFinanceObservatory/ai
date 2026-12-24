@@ -1201,7 +1201,12 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
                 "resolved": "Life expectancy at birth in Rwanda",
             },
             {"variable": "infant mortality", "status": "definite", "spec_id": "spec_im"},
-            {"variable": "maternal deaths", "status": "no_data", "spec_id": None},
+            {
+                "variable": "maternal deaths",
+                "status": "no_data",
+                "spec_id": None,
+                "reason": "no_observations",
+            },
             {"variable": "aid per person", "status": "unsupported", "spec_id": None},
         ]
     }
@@ -1891,7 +1896,7 @@ async def test_a_search_line_carries_the_limits_its_result_states_in_words():
                 "spec_id": None,
                 "candidates": [{"spec_id": "spec_a"}, {"spec_id": "spec_b"}],
             },
-            {"variable": "maternal deaths", "status": "no_data", "reason": "no_series"},
+            {"variable": "maternal deaths", "status": "no_data", "reason": "no_observations"},
             {"variable": "aid per person", "status": "unsupported"},
             {
                 "variable": "climate finance",

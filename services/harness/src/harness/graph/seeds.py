@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from typing import Any, TypedDict
 
 from common.mcp.echoed_text import quoted_value
+from common.mcp.search_gap import Gap, part_gap
+from common.mcp.warning_audience import warning_code
 from pydantic import ValidationError
 
 from harness.pipeline.surface.tool_surface import ToolSurface
@@ -176,6 +178,16 @@ class StaleSeedError(Exception):
     """dfo-apis' description of a seed's dataset is not the dataset the user handed over."""
 
 
+# Why dfo-apis describes a seed's dataset with no data; any other gap reads as `_STALE_UNANSWERED`.
+_STALE_GAPS: Mapping[Gap, str] = {
+    Gap.NO_DATA: "Search finds no data for it",
+    Gap.TIMED_OUT: "Search ran out of time before it could check it",
+    Gap.UNREAD: "Search could not read one of its sources",
+    Gap.WITHHELD: "Its figures are withheld",
+}
+_STALE_UNANSWERED = "Search could not answer for it"
+
+
 def stale_reason(error: PartNotResolvedError) -> str:
     """Why dfo-apis' description of a seed is not the seed's dataset, in the words of its
     part's refusal when it states one."""
@@ -190,7 +202,8 @@ def stale_reason(error: PartNotResolvedError) -> str:
     code = refusal.get("code") if isinstance(refusal, Mapping) else None
     detail = refusal.get("detail") if isinstance(refusal, Mapping) else None
     if status == "no_data" and isinstance(code, str):
-        return f"Search finds no data for it ({code})"
+        warnings = [warning_code(warning) for warning in part.get("warnings") or ()]
+        return f"{_STALE_GAPS.get(part_gap(code, warnings), _STALE_UNANSWERED)} ({code})"
     if status == "unsupported" and isinstance(detail, str):
         return f"Search no longer supports it: {detail}"
     return f"Search no longer resolves it to one dataset (it answers {status!r})"

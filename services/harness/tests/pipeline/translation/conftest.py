@@ -150,6 +150,15 @@ CODE_REFUSALS = {
 }
 
 
+# The measures the canned search answers without reading, or giving, all the data: each
+# one's refusal code and warnings. Its detail says there is none.
+NOT_READ_IN_FULL: dict[str, tuple[str, tuple[str, ...]]] = {
+    "slow ask": ("timed_out", ()),
+    "unread ask": ("no_observations", ("un_system_unavailable",)),
+    "withheld ask": ("no_observations", ("withheld_by_registry",)),
+}
+
+
 def answer(part: dict[str, Any], warnings: Sequence[dict[str, str]] = ()) -> dict[str, Any]:
     """A single-part route 4 answer: `part`, with `warnings` as its own."""
     return {
@@ -181,6 +190,10 @@ def answered(variable: str, part: dict[str, Any]) -> dict[str, Any]:  # noqa: PL
     warnings = _warnings_for(variable)
     if (code_refusal := CODE_REFUSALS.get(str(part.get("source_code")))) is not None:
         return answer(_refused_part("no_data", code_refusal), warnings)
+    if (unread := NOT_READ_IN_FULL.get(variable)) is not None:
+        code, codes = unread
+        stated = [{"code": c, "severity": "warn", "detail": c} for c in codes]
+        return answer(_refused_part("no_data", code, "none has data at Kenya"), stated)
     if variable == "garbage":
         return answer(_refused_part("partial", "unknown"), warnings)
     if "unsupported" in variable:

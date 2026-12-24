@@ -1407,6 +1407,8 @@ def test_readings_drop_the_oldest_with_a_count_when_folding_is_not_enough() -> N
     [
         (None, '1. "aid" no data: role_not_resolved'),
         ("unresolved", '1. "aid" no data: role_not_resolved (unresolved)'),
+        ("unread", '1. "aid" not read: role_not_resolved (unread)'),
+        ("withheld", '1. "aid" withheld: role_not_resolved (withheld)'),
     ],
 )
 def test_a_no_data_reading_names_its_reason_and_category_in_place_of_its_status(
