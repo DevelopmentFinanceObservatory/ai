@@ -24,7 +24,12 @@ from opentelemetry import trace
 from pydantic import Field
 
 from data_mcp.get_data import version_path
-from data_mcp.get_data.admission import BACKGROUND_MINT_SPAN_ATTRIBUTE, requested_admission
+from data_mcp.get_data.admission import (
+    BACKGROUND_ADMISSION,
+    BACKGROUND_LOAD,
+    BACKGROUND_MINT_SPAN_ATTRIBUTE,
+    requested_admission,
+)
 from data_mcp.get_data.models import Breakdown, GetDataScope, StatVarsReading
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.settings import settings
@@ -152,7 +157,9 @@ async def get_data(
     config = settings()
     admission = requested_admission()
     if admission is not None:
-        # So a count of a turn's retrievals can leave out the mints no run asked for.
+        # Marks a retrieval code started early. An early load's is marked whether or not
+        # the model went on to use it, so a count of the retrievals a model asked for reads
+        # the harness's unmarked `dfo.tool_result` observations.
         trace.get_current_span().set_attribute(BACKGROUND_MINT_SPAN_ATTRIBUTE, True)
     budget_deadline_s = current_call_budget().deadline_s
     deadline_s = config.get_data_deadline_s if budget_deadline_s is None else budget_deadline_s
@@ -175,8 +182,8 @@ async def get_data(
         # dfo-apis serves `/v2` datasets on the version routes alone, which build no
         # derived dataset, and its v1 mint door refuses a `/v2` id.
         return to_tool_result(ToolRefusal.derived_dataset_unavailable(asks=asks))
-    if admission is not None:
-        # A background call asks dfo-apis to build the version ahead of the run
+    if admission == BACKGROUND_ADMISSION:
+        # This call asks dfo-apis to build the version ahead of the run
         # (`harness.pipeline.early_mint`) and answers once dfo-apis has answered.
         return await version_path.request_in_background(
             client=get_client(), dataset_id=spec_id, deadline=deadline
@@ -188,4 +195,5 @@ async def get_data(
         writer=current_writer(),
         deadline=deadline,
         place_types=place_types,
+        background=admission == BACKGROUND_LOAD,
     )

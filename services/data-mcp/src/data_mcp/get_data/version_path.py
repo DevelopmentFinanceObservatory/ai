@@ -270,17 +270,23 @@ class _Pending(Exception):  # noqa: N818 -- carries a pending job, not an error 
 
 
 async def _post_version_request(
-    client: UpstreamClient, dataset_id: str, *, wait_s: int, deadline: CallDeadline
+    client: UpstreamClient,
+    dataset_id: str,
+    *,
+    wait_s: int,
+    deadline: CallDeadline,
+    background: bool = False,
 ) -> httpx2.Response:
     """The answer of the version request for `dataset_id` with `Prefer: wait=wait_s`:
-    200, 201 or 202. Follows one 308."""
+    200, 201 or 202. With `background` its body asks for `priority: "background"`, and
+    otherwise names no priority. Follows one 308."""
     path = VERSIONS_ROUTE.format(id=segment(dataset_id))
     for _ in range(2):
         response = await client.request(
             "POST",
             path,
             route=VERSIONS_ROUTE,
-            json={},
+            json={"priority": "background"} if background else {},
             headers={"Prefer": f"wait={wait_s}"},
             timeout=_answer_timeout_s(client, wait_s),
             retry=False,
@@ -1037,6 +1043,7 @@ async def _read_frame(
     deadline: CallDeadline,
     place_types: bool,
     follow_job: bool = True,
+    background: bool = False,
     content_version: str | None = None,
     fixed_inputs: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, Any], FrameRef, tuple[str, ...], int]:
@@ -1045,7 +1052,9 @@ async def _read_frame(
     and StatVar count its frame is registered under (`_register`), read with the
     places' types when `place_types` is set. The version request and the job read wait
     until the call's post-mint reserve (`CallBudget.post_mint_reserve_s`), which the
-    version read, the file read, the parse and the store write share.
+    version read, the file read, the parse and the store write share. With
+    `background` the version request asks for a background build and sends
+    `Prefer: wait=0`.
 
     Raises:
         Refused: The read refused.
@@ -1059,7 +1068,11 @@ async def _read_frame(
     else:
         try:
             response = await _post_version_request(
-                client, dataset_id, wait_s=_wait_s(waits_until), deadline=waits_until
+                client,
+                dataset_id,
+                wait_s=0 if background else _wait_s(waits_until),
+                deadline=waits_until,
+                background=background,
             )
         except UpstreamError as exc:
             _refuse_not_held(exc, dataset_id=dataset_id)
@@ -1199,12 +1212,19 @@ async def read_stored_version(
     writer: str,
     deadline: CallDeadline,
     place_types: bool = False,
+    background: bool = False,
 ) -> ToolResult:
     """`get_data`'s result for the latest version of `dataset_id`, read through the
     `/v2` version routes, or its refusal. `place_types` reads the version's CSV file too
     and adds the places' types to the frame (`with_place_types`).
 
-    The version request and the job read wait as `_read_frame` says. The result's text is the digest (`_digest`), and
+    The version request and the job read wait as `_read_frame` says. With `background`
+    neither waits: dfo-apis queues the build of a version it does not store as a
+    background job, and the call refuses `operation_still_processing` at once, which
+    leaves the next request for the dataset to join that job. `Prefer: wait=0` keeps the
+    request from waiting on a build it joins.
+
+    The result's text is the digest (`_digest`), and
     its `_meta` names the frame's pair under `FRAME_REF_META_KEY`, the digest's series
     lines under `DIGEST_LIST_LINES_META_KEY`, and the frame's moves (`frame_moves_meta`),
     which the combined server renders as the digest's `Next:` line, as a mint's. Its structured
@@ -1219,6 +1239,18 @@ async def read_stored_version(
             writer=writer,
             deadline=deadline,
             place_types=place_types,
+            follow_job=not background,
+            background=background,
+        )
+    except _Pending as pending:
+        return to_tool_result(
+            ToolRefusal.operation_still_processing(
+                operation_id=pending.pending.job_id,
+                last_status=pending.pending.status,
+                last_poll_error=None,
+                elapsed_s=0.0,
+                retry_after_s=pending.pending.retry_after_s,
+            )
         )
     except Refused as refused:
         return to_tool_result(refused.refusal)

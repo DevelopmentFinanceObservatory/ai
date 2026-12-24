@@ -28,8 +28,11 @@ _FIELDS = (
     "MCP_CALL_TIMEOUT_S",
     "MCP_LIST_TIMEOUT_S",
     "EXECUTOR_MAX_CONCURRENT_STEPS",
+    "EARLY_LOAD",
     "COMBINED_MCP_MAX_IN_FLIGHT",
     "STUDIO_FALLBACK_MODEL",
+    "STUDIO_TITLE_MODEL",
+    "STUDIO_TITLE_FALLBACK_MODEL",
 )
 
 
@@ -95,8 +98,11 @@ def test_defaults_without_env() -> None:
     assert settings.mcp_call_timeout_s == 60.0
     assert settings.mcp_list_timeout_s == 15.0
     assert settings.executor_max_concurrent_steps == 4
+    assert settings.early_load is True
     assert settings.combined_mcp_max_in_flight == 16
     assert settings.studio_fallback_model == "gemini-3.8-flash"
+    assert settings.studio_title_model == "gemma-4-31b-it"
+    assert settings.studio_title_fallback_model == "gemini-3.5-flash-lite"
 
 
 def test_mcp_timeouts_read_from_env(monkeypatch) -> None:
@@ -111,17 +117,19 @@ def test_mcp_timeouts_read_from_env(monkeypatch) -> None:
 
 def test_reads_from_env(monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql://db/harness")
+    monkeypatch.setenv("EARLY_LOAD", "false")
 
     settings = Settings()
 
     assert settings.database_url == "postgresql://db/harness"
+    assert settings.early_load is False
 
 
 def test_defaults_the_inherited_port_and_its_own_model() -> None:
     settings = Settings()
 
     assert settings.port == 8080
-    assert settings.model_name == "gemini-4-hydrogen"
+    assert settings.model_name == "gemini-helium"
 
 
 @pytest.mark.parametrize(
@@ -129,8 +137,15 @@ def test_defaults_the_inherited_port_and_its_own_model() -> None:
     [
         ("STUDIO_API_TOKEN", "studio_api_token", "s3cret"),
         ("STUDIO_FALLBACK_MODEL", "studio_fallback_model", "gemini-3.8-flash"),
+        ("STUDIO_TITLE_MODEL", "studio_title_model", "gemma-4-26b-a4b-it"),
+        ("STUDIO_TITLE_FALLBACK_MODEL", "studio_title_fallback_model", "gemma-4-26b-a4b-it"),
     ],
-    ids=["studio-api-token", "studio-fallback-model"],
+    ids=[
+        "studio-api-token",
+        "studio-fallback-model",
+        "studio-title-model",
+        "studio-title-fallback-model",
+    ],
 )
 def test_a_blank_optional_setting_is_unset(monkeypatch, variable, field, value) -> None:
     monkeypatch.setenv(variable, "")

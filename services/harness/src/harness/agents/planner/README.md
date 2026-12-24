@@ -312,7 +312,8 @@ checks the ask's `over` alone, so a stored plan keeps loading; admission also
 checks each share's own `over` and the axis a keyed share pools across, for the
 shares and quotients a plan adds or changes. The
 orchestrator's `plan` call is refused until each party a search held open is named
-in the `by` or `over` of some ask (`harness.tools.asks.breakdowns_missing`).
+in the `by` or `over` of some ask, where `country` in `by` names a receiving party
+(`harness.tools.asks.breakdowns_missing`).
 
 A dataset requirement whose `across` states the place party, such as
 `'country'`, names no place. When its source

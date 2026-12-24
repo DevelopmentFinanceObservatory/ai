@@ -31,6 +31,15 @@ DEFAULT_ORCHESTRATOR_THINKING_LEVEL: ThinkingLevelName = "LOW"
 # patch needs.
 DEFAULT_EDIT_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
+# The model that writes a session's title (`harness.agents.models.title.TitleWriter`).
+# It is free on the Gemini API, up to 30 requests a minute per project, and
+# answers in 1.1 s at the median.
+DEFAULT_STUDIO_TITLE_MODEL = "gemma-4-31b-it"
+
+# The model that writes the title when that one fails or its rate limit is
+# spent. It answers in 0.5 s at the median, for about $0.10 per 1,000 titles.
+DEFAULT_STUDIO_TITLE_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+
 # How a follow-up turn's orchestrator reads the earlier turns, the turn's
 # history arm: `digest`, the conversation digest rendered afresh in each turn's
 # opening, or `full`, the previous turn's orchestrator messages carried whole,
@@ -258,7 +267,7 @@ class Settings(BaseServiceSettings):
     # The model the orchestrator and the Edit Card call run on. It overrides
     # `common.service.settings.BaseServiceSettings.model_name`, which the MCP services
     # carry unused.
-    model_name: str = "gemini-4-hydrogen"
+    model_name: str = "gemini-helium"
     database_url: str | None = None
     # Presence selects the Cloud SQL Connector path over `database_url`'s
     # plain-URL path (see the class docstring). `project:region:instance`.
@@ -300,6 +309,9 @@ class Settings(BaseServiceSettings):
     # sent before the user approves it (`harness.pipeline.early_mint`), before it closes
     # (`EARLY_MINT_WAIT_S`).
     early_mint_wait_s: float = Field(default=3.0, gt=0, allow_inf_nan=False)
+    # Whether a search that settles one dataset starts its fetch before the model asks
+    # (`harness.tools.early`) (`EARLY_LOAD`).
+    early_load: bool = True
     # The origin of dfo-apis (`DFO_APIS_URL`).
     dfo_apis_url: str = "http://localhost:8083"
     v2_components_enabled: bool = False
@@ -323,6 +335,12 @@ class Settings(BaseServiceSettings):
     turn_wall_s: float = Field(default=600.0, gt=0, allow_inf_nan=False)
     model_first_chunk_s: float = Field(default=10.0, gt=0, allow_inf_nan=False)
     studio_fallback_model: str | None = "gemini-3.8-flash"
+    # The model that writes a session's title (`STUDIO_TITLE_MODEL`). Blank writes
+    # none.
+    studio_title_model: str | None = DEFAULT_STUDIO_TITLE_MODEL
+    # The model asked when that one fails (`STUDIO_TITLE_FALLBACK_MODEL`). Blank
+    # asks none.
+    studio_title_fallback_model: str | None = DEFAULT_STUDIO_TITLE_FALLBACK_MODEL
 
     @field_validator(
         "mcp_call_timeout_s",
@@ -339,10 +357,16 @@ class Settings(BaseServiceSettings):
         return value
 
     # A blank `STUDIO_API_TOKEN=` or `LIVE_REFRESH_PRINCIPAL=` in an env file
-    # leaves the setting unset, and a blank `STUDIO_FALLBACK_MODEL=` turns the
-    # fallback off.
+    # leaves the setting unset. A blank `STUDIO_FALLBACK_MODEL=`,
+    # `STUDIO_TITLE_FALLBACK_MODEL=` or `STUDIO_TITLE_MODEL=` turns that fallback
+    # or the titles off.
     _blank_token_is_unset = field_validator(
-        "studio_api_token", "live_refresh_principal", "studio_fallback_model", mode="before"
+        "studio_api_token",
+        "live_refresh_principal",
+        "studio_fallback_model",
+        "studio_title_model",
+        "studio_title_fallback_model",
+        mode="before",
     )(blank_is_unset)
 
     @field_validator("orchestrator_thinking_level", "edit_thinking_level", mode="before")

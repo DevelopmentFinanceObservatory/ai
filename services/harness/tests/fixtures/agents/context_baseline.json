@@ -4,7 +4,7 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 0,
-      "total_chars": 8542,
+      "total_chars": 8538,
       "system_instruction_chars": 1068,
       "declaration_total_chars": 6612,
       "declarations": [
@@ -36,7 +36,7 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 1,
-      "total_chars": 8629,
+      "total_chars": 8625,
       "system_instruction_chars": 1068,
       "declaration_total_chars": 6612,
       "declarations": [
@@ -68,7 +68,7 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 2,
-      "total_chars": 8802,
+      "total_chars": 8798,
       "system_instruction_chars": 1068,
       "declaration_total_chars": 6612,
       "declarations": [
@@ -105,7 +105,7 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 0,
-      "total_chars": 8542,
+      "total_chars": 8538,
       "system_instruction_chars": 1068,
       "declaration_total_chars": 6612,
       "declarations": [
@@ -137,7 +137,7 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 1,
-      "total_chars": 41423,
+      "total_chars": 41419,
       "system_instruction_chars": 1068,
       "declaration_total_chars": 6612,
       "declarations": [
@@ -179,7 +179,7 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 2,
-      "total_chars": 42011,
+      "total_chars": 42007,
       "system_instruction_chars": 1068,
       "declaration_total_chars": 6612,
       "declarations": [
@@ -231,7 +231,7 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 3,
-      "total_chars": 42184,
+      "total_chars": 42180,
       "system_instruction_chars": 1068,
       "declaration_total_chars": 6612,
       "declarations": [

@@ -14,7 +14,7 @@ from harness.settings import ThinkingLevelName, normalise_thinking_level
 # same model as the harness's `MODEL_NAME` default
 # (`harness.settings.Settings.model_name`), since Studio refuses any other
 # (`harness.agents.models.surface.check_studio_models`).
-_PINNED_AGENT_MODEL = "gemini-4-hydrogen"
+_PINNED_AGENT_MODEL = "gemini-helium"
 
 # The planner's reasoning effort when `PLANNER_THINKING_LEVEL` is unset. See
 # `agent_thinking_config` for the measurement behind `LOW`.

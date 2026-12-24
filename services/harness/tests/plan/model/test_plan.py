@@ -54,6 +54,7 @@ from harness.plan.model.plan import (
     restated_to_anchors,
     restated_translation,
     split_of,
+    unstated_result_scopes,
     with_authored_requirements,
 )
 from harness.plan.model.proof import mismatches
@@ -118,7 +119,7 @@ from harness.plan.terms.operations import (
     Side,
     Translation,
 )
-from harness.plan.terms.parties import PartyRole
+from harness.plan.terms.parties import BreakdownWord, PartyRole
 from harness.plan.terms.records import (
     MAX_ENTITIES,
     MAX_ENTITY_NAME_CHARS,
@@ -5967,14 +5968,16 @@ def _creditor_plan(
     declined: tuple[Decline, ...] = (),
     breakdowns: tuple[AskBreakdown, ...] = (AskBreakdown(ask=0, by=("creditor",)),),
     across_years: tuple[int, ...] = (),
+    entities: tuple[Entity, ...] = (),
 ) -> Plan:
-    """A by-creditor plan: debt service across `across`, answered by a rank on `axis` or an
+    """A by-creditor plan: debt service of `entities` across `across`, answered by a rank on `axis` or an
     aggregate grouping by `group_by` when either is given, else by the dataset itself."""
     requirements: list[EvidenceRequirement] = [
         DatasetRequirement(
             id="debt_service",
             decision_ids=["measure"],
             measure="general government debt service",
+            entities=entities,
             across=across,
             period=Period(start=2031, end=2031),
         )
@@ -6045,6 +6048,87 @@ def test_an_answer_keeps_open_each_party_its_ask_breaks_down_by(
     causes = [error.get("ctx", {}).get("error") for error in refused.value.errors()]
     assert [cause.dropped for cause in causes if isinstance(cause, AskRoleDroppedError)] == [
         {0: ("creditor",)}
+    ]
+
+
+_AFRICA = Entity(name="Africa")
+_AFRICAN_COUNTRIES = Entity(name="Africa", members=True)
+
+
+@pytest.mark.parametrize(
+    ("by", "entities", "across", "axis", "group_by", "dropped"),
+    [
+        pytest.param(("country",), (), ("country",), None, None, (), id="every-place"),
+        pytest.param(("country",), (), ("country",), "country", None, (), id="ranked-places"),
+        pytest.param(("country",), (), ("recipient",), None, None, (), id="recipients"),
+        pytest.param(("country",), (), ("debtor",), "debtor", None, (), id="ranked-debtors"),
+        pytest.param(("country",), (_AFRICAN_COUNTRIES,), (), None, None, (), id="a-groups-places"),
+        pytest.param(
+            ("country",), (Entity(name="Kenya"), Entity(name="Ghana")), (), None, None, (), id="two"
+        ),
+        pytest.param(
+            ("country", "donor"), (), ("donor", "country"), None, None, (), id="beside-donors"
+        ),
+        pytest.param(("country",), (_AFRICA,), (), None, None, ("country",), id="one-region"),
+        pytest.param(
+            ("country",),
+            (),
+            ("country",),
+            None,
+            (GroupBy.PERIOD,),
+            ("country",),
+            id="places-summed-away",
+        ),
+        pytest.param(("country",), (), ("donor",), None, None, ("country",), id="donors-alone"),
+        pytest.param(
+            ("donor", "country"), (), ("donor",), None, None, ("country",), id="donors-for-both"
+        ),
+        pytest.param(
+            ("creditor",), (), ("country",), None, None, ("creditor",), id="creditors-as-places"
+        ),
+        pytest.param(
+            ("donor",),
+            (),
+            ("donor", "country"),
+            "country",
+            None,
+            ("donor",),
+            id="donors-ranked-on-places",
+        ),
+        pytest.param(
+            ("recipient",), (), ("country",), None, None, ("recipient",), id="recipients-as-places"
+        ),
+    ],
+)
+def test_country_is_kept_by_places_or_a_receiving_party_and_a_party_word_by_no_place(
+    decision: DecisionFactory,
+    by: tuple[BreakdownWord, ...],
+    entities: tuple[Entity, ...],
+    across: tuple[str, ...],
+    axis: str | None,
+    group_by: tuple[GroupBy, ...] | None,
+    dropped: tuple[BreakdownWord, ...],
+) -> None:
+    """A kept breakdown also states the scope of each open party of its answer."""
+
+    def build() -> Plan:
+        return _creditor_plan(
+            decision,
+            across,
+            axis=axis,
+            group_by=group_by,
+            breakdowns=(AskBreakdown(ask=0, by=by),),
+            entities=entities,
+        )
+
+    if not dropped:
+        assert unstated_result_scopes(build()) == []
+        return
+    with pytest.raises(ValidationError) as refused:
+        build()
+    causes = [error.get("ctx", {}).get("error") for error in refused.value.errors()]
+    assert [cause.dropped for cause in causes if isinstance(cause, AskRoleDroppedError)] == [
+        {0: dropped}
     ]
 
 
@@ -6160,16 +6244,20 @@ def test_an_answer_keeps_the_parties_of_one_ask_together_in_one_output(
 @pytest.mark.parametrize(
     ("by", "taken"),
     [
-        (("debtor", "creditor"), True),
-        (("recipient", "debtor"), False),
-        (("creditor", "recipient", "debtor"), False),
+        (("debtor", "creditor"), ("debtor", "creditor")),
+        (("donor", "country"), ("donor", "country")),
+        (("recipient", "country"), ("recipient",)),
+        (("country", "creditor", "debtor"), ("creditor", "debtor")),
+        (("recipient", "debtor"), None),
+        (("creditor", "recipient", "debtor"), None),
     ],
 )
 def test_an_ask_breakdown_takes_one_word_for_each_side_of_the_flow(
-    by: tuple[PartyRole, ...], taken: bool
+    by: tuple[BreakdownWord, ...], taken: tuple[BreakdownWord, ...] | None
 ) -> None:
-    if taken:
-        assert AskBreakdown(ask=0, by=by).by == by
+    """`country` names the receiving party, so a receiving word beside it stands alone."""
+    if taken is not None:
+        assert AskBreakdown(ask=0, by=by).by == taken
         return
     with pytest.raises(ValidationError):
         AskBreakdown(ask=0, by=by)

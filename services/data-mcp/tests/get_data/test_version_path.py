@@ -26,18 +26,23 @@ from common.materialisation.records.record_lookup import FrameNotNamed
 from common.materialisation.stores.holder import frame_mint_record
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
+from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, MINT_ADMISSION_META_KEY
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import row_budget
 from data_mcp.definitions.holder import set_store
 from data_mcp.export.tool import ExportFrameRef, download_data
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
-from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY, background_outcome
+from data_mcp.get_data.admission import (
+    BACKGROUND_MINT_SPAN_ATTRIBUTE,
+    BACKGROUND_OUTCOME_KEY,
+    background_outcome,
+)
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from dfo_frame_grammar import Frame, frame_sha256
 from fastmcp import Client
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from testkit import identity_v2
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
@@ -1317,6 +1322,64 @@ async def test_a_background_mark_from_an_outside_client_reads_in_the_foreground(
     assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}"]
     assert result.structured_content is not None
     assert "frame_ref" in result.structured_content
+
+
+_LOAD_META = {MINT_ADMISSION_META_KEY: "background_load"}
+
+
+async def test_a_background_load_of_a_stored_version_reads_its_frame(
+    frame_store: InMemoryMaterialisationStore, exported_spans: InMemorySpanExporter
+) -> None:
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+
+    with _as_the_harness():
+        result = await _call_get_data(
+            apis, _StubStore(None), {"spec_id": _DATASET}, meta=_LOAD_META
+        )
+
+    assert result.is_error is False, result.structured_content
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}"]
+    assert apis.calls[0].headers["Prefer"] == "wait=0"
+    assert json.loads(apis.calls[0].content) == {"priority": "background"}
+    assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is not None
+    spans = exported_spans.get_finished_spans()
+    assert any((s.attributes or {}).get(BACKGROUND_MINT_SPAN_ATTRIBUTE) for s in spans)
+
+
+async def test_a_background_load_starts_a_build_and_waits_for_none(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    """The job's 202 ends the call: it holds no request open and reads the job never."""
+    apis = _apis({("POST", _VERSIONS): [_accepted(_job("queued"), retry_after=7)]})
+
+    with _as_the_harness():
+        result = await _call_get_data(
+            apis, _StubStore(None), {"spec_id": _DATASET}, meta=_LOAD_META
+        )
+
+    assert background_outcome(result.structured_content) == "operation_still_processing"
+    assert apis.routes() == [f"POST {_VERSIONS}"]
+    assert apis.calls[0].headers["Prefer"] == "wait=0"
+    assert json.loads(apis.calls[0].content) == {"priority": "background"}
+    assert await frame_store.list_frames() == []
+
+
+@pytest.mark.parametrize(
+    ("meta", "harness"),
+    [(_LOAD_META, False), ({MINT_ADMISSION_META_KEY: "foreground"}, True), (None, True)],
+    ids=["load_not_the_harness", "other_value", "unmarked"],
+)
+async def test_any_other_call_asks_for_a_foreground_build_and_waits(
+    frame_store: InMemoryMaterialisationStore, meta: dict[str, Any] | None, harness: bool
+) -> None:
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+
+    with _as_the_harness(harness=harness):
+        result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET}, meta=meta)
+
+    assert result.is_error is False, result.structured_content
+    assert apis.calls[0].headers["Prefer"] == "wait=60"
+    assert json.loads(apis.calls[0].content) == {}
 
 
 @pytest.mark.parametrize(

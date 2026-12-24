@@ -27,8 +27,8 @@
   },
   {
     "type": "generation",
-    "name": "chat gemini-4-hydrogen",
-    "model": "gemini-4-hydrogen",
+    "name": "chat gemini-helium",
+    "model": "gemini-helium",
     "session": "<the session>",
     "agent": "dfo_minimal_planner",
     "input": [

@@ -619,7 +619,7 @@ async def test_a_run_that_switches_model_replays_each_response_with_its_own_sign
 
     def model(budget: TurnBudget) -> Any:
         return gemini_model(
-            "gemini-4-hydrogen",
+            "gemini-helium",
             client=scripted.client,
             budget=budget,
             role="orchestrator",
@@ -666,7 +666,7 @@ async def test_a_run_that_switches_model_replays_each_response_with_its_own_sign
             if content["role"] == "model"
         ]
 
-    hydrogen_signed = [
+    helium_signed = [
         {"text": "Search it.", "thought": True, "thought_signature": signed(b"sig-h-thought")},
         {"call": "search", "thought_signature": signed(b"sig-h-call")},
     ]
@@ -676,11 +676,11 @@ async def test_a_run_that_switches_model_replays_each_response_with_its_own_sign
     ]
     dummy = signed(b"skip_thought_signature_validator")
     assert [request.model for request in scripted.requests] == [
-        "gemini-4-hydrogen",
-        "gemini-4-hydrogen",
+        "gemini-helium",
+        "gemini-helium",
         "gemini-3.8-flash",
         "gemini-3.8-flash",
-        "gemini-4-hydrogen",
+        "gemini-helium",
     ]
     assert model_turns(scripted.requests[2]) == [[{"call": "search", "thought_signature": dummy}]]
     assert model_turns(scripted.requests[3]) == [
@@ -688,7 +688,7 @@ async def test_a_run_that_switches_model_replays_each_response_with_its_own_sign
         flash_signed,
     ]
     assert model_turns(scripted.requests[4]) == [
-        hydrogen_signed,
+        helium_signed,
         [{"call": "search", "thought_signature": dummy}],
         [{"call": "plan", "thought_signature": dummy}],
     ]

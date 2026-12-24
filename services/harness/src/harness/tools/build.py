@@ -34,6 +34,9 @@ Each tool's calls per turn are capped (`harness.turn.slots.budgets.BUDGETS`), ex
 fetch or plan hand-back that adds a frame clears their count. The download
 surface fetches one dataset and never plans.
 
+A search that settles one dataset can start its `fetch` before the model asks
+(`harness.tools.early`). What the model reads and the turn keeps is the same.
+
 Every tool validates the model's arguments against its annotations before its
 body runs (`harness.tools.arguments.validated_arguments`), so a malformed argument comes back to the
 model as an error naming the field, and the body receives model instances.
@@ -56,6 +59,7 @@ from harness.tools.arguments import (
 from harness.tools.asks import build_ask_user
 from harness.tools.call import OrchestratorCall
 from harness.tools.charts import build_charts
+from harness.tools.early import EarlyFetch, early_load
 from harness.tools.fetch import build_fetch
 from harness.tools.plan import build_plan
 from harness.tools.recall import build_recall
@@ -111,6 +115,7 @@ def build_orchestrator_tools(
     canvas_cards: Callable[[], list[dict[str, Any]]] | None = None,
     remove_cards: Callable[..., Awaitable[CardRemoval]] | None = None,
     stated_scope: StatedScopeReader | None = None,
+    early: EarlyFetch | None = None,
 ) -> list[Any]:
     """The orchestrator's tools, bound to this server's resolver, executor and tool surface.
 
@@ -132,7 +137,9 @@ def build_orchestrator_tools(
     `harness.turn.conversation.store.live.make_remove_cards` returns; left unset, the tool
     says it is not available. `stated_scope` reads the turn's words for the
     licence a `fetch` window's `include` is computed from (`harness.tools.budgets.licensed_window`);
-    left unset, a typed turn the planner read no words of licenses none.
+    left unset, a typed turn the planner read no words of licenses none. `early` is
+    where the dataset a search settles is fetched before the model asks
+    (`harness.tools.early`); left unset, nothing is fetched before the model asks.
     """
     # One lock per turn, held by a make_charts call from its budget
     # check to its count, so concurrent calls draw one after another and each
@@ -168,7 +175,9 @@ def build_orchestrator_tools(
         deciding=deciding,
         _canvas_lock=_canvas_lock,
     )
-    search = build_search(ctx)
+    search = build_search(
+        ctx, start_early_load=early_load(ctx, early) if early is not None else None
+    )
     fetch = build_fetch(ctx)
     make_charts, remove_cards_tool = build_charts(ctx)
     ask_user = build_ask_user(ctx)

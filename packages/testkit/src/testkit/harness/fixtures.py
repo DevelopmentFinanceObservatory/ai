@@ -1,8 +1,8 @@
 """Fixtures the harness suite and the eval tests request by name.
 
 `pg_engine` is `pg_empty_engine`, from the `testkit.postgres` plugin, with the
-harness migrations applied. `hydrogen_studio` pins both model settings to
-`gemini-4-hydrogen`.
+harness migrations applied. `helium_studio` pins both model settings to
+`gemini-helium`.
 """
 
 from __future__ import annotations
@@ -13,12 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 @pytest.fixture
-def hydrogen_studio(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run the test as a Studio on `gemini-4-hydrogen`, the default model, named
+def helium_studio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the test as a Studio on `gemini-helium`, the default model, named
     explicitly so a shell that sets either model setting cannot move what the
     test measures."""
-    monkeypatch.setenv("MODEL_NAME", "gemini-4-hydrogen")
-    monkeypatch.setenv("PLANNER_MODEL_NAME", "gemini-4-hydrogen")
+    monkeypatch.setenv("MODEL_NAME", "gemini-helium")
+    monkeypatch.setenv("PLANNER_MODEL_NAME", "gemini-helium")
 
 
 @pytest.fixture

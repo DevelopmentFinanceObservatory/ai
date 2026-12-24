@@ -8,11 +8,11 @@ indexes that change a shape are marked on the field they touch.
 Five request kinds arrive over POST, discriminated on `kind`
 (`STUDIO_REQUEST_ADAPTER`): `turn.request`, `interrupt.response`,
 `composition.mutate`, `turn.cancel`, `turn.resume`. `GET /api/studio/state`
-answers `ConversationRead`. Thirteen frame types leave over SSE,
+answers `ConversationRead`. Fourteen frame types leave over SSE,
 discriminated on `event` (`STUDIO_FRAME_ADAPTER`): message.delta,
 message.complete, plan.proposed, plan.versioned, plan.approved,
 activity.step, component.created, component.revised, composition.updated,
-elicitation.request, suggestions, error, done.
+elicitation.request, suggestions, session.title, error, done.
 
 Every model forbids unknown members, mirroring the schemas'
 `additionalProperties: false`, so a frame the contract doesn't describe
@@ -403,6 +403,14 @@ class ComingCard(WireModel):
     title: str
 
 
+class ExpectedCard(WireModel):
+    """One card a turn is likely to draw (`ActivityStep.expected_cards`): its
+    `type`, in `ComingCard`'s names. A `table` is expected only when the user
+    asks for one by name."""
+
+    type: Literal["line_chart", "bar_chart", "stat_card", "table"]
+
+
 class ActivityStep(WireModel):
     """One execution step -- the only progress channel (Activity tab and the
     "2/3 complete" line). A step-scoped failure surfaces here as
@@ -430,6 +438,12 @@ class ActivityStep(WireModel):
     # (`ComingCard`). A placeholder ends when a card names it, when this line
     # closes, or when the stream ends.
     coming: list[ComingCard] | None = Field(default=None, min_length=1)
+    # The cards the turn is likely to draw, in order. It comes at most
+    # once each time `orchestrate` runs on the user's message, on a second
+    # running frame of the turn's first status line. It is a guess, so the turn
+    # may draw other cards, or nothing. It outlives its line and ends with the
+    # turn's first announced card, landed card or pause, or with the stream.
+    expected_cards: list[ExpectedCard] | None = Field(default=None, min_length=1, max_length=3)
     # The plan this line runs a step of and that step (`PlanStep.id`), both
     # or neither; absent on a line outside a plan. A replan reuses step ids,
     # so a step is named by the two together.
@@ -801,6 +815,23 @@ class Suggestions(WireModel):
     items: list[SuggestionItem | ApplyChoiceSuggestion]
 
 
+# The longest title a session carries.
+SESSION_TITLE_MAX_CHARS = 80
+
+
+class SessionTitle(WireModel):
+    """A new title for the session, sent at most once in a turn, on its `/turn`
+    stream or on the `/interrupt` or `/resume` stream that carries it on, at any
+    time before the ending frame. `title` is one line. The harness holds only
+    the titles it wrote, so a client that let the user name the session keeps
+    that name. Only a client that declared `session_title`
+    (`harness.wire.requests.ClientFeature`) is sent one."""
+
+    event: Literal["session.title"]
+    seq: int = Field(ge=0)
+    title: str = Field(min_length=1, max_length=SESSION_TITLE_MAX_CHARS)
+
+
 class ErrorFrame(WireModel):
     """Stream-fatal (delta 4): `done` does not follow this frame. A
     recoverable, step-scoped failure is an activity.step with
@@ -841,6 +872,7 @@ StudioFrame = Annotated[
     | CompositionUpdated
     | ElicitationRequest
     | Suggestions
+    | SessionTitle
     | ErrorFrame
     | Done,
     Field(discriminator="event"),
@@ -978,9 +1010,12 @@ class ConversationRead(WireModel):
     index of its last: a client reads again with `since` set to the last
     turn it got until it holds `closed_total`. `pause` is the open pause
     when the turn is paused, and absent otherwise. `manifest` is the
-    canvas, absent when the conversation has none."""
+    canvas, absent when the conversation has none. `title` is the last title
+    the harness wrote for the session (`SessionTitle`), absent until it wrote
+    one and for a client that did not declare `session_title`."""
 
     conversation_id: str
+    title: str | None = None
     turn: TurnState | None = None
     closed_since: list[ClosedTurn]
     closed_total: int = Field(ge=0)

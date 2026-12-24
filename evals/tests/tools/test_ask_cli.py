@@ -11,12 +11,19 @@ from pathlib import Path
 import httpx2
 import pytest
 from evals.tools import ask
-from harness.wire.frames import ActivityStep, ElicitationRequest, StepStatus
+from harness.wire.frames import ActivityStep, ElicitationRequest, SessionTitle, StepStatus
 from harness.wire.requests import InterruptDecision
 from testkit.stub_transport import StubTransport
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WIRE_FIXTURES = REPO_ROOT / "services" / "harness" / "tests" / "wire_fixtures" / "studio"
+
+
+def test_a_session_title_is_rendered(capsys: pytest.CaptureFixture[str]) -> None:
+    frame = SessionTitle(event="session.title", seq=1, title="Health aid to Kenya")
+
+    assert ask.render_frame(frame, ask.Console(color=False), ask.RenderState())
+    assert "Health aid to Kenya" in capsys.readouterr().out
 
 
 def test_blank_studio_api_token_falls_back_to_default(monkeypatch: pytest.MonkeyPatch) -> None:
