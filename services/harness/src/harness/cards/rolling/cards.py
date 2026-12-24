@@ -10,8 +10,7 @@ What rolls is read from what a frame's calculation states (`RollingCards.frame`)
 - A frame of a derived `/v2` dataset, a `spec_` pair: the steps of the dataset's definition
   state the relative years, and the version's facts the latest year they were counted from.
   Its `inputs` are followed, since a calculation over a rolling frame moves with it. dfo-apis
-  builds the dataset again when its data moves and redraws the card
-  (`harness.studio.refresh`), and it counts the latest year over every series the
+  builds the dataset again when its data moves and redraws the card, and it counts the latest year over every series the
   calculation reads, whichever of them a card draws.
 - A frame an earlier conversation computed on dfo-apis' version 1 analysis runner, an `ops_`
   pair: its recipe names the `anchor`, the latest period, and the series it was counted over

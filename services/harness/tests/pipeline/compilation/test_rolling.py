@@ -771,10 +771,18 @@ def test_a_rolling_steps_population_and_roots_are_the_retrievals_it_reads(
     assert _step(result, "newest").args["rolling"] == {"population": expected}
     assert sorted(anchor_groups(workflow), key=lambda group: group.steps) == [
         AnchorGroup(
-            steps=("change",), leads=("change",), roots=("debt",), population=tuple(expected)
+            steps=("change",),
+            leads=("change",),
+            ends=(),
+            roots=("debt",),
+            population=tuple(expected),
         ),
         AnchorGroup(
-            steps=("newest",), leads=("newest",), roots=("debt",), population=tuple(expected)
+            steps=("newest",),
+            leads=("newest",),
+            ends=(),
+            roots=("debt",),
+            population=tuple(expected),
         ),
     ]
 

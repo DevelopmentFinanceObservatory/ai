@@ -431,8 +431,7 @@ record-calculations origin:
     #!/usr/bin/env bash
     set -uo pipefail
     failed=0
-    DFO_APIS_URL={{origin}} uv run --package testkit python -m testkit.derives.record \
-        call_share_of_own_total call_join || failed=1
+    DFO_APIS_URL={{origin}} uv run --package testkit python -m testkit.derives.record forms || failed=1
     uv run --package harness python \
         services/harness/tests/support/cards/record_chart_parity.py --origin {{origin}} || failed=1
     exit $failed

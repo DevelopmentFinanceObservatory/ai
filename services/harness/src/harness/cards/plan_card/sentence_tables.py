@@ -853,6 +853,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "open_role_unavailable",
             ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET,
             ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN,
+            ExecutorCode.ROLLING_PAIR_UNMATCHED,
             HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW,
             ProblemCode.RUN_WOULD_STOP,
             ProblemCode.PRICES_UNSERVED,
@@ -1195,6 +1196,14 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         filled=(
             "The latest year at least half of these series report is {fill}, before the year "
             "the plan counted from"
+        ),
+    ),
+    ExecutorCode.ROLLING_PAIR_UNMATCHED: FailureText(
+        "The two sides of this calculation have no figures in common for the latest year",
+        "so ask for a year both report",
+        filled=(
+            "The two sides of this calculation have no figures in common for the latest year, "
+            "which is {fill}"
         ),
     ),
     HarnessCode.EMPTY_RESULT: FailureText(

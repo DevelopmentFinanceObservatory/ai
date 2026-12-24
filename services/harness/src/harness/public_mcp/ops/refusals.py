@@ -171,6 +171,25 @@ _UNHELD_DEFINITION = Row(
 )
 _LOST = f"The data behind a frame passed to {{name}} is no longer held. {_FETCH_AGAIN}"
 _UNHELD_FRAME = Row(template=_LOST, sends="frame_not_held", retry_mode=RetryMode.CORRECT_AND_RETRY)
+# dfo-apis no longer serves the dataset version a frame was read from.
+_GONE_VERSIONS: dict[str, str | Row] = {
+    "version_expired": (
+        f"The data behind a frame passed to {{name}} is no longer stored. {_FETCH_AGAIN}"
+    ),
+    # `version_withdrawn` states the action `stop`, where a corrected version stands.
+    "version_replaced": Row(
+        template=(
+            f"The data behind a frame passed to {{name}} was withdrawn and a corrected version "
+            f"stands in its place. {_FETCH_AGAIN}"
+        ),
+        sends="snapshot_revoked",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
+    "version_withdrawn": (
+        "The data behind a frame passed to {name} was withdrawn, so it cannot be used. "
+        "Search again for another source of the data."
+    ),
+}
 _BUSY = "The service behind {name} is busy or out of reach. {retry}"
 _UNVOUCHED = Row(
     template=(
@@ -310,6 +329,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         ),
         data=("spec_id",),
     ),
+    **_GONE_VERSIONS,
     **_common(
         "service_unavailable",
         "timeout",
@@ -611,22 +631,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     ),
     # The `/v2` component and version routes, which `V2_COMPONENTS_ENABLED` sends to: each
     # code their contract lists, and the codes presentation-mcp states for them itself.
-    "version_expired": (
-        f"The data behind a frame passed to {{name}} is no longer stored. {_FETCH_AGAIN}"
-    ),
-    # `version_withdrawn` states the action `stop`, where a corrected version stands.
-    "version_replaced": Row(
-        template=(
-            f"The data behind a frame passed to {{name}} was withdrawn and a corrected version "
-            f"stands in its place. {_FETCH_AGAIN}"
-        ),
-        sends="snapshot_revoked",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-    ),
-    "version_withdrawn": (
-        "The data behind a frame passed to {name} was withdrawn, so it cannot be drawn. "
-        "Search again for another source of the data."
-    ),
+    **_GONE_VERSIONS,
     "component_withdrawn": "This chart was withdrawn. Draw another one from the data.",
     "dataset_unknown": _UNHELD_DEFINITION,
     "dataset_not_carried_over": _UNHELD_DEFINITION,

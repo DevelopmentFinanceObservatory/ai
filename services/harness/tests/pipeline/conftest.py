@@ -328,6 +328,16 @@ def schemas(tool_schema: Callable[..., ToolSchema]) -> dict[str, ToolSchema]:
                 "additionalProperties": False,
             },
         ),
+        "latest_year": tool_schema(
+            name="latest_year",
+            description="Find the year several verbs count from.",
+            parameters={
+                "type": "object",
+                "properties": {"calls": {"type": "array", "items": {"type": "object"}}},
+                "required": ["calls"],
+                "additionalProperties": False,
+            },
+        ),
     }
 
 

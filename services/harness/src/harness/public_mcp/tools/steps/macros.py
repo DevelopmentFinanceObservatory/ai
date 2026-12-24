@@ -102,7 +102,7 @@ from harness.public_mcp.tools.steps.run import (
     VersionFrame,
     step_facts,
 )
-from harness.public_mcp.tools.steps.version_calls import side_column, version_call
+from harness.public_mcp.tools.steps.version_calls import side_column, version_calls
 
 logger = logging.getLogger(__name__)
 
@@ -428,17 +428,22 @@ def expand(op: str, args: Mapping[str, Any], facts: MoveFacts | None) -> PickedC
 
 
 async def _expanded(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
-    """Run the one call `expand` returns for the macro `exp` runs, or raise its refusal
-    before any call."""
+    """Run the call `expand` returns for the macro `exp` runs, or over a `/v2` version the ones
+    `version_calls` does, or raise the refusal before any call."""
     frame = args["frame_ref"]
     facts = await _facts_over(facts_of, frame, exp)
     if isinstance(facts, VersionFrame):
-        picked = version_call(exp.op, args, await _frame_view(frame, exp))
+        picked = version_calls(exp.op, args, await _frame_view(frame, exp))
     else:
-        picked = expand(exp.op, args, facts)
+        call = expand(exp.op, args, facts)
+        picked = call if isinstance(call, PickRefusal) else (call,)
     if isinstance(picked, PickRefusal):
         raise _refused(picked, exp)
-    return exp.done(await exp.run(picked.verb, {"frame_ref": dict(frame), **picked.arguments}))
+    *firsts, last = picked
+    for call in firsts:
+        made = await exp.run(call.verb, {"frame_ref": dict(frame), **call.arguments})
+        frame = made.frame_ref or frame
+    return exp.done(await exp.run(last.verb, {"frame_ref": dict(frame), **last.arguments}))
 
 
 async def _frame_view(frame: Mapping[str, str], exp: _Expansion) -> FrameView:

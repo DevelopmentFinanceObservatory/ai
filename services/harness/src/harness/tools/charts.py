@@ -348,6 +348,10 @@ def _whole_clause(whole: str) -> str:
     return f", of the total {whole}"
 
 
+# The earliest year a title is read for.
+_FIRST_YEAR = 1900
+
+
 def _covered_years(view: Mapping[str, Any]) -> list[str]:
     """Every year from the first to the last the frame's coverage names, a
     span's included; none for a view that states no coverage."""
@@ -359,8 +363,13 @@ def _covered_years(view: Mapping[str, Any]) -> list[str]:
 def _title_refusal(subject: str, view: Mapping[str, Any]) -> dict[str, Any] | None:
     """The `title_names_period` refusal of a model's title naming a year the
     frame covers, `None` for any other title. `make_charts` writes the card's
-    period, so a title naming one would state it twice or contradict it."""
-    year = named_year(subject, _covered_years(view))
+    period, so a title naming one would state it twice or contradict it. On a frame
+    that follows the latest data, a title may name no earlier year either: it can be
+    the latest year the plan was approved with, which the run has moved past."""
+    covered = _covered_years(view)
+    if covered and view.get("rolling"):
+        covered = [str(year) for year in range(_FIRST_YEAR, int(covered[-1]) + 1)]
+    year = named_year(subject, covered)
     if year is None:
         return None
     return harness_refusal(

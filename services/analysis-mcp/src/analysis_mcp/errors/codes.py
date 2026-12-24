@@ -53,6 +53,11 @@ class ToolErrorCode(StrEnum):
     SERVICE_UNAVAILABLE = "service_unavailable"
     RENDERING_NOT_RECORDED = "rendering_not_recorded"
     DERIVED_DATASET_UNAVAILABLE = "derived_dataset_unavailable"
+    # dfo-apis no longer serves the version a frame was read from: its file aged out, a
+    # corrected version replaced it, or its publisher withdrew it.
+    VERSION_EXPIRED = "version_expired"
+    VERSION_REPLACED = "version_replaced"
+    VERSION_WITHDRAWN = "version_withdrawn"
     UPSTREAM_ERROR = "upstream_error"
     INTERNAL_ERROR = "internal_error"
 
@@ -122,6 +127,9 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.SERVICE_UNAVAILABLE: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.RENDERING_NOT_RECORDED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.DERIVED_DATASET_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.VERSION_EXPIRED: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.VERSION_REPLACED: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.VERSION_WITHDRAWN: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.UPSTREAM_ERROR: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.INTERNAL_ERROR: RetryMode.DO_NOT_RETRY,
 }

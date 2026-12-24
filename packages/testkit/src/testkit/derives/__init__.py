@@ -11,8 +11,7 @@ ids that follow from it, so a body no recording holds fails the test by name. It
 `answer_next` puts a reply ahead of the recording's for a refusal no build gives on demand,
 such as a 410, 429 or 503 (`testkit.v2_contract.problem_response`).
 
-A recorded reply is held to the pinned contract as any other, apart from one that lists the
-version's `frame` file, which the pinned contract does not state.
+A recorded reply is held to the pinned contract as any other.
 """
 
 from __future__ import annotations
@@ -27,7 +26,7 @@ from typing import Any
 
 import httpx2
 
-from testkit.stub_transport import StubTransport, off_contract
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import operation
 
 RECORDINGS = Path(__file__).parent / "recordings"
@@ -123,13 +122,8 @@ class RecordedDerives:
 
 def _response(reply: Mapping[str, Any]) -> httpx2.Response:
     body = reply["body"]
-    response = httpx2.Response(
+    return httpx2.Response(
         reply["status"],
         headers=reply["headers"],
         content=b"" if body is None else json.dumps(body).encode(),
     )
-    result = body.get("result") if isinstance(body, dict) else None
-    listed = [part.get("files") for part in (body, result) if isinstance(part, dict)]
-    if any(files and "frame" in files for files in listed):
-        return off_contract(response, reason="the pinned contract states no `frame` file")
-    return response

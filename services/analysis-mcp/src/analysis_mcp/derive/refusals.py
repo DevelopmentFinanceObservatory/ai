@@ -223,10 +223,14 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
             runner_retry_mode=RetryMode.CORRECT_AND_RETRY,
         )
     if problem.code in _GONE:
-        # A withdrawn version stops the calculation, and the dataset can have another one.
-        detail = f"{detail.rstrip('.')}. {_READ_AGAIN}"
-        problem = replace(problem, action="fix")
-    elif words is not None and problem.code == "request_invalid":
+        # Under its own code, which says to a reader why the data is gone. The dataset can have
+        # another version.
+        return ToolRefusal(
+            code=ToolErrorCode(problem.code),
+            message=f"{detail.rstrip('.')}. {_READ_AGAIN}.",
+            fix={"detail": detail, "tool": "get_data", **fix},
+        )
+    if words is not None and problem.code == "request_invalid":
         detail = f"{detail.rstrip('.')}. Change {argument or 'the arguments named'}"
     retry = problem.action == "retry"
     return ToolRefusal.upstream_error(
@@ -242,7 +246,13 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
 _CODES = frozenset(ToolErrorCode)
 
 # The problems of a version dfo-apis no longer serves.
-_GONE = frozenset({"version_expired", "version_replaced", "version_withdrawn"})
+_GONE = frozenset(
+    {
+        ToolErrorCode.VERSION_EXPIRED,
+        ToolErrorCode.VERSION_REPLACED,
+        ToolErrorCode.VERSION_WITHDRAWN,
+    }
+)
 _READ_AGAIN = (
     "Call get_data on that frame's dataset, repeat the steps made on the frame, and pass the "
     "frame_ref that gives"

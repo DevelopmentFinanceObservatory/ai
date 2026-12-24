@@ -89,6 +89,7 @@ _FILL_KEYS: Mapping[str, str] = {
     "binding_invalid": "value",
     HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: "period",
     ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN: "anchor",
+    ExecutorCode.ROLLING_PAIR_UNMATCHED: "sides",
 }
 
 # A fill-in the Activity log would cut the sentence at, or an identifier (a

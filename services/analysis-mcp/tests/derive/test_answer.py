@@ -1,31 +1,23 @@
-"""What a step leaves out, found from the rows it reads and the rows of its result."""
+"""The digest of a derived version."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
 
-import pyarrow as pa
 import pytest
 from analysis_mcp.derive.answer import answer_of
 from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
-from analysis_mcp.derive.gaps import find_gaps
 from analysis_mcp.derive.lines import Lines
 from analysis_mcp.derive.refusals import CallWords
 from analysis_mcp.derive.sources import Source
-from analysis_mcp.opspec.models import (
-    AggregateOpSpec,
-    FilterOpSpec,
-    GrowthOpSpec,
-    QuotientOfOpSpec,
-    RankOpSpec,
-)
+from analysis_mcp.opspec.models import FilterOpSpec
 from common.apis.derive import DerivedRows, DerivedVersion
 from common.materialisation.frame_ref import FrameRef
 from dfo_frame_grammar import Frame
 
 _FRAME = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "a" * 32}
-_DONOR, _RECIPIENT = "financingProvider", "financingRecipient"
+_RECIPIENT = "financingRecipient"
 
 
 def _version(**facts: Any) -> DerivedVersion:
@@ -38,76 +30,6 @@ def _version(**facts: Any) -> DerivedVersion:
         resolved_periods=None,
         facts={"rows_sha256": "c" * 64, **facts},
     )
-
-
-def _table(*rows: tuple[str, str, str]) -> pa.Table:
-    """Rows of a donor, a recipient and a period."""
-    names = [_DONOR, _RECIPIENT, "time_period"]
-    return pa.table(
-        {name: list(column) for name, column in zip(names, zip(*rows, strict=True), strict=True)}
-    )
-
-
-_DATA = _table(
-    ("A", "KEN", "2019"),
-    ("A", "KEN", "2021"),
-    ("B", "KEN", "2019"),
-    ("B", "KEN", "2020"),
-    ("B", "KEN", "2021"),
-    ("C", "KEN", "2020"),
-    ("C", "KEN", "2021"),
-)
-
-
-def _gaps(op_spec: Any, result: pa.Table) -> list[str]:
-    found = find_gaps(op_spec, _version(), result, inputs={"frame_ref": _DATA})
-    return [gap.text for gap in found]
-
-
-def test_a_growth_tells_a_member_with_no_value_from_one_with_no_base() -> None:
-    op_spec = GrowthOpSpec(
-        frame_ref=_FRAME, entity_by=[_DONOR], window_start="2019", window_end="2021"
-    )
-
-    absent, based = _gaps(op_spec, _table(("A", "KEN", "2019/2021")))
-
-    assert absent.startswith("For 1 of 3 members")
-    assert "2019 or 2021 has no value: C." in absent
-    assert based.startswith("For 1 of 3 members")
-    assert "zero or the values change sign: B." in based
-
-
-def test_a_rank_names_the_members_with_fewer_years() -> None:
-    op_spec = RankOpSpec(
-        frame_ref=_FRAME,
-        rank_by=[_DONOR],
-        aggregation="sum",
-        window_start="2019",
-        window_end="2021",
-    )
-
-    [short] = _gaps(op_spec, _table(("B", "KEN", "2019/2021"), ("A", "KEN", "2019/2021")))
-
-    assert short.startswith("2 of 3 members have values for fewer than the 3 years")
-    assert short.endswith("A and C.")
-
-
-def test_an_aggregate_counts_the_combinations_with_no_data() -> None:
-    op_spec = AggregateOpSpec(frame_ref=_FRAME, aggregation="sum", group_by=[_DONOR, "time_period"])
-
-    assert _gaps(op_spec, _DATA) == ["2 of 9 combinations have no data."]
-
-
-def test_a_ratio_names_the_members_and_years_it_has_no_row_for() -> None:
-    op_spec = QuotientOfOpSpec(
-        frame_ref=_FRAME, numerator_by=[_DONOR], numerator_entity={"destination": "KEN"}
-    )
-
-    missing, alone = _gaps(op_spec, _table(("A", "KEN", "2019"), ("B", "KEN", "2019")))
-
-    assert missing == "The result leaves out 1 member of the numerator: C."
-    assert alone.startswith("The numerator alone has data for some years of A and B.")
-    assert "those 3 rows" in alone
 
 
 @pytest.mark.parametrize("listed", [True, False], ids=["rows", "series"])

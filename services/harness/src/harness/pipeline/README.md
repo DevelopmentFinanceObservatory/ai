@@ -598,7 +598,10 @@ one newest period. Each step's call states its years relative to the latest one
 data the call reads, the newest one at least half of its series hold, and the
 answer names it (`common.mcp.meta_keys.LATEST_YEAR_META_KEY`). The group's year is
 the earliest one its leads count from, the steps of it that read no other step of
-it, which run in one wave. A step that counted from another year is called again
+it, which run in one wave. Where the group's rows end in a step that pairs two sides,
+such as a share or a join, the leads, that step and the steps between go to
+`latest_year` as one calculation, and the group's year is the one it counts from. Each
+side alone can count from a year for which nothing pairs. A step that counted from another year is called again
 with the group's years by name, so one group's figures are of the same years. The
 outcome carries each group's year in `anchors`. The group's rolling years, less
 their offsets, state the newest year the plan was checked against, and the run
@@ -614,6 +617,7 @@ for a plan translated before translation read them.
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | The newest year is before the one the group's rolling years, less their offsets, state | `rolling_anchor_behind_plan`, with a payload of the same code, and no figure of the group stands  |
 | A rolled start is before the first year its retrieval's evidence records               | `rolling_window_outside_dataset`, with a payload of the same code                                 |
+| The two sides of a paired step have no row in common                                   | `empty_answer`, with a payload of code `rolling_pair_unmatched` naming each side's newest year    |
 | A rolling step answers rows and names no latest year                                   | `step_result_unusable`                                                                            |
 
 Each payload classifies as a stop, so the turn closes

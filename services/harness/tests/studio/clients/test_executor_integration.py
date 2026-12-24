@@ -851,7 +851,7 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_service
         "growth_of_rank",
     ]
     growth_digest = outcome.steps[-1].digest
-    assert "country/KEN: 1 place better" in growth_digest
+    assert "country/KEN: 1 place better, from 2nd to 1st" in growth_digest
 
 
 TOP_DONOR_SPEC = "spec_" + "c" * 32
@@ -1394,10 +1394,12 @@ class _Platform:
     revision on the frame the intent names, and `describe_component` reads the
     stored intent back."""
 
-    def __init__(self, surface: ParentSurface) -> None:
+    def __init__(self, surface: ParentSurface, *, states_coverage: bool = False) -> None:
         self._surface = surface
         self.writes: list[dict[str, Any]] = []
         self.stored: dict[str, dict[str, Any]] = {}
+        # Whether a described frame states the periods it holds, as presentation-mcp does.
+        self.states_coverage = states_coverage
 
     async def __aenter__(self) -> _Platform:
         return self
@@ -1454,18 +1456,22 @@ class _Platform:
             is_error=is_error, structured_content=dict(body), content=[], meta=meta
         )
 
-    @staticmethod
-    async def _view(frame_ref: Mapping[str, Any]) -> dict[str, Any]:
+    async def _view(self, frame_ref: Mapping[str, Any]) -> dict[str, Any]:
         ref = FrameRef.model_validate(frame_ref)
         held = await get_frame_store().get(ref)
         assert held is not None
         table = held[0].table
         donors = sorted(set(table.column("donor").to_pylist()))
         return {
+            **(
+                {"coverage": sorted(set(table.column("time_period").to_pylist()))}
+                if self.states_coverage
+                else {}
+            ),
             "dimensions": [
                 {"name": "stat_var", "plural": False, "values": ["dcid:OdaDisbursed"]},
                 {"name": "donor", "plural": True, "values": donors, "total_count": len(donors)},
-            ]
+            ],
         }
 
     def created(self) -> list[dict[str, Any]]:
@@ -1484,6 +1490,7 @@ class _Studio:
     executor: McpExecutor
     platform: _Platform
     run_frame: dict[str, Any]
+    outcome: Accepted
 
     async def charts(self, *charts: dict[str, Any]) -> list[dict[str, Any]]:
         drawn = await self.tools["make_charts"](list(charts), self.context)
@@ -1531,6 +1538,7 @@ async def _studio_session(
     *,
     plan_of: Callable[[dict[str, ToolSchema]], Plan],
     result_id: str,
+    states_coverage: bool = False,
 ) -> AsyncIterator[_Studio]:
     """The orchestrator's tools once `plan_of`'s plan ran on the in-process services,
     the frame of its step `result_id` registered for charts. The rolling cards read a
@@ -1540,7 +1548,7 @@ async def _studio_session(
     async with running_lifespan(app):
         set_record_lookup(LiveApisClient(base_url=APIS, transport=derives.transport))
         surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
-        platform = _Platform(surface)
+        platform = _Platform(surface, states_coverage=states_coverage)
         serve_children(monkeypatch, lambda: platform)
         provenance = ProvenanceStore()
         executor = McpExecutor(
@@ -1568,6 +1576,7 @@ async def _studio_session(
             executor=executor,
             platform=platform,
             run_frame=run_frame,
+            outcome=outcome,
         )
         await reset_record_lookup()
 
@@ -1605,6 +1614,64 @@ async def test_charts_of_a_rolling_plan_stand_on_the_runs_frame_and_name_no_year
     assert {tuple(sorted(intent)) for intent in created} == {
         ("frame_ref", "select", "title", "type")
     }
+
+
+async def test_a_card_finished_after_its_data_moved_on_states_the_new_year_everywhere(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    decision: Callable[..., Decision],
+    derives: ComputedDerives,
+    pg_database_url: str,
+) -> None:
+    """The plan is approved against 2018 to 2023, and a third donor then reports 2024, so the
+    run counts from 2024. The rows the card draws and the text of its calculation are of 2019
+    to 2024, and its title may name neither those years nor the ones the plan was approved
+    with."""
+
+    def reported(reporting_2024: int) -> None:
+        derives.stored.add(
+            spec_id=ROLLING_SPEC,
+            frame_file=_rolling_parquet_bytes(_rolling_last_years(reporting_2024=reporting_2024)),
+        )
+
+    def approved(schemas: dict[str, ToolSchema]) -> Plan:
+        plan = _rolling_approved_plan(decision, schemas)
+        reported(3)
+        return plan
+
+    reported(2)
+    async with _studio_session(
+        monkeypatch,
+        running_lifespan,
+        derives,
+        pg_database_url,
+        plan_of=approved,
+        result_id="change",
+        states_coverage=True,
+    ) as studio:
+        reporting = [donor.ref for donor in TOP_DONORS[:3]]
+        drawn, *titled = await studio.charts(
+            studio.chart(reporting),
+            studio.chart(reporting, title="ODA growth to 2024"),
+            studio.chart(reporting, title="ODA growth since 2018"),
+        )
+
+    (created,) = studio.platform.created()
+    assert created["title"] == drawn["title"] == _GROWTH_TITLE
+    assert created["frame_ref"] == studio.run_frame
+    rows = derives.rows(FrameRef(**studio.run_frame))
+    assert {row["time_period"] for row in rows} == {"2019/2024"}
+    (anchor,) = studio.outcome.anchors
+    assert anchor.period == "2024"
+    calculation = studio.outcome.steps[-1].digest
+    assert calculation is not None
+    assert "The latest year is 2024" in calculation
+    assert "2023" not in calculation
+    assert "2018" not in calculation
+    assert [(chart["code"], chart["fix"]["period"]) for chart in titled] == [
+        (HarnessCode.TITLE_NAMES_PERIOD, "2024"),
+        (HarnessCode.TITLE_NAMES_PERIOD, "2018"),
+    ]
 
 
 async def test_a_revise_of_a_rolling_card_names_no_year_and_may_draw_other_donors(

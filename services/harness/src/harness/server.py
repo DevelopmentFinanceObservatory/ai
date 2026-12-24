@@ -63,7 +63,6 @@ from harness.studio.clients.early_load import EarlyLoadSurface, start_early_load
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.resolver import McpResolver
 from harness.studio.edit.generative import GeminiEdit
-from harness.studio.refresh import build_live_refresh, create_live_refresh_router
 from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import StudioRunner
 from harness.studio.stream.stream import SHUTDOWN_WAIT_S
@@ -347,10 +346,6 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     except Exception:
         logger.exception("failed to close the title writer during shutdown")
     try:
-        await app.state.live_refresh.aclose()
-    except Exception:
-        logger.exception("failed to close the live refresh clients during shutdown")
-    try:
         await app.state.stated_scope.aclose()
     except Exception:
         logger.exception("failed to close the stated-scope reader during shutdown")
@@ -429,7 +424,6 @@ def create_app(
     # only has to act when the override says the gate should come off. This
     # must run before `.http_app()`, which bakes `auth`'s presence into the
     # route table it builds.
-    live_refresh = build_live_refresh(settings=resolved_settings)
     combined_mcp = build_combined_mcp(settings=resolved_settings)
     for gated in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
@@ -470,8 +464,6 @@ def create_app(
     engine = database.engine
     app.state.database_engine = engine
     app.state.database_aclose = database.aclose
-
-    app.state.live_refresh = live_refresh
 
     # The studio stack: the turn graph, its orchestrator agent and planner,
     # behind the v1 wire contract (docs/studio-contract-v1.md).
@@ -664,15 +656,6 @@ def create_app(
     )
     app.state.studio = studio
     app.include_router(create_studio_router(studio, settings=resolved_settings))
-
-    # `POST /api/studio/refresh` sits on a router of its own: it takes the
-    # live-refresh principal as its bearer and runs no model.
-    if resolved_settings.live_refresh_principal is None:
-        logger.warning(
-            "LIVE REFRESH IS CLOSED: LIVE_REFRESH_PRINCIPAL is unset, so "
-            "POST /api/studio/refresh refuses every caller with 401."
-        )
-    app.include_router(create_live_refresh_router(settings=resolved_settings))
 
     # The combined server's `/mcp/healthz` reports its children's. Starlette
     # matches mounts in registration order, so the combined mount at `/mcp`

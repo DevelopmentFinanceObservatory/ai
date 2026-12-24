@@ -22,8 +22,11 @@ neither, so a dataset of fixed years joined above a rolling step, and a
 dataset only another card reads, do not move the group's period
 (`harness.plan.model.text.anchored_over` backs the plan's refusal to pair an open dataset
 with a rolling step's period that is not resolved over it). A group's `leads` are
-its steps that read no other step of it, and the group's period is the earliest
-year their calls count from. A step whose call counts from another year, such as
+its steps that read no other step of it. Where the group's rows end in a step that
+pairs them (`AnchorGroup.ends`), the group's period is the one that step and every step
+under it count from as one calculation, since the years two sides count from apart can
+hold no row in common. The period of any other group is the earliest year its leads' calls
+count from. A step whose call counts from another year, such as
 one reading rows a lead already cut, is sent the group's year by name
 (`named_arguments`). `rolling_bounds` lists the literals either rewrites.
 
@@ -68,6 +71,8 @@ from harness.plan.terms.workflow import Binding, Workflow, WorkflowStep
 _WINDOW_BOUNDS = ("window_start", "window_end")
 _PREDICATES = "predicates"
 _FILTER = "filter"
+# The tools whose rows each pair a row of one side with a row of the other.
+_PAIRED = frozenset({"compare", "sum_of", "share_of", "quotient_of", "join"})
 
 
 class PopulationsDifferError(RuntimeError):
@@ -100,12 +105,14 @@ class AnchorGroup:
 
     `steps` are the group's rolling steps and `roots` the retrieval steps they
     rest on, both in the workflow's step order. `leads` are the steps of the group
-    that read no other step of it. `population` is the value every step of the group
-    carries.
+    that read no other step of it. `ends` are the steps that pair rows the group gives
+    and feed no other such step, in step order. `population` is the value every step of
+    the group carries.
     """
 
     steps: tuple[str, ...]
     leads: tuple[str, ...]
+    ends: tuple[str, ...]
     roots: tuple[str, ...]
     population: tuple[JsonValue, ...]
 
@@ -186,11 +193,24 @@ def anchor_groups(workflow: Workflow) -> tuple[AnchorGroup, ...]:
                     for step_id in members
                     if reached(step_id, reads).isdisjoint(set(members) - {step_id})
                 ),
+                ends=_ends(workflow, members, reads),
                 roots=tuple(step_id for step_id in reads if step_id in over[members[0]]),
                 population=tuple(first),
             )
         )
     return tuple(groups)
+
+
+def _ends(
+    workflow: Workflow, members: Collection[str], reads: Mapping[str, Sequence[str]]
+) -> tuple[str, ...]:
+    """The last paired step of each chain above the rolling steps `members`."""
+    under = {
+        step.id: reached(step.id, reads) - {step.id}
+        for step in workflow.steps
+        if step.tool.name in _PAIRED and not reached(step.id, reads).isdisjoint(members)
+    }
+    return tuple(step for step in under if all(step not in below for below in under.values()))
 
 
 def _op_spec(

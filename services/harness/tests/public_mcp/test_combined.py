@@ -113,7 +113,7 @@ from harness.public_mcp.combined import (
     build_combined_mcp,
 )
 from harness.public_mcp.ops.executor import ChildExecutor
-from harness.public_mcp.ops.refusals import public_message
+from harness.public_mcp.ops.refusals import PUBLIC_REFUSALS, public_message
 from harness.public_mcp.server import admission, middleware, request_log
 from harness.public_mcp.server import parent as public_parent
 from harness.public_mcp.server.admission import UNIT_TOOL_COST
@@ -4713,8 +4713,9 @@ def _presentation_codes() -> set[str]:
     ],
 )
 def test_every_refusal_code_a_child_writes_is_one_mcp_can_send(codes: set[str]) -> None:
+    replaced = {code for (_, code), row in PUBLIC_REFUSALS.items() if row.sends is not None}
     assert codes
-    assert codes - PUBLIC_CODES == set()
+    assert codes - PUBLIC_CODES - replaced == set()
 
 
 def test_every_public_code_is_the_registrys() -> None:

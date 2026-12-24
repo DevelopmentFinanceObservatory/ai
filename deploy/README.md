@@ -64,15 +64,11 @@ service without it accepts any non-empty bearer token and logs
 `STUDIO AUTH IS OPEN` at startup.
 
 The service takes `LIVE_REFRESH_PRINCIPAL` as a second secret (infra
-generates it in the apis stack and mounts one value on apis, this service,
-and the website). It is the bearer of `POST /api/studio/refresh`, which the
-website calls to redraw a live share's derived card, and the principal this
-service presents to apis' frame refresh and render routes. presentation-mcp,
-running in the same process, reads the same variable to rebuild a lost summed
-or cut frame for a public `/mcp` client. A service
-without it refuses every refresh with 401 and logs `LIVE REFRESH IS CLOSED` at
-startup, and a lost summed or cut frame refuses `rendering_not_recorded`. Startup fails when it equals `STUDIO_API_TOKEN`, and when it is unset with `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED` or `V2_COMPONENTS_ENABLED` on, since those read apis' `/internal/` routes with it. The route also reads
-`DFO_APIS_URL`, which the service already holds.
+generates it in the apis stack and mounts one value on apis and this service).
+It is the principal this service presents to apis' frame refresh and `/internal/`
+routes. presentation-mcp, running in the same process, reads the same variable to
+rebuild a lost summed or cut frame for a public `/mcp` client. Without it such a
+frame refuses `rendering_not_recorded`. Startup fails when it equals `STUDIO_API_TOKEN`, and when it is unset with `V2_GRAPH_ENABLED`, `V2_PRESENTATION_ENABLED` or `V2_COMPONENTS_ENABLED` on, since those read apis' `/internal/` routes with it.
 
 `DATASETS_FIRST_PARTY_PRINCIPAL` is the principal apis grants publish to, and
 must equal apis' own value. presentation-mcp sends it when it publishes a
@@ -82,14 +78,7 @@ holding the publish grant from the per-caller card allowance, so Studio's
 cards spend none. A card an external MCP client writes through `/mcp` never
 carries it.
 
-`DFO_CALLER_PRINCIPAL` is the secret apis shares with the website, and must equal apis' and the website's value. The website names each `/mcp` client in `x-dfo-caller` as `ip:<digest>`. data-mcp and analysis-mcp send the secret and that caller with each dfo-apis call, beside `x-dfo-surface: mcp`, the client's `User-Agent` as `x-dfo-user-agent` and the name in its `clientInfo` as `x-dfo-mcp-client` (`invalid` for a name outside printable ASCII without quotes or backslashes, up to 128 characters; absent when the call carries no `clientInfo`, as a 2025-11-25 client's tool calls do, where analytics falls back to `x-dfo-user-agent`), and presentation-mcp sends them with each card an external client creates or revises, so apis counts the client's own allowance. For a Studio call, whose caller is `conversation:<digest>`, data-mcp and analysis-mcp send the secret, the caller, and the turn's id as `x-dfo-turn`, with no surface and no user agent, as does the harness for the dfo-apis calls its graph makes in process. Work several requests share, such as a card's replay or a series-statistics fetch, names no caller: it sends the secret and `x-dfo-surface` as the surface that started it (`studio`, `website` for a share the website refreshes, or `mcp`), which dfo-apis logs with no caller, and sends nothing to the pin, export and card doors, which refuse a vouched request without a caller. Unset, none sends a caller, so calls are not attributed to a client, and every external client's cards spend the one allowance of the address apis sees for this service. Deploy this harness only to an environment whose dfo-apis accepts a `conversation:` caller beside the principal and logs deliveries by caller and turn. An earlier dfo-apis answers 400 `request_invalid` to every Studio analysis, `download_data` and pin call, since infra mounts `DFO_CALLER_PRINCIPAL` on this service in dev and prod and the harness then names the conversation on each of them.
-
-A refresh answers within `LIVE_REFRESH_DEADLINE_S` (default 45). The website gives the call
-60 seconds, so startup fails for a deadline above 52, and the Cloud Run request timeout,
-set in infra, must be above the deadline. The other
-refresh settings (`LIVE_REFRESH_REQUESTS_PER_S`, `LIVE_REFRESH_BURST`,
-`LIVE_REFRESH_MAX_IN_FLIGHT`) have defaults
-sized for one instance and are described in `services/harness/README.md`.
+`DFO_CALLER_PRINCIPAL` is the secret apis shares with the website, and must equal apis' and the website's value. The website names each `/mcp` client in `x-dfo-caller` as `ip:<digest>`. data-mcp and analysis-mcp send the secret and that caller with each dfo-apis call, beside `x-dfo-surface: mcp`, the client's `User-Agent` as `x-dfo-user-agent` and the name in its `clientInfo` as `x-dfo-mcp-client` (`invalid` for a name outside printable ASCII without quotes or backslashes, up to 128 characters; absent when the call carries no `clientInfo`, as a 2025-11-25 client's tool calls do, where analytics falls back to `x-dfo-user-agent`), and presentation-mcp sends them with each card an external client creates or revises, so apis counts the client's own allowance. For a Studio call, whose caller is `conversation:<digest>`, data-mcp and analysis-mcp send the secret, the caller, and the turn's id as `x-dfo-turn`, with no surface and no user agent, as does the harness for the dfo-apis calls its graph makes in process. Work several requests share, such as the read of a card's window or a series-statistics fetch, names no caller: it sends the secret and `x-dfo-surface` as the surface that started it (`studio` or `mcp`), which dfo-apis logs with no caller, and sends nothing to the pin, export and card doors, which refuse a vouched request without a caller. Unset, none sends a caller, so calls are not attributed to a client, and every external client's cards spend the one allowance of the address apis sees for this service. Deploy this harness only to an environment whose dfo-apis accepts a `conversation:` caller beside the principal and logs deliveries by caller and turn. An earlier dfo-apis answers 400 `request_invalid` to every Studio analysis, `download_data` and pin call, since infra mounts `DFO_CALLER_PRINCIPAL` on this service in dev and prod and the harness then names the conversation on each of them.
 
 `MCP_API_TOKEN` is the bearer the combined server at `/mcp/` requires
 (`common.service.auth`). Left unset, the harness mints a token at startup that
@@ -464,7 +453,7 @@ Each later verb is an execution of the same job with its own arguments, for exam
 
 ### Rollback
 
-The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0007_rewrite_record_tables.sql` and `0008_conversation_last_write_xid.sql` as applied by a later release and carries on. It cannot read a conversation converted to or born on `/v2`, and its turn writes can deadlock on the triggers `0008` made, so moving back to it takes the steps under "Rolling back from `/v2`" below. Once dfo-apis' recipe sweep has run, that release replays no migrated recipe: no gate stops the rollback, and each migrated card stays stale, its refresh refused as 422 `recipe_invalid`, until ai rolls forward.
+The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0007_rewrite_record_tables.sql` and `0008_conversation_last_write_xid.sql` as applied by a later release and carries on. It cannot read a conversation converted to or born on `/v2`, and its turn writes can deadlock on the triggers `0008` made, so moving back to it takes the steps under "Rolling back from `/v2`" below. That release's deploy runs its own recipe gate, since this image states no recipe level, so dfo-apis' reference gate job (`JOB_DATASETS_REFERENCE_GATE`) must still exist, or the deploy names the environment in `recipe_gate_override`. A move of traffic to one of its revisions runs no gate.
 
 An image refuses to start with `MigrationChecksumError` when an applied file's bytes changed, which no release does, or when the database recorded a migration file the image lacks whose name sorts at or below the image's own newest file. A recorded file that sorts above the image's newest is logged and ignored. This image also refuses with `DFA05` beside ADK's live tables (above). The image that added the conversation tables holds 0001 and 0002, the release before this one 0001 to 0006, and this image 0001 to 0008. So every rollback starts:
 

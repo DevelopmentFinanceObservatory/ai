@@ -424,8 +424,7 @@ async def test_an_input_that_moved_is_stated(
 
     _answered(result)
     assert result.meta is not None
-    caveat, uncompared = result.meta[RESULT_CAVEATS_META_KEY]
-    assert "were not compared" in uncompared
+    [caveat] = result.meta[RESULT_CAVEATS_META_KEY]
     assert _AID_FRAME["content_version"] in caveat
     assert older["content_version"] in caveat
     assert caveat in _text(result)
@@ -461,9 +460,12 @@ async def test_unmatched_members_are_counted_on_the_side_the_call_names(
     answer = _answered(result)
     assert (answer["dropped_key_count"], answer["right_dropped_key_count"]) == (3, 2)
     assert [warning["message"] for warning in answer["warnings"]] == [
-        "The step compare leaves out 2 members of the right side.",
-        "The step compare leaves out 1 members of the left side.",
-        "The step compare leaves out 2 members of the left side.",
+        "2 members of the right side are left out, because the left side has no figures for "
+        "them: Ghana and Kenya.",
+        "1 combination of members of the left side is left out, because the value they would be "
+        "divided by is zero: Ghana with Kenya.",
+        "2 combinations of members of the left side are left out, because the right side has no "
+        "figures for them in the same years: Ghana with Kenya and Ghana with Kenya.",
         "The step compare leaves out 4 members of the left side.",
     ]
 
@@ -475,46 +477,136 @@ def _stated(**changes: Any) -> httpx2.Response:
     return _facts_reply(facts | changes)
 
 
-async def test_the_years_one_side_alone_has_are_stated(
-    apis: RecordedDerives, store: InMemoryMaterialisationStore
+_ONE_MEMBER = {"members": [{"id": "x", "label": "Place in need"}], "count": 1}
+_OF_ROWS = {"rows": 1200, "members": [{"id": "x", "label": "Place in need"}]}
+
+
+@pytest.mark.parametrize(
+    ("code", "params"),
+    [
+        ("members_left_out", {"kind": "total", **_OF_ROWS, "periods_without_rows": ["2020"]}),
+        ("members_left_out", {"kind": "residual", **_OF_ROWS}),
+        *(
+            ("members_left_out", {"kind": kind, **_ONE_MEMBER})
+            for kind in (
+                "unmatched",
+                "period_unmatched",
+                "zero_denominator",
+                "first_year_missing",
+                "last_year_missing",
+                "no_rate",
+                "no_figure_in_period",
+            )
+        ),
+        *(
+            ("members_left_out", {"kind": kind, **_OF_ROWS})
+            for kind in ("some_periods_unmatched", "some_zero_denominators", "unit_missing")
+        ),
+        ("date_coverage_partial", {"years": 5, "years_present": 4, **_ONE_MEMBER}),
+    ],
+    ids=lambda value: value.get("kind", "years") if isinstance(value, dict) else "",
+)
+async def test_each_kind_left_out_is_said_in_a_readers_words(
+    apis: RecordedDerives,
+    store: InMemoryMaterialisationStore,
+    code: str,
+    params: dict[str, Any],
 ) -> None:
-    result = await verbs.compare(**_COMPARE)
-
-    kenya, ghana = _donors_of(_KENYA), _donors_of(_GHANA)
-    alone = [message["message"] for message in _answered(result)["warnings"]]
-    assert len(alone) == 2
-    assert "left side alone" in alone[0]
-    assert f"those {len(ghana.keys() - kenya.keys())} rows" in alone[0]
-    assert "right side alone" in alone[1]
-    assert f"those {len(kenya.keys() - ghana.keys())} rows" in alone[1]
-    assert _text(result).count("alone has data for some years") == 2
-
-
-async def test_a_version_that_states_its_gaps_is_read_alone(
-    apis: RecordedDerives, store: InMemoryMaterialisationStore
-) -> None:
-    warning = {
-        "code": "members_left_out",
-        "severity": "warn",
-        "detail": "The step step4 leaves out 16 rows.",
-        "params": {"kind": "period_on_one_side", "step": "step4", "count": 16},
-    }
+    step = recording("call_compare").derive["steps"][-1]
+    stated = {"step": step["as"], "input": step["input"], **params}
+    warning = {"code": code, "severity": "warn", "detail": "The step says so.", "params": stated}
     apis.answer_next("POST", _VERSIONS, _stated(warnings=[warning]))
 
-    warnings = _answered(await verbs.compare(**_COMPARE))["warnings"]
+    result = await verbs.compare(**_COMPARE)
 
-    assert [warning["message"] for warning in warnings] == ["The step compare leaves out 16 rows."]
+    [message] = [warning["message"] for warning in _answered(result)["warnings"]]
+    assert "Place in need" in message
+    assert "step" not in message
+    assert message in _text(result)
 
 
-async def test_data_the_store_does_not_hold_is_said_to_be_uncompared(
+@pytest.mark.parametrize(
+    ("short", "message"),
+    [
+        ({}, "One value is made of 5 years, and only 4 of them have figures."),
+        (
+            _ONE_MEMBER,
+            "One value is made of 5 years, and only 4 of them have figures. 1 member has figures "
+            "for only some of those 4 years: Place in need.",
+        ),
+    ],
+    ids=["a-year-nobody-has", "a-member-short-of-the-others"],
+)
+async def test_a_year_that_no_member_has_is_held_against_none(
     apis: RecordedDerives,
+    store: InMemoryMaterialisationStore,
+    short: dict[str, Any],
+    message: str,
 ) -> None:
-    set_store(InMemoryMaterialisationStore())
+    step = recording("call_compare").derive["steps"][-1]
+    params = {"step": step["as"], "input": step["input"], "years": 5, "years_present": 4, **short}
+    warning = {"code": "date_coverage_partial", "severity": "warn", "params": params}
+    apis.answer_next("POST", _VERSIONS, _stated(warnings=[warning | {"detail": "Years lack."}]))
 
-    result = await verbs.compare(**{**_COMPARE, "frame_ref": {"spec_id": _AID}})
+    result = await verbs.compare(**_COMPARE)
 
-    [warning] = _answered(result)["warnings"]
-    assert "were not compared" in warning["message"]
+    assert [warning["message"] for warning in _answered(result)["warnings"]] == [message]
+
+
+@pytest.mark.parametrize("in_detail", [True, False], ids=["named-in-the-text", "named-beside-it"])
+@pytest.mark.parametrize(
+    ("verb", "arguments", "name", "read"),
+    [
+        (verbs.aggregate, _AGGREGATE, "call_aggregate", ["the data"]),
+        (verbs.share_of, _SHARE, "call_share", ["the numerator", "the denominator"]),
+    ],
+    ids=["one-input", "two-inputs"],
+)
+async def test_an_input_without_figures_for_a_stated_country_is_said_everywhere(
+    apis: RecordedDerives,
+    verb: Verb,
+    arguments: dict[str, Any],
+    name: str,
+    read: list[str],
+    in_detail: bool,
+) -> None:
+    """The digest, the caveats of a public step and the trace that a card reads say the same
+    sentence, which names the side of the call and no name that the derive gives its input."""
+    # The result is in no store yet, so its frame is stored with this answer's trace.
+    store = InMemoryMaterialisationStore()
+    set_store(store)
+    for ref in (_AID_FRAME, _TOTALS_FRAME)[: len(read)]:
+        await _put(store, ref)
+    held = recording(name)
+    warnings = [
+        {
+            "code": "coverage_below_scope",
+            "severity": "warn",
+            "detail": f"{source} holds no figures for Chad." if in_detail else "Chad has none.",
+            "params": {"input": source},
+        }
+        for source in held.derive["inputs"]
+    ]
+    facts = _facts(name, f"/v2/datasets/{held.dataset_id}/versions")
+    apis.answer_next("POST", _VERSIONS, _facts_reply(facts | {"warnings": warnings}))
+
+    result = await verb(**arguments)
+
+    said = [
+        f"{side[0].upper()}{side[1:]} holds no figures for Chad."
+        if in_detail
+        else f"In {side}: Chad has none."
+        for side in read
+    ]
+    answer = _answered(result)
+    assert [warning["message"] for warning in answer["warnings"]] == said
+    assert all(sentence in _text(result) for sentence in said)
+    assert result.meta is not None
+    assert result.meta[RESULT_CAVEATS_META_KEY] == said
+    trace = await store.get_trace(FrameRef(**_pair(answer)))
+    assert isinstance(trace, MaterialisationTrace)
+    kept = (trace.derivation or {})["warnings"]
+    assert [warning["detail"] for warning in kept] == said
 
 
 @pytest.mark.parametrize(
@@ -602,16 +694,16 @@ async def test_the_unit_a_version_states_answers_a_pin_of_it(
     assert _refused(other)["fix"]["reason"] == "unit_pin"
 
 
-@pytest.mark.parametrize("code", ["version_replaced", "version_withdrawn"])
-async def test_a_version_no_longer_served_is_read_again(
+@pytest.mark.parametrize("code", ["version_expired", "version_replaced", "version_withdrawn"])
+async def test_a_version_no_longer_served_is_refused_under_its_own_code(
     apis: RecordedDerives, store: InMemoryMaterialisationStore, code: str
 ) -> None:
     apis.answer_next("GET", _VERSION, problem_response(code))
 
     refusal = _refused(await verbs.aggregate(**_AGGREGATE))
 
+    assert (refusal["code"], refusal["retry_mode"]) == (code, "correct_and_retry")
     assert "get_data" in refusal["message"]
-    assert refusal["retry_mode"] == "correct_and_retry"
 
 
 async def test_the_first_failed_read_ends_the_others_and_is_raised_as_itself() -> None:

@@ -29,7 +29,6 @@ from harness.pipeline.early_mint import EarlyMints
 from harness.public_mcp.ops.executor import OpResult
 from harness.public_mcp.tools.steps import labels as steps_labels
 from harness.public_mcp.tools.steps.labels import LabelResolver
-from harness.studio.refresh import RETRY_AFTER_S, LiveRefresh
 
 
 class _Recording(OrderedDict[Any, Any]):
@@ -179,28 +178,6 @@ async def _kept_window(scene: _Scene) -> None:
     assert unread.value.code == "service_unavailable"
 
 
-async def _live_refresh(scene: _Scene) -> None:
-    refresh = LiveRefresh(
-        apis=scene.no_calls("apis"),
-        deadline_s=30.0,
-        requests_per_s=100.0,
-        burst=100,
-        max_in_flight=100,
-    )
-    refresh._runs.start(("card_a", 1), _parked)
-    refresh._bucket = scene.no_calls("rate bucket")
-    scene.record(refresh)
-    scene.shut()
-
-    answer = await refresh.answer(component_id="card_a", revision=1)
-
-    assert (answer.status, answer.body, answer.outcome) == (
-        200,
-        {"status": "pending", "retry_after_s": RETRY_AFTER_S},
-        "pending:closed",
-    )
-
-
 async def _early_mint_offer(scene: _Scene) -> None:
     early = EarlyMints(send=scene.no_calls("get_data"), max_concurrent=4, settle_s=3.0)
     scene.record(early)
@@ -258,7 +235,6 @@ async def _flight(scene: _Scene) -> None:
     [
         _place_read,
         _kept_window,
-        _live_refresh,
         _early_mint_offer,
         _label_read,
         _flight,

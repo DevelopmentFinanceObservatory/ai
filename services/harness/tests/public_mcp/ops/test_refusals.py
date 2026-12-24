@@ -302,6 +302,7 @@ def _constructor_fixes() -> dict[str, set[str]]:
 # caller's own ids, prose and service names. A refusal's `argument` crosses as
 # `ChildRefusal.argument`.
 _CONSTRUCTOR_NOT_CARRIED = {
+    "derived_dataset_unavailable": {"content_version"},
     "derived_input_unrecoverable": {"frame_refs", "root"},
     "frame_expired": {"spec_id", "content_version", "spec_ids", "tool"},
     "frame_integrity_failed": {"spec_id", "content_version", "reason"},
@@ -1040,6 +1041,7 @@ _REPLACED = {
     ("write_component", "write_refused"): ("forbidden", _FOR_GOOD),
     ("write_component", "subject_inactive"): ("forbidden", _FOR_GOOD),
     ("rank", "verify_not_permitted"): ("forbidden", _FOR_GOOD),
+    ("rank", "version_replaced"): ("snapshot_revoked", _CALLERS),
     ("write_component", "version_replaced"): ("snapshot_revoked", _CALLERS),
     ("write_component", "unsupported_schema_version"): ("release_mismatch", _CALLERS),
     ("write_component", "idempotency_key_reused"): ("chart_call_conflict", _CALLERS),

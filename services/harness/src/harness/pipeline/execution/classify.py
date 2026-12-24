@@ -254,6 +254,11 @@ STOP_CODES = frozenset(
         "non_finite_result",
         "frame_not_held",
         "frame_expired",
+        # The dataset version a frame was read from aged out, was replaced or was
+        # withdrawn. A plan drafted afresh retrieves the data that stands.
+        "version_expired",
+        "version_replaced",
+        "version_withdrawn",
         # Both reproduce on the identical frame_ref: one frame mixes time
         # grains, the other no longer reads back as what was stored. A
         # different frame is a different plan, and only the planner makes one.
@@ -391,6 +396,10 @@ class ExecutorCode(StrEnum):
     # It travels with `do_not_retry`, since the same plan resolves the same
     # period over the same data, and the user asks again to plan from it.
     ROLLING_ANCHOR_BEHIND_PLAN = "rolling_anchor_behind_plan"
+    # The two sides of a paired step have no row in common for the latest year
+    # they count from (`harness.pipeline.execution.run.Run._pair_unmatched`). It
+    # travels with `do_not_retry`, since the same plan pairs the same rows.
+    ROLLING_PAIR_UNMATCHED = "rolling_pair_unmatched"
     # A fault of the run itself, as both servers report their own.
     INTERNAL_ERROR = "internal_error"
     # The run was stopped before it finished.

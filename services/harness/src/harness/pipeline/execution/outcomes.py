@@ -924,6 +924,9 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "non_finite_result": Remedy.REPLAN,
     "frame_not_held": Remedy.REPLAN,
     "frame_expired": Remedy.REPLAN,
+    "version_expired": Remedy.REPLAN,
+    "version_replaced": Remedy.REPLAN,
+    "version_withdrawn": Remedy.REPLAN,
     "mixed_time_grain": Remedy.REPLAN,
     "filter_unit_conversion_unsupported": Remedy.REPLAN,
     "join_output_collision": Remedy.REPLAN,
@@ -941,6 +944,7 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     # the latest year the series reach, a later start, or the family read apart.
     "rolling_anchor_behind_plan": Remedy.USER,
     "rolling_window_outside_dataset": Remedy.USER,
+    "rolling_pair_unmatched": Remedy.USER,
     "family_not_summed": Remedy.USER,
     # The run's own stops on what it retrieved.
     "requirement_unmet": Remedy.REPLAN,

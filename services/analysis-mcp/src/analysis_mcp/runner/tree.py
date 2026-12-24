@@ -230,16 +230,20 @@ class V2Frames:
 
 
 async def v2_frames(
-    op_spec: OpSpecVariant, *, newest: Collection[str]
+    op_spec: OpSpecVariant,
+    *,
+    newest: Collection[str],
+    results: Collection[FrameRef] = (),
 ) -> V2Frames | ToolRefusal | None:
-    """The `/v2` frames `op_spec` reads, `None` for a call over version 1 frames alone, which
+    """The `/v2` frames `op_spec` reads, those of `results` aside, which other verbs of the
+    same calculation give, `None` for a call over version 1 frames alone, which
     the runner computes, or a refusal: one frame of each kind, which no service computes
     over, or a bare id of `newest` that could not be placed."""
     versions: dict[Pair, FrameRef | None] = {}
     older: list[FrameRef] = []
     unread: ToolRefusal | None = None
     for _, ref in op_spec:
-        if not isinstance(ref, FrameRef):
+        if not isinstance(ref, FrameRef) or ref in results:
             continue
         pair = (ref.spec_id, ref.content_version)
         if ref.spec_id in newest and ref == newest_ref(ref.spec_id):

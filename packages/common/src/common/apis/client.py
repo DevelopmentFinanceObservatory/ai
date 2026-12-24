@@ -16,11 +16,9 @@ Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
 
 - `datasets_principal` (`DATASETS_FIRST_PARTY_PRINCIPAL`, the publish door's own) on
   `read_stated_scopes` when it is called `first_party`.
-- `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`
-  and `read_drawing`, and on `read_component` of a native component, which reads the
-  first-party component drawing.
+- `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`.
 
-`read_component` of a legacy card, `read_version_definition`, `read_dataset_definition`,
+`read_version_definition`, `read_dataset_definition`,
 `post_dataset_edit`, `post_dataset_whole`, `describe_dataset`, `read_rendering_name`,
 `read_stated_scopes` (unless `first_party`) and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
@@ -65,12 +63,6 @@ from typing import Any, Self
 import httpx2
 
 from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
-from common.apis.components import (
-    COMPONENT_ID,
-    COMPONENT_PATH,
-    chart_projection,
-    component_frame,
-)
 from common.apis.edit import DatasetEdit
 from common.apis.errors import (
     WITHDRAWAL_CHECK_FAILED,
@@ -83,7 +75,6 @@ from common.apis.errors import (
 )
 from common.apis.identity_view import is_version_2
 from common.apis.models import (
-    ComponentRead,
     Current,
     Moved,
     Pending,
@@ -96,7 +87,6 @@ from common.apis.parsers import (
     TRANSIENT_STATUSES,
     dataset_ref_id,
     error_from,
-    frame_pair,
     invalid,
     json_object,
     rendering_name,
@@ -126,8 +116,6 @@ _EMPTIED_AXES = frozenset({"currency", "base_year"})
 _ANSWER_PATH = "/v2/search/resolve"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
-_COMPONENT_PATH = "/api/presentation/components/{component_id}"
-_COMPONENT_DRAWING_PATH = "/internal/presentation/components/{component_id}/drawing"
 _STATED_SCOPE_PATH = "/api/search/stated-scope"
 _STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
 _SEARCH_CAPABILITIES_PATH = "/api/search/capabilities"
@@ -152,7 +140,6 @@ class LiveApisClient:
         base_url: str,
         datasets_principal: str | None = None,
         live_refresh_principal: str | None = None,
-        native_components: bool = False,
         caller_principal: str | None = None,
         auth: AuthProvider | None = None,
         transport: httpx2.AsyncBaseTransport | None = None,
@@ -168,7 +155,7 @@ class LiveApisClient:
             base_url: Origin of apis.
             datasets_principal: `DATASETS_FIRST_PARTY_PRINCIPAL`, for the first-party scope
                 read.
-            live_refresh_principal: `LIVE_REFRESH_PRINCIPAL`, for refreshes and drawings.
+            live_refresh_principal: `LIVE_REFRESH_PRINCIPAL`, for refreshes.
             auth: Async credential hook, called once per call. Adds nothing by default.
             transport: An `httpx2` transport, `httpx2.MockTransport` in tests.
             connect_timeout_s: Connection deadline of each attempt.
@@ -179,7 +166,6 @@ class LiveApisClient:
         """
         self._datasets_principal = datasets_principal
         self._live_refresh_principal = live_refresh_principal
-        self.native_components = native_components
         self._caller_principal = caller_principal
         self._auth = auth
         self._max_attempts = max_attempts
@@ -577,70 +563,6 @@ class LiveApisClient:
             raise invalid(response, "rendering name")
         return name
 
-    async def read_component(
-        self, *, component_id: str, revision: int | None = None
-    ) -> ComponentRead:
-        """A component revision (the head when `revision` is `None`).
-
-        Raises:
-            LiveApisError: `not_found` for an unknown component or revision.
-        """
-        if self.native_components and COMPONENT_ID.fullmatch(component_id):
-            return await self._read_native_component(component_id, revision=revision)
-        response = await self._send(
-            "GET",
-            _COMPONENT_PATH.format(component_id=segment(component_id)),
-            params={"revision": revision} if revision is not None else None,
-        )
-        body = json_object(response, "component read")
-        intent = body.get("stored_intent")
-        frame_ref = frame_pair(intent.get("frame_ref")) if isinstance(intent, dict) else None
-        return ComponentRead(frame_ref=frame_ref, body=body)
-
-    async def read_drawing(self, *, component_id: str, revision: int) -> ComponentRead:
-        """The drawing of a component revision as dfo-apis last made it. An id from before
-        `/v2` moves to the component its card was carried over to, whose id and revision the
-        drawing states.
-
-        Raises:
-            LiveApisError: 404 for an unknown component or revision, and for a card that was
-                not carried over.
-        """
-        return await self._read_native_component(component_id, revision=revision, moves=True)
-
-    async def _read_native_component(
-        self, component_id: str, *, revision: int | None, moves: bool = False
-    ) -> ComponentRead:
-        """The component's drawing (`_COMPONENT_DRAWING_PATH`), the one read that serves
-        `payload.chart`, under `live_refresh_principal`. The visitor token a public read
-        would carry travels beside it, so an owner reads an unpublished component."""
-        public = f"{COMPONENT_PATH}/{segment(component_id)}"
-        headers = {
-            **vouched_caller_headers(self._caller_principal, path=public),
-            **self._live_headers(),
-        }
-        response = await self._send(
-            "GET",
-            _COMPONENT_DRAWING_PATH.format(component_id=segment(component_id)),
-            headers=headers,
-            params=None if revision is None else {"revision": revision},
-            follow_redirects=moves,
-        )
-        body = json_object(response, "v2 component")
-        returned_revision = body.get("revision")
-        if moves and response.history:
-            component_id, revision = str(body.get("id")), None
-            if not COMPONENT_ID.fullmatch(component_id):
-                raise invalid(response, "v2 component")
-        if (
-            body.get("id") != component_id
-            or type(returned_revision) is not int
-            or returned_revision < 1
-            or (revision is not None and revision != returned_revision)
-        ):
-            raise invalid(response, "v2 component")
-        return ComponentRead(frame_ref=component_frame(body), body=body)
-
     async def read_search_doors(self) -> frozenset[str]:
         """The names of the doors Search's capabilities document lists as live
         (`GET /api/search/capabilities`, `doors[]` of `{name, live}`).
@@ -828,19 +750,6 @@ class LiveApisClient:
         absent = ApisRouteGroupAbsent(method=method, path=path, setting=setting)
         logger.error("%s", absent.detail)
         return absent
-
-
-def component_render(component: ComponentRead) -> dict[str, Any]:
-    """The read drawing in the format expected by Studio's live refresh response."""
-    chart = chart_projection(component.body)
-    if chart is None:
-        return component.body
-    return {
-        **chart,
-        "component_id": component.body["id"],
-        "revision": component.body["revision"],
-        "frame": component.frame_ref.as_json() if component.frame_ref is not None else None,
-    }
 
 
 def live_refresh_headers(principal: str | None) -> dict[str, str]:

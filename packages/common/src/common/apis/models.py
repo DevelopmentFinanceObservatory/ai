@@ -76,16 +76,6 @@ type RefreshResult = Current | Moved | Pending
 
 
 @dataclass(frozen=True)
-class ComponentRead:
-    """A component revision as apis stores it. `frame_ref` is the stored
-    intent's frame, `None` for a revision with no frame. `body` is the answer
-    untouched."""
-
-    frame_ref: FramePair | None
-    body: dict[str, Any]
-
-
-@dataclass(frozen=True)
 class StatedScopeEntry:
     """One scope option a text states (`StatedScopeReading.entries`): its axis, its
     option and the words of the text it was read from."""

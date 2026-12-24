@@ -146,8 +146,8 @@ compiler and `execute` node through `harness.pipeline.surface.parent.ParentSurfa
 and `harness.studio.clients.resolver.McpResolver` and `harness.studio.clients.executor.McpExecutor` (search, fetch,
 early mint, card writes), under the vouched argument profile, with each
 tool's deadline, the caller, turn and `_meta` (`harness.pipeline.surface.parent.call_child`).
-Live refresh's analysis verbs run through the same surface as Studio's. This
-traffic never transits the public website's proxy. The three servers have no
+This traffic
+never transits the public website's proxy. The three servers have no
 path of their own: outside MCP clients reach them only through the combined
 server at `/mcp/`, and `/mcp/presentation` serves presentation-mcp's theme
 stylesheet alone.

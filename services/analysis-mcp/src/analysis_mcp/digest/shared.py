@@ -1069,3 +1069,14 @@ def printed(values: Sequence[float], *, unit: UnitReading) -> dict[float, str]:
     unique = list(dict.fromkeys(values))
     shown = printed_operands(unique, unit=unit).operands
     return {value: figure.text for value, figure in zip(unique, shown, strict=True)}
+
+
+def ordinal_text(value: float) -> str:
+    """`12th`, `1st`, `22nd`: a rank position as an ordinal."""
+    number = int(value)
+    suffix = (
+        "th"
+        if 10 <= number % 100 <= 20
+        else {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")  # codespell:ignore
+    )
+    return f"{number}{suffix}"

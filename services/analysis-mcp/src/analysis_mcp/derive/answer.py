@@ -8,11 +8,11 @@ definition are written as the call's own (`CallWords.text`).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 
 import pyarrow as pa
-from common.apis.derive import MEMBERS_LEFT_OUT, DerivedRows, DerivedVersion
+from common.apis.derive import DerivedRows, DerivedVersion
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.warning_audience import for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
@@ -28,7 +28,8 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from analysis_mcp.derive.gaps import UNMATCHED, Gap
+from analysis_mcp.derive.left_out import left_out_text
+from analysis_mcp.derive.positions import Member
 from analysis_mcp.derive.refusals import SIDES, CallWords
 from analysis_mcp.digest.shared import (
     cell_label,
@@ -38,6 +39,7 @@ from analysis_mcp.digest.shared import (
     cut_list_sentence,
     key_text,
     listed,
+    ordinal_text,
     printed,
     result_warnings_block,
     sentence_case,
@@ -65,6 +67,10 @@ from analysis_mcp.summary.result import AnalysisWarning, VerbResult
 # before it says what follows.
 _CAUTION_CHARS = 600
 
+# The kinds of `members_left_out` that count keys one side of a step has and the other has no
+# value to pair with.
+_UNMATCHED = frozenset({"unmatched", "period_unmatched", "zero_denominator"})
+
 
 @dataclass(frozen=True, slots=True)
 class _Row:
@@ -77,8 +83,8 @@ class _Row:
 @dataclass(frozen=True, kw_only=True)
 class DerivedAnswer:
     """The answer of a call. `rows` are the ones the digest can list, in the order it lists
-    them, `units` each distinct unit of the result, and `caveats` and `gaps` what a reader of the
-    figures must know beside them."""
+    them, `units` each distinct unit of the result, and `caveats` what a reader of the figures must
+    know beside them."""
 
     result: VerbResult
     op_spec: OpSpecVariant
@@ -87,10 +93,11 @@ class DerivedAnswer:
     units: tuple[UnitReading, ...]
     periods: tuple[str, str] | None
     positions: bool
-    # Whether each value is a move between two rank positions.
+    # Whether each value is a move between two rank positions, and the positions of each
+    # member that are known.
     places: bool
     caveats: tuple[str, ...]
-    gaps: tuple[Gap, ...] = ()
+    moves: Mapping[Member, tuple[int, int]] = field(default_factory=dict)
 
     @property
     def ref(self) -> FrameRef:
@@ -100,8 +107,7 @@ class DerivedAnswer:
     def cells(self) -> list[Cell]:
         """The cells the digest names."""
         named = [cell for entity in _entities(self.op_spec) for cell in entity]
-        left_out = [cell for gap in self.gaps for member in gap.shown for cell in member]
-        return [*named, *(cell for row in self.rows for cell in row.key), *left_out]
+        return [*named, *(cell for row in self.rows for cell in row.key)]
 
     @property
     def kept_by_limit(self) -> bool:
@@ -118,8 +124,8 @@ class DerivedAnswer:
         token = cell_label.set(labels.label)
         try:
             sections = [self._heading(), unit_sentence(self.units), self._list(), self._latest()]
-            if cautions := [*self.caveats, *(gap.text for gap in self.gaps)]:
-                sections.append(result_warnings_block(cautions, limit=_CAUTION_CHARS))
+            if self.caveats:
+                sections.append(result_warnings_block(self.caveats, limit=_CAUTION_CHARS))
         finally:
             cell_label.reset(token)
         if isinstance(cited := self.version.facts.get("cite_as"), str):
@@ -166,7 +172,7 @@ class DerivedAnswer:
             if several or not named:
                 named.append(row.period.replace("/", " to "))
             if self.places:
-                value = _places_text(row.value)
+                value = _places_text(row.value, self._move(row))
             else:
                 value = f"rank {row.value:.0f}" if self.positions else texts[row.unit][row.value]
             unit = readings[row.unit]
@@ -174,6 +180,11 @@ class DerivedAnswer:
                 value += f" ({unit.label})"
             lines.append(f"  - {', '.join(named)}: {value}")
         return lines
+
+    def _move(self, row: _Row) -> tuple[int, int] | None:
+        held = dict(row.key)
+        member = tuple(held.get(name) for name in self.result.role_keys or ())
+        return self.moves.get((*member, row.period))
 
     def _series_lines(self) -> list[str]:
         """One line for each series the facts state whole, by its first, latest, lowest and
@@ -233,11 +244,25 @@ def _reads_whole(unit: UnitReading) -> bool:
     return unit.kind in ("percent", "relative_change") or not unit.label
 
 
+def moves_places(words: CallWords) -> bool:
+    """Whether the call of `words` gives the change of rank positions, in places."""
+    return (
+        words.derive.lines.positions
+        and isinstance(words.op_spec, GrowthOpSpec)
+        and words.op_spec.change == "absolute"
+    )
+
+
 def answer_of(
-    version: DerivedVersion, rows: DerivedRows, *, words: CallWords, gaps: Sequence[Gap] = ()
+    version: DerivedVersion,
+    rows: DerivedRows,
+    *,
+    words: CallWords,
+    moves: Mapping[Member, tuple[int, int]] | None = None,
 ) -> DerivedAnswer:
     """The answer of the call of `words`, from the `version` it built and that version's
-    `rows`. `gaps` is what the version leaves out and does not state."""
+    `rows`. `moves` holds the two positions of each member whose change of position is known
+    by them (`analysis_mcp.derive.positions`)."""
     op_spec, lines = words.op_spec, words.derive.lines
     table = rows.frame.table
     count = table.num_rows
@@ -255,12 +280,10 @@ def answer_of(
         AnalysisWarning(
             code=warning.code,
             severity=warning.severity or "warn",
-            message=words.text(warning.detail or warning.code, params=warning.params),
+            message=left_out_text(warning, words=words)
+            or words.text(warning.detail or warning.code, params=warning.params),
         )
         for warning in version.warnings
-    )
-    found = tuple(
-        AnalysisWarning(code=MEMBERS_LEFT_OUT, severity="warn", message=gap.text) for gap in gaps
     )
     result = VerbResult(
         spec_id=version.dataset_id,
@@ -273,7 +296,7 @@ def answer_of(
         right_dropped_key_count=right_dropped,
         exclusions=None,
         time=time,
-        warnings=(*warnings, *found),
+        warnings=warnings,
     )
     # A difference of positions is a number of places, and no place itself.
     positions = lines.positions and not lines.combined
@@ -286,11 +309,9 @@ def answer_of(
         units=tuple(unit_of(cell) for cell in rows.units) or (unit_of(None),),
         periods=periods,
         positions=positions,
-        places=lines.positions
-        and isinstance(op_spec, GrowthOpSpec)
-        and op_spec.change == "absolute",
+        places=moves_places(words),
+        moves=moves or {},
         caveats=(*_moved(version), *(warning.message for warning in for_model(warnings))),
-        gaps=tuple(gaps),
     )
 
 
@@ -335,7 +356,7 @@ def _dropped(version: DerivedVersion, *, words: CallWords) -> tuple[int, int]:
     counts = {last["input"]: 0, last["of"]: 0}
     for left_out in version.members_left_out:
         side = left_out.params.get("input")
-        if left_out.kind in UNMATCHED and left_out.step == last["as"] and side in counts:
+        if left_out.kind in _UNMATCHED and left_out.step == last["as"] and side in counts:
             named = left_out.params.get("combinations") or left_out.members
             counts[side] += int(left_out.params.get("count") or len(named))
     data, other = counts[last["input"]], counts[last["of"]]
@@ -345,13 +366,20 @@ def _dropped(version: DerivedVersion, *, words: CallWords) -> tuple[int, int]:
     return data, 0 if verb in (Verb.SHARE_OF, Verb.QUOTIENT_OF) else other
 
 
-def _places_text(change: float) -> str:
-    """A move of `change` rank positions in words, since a negative number for an improvement
-    misreads."""
+def _places_text(change: float, move: tuple[int, int] | None) -> str:
+    """A change of rank position in words, since a negative number for an improvement
+    misreads, with the two positions of `move` where they are known."""
     if not change:
-        return "no change of place"
+        return (
+            "no change of place" if move is None else f"no change of place, {ordinal_text(move[0])}"
+        )
     direction = "better" if change < 0 else "worse"
-    return f"{counted(abs(round(change)), ('place', 'places'))} {direction}"
+    places = f"{counted(abs(round(change)), ('place', 'places'))} {direction}"
+    return (
+        places
+        if move is None
+        else f"{places}, from {ordinal_text(move[0])} to {ordinal_text(move[1])}"
+    )
 
 
 def _moved(version: DerivedVersion) -> list[str]:

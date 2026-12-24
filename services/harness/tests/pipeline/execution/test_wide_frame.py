@@ -32,6 +32,7 @@ from harness.agents.planner.translate.repairs import restated_to_the_data
 from harness.graph.answer import answer_notes
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileResult
+from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.entry import execute_approved_plan, read_anchors
 from harness.pipeline.execution.outcomes import (
     Accepted,
@@ -2222,24 +2223,28 @@ _MATCHED_PLACES = (
 
 
 @pytest.mark.parametrize(
-    ("late", "newest"), [(1, "2023"), (2, "2024")], ids=["one-place-late", "opposed-halves"]
+    ("late", "by_pair"),
+    [(1, True), (2, True), (2, False)],
+    ids=["one-place-late", "opposed-halves", "opposed-halves-not-counted-by-pair"],
 )
-async def test_a_rolling_join_through_right_keys_counts_from_the_earlier_of_its_sides_years(
+async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_share(
     plan_for: PlanFactory,
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
     frame_store: InMemoryMaterialisationStore,
     derives: ComputedDerives,
     late: int,
-    newest: str,
+    by_pair: bool,
 ) -> None:
     # The growth of a place series on `observationAbout` joined to the growth of
     # the aid each place receives, summed over donors on `financingRecipient`.
     # The first `late` places have spending to 2024 and aid to 2023, and the others the
     # reverse, so no place has both for 2024. Each side's newest year is the last one half
     # of its own places have. With one place of four late, spending ends in 2023 and aid in
-    # 2024: both growths count from 2023 and every place matches. With two, both sides end
-    # in 2024, and the join has no place.
+    # 2024. With two, both sides end in 2024. Every place has both for 2023, which is the
+    # year the join counts from. A dfo-apis that counts over the series of both sides apart
+    # gives 2024, for which the join has no row, and the stop names each side's year.
+    derives.by_pair = by_pair
     first, second = _MATCHED_PLACES[:late], _MATCHED_PLACES[late:]
     spending = DatasetRequirement(
         id="spending",
@@ -2371,8 +2376,20 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_earlier_of_its_
 
     outcome = await _run(plan, surface)
 
+    if not by_pair:
+        for stop in (read.result, outcome):
+            assert isinstance(stop, Refused), stop
+            assert stop.step_id == "joined_op"
+            assert stop.payload is not None
+            assert stop.payload.code == ExecutorCode.ROLLING_PAIR_UNMATCHED
+            assert stop.payload.fix["years"] == [
+                {"side": "domestic health spending", "latest_year": "2024"},
+                {"side": "bilateral ODA", "latest_year": "2024"},
+            ]
+        assert [name for name, _ in surface.calls].count("join") == 0
+        return
     assert isinstance(read.result, AnchorResult)
-    assert (read.planned, read.result.period) == ("2024", newest)
+    assert (read.planned, read.result.period) == ("2024", "2023")
     refs = sorted(place.ref for place in _MATCHED_PLACES)
     assert list(read.result.populations) == [
         {
@@ -2383,20 +2400,15 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_earlier_of_its_
             "keys": {"observationAbout": RECIPIENT},
         }
     ]
-    assert [anchor.period for anchor in outcome.anchors] == [newest]
+    assert isinstance(outcome, Accepted), outcome
+    assert [anchor.period for anchor in outcome.anchors] == ["2023"]
     windows = [
         (sent["window_start"], sent["window_end"])
         for name, sent in surface.calls
         if name == "growth"
     ]
-    if newest == "2024":
-        assert windows == [_LAST_FIVE_YEARS] * 2
-        assert isinstance(outcome, Refused), outcome
-        assert outcome.refusal is RefusalKind.EMPTY_ANSWER
-        return
-    # The aid growth, which counted from 2024, is called again with the years named.
-    assert windows == [_LAST_FIVE_YEARS, _LAST_FIVE_YEARS, ("2018", "2023")]
-    assert isinstance(outcome, Accepted), outcome
+    # Each side that counted from 2024 is called again with the years named.
+    assert windows == [_LAST_FIVE_YEARS] * 2 + [("2018", "2023")] * late
     held = derives.rows(outcome.results["joined_op"])
     # Each place's growth on each side, every place matched.
     assert len(held) == 2 * len(_MATCHED_PLACES)

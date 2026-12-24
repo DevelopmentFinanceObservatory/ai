@@ -518,19 +518,11 @@ async def test_describe_dataset_answer_with_no_parts_is_invalid() -> None:
             "request_invalid",
             False,
         ),
-        (
-            lambda client: client.read_component(component_id="cmp_1", revision=9),
-            problem(404, "not_found"),
-            404,
-            "not_found",
-            False,
-        ),
     ],
     ids=[
         "refresh_frame-502-unparsed",
         "refresh_frame-403",
         "read_stated_scopes-400",
-        "read_component-404",
     ],
 )
 async def test_each_route_raises_the_refusal_apis_answers(
@@ -821,56 +813,19 @@ async def test_read_place_options_page_outside_the_contract_is_invalid(answer: o
     assert raised.value.code == RESPONSE_INVALID
 
 
-# read_component
-
-
-async def test_read_component_needs_no_credential_and_returns_the_frame_and_body() -> None:
-    answer = {
-        "component_id": "cmp_1",
-        "revision": 2,
-        "stored_intent": {"type": "stat_card", "frame_ref": FRAME.as_json()},
-        "resolved_payload": {},
-    }
-    calls = Calls(ok(answer))
-
-    async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
-        read = await client.read_component(component_id="cmp_1", revision=2)
-
-    (request,) = calls.requests
-    assert (request.method, request.url.path) == ("GET", "/api/presentation/components/cmp_1")
-    assert dict(request.url.params) == {"revision": "2"}
-    assert PRINCIPAL_HEADER not in request.headers
-    assert read.frame_ref == FRAME
-    assert read.body == answer
-
-
-async def test_read_component_without_a_revision_sends_no_query_and_no_frame_is_none() -> None:
-    calls = Calls(ok({"component_id": "cmp_1", "stored_intent": {"type": "note_narration"}}))
-
-    async with make_client(calls) as client:
-        read = await client.read_component(component_id="cmp_1")
-
-    assert not calls.requests[0].url.params
-    assert read.frame_ref is None
-
-
 # principals
 
 
 @pytest.mark.parametrize("principal", [None, "", "  "])
-async def test_live_routes_refuse_an_unset_live_principal_before_any_request(
+async def test_a_refresh_refuses_an_unset_live_principal_before_any_request(
     principal: str | None,
 ) -> None:
     calls = Calls(ok({}))
     auth = CountingAuth()
 
     async with make_client(calls, live_refresh_principal=principal, auth=auth) as client:
-        for call in (
-            client.refresh_frame(spec_id=SPEC, content_version=CV),
-            client.read_drawing(component_id="comp_" + "3" * 26, revision=1),
-        ):
-            with pytest.raises(LiveApisNotConfigured, match="LIVE_REFRESH_PRINCIPAL"):
-                await call
+        with pytest.raises(LiveApisNotConfigured, match="LIVE_REFRESH_PRINCIPAL"):
+            await client.refresh_frame(spec_id=SPEC, content_version=CV)
 
     assert calls.requests == []
     assert auth.calls == 0
@@ -926,13 +881,13 @@ async def test_auth_headers_ride_every_route_once_per_call_beside_the_principal(
     calls = Calls(
         problem(503, "service_unavailable", retryable=True),
         ok({"status": "current", "frame": FRAME.as_json()}),
-        ok({"stored_intent": None}),
+        ok({"doors": []}),
     )
     auth = CountingAuth()
 
     async with make_client(calls, auth=auth, max_attempts=3) as client:
         await client.refresh_frame(spec_id=SPEC, content_version=CV)
-        await client.read_component(component_id="cmp_1")
+        await client.read_search_doors()
 
     sent = [
         (
@@ -945,7 +900,7 @@ async def test_auth_headers_ride_every_route_once_per_call_beside_the_principal(
     assert sent == [
         ("refresh", "Bearer token-1", LIVE_PRINCIPAL),
         ("refresh", "Bearer token-1", LIVE_PRINCIPAL),
-        ("cmp_1", "Bearer token-2", None),
+        ("capabilities", "Bearer token-2", None),
     ]
 
 
@@ -1095,55 +1050,3 @@ async def test_an_id_cannot_alter_the_route() -> None:
     assert calls.requests[0].url.raw_path == (
         f"/api/datasets/spec_x%2F..%2Fops_y/{CV}/definition".encode()
     )
-
-
-async def test_a_native_component_is_read_from_its_first_party_drawing() -> None:
-    """The read goes under the live-refresh principal with the workload's service-token proof beside it."""
-    component_id = "comp_" + "3" * 26
-    dataset = "spec_" + "1" * 32
-    held = "cv_" + "2" * 32
-    calls = []
-
-    async def auth() -> dict[str, str]:
-        return {TOKEN_HEADER: "Bearer a.b.c"}
-
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        calls.append(request)
-        assert request.method == "GET"
-        assert request.url.path == f"/internal/presentation/components/{component_id}/drawing"
-        assert dict(request.url.params) == {"revision": "1"}
-        assert request.headers[PRINCIPAL_HEADER] == LIVE_PRINCIPAL
-        assert request.headers[SERVICE_TOKEN_HEADER] == "a.b.c"
-        body = v2_contract.component(
-            component_id,
-            kind="line",
-            schema="ComponentDrawing",
-            source={"dataset": {"id": dataset, "href": f"/v2/datasets/{dataset}"}},
-            revisions=[{"version": held, "revision": 1, "created_at": "2026-12-15T00:00:00Z"}],
-        )
-        return httpx2.Response(200, json=body)
-
-    async with LiveApisClient(
-        base_url="http://apis",
-        native_components=True,
-        live_refresh_principal=LIVE_PRINCIPAL,
-        auth=auth,
-        transport=StubTransport(reply, apis="http://apis"),
-    ) as client:
-        ref = await client.read_component(component_id=component_id, revision=1)
-    assert ref.frame_ref == FramePair(dataset, held)
-    assert len(calls) == 1
-
-
-async def test_a_native_component_read_without_the_live_principal_sends_nothing() -> None:
-    calls = Calls()
-
-    async with LiveApisClient(
-        base_url="http://apis",
-        native_components=True,
-        transport=StubTransport(calls, apis="http://apis"),
-    ) as client:
-        with pytest.raises(LiveApisNotConfigured, match="LIVE_REFRESH_PRINCIPAL"):
-            await client.read_component(component_id="comp_" + "3" * 26, revision=1)
-
-    assert calls.requests == []

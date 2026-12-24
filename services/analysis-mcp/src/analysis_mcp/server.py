@@ -66,6 +66,7 @@ from analysis_mcp.runner.verbs import (
     filter_verb,
     growth,
     join,
+    latest_year,
     quotient_of,
     rank,
     resolve_anchor,
@@ -74,6 +75,7 @@ from analysis_mcp.runner.verbs import (
 )
 from analysis_mcp.settings import Settings, settings
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
+from analysis_mcp.tools.latest_year import LATEST_YEAR_OUTPUT_SCHEMA, LATEST_YEAR_VERSION
 from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 
 logger = logging.getLogger(__name__)
@@ -221,8 +223,8 @@ _register(filter_verb, "filter")
 _register(sum_of, "sum_of")
 _register(quotient_of, "quotient_of")
 
-# `resolve_anchor` computes no frame, so it declares its own result schema and
-# version in place of the verbs'.
+# `resolve_anchor` and `latest_year` return no frame, so each declares its own result
+# schema and version in place of the verbs'.
 mcp.add_tool(
     declared_tool(
         Tool.from_function(
@@ -236,10 +238,23 @@ mcp.add_tool(
     )
 )
 
+mcp.add_tool(
+    declared_tool(
+        Tool.from_function(
+            _with_internal_error_backstop(latest_year, "latest_year"),
+            name="latest_year",
+            version=LATEST_YEAR_VERSION,
+            title="Find the latest year of a calculation",
+            annotations=READ_ONLY_CATALOGUE,
+            output_schema=LATEST_YEAR_OUTPUT_SCHEMA,
+        )
+    )
+)
+
 
 # The public form of each verb, as `/mcp`'s `run_steps` lists it as an op and calls
 # it, where it differs from this server's own (`common.mcp.public_shape`). A rolling call needs `resolve_anchor`'s
-# `anchor_key`, and only the harness calls `resolve_anchor`. Every public verb lets
+# `anchor_key`, and only the harness calls `resolve_anchor` and `latest_year`. Every public verb lets
 # a derived input's rolling years follow the call's tree, and rebuilds a frame the
 # runner no longer holds.
 _PUBLIC_FLAGS = {FOLLOWS_TREE: True, REBUILD_LOST_FRAMES: True}

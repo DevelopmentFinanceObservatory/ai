@@ -48,16 +48,17 @@ A step's `args` take the names its signature lists; a wrong name refuses the pla
 
 {{role_words}}
 
-A word that names none of the columns the frame's facts state calls over refuses and lists those columns.
+A word that names none of the frame's columns refuses and lists them.
 
-- `top_n` ranks the `by` side at the latest complete period, as the frame's facts state that rank, and keeps the top `n`. Group totals such as DAC Countries Total are left out and counted as exclusions.
+- `top_n` ranks the `by` side at the latest year, the last one at least half of the series report, and keeps the top `n`. With `window_start` it sums the years from there to `window_end`, or to the latest year when no end is named. `window_end` alone is refused, so for one year name it twice. Every other side of the frame is summed. Group totals such as DAC Countries Total are left out, and the reply says so.
 - `share_of_total` divides the `part` by the whole of the `over` side, per period. `part` names one party, and its role must name the same column as `over`. With `whole_frame_ref`, the whole is that frame, such as the "all donors" published total. Without it, the whole is the side's published whole total where the frame holds one, else the sum of its members with group totals left out, which differs from the published total; the digest's last line names the divisor.
-- `change_over` is the `growth` the frame's facts state, per `by` value, from the first period to the latest complete one. `window_start` and `window_end` narrow it to calendar years inside that span. Several measures are summed per period first.
-- `total_by` is a `sum` per period, by at most one side. Over a frame of each African country this is the sum of the members, which differs from the source's own Africa total.
-- The macros run only a call the frame's facts state and say runs, with two changes the engine judges when the call runs: a window narrowed inside the stated one, and `place_level` set on a `top_n` or `total_by` whose stated call refuses mixed place levels. `total_by` and `share_of_total` sum across entities, so they also need the facts to say the values add up. Otherwise a macro refuses, and its message says why and what to send instead: the verb to call where the facts state no such rank, growth or sum, or the window named lies outside the one they state; `get_data` again where the frame was fetched with options no analysis reads, or its data is no longer held or was taken down; a wait and the same call where the frame's record could not be read just now; and the stated call's own refusal where the facts state that call refuses.
+- `change_over` is the `growth` of each line of the frame, or of each `by` value, from the first year the frame holds to the latest one. `window_start` and `window_end` name other years. Several measures are summed per year first. A frame with several lines for each `by` value, such as each donor's aid to each recipient, is refused; run `total_by` over that side first.
+- `total_by` is a `sum` per period, by the sides `by` names. Over a frame of each African country this is the sum of the members, which differs from the source's own Africa total.
+- The macros write their call from the frame's own columns and years, and the calculation is checked when it runs. Values that do not add up, such as rates and shares, refuse a sum, and so do years with data for too few of the series; the message says what to change.
+- `place_level`, as an argument or as a `filter` predicate, is not available yet on the frames `get_data` returns, nor on results made from them. To keep one level of place, `filter` with a `category_match` on the place column that names the places.
 - `growth`: `relative` (default) is the change as a fraction of the start value, in `RelativeChange` (0.316 for +31.6%), `absolute` the difference in the input's unit, which over a share is percentage points. A frame whose rows hold a span (`2018/2022`), such as a `rank` result, is refused; run `growth` on the frame before it.
 - `share_of` within one frame binds the sides with `numerator_entity` and `denominator_entity`, such as `{"financingProvider": "country/DEU"}`. Across two units it refuses and names both; where the refusal offers a quotient, repeat it with `operation="quotient"` to divide one by the other. A side whose unit is converted, composed or a per cent gets no such offer.
-- `filter` predicates: `ordered_threshold` (`column`, `op` of `gt`, `gte`, `lt`, `lte`, `eq`, `ne`, `value`), `category_match` (`column`, `values`) and `place_level` (`column`, `level`). `category_match` on `unit` narrows a frame of mixed units.
+- `filter` predicates: `ordered_threshold` (`column`, `op` of `gt`, `gte`, `lt`, `lte`, `eq`, `ne`, `value`) and `category_match` (`column`, `values`). `category_match` on `unit` narrows a frame of mixed units.
 - A refusal over mixed units lists them; pass one as the verb's `unit` (or `numerator_unit`, `left_unit`).
 
 ## Worked plans
@@ -99,7 +100,7 @@ Search with `{"text": "Africa", "members": true}` as the recipient, `get_data` t
 {{plan_total}}
 ```
 
-On a frame with no place named, add `"place_level": "Country"` to `total_by`.
+On a frame that lists regions beside countries, `filter` to the countries first with a `category_match` on the place column.
 
 ## chart
 

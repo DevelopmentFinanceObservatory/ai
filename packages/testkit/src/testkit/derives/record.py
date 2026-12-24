@@ -2,11 +2,14 @@
 
     DFO_APIS_URL=<a dfo-apis with /v2 datasets> python -m testkit.derives.record [name ...]
 
-Runs each calculation of `CALCULATIONS`, `CALLS` and `QUEUED` through `common.apis.derive`,
-and the reads of `SOURCES`, or the ones named, and writes `recordings/<name>.json`. The builds
-are stored on the dfo-apis it calls. It sends about four requests a calculation, spaced to stay
-under fifteen a minute, with an identity token from `gcloud auth print-identity-token`, or none
-to a proxy on this machine, which adds its own. The token reaches no file: a recording keeps the path, body and named headers of each exchange,
+Runs each calculation of `CALCULATIONS`, `CALLS`, `FORM_CALLS` and `QUEUED` through
+`common.apis.derive`, and the reads of `SOURCES`, or the ones named, and writes
+`recordings/<name>.json`. `forms` names every calculation of `FORM_CALLS`. The builds are stored
+on the dfo-apis it calls. It sends about four requests a calculation, spaced to stay under
+fifteen a minute, with an identity token from `gcloud auth print-identity-token`, or none to a
+proxy on this machine, which adds its own.
+
+The token reaches no file: a recording keeps the path, body and named headers of each exchange,
 `_KEPT_HEADERS`, a stand-in for the address of each file, and no `trace_id`. It exits 1 naming
 each calculation that dfo-apis did not build, `refused_step` aside, which is one it refuses.
 """
@@ -131,6 +134,25 @@ _TOP_3 = {"by": "value", "order": "desc", "limit": 3}
 _LARGE = {"column": "value", "comparison": ">", "value": 2e7}
 # The dataset of `call_aggregate`: total aid by recipient and year.
 _TOTALS = "spec_dba335e395694bba7bb120151c1ee1ba"
+# Aid to Kenya by donor, which holds the published total of DAC countries.
+_KENYA = "spec_0b64f10a976ac8da64ef99607f42221d"
+
+
+def _year(value: object, source: str = "in0", *, comparison: str = "=") -> _Step:
+    where = {"column": "period", "comparison": comparison, "value": value}
+    return _op("filter", source, where=where)
+
+
+def _donor(code: str) -> _Step:
+    return _op("filter", "in0", where={"column": "provider", "in": [code]})
+
+
+_BY_DONOR_2020_TO_2022 = (
+    _year(2020, comparison=">="),
+    _year(2022, "step0", comparison="<="),
+    _op("aggregate", "step1", by=["provider"], operation="sum"),
+)
+_SPAN = {"from": 2020, "to": 2022}
 
 CALLS: dict[str, dict[str, Any]] = {
     "call_aggregate": _call(_op("aggregate", "in0", by=["recipient"], operation="sum")),
@@ -151,10 +173,6 @@ CALLS: dict[str, dict[str, Any]] = {
         in0=_AID,
         in1=_TOTALS,
     ),
-    "call_share_of_own_total": _call(
-        _cut("country/GHA"),
-        _op("share", "step0", of="step0", operation="share", by="provider", match="pooled"),
-    ),
     "call_compare": _call(
         _cut("country/KEN"),
         _op("aggregate", "step0", by=["provider"], operation="sum"),
@@ -171,9 +189,61 @@ CALLS: dict[str, dict[str, Any]] = {
         ),
         in0=_TOTALS,
     ),
-    "call_join": _call(_op("join", "in0", of="in1", by="recipient"), in0=_AID, in1=_TOTALS),
 }
 
+# The calls that need a dfo-apis whose `/v2` takes every form `analysis_mcp.derive.compile`
+# writes. `python -m testkit.derives.record forms` records them all.
+FORMS = "forms"
+FORM_CALLS: dict[str, dict[str, Any]] = {
+    "call_share_of_own_total": _call(
+        _cut("country/GHA"),
+        _op("share", "step0", of="step0", operation="share", by="provider", match="pooled"),
+    ),
+    "call_join": _call(_op("join", "in0", of="in1", by="recipient"), in0=_AID, in1=_TOTALS),
+    "call_share_of_published_total": _call(
+        _donor("country/USA"),
+        _donor("DACCountriesTotal"),
+        _op("share", "step0", of="step1", operation="share"),
+        in0=_KENYA,
+    ),
+    "call_filter_latest": _call(_year("latest")),
+    "call_filter_year_before": _call(_year({"latest": -1})),
+    "call_rank_per_period": _call(
+        *_BY_DONOR_2020_TO_2022, _op("rank", "step2", **_TOP_3, period=_SPAN, per_period=True)
+    ),
+    "call_rank_span": _call(*_BY_DONOR_2020_TO_2022, _op("rank", "step2", **_TOP_3, period=_SPAN)),
+    "call_rank_every_line": _call(
+        _op("rank", "in0", by="value", order="desc", limit="all", period=2022)
+    ),
+    "call_rank_partition": _call(
+        _op("rank", "in0", **_TOP_3, period=2022, partition_by=["recipient"])
+    ),
+    "call_aggregate_years": _call(
+        _op("aggregate", "in0", by=["provider"], operation="sum", period="all")
+    ),
+    "call_aggregate_sparse": _call(
+        _op("aggregate", "in0", by=["crsPurpose"], operation="sum", allow_sparse=True),
+        in0=_SECTORS,
+    ),
+    # The two datasets can end in different years. One calculation has one latest year, which
+    # the version's `resolved_periods` states.
+    "call_share_latest": _call(
+        _year("latest"),
+        _year("latest", "in1"),
+        _op("share", "step0", of="step1", operation="share", by="recipient", match="keyed"),
+        in0=_AID,
+        in1=_DEBT,
+    ),
+    "call_compare_latest": _call(
+        _year("latest"),
+        _cut("country/GHA", "step0"),
+        _op("aggregate", "step1", by=["period"], operation="sum"),
+        _cut("country/KEN", "step0"),
+        _op("aggregate", "step3", by=["period"], operation="sum"),
+        _op("compare", "step2", of="step4", operation="difference"),
+        in0=_TOTALS,
+    ),
+}
 # The reads of the datasets the calls start from: the latest version of `_AID` with its
 # rows, and the facts of `_TOTALS`.
 SOURCES = "sources"
@@ -355,12 +425,13 @@ def _identity_token() -> str:
 
 
 async def main(names: list[str]) -> None:
-    if unknown := set(names) - {*CALCULATIONS, *CALLS, SOURCES, QUEUED}:
+    names = [each for name in names for each in (FORM_CALLS if name == FORMS else (name,))]
+    if unknown := set(names) - {*CALCULATIONS, *CALLS, *FORM_CALLS, SOURCES, QUEUED}:
         raise SystemExit(f"no calculation named {', '.join(sorted(unknown))}")
     base_url = os.environ["DFO_APIS_URL"]
     token = "" if httpx2.URL(base_url).host in ("localhost", "127.0.0.1") else _identity_token()
     sent, unbuilt = 0, []
-    for name in names or (*CALCULATIONS, *CALLS, SOURCES, QUEUED):
+    for name in names or (*CALCULATIONS, *CALLS, *FORM_CALLS, SOURCES, QUEUED):
         if name == SOURCES:
             sent += await record_sources(base_url=base_url, token=token)
             continue
@@ -368,7 +439,7 @@ async def main(names: list[str]) -> None:
             sent += 1
             derive = _derive(_TOTAL, aid=await _unbuilt(base_url=base_url, token=token))
         else:
-            derive = (CALCULATIONS | CALLS)[name]
+            derive = (CALCULATIONS | CALLS | FORM_CALLS)[name]
         requests, built = await record(name, derive, base_url=base_url, token=token)
         sent += requests
         if not built and name != REFUSED:

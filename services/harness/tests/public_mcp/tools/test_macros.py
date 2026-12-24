@@ -1365,12 +1365,18 @@ _USA_SHARE = {"part": {"donor": "country/USA"}, "over": "donor"}
             {
                 "rank_by": [RECIPIENT],
                 "window_start": "2019",
-                "window_end": "2019",
+                "window_end": _NEWEST,
                 "limit": 10,
                 "aggregation": "sum",
                 "place_level": "Country",
             },
-            id="top-n-over-another-side-summed",
+            id="top-n-from-a-year-to-the-latest",
+        ),
+        pytest.param(
+            "top_n",
+            {"by": "donor", "window_start": 2019, "window_end": "2019"},
+            {"rank_by": [PROVIDER], "window_start": "2019", "window_end": "2019", "limit": 10},
+            id="top-n-of-one-year",
         ),
         pytest.param(
             "change_over",
@@ -1410,6 +1416,46 @@ async def test_a_macro_over_a_v2_frame_sends_one_call_written_from_its_dimension
         ("describe_frame", {"frame_ref": ETH}),
         (verb, {"frame_ref": ETH, **sent}),
     ]
+
+
+async def test_top_n_over_a_v2_frame_refuses_a_window_with_no_start() -> None:
+    """The frame states no first year to count from, and a ranking of the end alone would read
+    as one of a span."""
+    executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
+    args = {"frame_ref": ETH, "by": "donor", "window_end": 2019}
+
+    result = await _run("top_n", args, VersionFrame(), executor)
+
+    assert result.code == "move_unstated"
+    assert "window_start" in (result.refusal or {})["message"]
+    assert executor.sent("rank") == []
+
+
+@pytest.mark.parametrize("by", [None, "sector"])
+async def test_change_over_a_v2_frame_sums_several_measures_first(by: str | None) -> None:
+    """Without `by` the measures are added up, and with a column that tells them apart kept."""
+    measures = {"values": ["dcid:Health", "dcid:Water"], "total_count": 2}
+    view = {
+        **_VERSION_VIEW,
+        "dimensions": [
+            {"name": "stat_var", **measures},
+            {"name": "stat_var_crsPurpose", **measures},
+            {"name": PROVIDER, "values": ["country/DEU"], "total_count": 1},
+            {"name": RECIPIENT, "values": ["country/ETH", "country/KEN"], "total_count": 2},
+        ][: 4 if by is None else 3],
+    }
+    column = [RECIPIENT] if by is None else ["stat_var_crsPurpose"]
+    executor = RecordingExecutor({"describe_frame": view})
+
+    result = await _run("change_over", {"frame_ref": ETH, "by": by}, VersionFrame(), executor)
+
+    assert result.ok
+    assert executor.sent("aggregate") == [
+        {"frame_ref": ETH, "group_by": [*column, "time_period"], "aggregation": "sum"}
+    ]
+    [growth] = executor.sent("growth")
+    assert growth["entity_by"] == column
+    assert growth["frame_ref"] == ops_frame(2)
 
 
 async def test_a_macro_over_a_v2_frame_refuses_a_side_the_frame_lacks() -> None:

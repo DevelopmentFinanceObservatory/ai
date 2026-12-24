@@ -1,0 +1,218 @@
+"""What a derived version left out, in a reader's words.
+
+dfo-apis states in the version's warnings the members, rows and years a calculation left out,
+by a `kind`, and writes them for the author of a definition, whose inputs and steps it names.
+`left_out_text` writes one sentence for each kind from the values the warning states, and
+`in_readers_words` puts it in the place of the author's. The digest, the step's record and the
+card all read it there.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from typing import Any
+
+from common.apis.derive import MEMBERS_LEFT_OUT, DerivedVersion, DerivedWarning
+
+from analysis_mcp.derive.refusals import SIDES, CallWords
+from analysis_mcp.digest.shared import counted, listed
+
+YEARS_LACKING = "date_coverage_partial"
+"""The warning of one value made of several years, some of which have no figure."""
+
+SCOPE_LACKING = "coverage_below_scope"
+"""The warning that an input holds no figures for part of what its definition states."""
+
+# The most members a sentence names.
+_NAMED = 5
+
+_MEMBERS = ("member", "members")
+_COMBINATIONS = ("combination of members", "combinations of members")
+_ROWS = ("row", "rows")
+_YEARS = ("year", "years")
+
+# Why members or rows were left out. `{other}` is the side their input is paired with.
+_REASONS: Mapping[str, str] = {
+    "unmatched": "{other} has no figures for them",
+    "period_unmatched": "{other} has no figures for them in the same years",
+    "zero_denominator": "the value they would be divided by is zero",
+    "some_periods_unmatched": "{other} has no figures for those years",
+    "some_zero_denominators": "the value they would be divided by is zero in those years",
+    "first_year_missing": "they have no figure for the first year",
+    "last_year_missing": "they have no figure for the last year",
+    "no_rate": (
+        "no change can be stated for them, as where a value is zero or the values change sign"
+    ),
+    "no_figure_in_period": "they have no figure for the years ranked",
+    "unit_missing": "they state no unit, and other rows do",
+}
+
+
+def in_readers_words(version: DerivedVersion, *, words: CallWords) -> DerivedVersion:
+    """`version` with the `detail` of each warning, and of its facts' warnings, as a reader of
+    the call's result can follow it."""
+    warnings = tuple(
+        replace(
+            warning,
+            detail=left_out_text(warning, words=words)
+            or words.text(warning.detail or warning.code, params=warning.params),
+        )
+        for warning in version.warnings
+    )
+    if not warnings:
+        return version
+    stated = [
+        {**entry, "detail": warning.detail}
+        for entry, warning in zip(version.facts["warnings"], warnings, strict=True)
+    ]
+    return replace(version, warnings=warnings, facts={**version.facts, "warnings": stated})
+
+
+def left_out_text(warning: DerivedWarning, *, words: CallWords) -> str | None:
+    """What `warning` says was left out, or `None` where it is no such warning, is of a kind
+    this module has no words for, or lacks a value the sentence needs."""
+    if warning.code == YEARS_LACKING:
+        return _years_text(warning.params)
+    if warning.code == SCOPE_LACKING:
+        return _scope_text(warning, words=words)
+    if warning.code != MEMBERS_LEFT_OUT:
+        return None
+    kind = warning.params.get("kind")
+    if (write := _PARTIES.get(str(kind))) is not None:
+        return write(warning.params)
+    reason = _REASONS.get(str(kind))
+    return None if reason is None else _reason_text(warning.params, reason, words=words)
+
+
+def _total_text(params: Mapping[str, Any]) -> str | None:
+    if (rows := params.get("rows")) is None:
+        return None
+    text = (
+        f"{counted(rows, _ROWS)} of group totals{_such_as(params)} "
+        f"{_are(rows)} left out, because a group total can include amounts of the other parties."
+    )
+    if periods := params.get("periods_without_rows"):
+        text += f" Series with only group totals for {listed(periods)} have no row there."
+    return text
+
+
+def _residual_text(params: Mapping[str, Any]) -> str | None:
+    if (rows := params.get("rows")) is None:
+        return None
+    return (
+        f"{counted(rows, _ROWS)} of unallocated amounts{_such_as(params)} "
+        f"{_are(rows)} left out, because they name no single member."
+    )
+
+
+_PARTIES: Mapping[str, Callable[[Mapping[str, Any]], str | None]] = {
+    "total": _total_text,
+    "residual": _residual_text,
+}
+
+
+def _reason_text(params: Mapping[str, Any], reason: str, *, words: CallWords) -> str | None:
+    rows, members = params.get("rows"), _members(params)
+    side, other = _sides(params.get("input"), words=words)
+    of_side = f" of {side}" if side else ""
+    if rows is not None:
+        what = f"{counted(rows, _ROWS)}{of_side}"
+        if members is not None:
+            what += f", for {members[0]},"
+        size = rows
+    elif members is not None:
+        what, size = f"{members[0]}{of_side}", members[1]
+    else:
+        return None
+    named = "" if members is None else f": {members[2]}"
+    return f"{what} {_are(size)} left out, because {reason.format(other=other)}{named}."
+
+
+def _scope_text(warning: DerivedWarning, *, words: CallWords) -> str | None:
+    """The sentence of an input's own version, said of the side of the call that reads it."""
+    name, text = warning.params.get("input"), warning.detail
+    if name not in words.derive.inputs or not text:
+        return None
+    read = _read_as(name, words=words)
+    said, found = re.subn(rf"(?<!\w){re.escape(name)}(?!\w)", lambda _: read, text)
+    return said[0].upper() + said[1:] if found else f"In {read}: {text}"
+
+
+def _read_as(name: str, *, words: CallWords) -> str:
+    """The side of the call that the input `name` is read for, or the data of a call that
+    reads one input, or one for both of its sides."""
+    steps, sides = {step["as"]: step for step in words.derive.steps}, SIDES.get(words.op_spec.verb)
+    last = words.derive.steps[-1]
+
+    def inputs(source: str) -> set[str]:
+        step = steps.get(source)
+        if step is None:
+            return {source}
+        return {found for key in ("input", "of") if key in step for found in inputs(step[key])}
+
+    if sides is not None:
+        read = [
+            side
+            for key, side in zip(("input", "of"), sides, strict=True)
+            if name in inputs(last[key])
+        ]
+        if len(read) == 1:
+            return f"the {read[0]}"
+    return "the data"
+
+
+def _years_text(params: Mapping[str, Any]) -> str | None:
+    years, present = params.get("years"), params.get("years_present")
+    if years is None or present is None:
+        return None
+    text = f"One value is made of {counted(years, _YEARS)}"
+    text += "." if present >= years else f", and only {present:,} of them have figures."
+    if (members := _members(params)) is not None:
+        size, count, names = members
+        have = "has" if count == 1 else "have"
+        text += (
+            f" {size} {have} figures for only some of those {counted(present, _YEARS)}: {names}."
+        )
+    return text
+
+
+def _members(params: Mapping[str, Any]) -> tuple[str, int, str] | None:
+    """How many members or combinations `params` counts, in words and as a number, and the
+    first of them by name, or `None` where it names none."""
+    keys: Sequence[Sequence[Mapping[str, Any]]] = params.get("combinations") or ()
+    nouns = _COMBINATIONS
+    if not keys:
+        keys, nouns = [[member] for member in params.get("members") or ()], _MEMBERS
+    if not keys:
+        return None
+    count = int(params.get("count") or len(keys))
+    names = [" with ".join(map(_label, key)) for key in keys[:_NAMED]]
+    if more := count - len(names):
+        names.append(f"{more:,} more")
+    return counted(count, nouns), count, listed(names)
+
+
+def _such_as(params: Mapping[str, Any]) -> str:
+    names = [_label(member) for member in (params.get("members") or ())[:_NAMED]]
+    return f", such as {listed(names)}," if names else ""
+
+
+def _label(member: Mapping[str, Any]) -> str:
+    return str(member.get("label") or member["id"])
+
+
+def _are(count: int) -> str:
+    return "is" if count == 1 else "are"
+
+
+def _sides(name: object, *, words: CallWords) -> tuple[str | None, str]:
+    """The side of the call's last step that reads `name`, and the side it is paired with."""
+    last, sides = words.derive.steps[-1], SIDES.get(words.op_spec.verb)
+    if sides is not None and last["input"] != last["of"]:
+        if name == last["input"]:
+            return f"the {sides[0]}", f"the {sides[1]}"
+        if name == last["of"]:
+            return f"the {sides[1]}", f"the {sides[0]}"
+    return None, "the other side"

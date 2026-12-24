@@ -2794,6 +2794,86 @@
     },
     "title": "Join two results"
   },
+  "latest_year": {
+    "_meta": {
+      "fastmcp": {
+        "tags": [],
+        "version": "1"
+      }
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": null,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Find the year several verbs count their relative years from when run as one calculation.\n\nThe verbs are computed together, as one derived dataset, so both sides of a share,\na comparison or a join count from one year. The frame is not returned.",
+    "execution": null,
+    "icons": null,
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "description": "The verbs of the calculation, each after the ones it reads, the last one giving the result. A frame argument holds a {spec_id, content_version} pair, or {\"call\": index} for the result of an earlier call.",
+          "items": {
+            "additionalProperties": false,
+            "description": "One verb of the calculation: the `tool` and its `arguments`, a frame argument\nnaming a frame by its pair, or the result of an earlier call as `{\"call\": index}`.",
+            "properties": {
+              "arguments": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool",
+              "arguments"
+            ],
+            "type": "object"
+          },
+          "maxItems": 24,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "calls"
+      ],
+      "type": "object"
+    },
+    "name": "latest_year",
+    "outputSchema": {
+      "additionalProperties": false,
+      "description": "What `latest_year` returns as `structuredContent`: the `period` every relative year\nof the calls counts from, `None` where the calculation states none, and the number of\n`rows` the last call gives on it.",
+      "properties": {
+        "period": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Period"
+        },
+        "rows": {
+          "title": "Rows",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "rows"
+      ],
+      "title": "LatestYear",
+      "type": "object"
+    },
+    "title": "Find the latest year of a calculation"
+  },
   "quotient_of": {
     "_meta": {
       "fastmcp": {

@@ -93,7 +93,11 @@ data it reads, and its answer names it. The rolling steps that some step reads
 together form a group (`harness.pipeline.compilation.rolling.anchor_groups`), and a group
 stands on one newest period: the earliest year its leads, the steps of it that
 read no other step of it, counted from. The leads run in one wave
-(`dependency_waves`). A step whose call counted from another year is called again
+(`dependency_waves`). A group whose rows end in a paired step, such as a share or a
+join, takes the year that step counts from when both its sides are computed with it as
+one calculation (`_paired_year`), since the newest year of each side can be one for
+which nothing pairs. A pair with no row in common stops as
+`ExecutorCode.ROLLING_PAIR_UNMATCHED`, naming the newest year of each side. A step whose call counted from another year is called again
 with the group's years by name (`harness.pipeline.compilation.rolling.named_arguments`),
 so the figures of one group are of the same years. The outcome carries each
 group's year in `anchors`.
@@ -261,7 +265,7 @@ from harness.pipeline.execution.statistics import (
     StatisticsUnusableError,
 )
 from harness.pipeline.surface.arguments import literal_argument_errors
-from harness.pipeline.surface.capabilities import Extract
+from harness.pipeline.surface.capabilities import LATEST_YEAR, Extract
 from harness.pipeline.surface.frame_columns import (
     FRAME_PARAMETER,
     FrameColumns,
@@ -308,6 +312,16 @@ _FAMILY_NOT_SUMMED_REMEDY = (
 )
 
 # The one workflow tool that reports its own wait (`data_mcp.get_data`).
+# The codes a paired step is refused under when no row of one side has a match.
+_NO_PAIR = frozenset(
+    {
+        "compare_no_key_matched",
+        "comparison_periods_disjoint",
+        "quotient_of_no_key_matched",
+        "share_of_key_unmatched",
+        "sum_of_no_key_matched",
+    }
+)
 _GET_DATA = ToolId(server="data-mcp", name="get_data")
 
 # How long a call to a tool that reports no progress of its own runs before its step
@@ -603,8 +617,13 @@ class Run:
                     update={"steps": group.steps, "roots": group.roots}
                 )
                 read.append(AnchorRead(group.steps, planned, result, anchor))
-            elif years := [self.years[lead] for lead in group.leads if lead in self.years]:
-                result = self._anchor_result(group, min(years))
+            elif any(lead in self.years for lead in group.leads):
+                try:
+                    result = self._anchor_result(group, await self._group_year(group))
+                except Stopped as stopped:
+                    if stop_cause(stopped.outcome) is not StopCause.TRANSIENT:
+                        read.append(AnchorRead(group.steps, planned, stopped.outcome))
+                    continue
                 kept = HeldAnchor(
                     key=keys[group.steps], result=result, left_out=self._left_out_of(group)
                 )
@@ -612,9 +631,15 @@ class Run:
         return tuple(read)
 
     def _read_for(self, group: AnchorGroup) -> tuple[WorkflowStep, ...]:
-        """The steps `group`'s year rests on, in step order: its retrievals, its leads
-        and the steps between them."""
+        """The steps to run before `group`'s year is read, in step order: its leads, the
+        steps under them, and every retrieval under its paired ends."""
         under = {*group.roots, *group.leads}.union(*map(self._steps_under, group.leads))
+        under |= {
+            step_id
+            for end in group.ends
+            for step_id in self._steps_under(end)
+            if self._retrieves(self.steps_by_id[step_id])
+        }
         return tuple(step for step in self.workflow.steps if step.id in under)
 
     def _steps_under(self, step_id: str) -> set[str]:
@@ -627,11 +652,15 @@ class Run:
 
     def _group_key(self, group: AnchorGroup) -> str:
         """What `group`'s read rests on, hashed: its population, and the tool, arguments
-        and bindings of each step it runs (`_read_for`), with each retrieval's approved
+        and bindings of each step it runs (`_read_for`) and of its paired ends and the
+        steps under them (`_calculation`), with each retrieval's approved
         source and requirement. A binding names its step by position and a rolling step's
         years count as their offsets, so a group compiled again from the same plan, or
         restated from another year, keeps its key."""
-        steps = self._read_for(group)
+        under = {step.id for step in self._read_for(group)}.union(
+            group.ends, *map(self._steps_under, group.ends)
+        )
+        steps = [step for step in self.workflow.steps if step.id in under]
         position = {step.id: index for index, step in enumerate(steps)}
         run: list[JsonValue] = []
         for step in steps:
@@ -740,9 +769,9 @@ class Run:
     ) -> None:
         """Put the rolling steps a wave finished on their groups' years, in `outcomes`.
 
-        A group's leads run in one wave (`dependency_waves`), and the earliest year
-        their calls counted from is the group's (`self.anchors`). Fewer than half of
-        some lead's series have a later one. A group behind the plan is stopped under
+        A group's leads run in one wave (`dependency_waves`), and their group's year is
+        read then (`_group_year`, `self.anchors`). A group with none, whose sides have no
+        row in common, or one behind the plan, is stopped under
         its first step (`_behind_plan`), its other steps with no outcome of their own
         (`None`), and a step whose rolled start is before its data is stopped
         (`_rolled_start_refusal`). Any other whose call counted from another year is
@@ -760,15 +789,19 @@ class Run:
                 continue
             anchor = self.anchors.get(group.steps)
             if anchor is None:
-                anchor = self._anchor_result(group, min(self.years[s] for s in finished))
-                self.anchors[group.steps] = anchor
-                behind = self._behind_plan(group, finished[0], anchor)
-                if behind is not None:
+                try:
+                    anchor = self._anchor_result(group, await self._group_year(group))
+                    self.anchors[group.steps] = anchor
+                    stop = self._behind_plan(group, finished[0], anchor)
+                except Stopped as stopped:
+                    stop = stopped
+                if stop is not None:
                     outcomes |= dict.fromkeys(finished)
-                    outcomes[finished[0]] = behind
+                    outcomes[finished[0]] = stop
                     for step_id in finished:
-                        self._end(self._stopped_ending(step_id, behind.outcome))
+                        self._end(self._stopped_ending(step_id, stop.outcome))
                     continue
+                assert anchor is not None
             for step_id in finished:
                 step = self.steps_by_id[step_id]
                 refusal = self._rolled_start_refusal(step, group, anchor.period)
@@ -1111,6 +1144,133 @@ class Run:
             )
         return year
 
+    async def _group_year(self, group: AnchorGroup) -> str:
+        """The newest year `group` stands on, once its leads have run: the earliest one
+        its paired steps count from (`_paired_year`) and the leads under none of them do."""
+        paired = [await self._paired_year(group, self.steps_by_id[end]) for end in group.ends]
+        under = set[str]().union(*map(self._steps_under, group.ends))
+        alone = [
+            self.years[lead] for lead in group.leads if lead in self.years and lead not in under
+        ]
+        return min([*paired, *alone])
+
+    async def _paired_year(self, group: AnchorGroup, end: WorkflowStep) -> str:
+        """The year `end`, a paired step over `group`, counts from when it and the steps
+        under it are computed as one calculation.
+
+        Raises `Stopped`: `_pair_unmatched` for a calculation with no rows or refused
+        under a code of `_NO_PAIR`, and any other refusal of the tool as `end`'s.
+        """
+        capability = self.capabilities.get(LATEST_YEAR)
+        budget_s = (
+            None
+            if capability is None or capability.call_timeout_s is None
+            else step_budget_s(capability.call_timeout_s, evidence=False)
+        )
+        token = current_step_id.set(end.id)
+        try:
+            async with asyncio.timeout(budget_s):
+                result, _ = await self._call(
+                    end.id, LATEST_YEAR, {"calls": self._calculation(group, end)}
+                )
+        except TimeoutError as exc:
+            raise self._refused(
+                RefusalKind.TRANSPORT_FAILED,
+                f"{LATEST_YEAR.name!r} did not answer step {end.id!r} in {budget_s}s",
+                step_id=end.id,
+            ) from exc
+        finally:
+            current_step_id.reset(token)
+        stated = result.structured_content or {}
+        unmatched = (
+            parse_tool_failure(stated).code in _NO_PAIR
+            if result.is_error
+            else stated.get("rows") == 0
+        )
+        if result.is_error and not unmatched:
+            raise self._stopped_by_refusal(end, result)
+        # The step itself has made no call yet.
+        self.last_calls.pop(end.id, None)
+        if unmatched:
+            raise self._pair_unmatched(group, end)
+        period = stated.get("period")
+        if not isinstance(period, str):
+            raise self._refused(
+                RefusalKind.STEP_RESULT_UNUSABLE,
+                f"{LATEST_YEAR.name!r} stated no year for step {end.id!r}",
+                step_id=end.id,
+            )
+        return period
+
+    def _calculation(self, group: AnchorGroup, end: WorkflowStep) -> list[JsonValue]:
+        """`end` and the steps under it as `latest_year` takes them, the years of `group`
+        relative to the latest one. A step that rests on no step of `group` and has run
+        is named by its frame."""
+        calls: list[JsonValue] = []
+        named: dict[str, JsonValue] = {}
+        columns = dict(self.columns)
+        members = set(group.steps)
+        under = {end.id, *self._steps_under(end.id)}
+        for wave in dependency_waves(self.workflow):
+            for step in wave:
+                if step.id not in under:
+                    continue
+                frame = self.frames.get(step.id)
+                rests = members & {step.id, *self._steps_under(step.id)}
+                if frame is not None and not rests:
+                    named[step.id] = frame.model_dump()
+                    continue
+                arguments = relative_arguments(step.args) if is_rolling(step) else dict(step.args)
+                arguments |= {
+                    parameter: named[binding.from_step]
+                    for parameter, binding in step.bindings.items()
+                }
+                read = step.bindings.get(FRAME_PARAMETER)
+                columns[step.id] = None if read is None else columns.get(read.from_step)
+                named[step.id] = {"call": len(calls)}
+                calls.append(
+                    {
+                        "tool": step.tool.name,
+                        "arguments": self._spelled(step, arguments, columns=columns),
+                    }
+                )
+        return calls
+
+    def _pair_unmatched(self, group: AnchorGroup, end: WorkflowStep) -> Stopped:
+        """`ExecutorCode.ROLLING_PAIR_UNMATCHED` for the paired step `end`, whose sides
+        have no row in common for the year they count from. It names the newest year of
+        each side `group` gives, the last one at least half of its series report."""
+        sides: list[tuple[str, str | None]] = []
+        for binding in end.bindings.values():
+            under = {binding.from_step, *self._steps_under(binding.from_step)}
+            leads = under.intersection(group.leads)
+            if leads:
+                measures = [self._measure_of(root) for root in group.roots if root in under]
+                year = min((self.years[lead] for lead in leads if lead in self.years), default=None)
+                sides.append((measures[0] if len(measures) == 1 else "", year))
+        if not all(name for name, _ in sides) or len({name for name, _ in sides}) < len(sides):
+            order = ("the first side", "the second side") if len(sides) > 1 else ("this data",)
+            sides = [(name, year) for name, (_, year) in zip(order, sides, strict=False)]
+        stated = " and ".join(f"{year or 'no year'} for {name}" for name, year in sides)
+        return self._refused(
+            RefusalKind.EMPTY_ANSWER,
+            f"step {end.id!r} pairs no row of its two sides, whose newest year is {stated}",
+            step_id=end.id,
+            payload=ToolFailure(
+                code=ExecutorCode.ROLLING_PAIR_UNMATCHED,
+                message=(
+                    "The two sides of this calculation have no figures in common for the "
+                    f"latest year. The latest year at least half of the series report is {stated}."
+                ),
+                retry_mode="do_not_retry",
+                fix={
+                    "remedy": "Ask for a year both sides report.",
+                    "sides": stated,
+                    "years": [{"side": name, "latest_year": year} for name, year in sides],
+                },
+            ),
+        )
+
     def _anchor_result(self, group: AnchorGroup, period: str) -> AnchorResult:
         """The newest period `group` stands on, with the series it reads spelled the way
         the retrieved frames spell them. A population they cannot spell is left out,
@@ -1196,8 +1356,7 @@ class Run:
                 continue
             binding = self.evidence_bindings[root]
             requirement = self.requirements[binding.requirement_id]
-            assert isinstance(requirement, DatasetRequirement)
-            name = self.approved_source[root].measure_label or requirement.measure
+            name = self._measure_of(root)
             return self._refused(
                 RefusalKind.ROLLING_WINDOW_OUTSIDE_DATASET,
                 f"step {step.id!r} would start in {start}, counted from {period}, "
@@ -1222,6 +1381,13 @@ class Run:
                 ),
             )
         return None
+
+    def _measure_of(self, retrieval: str) -> str:
+        """What retrieval step `retrieval` measures, in its source's words, or its
+        requirement's where the source has none."""
+        requirement = self.requirements[self.evidence_bindings[retrieval].requirement_id]
+        assert isinstance(requirement, DatasetRequirement)
+        return self.approved_source[retrieval].measure_label or requirement.measure
 
     def _check_left_out_narrowings(self) -> None:
         """Refuse the run before its first derived step when a step narrows a
@@ -1617,19 +1783,30 @@ class Run:
                     step_id=step.id,
                 )
             arguments[parameter] = frame.model_dump()
+        arguments = self._spelled(step, arguments, columns=self.columns)
+        self._check_fit(step, step.tool, arguments, schema)
+        return arguments
+
+    def _spelled(
+        self,
+        step: WorkflowStep,
+        arguments: Mapping[str, JsonValue],
+        *,
+        columns: Mapping[str, FrameColumns | None],
+    ) -> dict[str, JsonValue]:
+        """`arguments` with each role column `step` names spelled as the frames it reads
+        do, `columns` holding those of each step's frame."""
         try:
-            arguments = bound_arguments(
+            return bound_arguments(
                 step.tool,
                 arguments,
                 frames={
-                    parameter: self.columns.get(binding.from_step)
+                    parameter: columns.get(binding.from_step)
                     for parameter, binding in step.bindings.items()
                 },
             )
         except UnboundColumnError as exc:
             raise self._column_unbound(step, exc) from exc
-        self._check_fit(step, step.tool, arguments, schema)
-        return arguments
 
     def _check_fit(
         self,

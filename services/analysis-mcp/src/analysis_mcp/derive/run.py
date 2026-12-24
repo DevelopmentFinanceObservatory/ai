@@ -6,13 +6,16 @@ answers a `DerivedAnswer`, or the refusal in the call's own words. The answer's 
 `{derived dataset id, version}`, is what a later call names it by. Its frame goes into the
 frame store as `get_data` puts a version's, so a chained call, a chart and a card read it
 back the same way. A frame the store does not take is read from dfo-apis by the same pair.
+
+`build_tree` computes several verbs as one derived dataset, whose version states the one
+year they all count from, and reads no rows.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 
 from common.apis.derive import (
@@ -33,15 +36,16 @@ from common.service.caller import current_writer
 from common.service.row_budget import RowBudgetExhausted
 from dfo_frame_grammar import mint_content_version
 
-from analysis_mcp.derive.answer import DerivedAnswer, answer_of
+from analysis_mcp.derive.answer import DerivedAnswer, answer_of, moves_places
 from analysis_mcp.derive.compile import (
+    Derive,
     DeriveRefusal,
     Pair,
     SourceFrame,
     VerbStep,
     compile_derive,
 )
-from analysis_mcp.derive.gaps import gaps_of
+from analysis_mcp.derive.positions import Member, positions_of
 from analysis_mcp.derive.refusals import (
     CallWords,
     frame_arguments,
@@ -66,8 +70,8 @@ logger = logging.getLogger(__name__)
 
 # The bound on putting a built frame in the store, which the answer does not need.
 STORE_WRITE_TIMEOUT_S = 5.0
-# The bound on comparing the frames a call reads with its result.
-COMPARE_TIMEOUT_S = 5.0
+# The bound on reading the ranking a change of position was computed from.
+POSITIONS_TIMEOUT_S = 5.0
 # The time kept for writing the answer.
 ANSWER_RESERVE_S = 0.5
 
@@ -111,6 +115,47 @@ def _pair(ref: FrameRef) -> Pair:
     return ref.spec_id, ref.content_version
 
 
+async def build_tree(
+    steps: Sequence[VerbStep],
+    *,
+    versions: Mapping[Pair, FrameRef | None],
+    apis: DerivedApis,
+    deadline: CallDeadline,
+) -> DerivedVersion | ToolRefusal:
+    """The built version of the last of `steps`, computed with the others as one derived
+    dataset, so that they count their relative years from one latest year. `versions` is
+    `run_derived`'s, for the frames the steps read."""
+    try:
+        async with asyncio.timeout(max(deadline.remaining(), 0.0)):
+            by_pair = await _sources(versions, apis=apis, deadline=deadline)
+            compiled = compile_derive(
+                steps,
+                frames={pair: source.frame for pair, source in by_pair.items()},
+                result=steps[-1].ref,
+            )
+            if isinstance(compiled, DeriveRefusal):
+                refused = next((s for s in steps if s.ref == compiled.step), steps[-1])
+                sources = {str(index): source for index, source in enumerate(by_pair.values())}
+                return refusal_of_compile(compiled, op_spec=refused.op_spec, sources=sources)
+            return await _built(compiled, by_pair.values(), apis=apis, deadline=deadline)
+    except (ApisCallError, VersionUnread, RowBudgetExhausted) as failure:
+        return refusal_of_failure(failure)
+    except TimeoutError:
+        return ToolRefusal.analysis_pending(retry_after_s=5.0, operations=())
+
+
+async def _built(
+    derive: Derive, sources: Iterable[Source], *, apis: DerivedApis, deadline: CallDeadline
+) -> DerivedVersion:
+    read = {source.frame.dataset_id: source.frame.version_id for source in sources}
+    return await build_derived(
+        apis.client,
+        {"inputs": derive.inputs, "steps": derive.steps},
+        read={name: read[dataset] for name, dataset in derive.inputs.items()},
+        deadline=deadline,
+    )
+
+
 async def _sources(
     versions: Mapping[Pair, FrameRef | None], *, apis: DerivedApis, deadline: CallDeadline
 ) -> dict[Pair, Source]:
@@ -126,34 +171,23 @@ async def _sources(
 async def _computed(
     words: CallWords, *, apis: DerivedApis, deadline: CallDeadline
 ) -> DerivedAnswer:
-    derive = words.derive
-    read = {source.frame.dataset_id: source.frame.version_id for source in words.sources.values()}
-    version = await build_derived(
-        apis.client,
-        {"inputs": derive.inputs, "steps": derive.steps},
-        read={name: read[dataset] for name, dataset in derive.inputs.items()},
-        deadline=deadline,
-    )
+    version = await _built(words.derive, words.sources.values(), apis=apis, deadline=deadline)
     version = _with_reporters(version, words)
     async with derived_rows(
         apis.client, version, max_rows=apis.max_rows, deadline=deadline, storage=apis.storage
     ) as rows:
         _keep_source(version, rows, words=words, apis=apis)
-        gaps = await gaps_of(
-            words.op_spec,
-            version,
-            rows.frame.table,
-            read={
-                name: FrameRef(
-                    spec_id=source.frame.dataset_id, content_version=source.frame.version_id
-                )
-                for name, source in words.sources.items()
-            },
-            max_rows=apis.max_rows,
-            timeout_s=_time_for(COMPARE_TIMEOUT_S, deadline),
-        )
         await _store(version, rows, timeout_s=_time_for(STORE_WRITE_TIMEOUT_S, deadline))
-        return answer_of(version, rows, words=words, gaps=gaps)
+        moves: dict[Member, tuple[int, int]] = {}
+        if moves_places(words):
+            ranking = words.sources["frame_ref"].frame
+            moves = await positions_of(
+                rows,
+                ranking=FrameRef(spec_id=ranking.dataset_id, content_version=ranking.version_id),
+                max_rows=apis.max_rows,
+                timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
+            )
+        return answer_of(version, rows, words=words, moves=moves)
 
 
 def _time_for(limit_s: float, deadline: CallDeadline) -> float:

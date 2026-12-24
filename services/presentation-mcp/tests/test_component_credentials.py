@@ -607,7 +607,7 @@ async def test_component_text_is_fenced_and_has_structured_caller_origin() -> No
 
 
 async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
-    """A component drawing, from either client, carries the live-refresh principal, the
+    """A component drawing carries the live-refresh principal, the
     workload's service-token proof and the visitor's token on one call."""
     invoker = "gcp.header.signature"
     visitor = _jwt("user", 120)
@@ -653,7 +653,6 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
             auth=auth,
             transport=transport,
             live_refresh_principal="legacy-refresh",
-            native_components=True,
             caller_principal="relay",
         ) as live,
     ):
@@ -661,7 +660,6 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
         marker = current_visitor_token.set(visitor)
         try:
             await assembler.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
-            await live.read_component(component_id=_COMPONENT)
             await assembler.create_component(
                 intent={
                     **_INTENT,
@@ -679,7 +677,6 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
 
     assert observed == [
         "/v2/components",
-        _DRAWING_PATH,
         _DRAWING_PATH,
         _COMPONENTS_ROUTE,
         "/api/datasets/frames/refresh",

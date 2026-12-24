@@ -367,3 +367,8 @@ def test_a_variable_no_field_reads_is_ignored_in_the_env_and_the_env_file(
         "mcp_init_timeout_s",
     ):
         assert not hasattr(settings, field), field
+
+
+def test_one_value_for_the_live_principal_and_the_studio_token_fails_at_startup() -> None:
+    with pytest.raises(ValidationError, match="two different secrets"):
+        Settings(live_refresh_principal="one-secret", studio_api_token="one-secret")

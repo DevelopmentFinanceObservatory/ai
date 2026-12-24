@@ -6,8 +6,8 @@ version request that builds it, the version and its rows. A derive is computed w
 version is first requested, by the engine dfo-apis' own runner runs
 (`dfo_analysis_engine.run.evaluate`) over the rows of the versions it reads.
 
-The engine takes a verb's op-spec, and the posted steps are that op-spec compiled
-(`compile_derive`), so the fake keeps the op-spec each body was compiled from and refuses a
+The engine takes op-specs, and the posted steps are those op-specs compiled
+(`compile_derive`), so the fake keeps the op-specs each body was compiled from and refuses a
 body it has not seen. That the steps say what the op-spec says is held by analysis-mcp's
 own tests, over dfo-apis' recorded answers (`testkit.derives`).
 """
@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -42,6 +42,7 @@ from data_mcp.get_data import version_path
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.calls import lift_relative_years
 from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
+from dfo_analysis_engine.spec.rolling import anchor_populations
 from dfo_frame_grammar import (
     UNIT_COLUMN,
     Frame,
@@ -59,22 +60,26 @@ from .stored_versions import StoredVersions, stored_versions
 APIS = "http://apis.fake"
 _STORAGE = "https://storage.test/working"
 _DATASETS = "/v2/datasets"
+# What `ComputedDerives.builds` holds for a calculation of several verbs.
+LATEST_YEAR = "latest_year"
 _SLOTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref")
 
-type _Compiled = tuple[VerbStep, Mapping[Pair, SourceFrame]]
+type _Compiled = tuple[Sequence[VerbStep], Mapping[Pair, SourceFrame]]
 
 
 @dataclass
 class ComputedDerives:
     """The derived datasets of one test. `builds` holds the verb of each version request that
-    computed one, in order. While `held` is clear a build waits for it, and `building` is
-    set once one waits."""
+    computed one, in order, and `LATEST_YEAR` for a calculation of several. While `held` is clear a build waits for it, and `building` is
+    set once one waits. `by_pair` is whether a calculation that pairs two sides counts its
+    latest year over the years both report, and over every series of both otherwise."""
 
     stored: StoredVersions
     builds: list[str] = field(default_factory=list)
     requested: list[str] = field(default_factory=list)
     held: asyncio.Event = field(default_factory=asyncio.Event)
     building: asyncio.Event = field(default_factory=asyncio.Event)
+    by_pair: bool = True
     # The window a dataset's definition states, where the years its version holds do not
     # say it.
     windows: dict[str, Mapping[str, Any]] = field(default_factory=dict)
@@ -87,8 +92,10 @@ class ComputedDerives:
     def transport(self) -> StubTransport:
         return StubTransport(self.answer, apis=APIS)
 
-    def keep(self, derive: Derive, step: VerbStep, frames: Mapping[Pair, SourceFrame]) -> None:
-        self._compiled[_key(derive.body["derive"])] = (step, frames)
+    def keep(
+        self, derive: Derive, steps: Sequence[VerbStep], frames: Mapping[Pair, SourceFrame]
+    ) -> None:
+        self._compiled[_key(derive.body["derive"])] = (steps, frames)
 
     async def answer(self, request: httpx2.Request) -> httpx2.Response:
         path, method = request.url.path, request.method
@@ -193,8 +200,8 @@ class ComputedDerives:
         return _dataset(httpx2.codes.CREATED, spec_id, body)
 
     async def _version(self, spec_id: str, body: Mapping[str, Any]) -> httpx2.Response:
-        step, frames = self._compiled[_key(body)]
-        verb = str(step.op_spec.verb)
+        steps, frames = self._compiled[_key(body)]
+        verb = LATEST_YEAR if len(steps) > 1 else str(steps[0].op_spec.verb)
         self.requested.append(verb)
         read = {name: self._latest(bound) for name, bound in body["inputs"].items()}
         if spec_id not in self._facts or self._facts[spec_id]["inputs"] != read:
@@ -202,7 +209,7 @@ class ComputedDerives:
                 self.building.set()
                 await self.held.wait()
             try:
-                evaluation = self._evaluated(step, frames)
+                evaluation = self._evaluated(steps, frames)
             except AnalysisRefused as refused:
                 return problem_response(
                     "derive_step_invalid", cause=refused.code.value, detail=refused.refusal.message
@@ -214,35 +221,76 @@ class ComputedDerives:
     def _latest(self, spec_id: str) -> str:
         return (self._facts | self.stored.facts)[spec_id]["id"]
 
-    def _evaluated(self, step: VerbStep, frames: Mapping[Pair, SourceFrame]) -> Evaluation:
-        """The op-spec run over its inputs, its relative years counted over every series
-        of them."""
-        parameters = step.op_spec.model_dump(mode="json", exclude_none=True)
-        verb = parameters.pop("verb")
-        refs = {slot: parameters.pop(slot) for slot in _SLOTS if slot in parameters}
+    def _evaluated(
+        self, steps: Sequence[VerbStep], frames: Mapping[Pair, SourceFrame]
+    ) -> Evaluation:
+        """The last of `steps` run over the others and the frames they read, every relative
+        year counted from one latest year."""
         roots: dict[int, RootFrame] = {}
-        for index, ref in enumerate(refs.values()):
-            source = frames[ref["spec_id"], ref["content_version"]]
-            roots[index] = RootFrame(
-                ref=FrameRef(spec_id=source.dataset_id, content_version=source.version_id),
-                frame=self._described(source.dataset_id, source.version_id, verb=step.op_spec.verb),
-            )
-        if lift_relative_years(parameters, verb=verb):
-            # A filter's columns are each a step, and the step of the year is the last.
-            kept = {
-                predicate["column"]: predicate["values"]
-                for predicate in parameters.get("predicates", ())
-                if predicate["kind"] == "category_match"
+        index_of: dict[Pair, int] = {}
+        verb = steps[-1].op_spec.verb
+
+        def node(pair: Pair) -> dict[str, Any]:
+            step = by_ref.get(pair)
+            if step is None:
+                if pair not in index_of:
+                    source = frames[pair]
+                    ref = FrameRef(spec_id=source.dataset_id, content_version=source.version_id)
+                    index_of[pair] = len(roots)
+                    roots[index_of[pair]] = RootFrame(
+                        ref=ref,
+                        frame=self._described(ref.spec_id, ref.content_version, verb=verb),
+                    )
+                return {"root": index_of[pair]}
+            parameters = step.op_spec.model_dump(mode="json", exclude_none=True)
+            named = parameters.pop("verb")
+            refs = {slot: parameters.pop(slot) for slot in _SLOTS if slot in parameters}
+            if lift_relative_years(parameters, verb=named):
+                rolling.append(parameters)
+            return {
+                "op_spec": {"verb": named, "parameters": parameters},
+                "inputs": {
+                    slot: node((ref["spec_id"], ref["content_version"]))
+                    for slot, ref in refs.items()
+                },
             }
-            parameters["rolling"]["population"] = [
-                {"spec_id": spec_id, "bindings": kept}
-                for spec_id in sorted({root.ref.spec_id for root in roots.values()})
-            ]
-        node = {
-            "op_spec": {"verb": verb, "parameters": parameters},
-            "inputs": {slot: {"root": index} for index, slot in enumerate(refs)},
+
+        by_ref = {(step.ref.spec_id, step.ref.content_version): step for step in steps}
+        rolling: list[dict[str, Any]] = []
+        result = steps[-1].ref
+        tree = node((result.spec_id, result.content_version))
+        if rolling:
+            population = self._population(tree, rolling, roots, paired=len(steps) > 1)
+            for parameters in rolling:
+                parameters["rolling"]["population"] = population
+        return evaluate(tree, roots, policy=Policy(latest=True))
+
+    def _population(
+        self,
+        tree: Mapping[str, Any],
+        rolling: Sequence[Mapping[str, Any]],
+        roots: Mapping[int, RootFrame],
+        *,
+        paired: bool,
+    ) -> list[dict[str, Any]]:
+        """The series the latest year is counted over."""
+        if paired and self.by_pair:
+            return anchor_populations(
+                tree,
+                [{"dataset": {"spec_id": root.ref.spec_id}} for root in roots.values()],
+                root_columns=[root.frame.columns for root in roots.values()],
+            )
+        # A filter's columns are each a step, and the step of the year is the last.
+        kept = {
+            predicate["column"]: predicate["values"]
+            for parameters in (() if paired else rolling)
+            for predicate in parameters.get("predicates", ())
+            if predicate["kind"] == "category_match"
         }
-        return evaluate(node, roots, policy=Policy(latest=True))
+        return [
+            {"spec_id": spec_id, "bindings": kept}
+            for spec_id in sorted({root.ref.spec_id for root in roots.values()})
+        ]
 
     def _store(
         self,
@@ -377,7 +425,7 @@ def computed_derives(
     def compile_and_keep(steps: Any, *, frames: Any, result: Any) -> Derive | DeriveRefusal:
         answer = compiled(steps, frames=frames, result=result)
         if isinstance(answer, Derive):
-            derives.keep(answer, steps[-1], frames)
+            derives.keep(answer, tuple(steps), frames)
         return answer
 
     monkeypatch.setattr(derive_run, "compile_derive", compile_and_keep)

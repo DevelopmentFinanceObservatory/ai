@@ -7,17 +7,29 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import httpx2
 import pytest
+from analysis_mcp.derive.compile import (
+    Derive,
+    DeriveRefusal,
+    Reason,
+    SourceFrame,
+    VerbStep,
+    compile_derive,
+)
+from analysis_mcp.derive.lines import Lines, column_word
+from analysis_mcp.runner.verbs import op_spec_of
+from common.materialisation.frame_ref import FrameRef
 from data_mcp.skills.client import frontmatter_block
 from data_mcp.skills.client import skill_entry as data_mcp_skill_entry
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.combined import CHILDREN, build_combined_mcp
+from harness.public_mcp.ops.executor import OpResult
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.skill.generate import (
     DESCRIPTION,
@@ -26,16 +38,21 @@ from harness.public_mcp.skill.generate import (
     OPERATIONS_FILE,
     SkillBundle,
     build_skill,
+    example_frame,
     fill,
     worked_plans,
 )
 from harness.public_mcp.skill.serve import SOURCE_SKILL_SHADOWED, DfoSkill
 from harness.public_mcp.tools.chart.reply import show_instruction
+from harness.public_mcp.tools.steps.macros import macro_handlers
+from harness.public_mcp.tools.steps.run import VersionFrame
 from harness.public_mcp.tools.steps.validate import validate_plan
 from harness.server import create_app
 from harness.settings import Settings
+from jsonschema import ValidationError
 from mcp import types as mt
 from presentation_mcp.tools import ViewSupport
+from testkit import identity_v2
 
 from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # fixtures
     COMBINED,
@@ -85,6 +102,134 @@ async def test_every_worked_plan_the_skill_prints_validates(
     for plan in printed:
         _, problems = validate_plan(plan, catalogue=catalogue, ops=catalogue.ops)
         assert problems == []
+
+
+_PROVIDER, _RECIPIENT = "financingProvider", "financingRecipient"
+_VERSION = {"identity_version": identity_v2.vector("no-family")["identity_version"]}
+# The members each frame of the worked plans holds, by the search the plan names.
+_EXAMPLE_FRAMES = {
+    "oda-germany-kenya": {_PROVIDER: 1, _RECIPIENT: 1},
+    "oda-all-donors-kenya": {_PROVIDER: 1, _RECIPIENT: 1},
+    "oda-donors-kenya": {_PROVIDER: 30, _RECIPIENT: 1},
+    "oda-africa-members": {_PROVIDER: 1, _RECIPIENT: 54},
+}
+
+
+class _Compiling:
+    """Answers each verb by the definition the compiler writes for it, whose result a later
+    call reads, and each `describe_frame` from the lines of the frame."""
+
+    def __init__(self) -> None:
+        self.refused: list[DeriveRefusal] = []
+        self.derives: list[Derive] = []
+        self.frames = {
+            (ref["spec_id"], ref["content_version"]): SourceFrame(
+                dataset_id=ref["spec_id"],
+                version_id=ref["content_version"],
+                lines=Lines(
+                    keys=frozenset(map(column_word, sizes)),
+                    single=frozenset(column_word(name) for name, n in sizes.items() if n == 1),
+                    base=True,
+                    unit="CurrencyUSD",
+                ),
+            )
+            for ref, sizes in ((example_frame(name), s) for name, s in _EXAMPLE_FRAMES.items())
+        }
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        frame = arguments["frame_ref"]
+        if tool == "describe_frame":
+            lines = self.frames[frame["spec_id"], frame["content_version"]].lines
+            sides = {column_word(name): name for name in (_PROVIDER, _RECIPIENT)}
+            dimensions = [
+                {"name": sides[key], "values": [], "total_count": 1 + (key in lines.members)}
+                for key in sorted(lines.keys)
+            ]
+            view = {"coverage": ["2015", "2023"], "dimensions": dimensions}
+            return OpResult(op=tool, content=[], structured_content=view)
+        ref = {"spec_id": f"spec_{len(self.derives):032x}", "content_version": "cv_" + "0" * 32}
+        result = FrameRef(**ref)
+        step = VerbStep(
+            ref=result,
+            op_spec=op_spec_of(tool, dict(arguments)),
+            place_level=arguments.get("place_level"),
+        )
+        derive = compile_derive([step], frames=self.frames, result=result)
+        if isinstance(derive, DeriveRefusal):
+            self.refused.append(derive)
+            return OpResult(op=tool, content=[], refusal={"message": derive.detail})
+        self.derives.append(derive)
+        self.frames[ref["spec_id"], ref["content_version"]] = SourceFrame(
+            dataset_id=ref["spec_id"],
+            version_id=ref["content_version"],
+            lines=derive.lines,
+            depth=derive.depth,
+        )
+        return OpResult(op=tool, content=[], frame_ref=ref)
+
+
+async def _over_versions(frame: Mapping[str, str]) -> VersionFrame:
+    return VersionFrame()
+
+
+async def _compiled(plan: Mapping[str, Any]) -> _Compiling:
+    """The calculations of `plan` compiled in order, each over the results before it."""
+    executor = _Compiling()
+    macros = macro_handlers(facts_of=_over_versions)
+    made: dict[str, Mapping[str, str]] = {}
+    for step in plan["steps"]:
+        if step["op"] == "chart":
+            continue
+        arguments = {
+            name: made[value] if isinstance(value, str) and value in made else value
+            for name, value in step["args"].items()
+        }
+        if step["op"] in macros:
+            result = await macros[step["op"]](arguments, executor)
+        else:
+            result = await executor.call(step["op"], arguments)
+        if result.frame_ref is None:
+            break
+        made[step["id"]] = result.frame_ref
+    return executor
+
+
+async def test_every_calculation_of_the_worked_plans_compiles(bundle: SkillBundle) -> None:
+    for plan in _printed_plans(bundle):
+        calculations = [step for step in plan["steps"] if step["op"] != "chart"]
+        executor = await _compiled(plan)
+
+        assert executor.refused == []
+        assert len(executor.derives) >= len(calculations) > 0
+        for derive in executor.derives:
+            identity_v2.validate(_VERSION | derive.body["derive"])
+
+
+async def test_place_level_is_refused_as_the_skill_says(bundle: SkillBundle) -> None:
+    operations = bundle.file(OPERATIONS_FILE)
+    assert operations is not None
+    assert "`place_level`, as an argument or as a `filter` predicate, is not available" in (
+        operations.text
+    )
+    [plan] = [p for p in _printed_plans(bundle) if p["steps"][0]["op"] == "total_by"]
+    plan["steps"][0]["args"]["place_level"] = "Country"
+
+    [refusal] = (await _compiled(plan)).refused
+
+    assert refusal.reason == Reason.PLACE_LEVEL
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=ValidationError,
+    reason="The contract has no filter by place level. When it has, the compiler writes one "
+    "(`analysis_mcp.derive.compile.Reason.PLACE_LEVEL`) and `operations.md.in` offers it.",
+)
+def test_the_contract_filters_by_place_level() -> None:
+    where = {"column": "recipient", "place_level": "Country"}
+    step = {"as": "step0", "op": "filter", "input": "in0", "where": where}
+    inputs = {"in0": example_frame("oda-africa-members")["spec_id"]}
+    identity_v2.validate(_VERSION | {"inputs": inputs, "steps": [step]})
 
 
 async def test_a_plan_reading_a_bare_spec_id_would_fail_the_same_check(

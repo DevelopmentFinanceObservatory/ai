@@ -19,7 +19,7 @@ import httpx2
 import pytest
 from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
 from common.apis.errors import LiveApisError
-from common.apis.models import ComponentRead, Current, FramePair, Moved, Pending
+from common.apis.models import Current, FramePair, Moved, Pending
 from presentation_mcp.assembler.contract import period_members
 from testkit.stub_transport import StubTransport
 
@@ -36,13 +36,13 @@ PAIRS: dict[str, dict[str, Any]] = json.loads(
 DATASET = "spec_176b1b132147fff98b37810b759f6f90"
 FIRST = FramePair(DATASET, "cv_" + "0" * 31 + "1")
 SECOND = FramePair(DATASET, "cv_" + "0" * 31 + "2")
-CARD = "cmp_" + "0" * 23 + "1"
 DERIVED_FIRST = FramePair("ops_" + "0" * 31 + "1", "ocv_" + "0" * 31 + "1")
 
 # The recorded routes no code here sends through this client: presentation-mcp posts the
 # publish (`presentation_mcp.assembler.client.PlatformAssembler`), and the others serve
 # dfo-apis' own redraw of a card.
 NOT_THIS_CLIENT = {
+    "component_read",
     "publish",
     "recipe_read",
     "render",
@@ -64,7 +64,6 @@ def _refresh(frame: FramePair) -> Call:
 
 
 CALLS: dict[str, Call] = {
-    "component_read.at_revision": lambda c: c.read_component(component_id=CARD, revision=1),
     "frame_refresh.current": _refresh(FIRST),
     "frame_refresh.moved": _refresh(FIRST),
     "frame_refresh.pending": _refresh(FIRST),
@@ -72,11 +71,6 @@ CALLS: dict[str, Call] = {
     "frame_refresh.rendering_not_recorded": _refresh(SECOND),
     "frame_refresh.refresh_not_permitted": _refresh(FIRST),
 }
-
-
-def _component(response: dict[str, Any]) -> object:
-    body = response["body"]
-    return ComponentRead(frame_ref=FramePair(**body["stored_intent"]["frame_ref"]), body=body)
 
 
 def _refreshed(response: dict[str, Any]) -> object:
@@ -88,7 +82,6 @@ def _refreshed(response: dict[str, Any]) -> object:
 
 # What the client returns for a recorded 2xx answer of each route.
 RESULTS: dict[str, Callable[[dict[str, Any]], object]] = {
-    "component_read": _component,
     "frame_refresh": _refreshed,
 }
 
