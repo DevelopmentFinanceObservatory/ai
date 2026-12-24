@@ -5505,6 +5505,8 @@ async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
     own = [
         {"code": "places_or_donors_overlap", "detail": overlap},
         {"code": "sums_components", "detail": "x" * 600},
+        # The card's own caveat, in the same words.
+        {"code": "date_coverage_partial", "detail": "Partial."},
         {"code": "date_coverage_partial", "detail": "Partial again."},
         {"code": "not_kept", "detail": "Not kept.", "params": expires},
         {"code": "revision_unavailable", "detail": "Harness only."},
@@ -5542,91 +5544,6 @@ async def test_a_drawn_chart_states_the_component_warnings_a_model_reads(
     assert "Harness only." not in drawn.text
     assert "Not kept." not in drawn.text
     assert sum("expires at 2027-01-22" in line for line in lines) == 1
-
-
-@pytest.mark.parametrize("stored", [True, False], ids=["frame-stored", "frame-not-stored"])
-async def test_a_drawn_chart_gives_each_reason_members_were_left_out_in_a_readers_words(
-    stored: bool,
-) -> None:
-    """dfo-apis names the steps of the calculation. The chart gives the sentences the analysis
-    answer gave, stored with the frame, or writes them from what the warnings state. The one
-    the card holds too is said once."""
-
-    def left_out(kind: str, label: str) -> dict[str, Any]:
-        return {
-            "code": "members_left_out",
-            "severity": "warn",
-            "detail": f"The step step1 leaves out 1 member of in0, {label}.",
-            "params": {
-                "kind": kind,
-                "step": "step1",
-                "input": "in0",
-                "members": [{"id": label, "label": label}],
-                "count": 1,
-            },
-        }
-
-    own = [
-        left_out("unmatched", "Kenya"),
-        left_out("zero_denominator", "Chad"),
-        # An input's own calculation left this one out.
-        {**left_out("unmatched", "Mali"), "inputs": ["in1"]},
-    ]
-    kept = [
-        "1 member of the numerator is left out, because the denominator lacks it: Kenya.",
-        "1 member of the numerator is left out, because it would be divided by zero: Chad.",
-        "In the calculation of the denominator: 1 member is left out: Mali.",
-    ]
-    envelope = resolved_revision("line_chart")
-    envelope["provenance"]["inputs"] = [dict(DEU)]
-    envelope["provenance"]["warnings"] = [
-        {"kind": "coverage_gap", "code": own[0]["code"], "detail": own[0]["detail"]}
-    ]
-    meta = {
-        RESOLVED_PAYLOAD_META_KEY: envelope,
-        COMPONENT_REPLY_META_KEY: {
-            "component_id": "comp_01M8EA9K7RHSEMB9KP4AMG1RE1",
-            "warnings": own,
-        },
-    }
-    executor = _Answers(
-        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])],
-        write_component=[ToolResult(content=[], meta=meta)],
-    )
-    store = InMemoryMaterialisationStore()
-    if stored:
-        trace = MaterialisationTrace(
-            upstream_trace={},
-            options={},
-            dataset_content_version=DEU["content_version"],
-            v2_version=True,
-            derivation={
-                "warnings": [{**each, "detail": said} for each, said in zip(own, kept, strict=True)]
-            },
-            **DEU,
-        )
-        rows = Frame.build(
-            role_keys=[], rows=[{"stat_var": "dcid:S", "time_period": "2022", "value": 1.0}]
-        )
-        await store.put(FrameRef(**DEU), frame=rows, trace=trace, writer="")
-    set_store(store)
-    try:
-        drawn = await run_chart(
-            {"frame_ref": DEU, "recipe": "trend", "window": {"start": "2019", "end": "2022"}},
-            executor,
-        )
-    finally:
-        set_store(None)
-
-    assert drawn.ok, drawn.text
-    assert [warning.code for warning in drawn.warnings] == ["members_left_out"] * 3
-    said = [str(warning.detail) for warning in drawn.warnings]
-    if stored:
-        assert said == kept
-    assert ["Kenya" in said[0], "Chad" in said[1], "Mali" in said[2]] == [True] * 3
-    assert [each.startswith("In the calculation of ") for each in said] == [False, False, True]
-    assert [drawn.text.count(sentence) for sentence in said] == [1, 1, 1]
-    assert "The step step1" not in f"{said} {drawn.text} {drawn.meta}"
 
 
 def _unframed(member: str) -> dict[str, Any]:

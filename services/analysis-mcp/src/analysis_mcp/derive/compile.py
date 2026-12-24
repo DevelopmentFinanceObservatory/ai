@@ -460,11 +460,10 @@ class _Compiler:
         self.one_series_each(node.lines, words)
         if node.lines.keys <= set(words):
             return node
-        # A cell of a breakdown with no row is no gap, which is all of the floor a step can waive.
-        sparse: dict[str, Any] = {"allow_sparse": True} if node.lines.slots & set(words) else {}
         # The engine sums no rate, and the mean of one row is the row.
         operation = "mean" if node.lines.rate else "sum"
-        return self.aggregated(node, words, operation=operation, **sparse)
+        # Each group has one row, and dfo-apis holds only a step that adds rows to a coverage floor.
+        return self.aggregated(node, words, operation=operation)
 
     def windowed(self, node: _Node, start: object, end: object) -> _Node:
         """`node` filtered to the periods from `start` to `end`, its frame's own sums still to

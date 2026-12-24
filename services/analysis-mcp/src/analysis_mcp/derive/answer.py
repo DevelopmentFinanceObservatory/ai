@@ -264,9 +264,8 @@ def answer_of(
     words: CallWords,
     moves: Mapping[Member, tuple[int, int]] | None = None,
 ) -> DerivedAnswer:
-    """The answer of the call of `words`, from the `version` it built, whose warnings are in a
-    reader's words (`analysis_mcp.derive.left_out.in_readers_words`), and that version's
-    `rows`. `moves` holds the two positions of each member whose change of position is known
+    """The answer of the call of `words`, from the `version` it built, whose warnings are in
+    dfo-apis' words for a reader, and that version's `rows`. `moves` holds the two positions of each member whose change of position is known
     by them (`analysis_mcp.derive.positions`)."""
     op_spec, lines = words.op_spec, words.derive.lines
     table = rows.frame.table

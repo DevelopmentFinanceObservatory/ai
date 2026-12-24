@@ -340,7 +340,7 @@ async def test_relative_years_state_the_years_used(
 ) -> None:
     path = f"/v2/datasets/{recording('call_growth').dataset_id}/versions"
     facts = _facts("call_growth", path)
-    left_out = [{"input": "in0", "label": "Ghana"}, {"input": "in0", "label": "Kenya"}]
+    left_out = [{"input": "in0", "label": "Ghana"}, {"label": "Kenya"}]
     resolved = facts["resolved_periods"] | {"left_out": left_out}
     apis.answer_next("POST", _VERSIONS, _facts_reply(facts | {"resolved_periods": resolved}))
 
@@ -463,17 +463,10 @@ async def test_unmatched_members_are_counted_on_the_side_the_call_names(
 
     answer = _answered(result)
     assert (answer["dropped_key_count"], answer["right_dropped_key_count"]) == (3, 2)
-    assert [warning["message"] for warning in answer["warnings"]] == [
-        "2 members of the right side are left out, because the left side has no figures for "
-        "them: Ghana and Kenya.",
-        "1 combination of members of the left side is left out, because the value they would be "
-        "divided by is zero: Ghana with Kenya.",
-        "2 combinations of members of the left side are left out, because the right side has no "
-        "figures for them in the same years: Ghana with Kenya and Ghana with Kenya.",
-    ]
+    assert [each["message"] for each in answer["warnings"]] == [each["detail"] for each in warnings]
 
 
-async def test_a_kind_left_out_with_no_words_here_is_stated_and_counts_as_no_unmatched_member(
+async def test_a_kind_the_contract_does_not_state_counts_as_no_unmatched_member(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
     last = recording("call_compare").derive["steps"][-1]
@@ -489,48 +482,7 @@ async def test_a_kind_left_out_with_no_words_here_is_stated_and_counts_as_no_unm
     answer = _answered(await verbs.compare(**_COMPARE))
 
     assert (answer["dropped_key_count"], answer["right_dropped_key_count"]) == (0, 0)
-    assert [each["message"] for each in answer["warnings"]] == [
-        "The step compare leaves out 4 members of the left side."
-    ]
-
-
-@pytest.mark.parametrize(
-    ("verb", "arguments", "name", "read", "adds"),
-    [
-        (verbs.share_of, _SHARE, "call_share", {"in0": "numerator", "in1": "denominator"}, True),
-        (verbs.growth, _GROWTH, "call_growth", {"in0": "data"}, False),
-    ],
-    ids=["a-share-adds", "a-growth-does-not"],
-)
-async def test_group_totals_left_out_name_their_side_and_what_a_sum_can_miss(
-    apis: RecordedDerives,
-    store: InMemoryMaterialisationStore,
-    verb: Verb,
-    arguments: dict[str, Any],
-    name: str,
-    read: dict[str, str],
-    adds: bool,
-) -> None:
-    held = recording(name)
-    warnings = [
-        {
-            "code": "members_left_out",
-            "severity": "warn",
-            "detail": f"{source} lists group totals.",
-            "params": {"kind": "total", "input": source, **_OF_ROWS},
-        }
-        for source in read
-    ]
-    facts = _facts(name, f"/v2/datasets/{held.dataset_id}/versions")
-    apis.answer_next("POST", _VERSIONS, _facts_reply(facts | {"warnings": warnings}))
-
-    said = [each["message"] for each in _answered(await verb(**arguments))["warnings"]]
-
-    assert len(said) == len(read)
-    for message, side in zip(said, read.values(), strict=True):
-        assert message.startswith(f"The {side} lists group totals, such as Place in need.")
-        assert "1,200 rows of all the rows it holds" in message
-        assert ("can come to less than a published total" in message) is adds
+    assert [each["message"] for each in answer["warnings"]] == [detail]
 
 
 def _stated(**changes: Any) -> httpx2.Response:
@@ -538,82 +490,6 @@ def _stated(**changes: Any) -> httpx2.Response:
     held = recording("call_compare")
     facts = _facts("call_compare", f"/v2/datasets/{held.dataset_id}/versions")
     return _facts_reply(facts | changes)
-
-
-_ONE_MEMBER = {"members": [{"id": "x", "label": "Place in need"}], "count": 1}
-_OF_ROWS = {"rows": 1200, "members": [{"id": "x", "label": "Place in need"}]}
-
-
-@pytest.mark.parametrize(
-    ("code", "params"),
-    [
-        ("members_left_out", {"kind": "total", **_OF_ROWS, "periods_without_rows": ["2020"]}),
-        ("members_left_out", {"kind": "residual", **_OF_ROWS}),
-        *(
-            ("members_left_out", {"kind": kind, **_ONE_MEMBER})
-            for kind in (
-                "unmatched",
-                "period_unmatched",
-                "zero_denominator",
-                "first_year_missing",
-                "last_year_missing",
-                "no_rate",
-                "no_figure_in_period",
-            )
-        ),
-        *(
-            ("members_left_out", {"kind": kind, **_OF_ROWS})
-            for kind in ("some_periods_unmatched", "some_zero_denominators", "unit_missing")
-        ),
-        ("date_coverage_partial", {"years": 5, "years_present": 4, **_ONE_MEMBER}),
-    ],
-    ids=lambda value: value.get("kind", "years") if isinstance(value, dict) else "",
-)
-async def test_each_kind_left_out_is_said_in_a_readers_words(
-    apis: RecordedDerives,
-    store: InMemoryMaterialisationStore,
-    code: str,
-    params: dict[str, Any],
-) -> None:
-    step = recording("call_compare").derive["steps"][-1]
-    stated = {"step": step["as"], "input": step["input"], **params}
-    warning = {"code": code, "severity": "warn", "detail": "The step says so.", "params": stated}
-    apis.answer_next("POST", _VERSIONS, _stated(warnings=[warning]))
-
-    result = await verbs.compare(**_COMPARE)
-
-    [message] = [warning["message"] for warning in _answered(result)["warnings"]]
-    assert "Place in need" in message
-    assert "step" not in message
-    assert message in _text(result)
-
-
-@pytest.mark.parametrize(
-    ("short", "message"),
-    [
-        ({}, "One value is made of 5 years, and only 4 of them have figures."),
-        (
-            _ONE_MEMBER,
-            "One value is made of 5 years, and only 4 of them have figures. 1 member has figures "
-            "for only some of those 4 years: Place in need.",
-        ),
-    ],
-    ids=["a-year-nobody-has", "a-member-short-of-the-others"],
-)
-async def test_a_year_that_no_member_has_is_held_against_none(
-    apis: RecordedDerives,
-    store: InMemoryMaterialisationStore,
-    short: dict[str, Any],
-    message: str,
-) -> None:
-    step = recording("call_compare").derive["steps"][-1]
-    params = {"step": step["as"], "input": step["input"], "years": 5, "years_present": 4, **short}
-    warning = {"code": "date_coverage_partial", "severity": "warn", "params": params}
-    apis.answer_next("POST", _VERSIONS, _stated(warnings=[warning | {"detail": "Years lack."}]))
-
-    result = await verbs.compare(**_COMPARE)
-
-    assert [warning["message"] for warning in _answered(result)["warnings"]] == [message]
 
 
 def _ahead_of_the_pin(facts: Mapping[str, Any]) -> httpx2.Response:
@@ -627,89 +503,27 @@ def _ahead_of_the_pin(facts: Mapping[str, Any]) -> httpx2.Response:
     )
 
 
-_SOMALIA = {"places": [{"id": "country/SOM", "label": "Somalia"}], "count": 1}
-_SEVEN = {"places": [{"id": f"p{n}", "label": f"Place {n}"} for n in range(1, 6)], "count": 7}
-
-
-def _short(reason: str, **params: Any) -> dict[str, Any]:
-    return {"code": "coverage_below_scope", "params": {"reasons": [reason], **params}}
-
-
-@pytest.mark.parametrize(
-    ("warning", "inputs", "said"),
-    [
-        (
-            _short("places_without_data", **_SOMALIA),
-            ["in1"],
-            "The denominator has no figures for Somalia.",
-        ),
-        (
-            _short("places_without_data", **_SEVEN),
-            ["in0", "in1"],
-            "The numerator and the denominator have no figures for 7 of the places asked for, "
-            "such as Place 1, Place 2, Place 3, Place 4, and Place 5.",
-        ),
-        (
-            _short("countries_with_data"),
-            ["in0"],
-            "The numerator covers only the countries that have figures, not all countries.",
-        ),
-        (
-            _short("years_without_data"),
-            ["in0"],
-            "The numerator has figures for fewer years than were asked for.",
-        ),
-        (
-            _short("series_without_data"),
-            ["in0"],
-            "The numerator has no figures for some of the series asked for.",
-        ),
-        (
-            {"code": "coverage_below_scope", "detail": "In in1: Chad has none."},
-            ["in1"],
-            "In the denominator: Chad has none.",
-        ),
-        (
-            {"code": "loose_match", "detail": "In in1: In in0: The match is loose."},
-            ["in1"],
-            "In the denominator: The match is loose.",
-        ),
-        (
-            # Both definitions have a `step0` and a `step2`.
-            {
-                "code": "members_left_out",
-                "params": {"kind": "unmatched", "step": "step2", "input": "step0", **_ONE_MEMBER},
-            },
-            ["in1"],
-            "In the calculation of the denominator: 1 member is left out, because the other side "
-            "has no figures for them: Place in need.",
-        ),
-    ],
-    ids=[
-        "one-place",
-        "more-places-than-named",
-        "countries",
-        "years",
-        "series",
-        "no-reasons",
-        "passed-on-twice",
-        "members-of-another-definition",
-    ],
-)
-async def test_a_caution_an_input_passes_on_is_said_everywhere_of_the_side_that_reads_it(
-    apis: RecordedDerives, warning: dict[str, Any], inputs: list[str], said: str
+async def test_a_caution_is_said_everywhere_in_the_words_dfo_apis_wrote(
+    apis: RecordedDerives,
 ) -> None:
     """The digest, the caveats of a public step and the trace that a card reads say the same
-    sentence, which names the side of the call and no name that the derive gives its input."""
+    sentence, whose words are not read as names of the call's steps, inputs or columns."""
+    said = 'In the figures of "Aid by provider": Somalia has no figures for the period.'
+    warning = {
+        "code": "members_left_out",
+        "severity": "warn",
+        "detail": said,
+        "params": {"kind": "unmatched", "step": "step2", "input": "step0", "count": 1},
+        "inputs": ["in1"],
+    }
     # The result is in no store yet, so its frame is stored with this answer's trace.
     store = InMemoryMaterialisationStore()
     set_store(store)
     for ref in (_AID_FRAME, _TOTALS_FRAME):
         await _put(store, ref)
     held = recording("call_share")
-    stated = {"severity": "warn", "detail": f"In {inputs[0]}: So.", **warning, "inputs": inputs}
     facts = _facts("call_share", f"/v2/datasets/{held.dataset_id}/versions")
-    apis.answer_next("POST", _VERSIONS, _ahead_of_the_pin(facts | {"warnings": [stated]}))
+    apis.answer_next("POST", _VERSIONS, _ahead_of_the_pin(facts | {"warnings": [warning]}))
 
     result = await verbs.share_of(**_SHARE)
 
@@ -756,19 +570,22 @@ async def test_a_total_over_several_reporters_says_that_it_can_count_money_twice
     assert ("reporters_summed" in stated) is warned
 
 
-async def test_a_caution_is_printed_whole_with_its_labels(
+async def test_a_caution_is_printed_whole_as_dfo_apis_wrote_it(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
-    label = "Any place in need, " + "a recipient of aid " * 10
-    detail = f"step4 adds up {label} by its columns: period, recipient, twice."
-    params = {"members": [{"id": "x", "label": label}]}
-    overlap = {"code": "overlap", "severity": "warn", "detail": detail, "params": params}
-    apis.answer_next("POST", _VERSIONS, _stated(warnings=[overlap]))
+    """Its `recipient` and `year` are a reader's nouns, and no names of the frame's columns."""
+    measure = "Aid to any place in need, " + "as its donors report it " * 10
+    detail = (
+        "Only 4 of 12 combinations of donor, recipient, and year have a figure in "
+        f'"{measure.strip()}".'
+    )
+    short = {"code": "combinations_missing", "severity": "warn", "detail": detail}
+    apis.answer_next("POST", _VERSIONS, _stated(warnings=[short]))
 
     text = _text(await verbs.compare(**_COMPARE))
 
     assert len(detail) > MAX_LABEL_CHARS
-    assert f"adds up {label} by its columns: time_period, {_RECIPIENT}, twice." in text
+    assert detail in text
 
 
 async def test_a_slow_store_does_not_cost_the_answer(

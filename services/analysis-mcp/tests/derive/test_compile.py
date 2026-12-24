@@ -683,7 +683,7 @@ _BY_SECTOR = {"role": "crsPurpose", "level": 1}
             ],
             id="rank-of-a-breakdown",
         ),
-        # A breakdown's empty cells are no gap to a verb that checks no coverage.
+        # A step that adds no rows has no coverage floor to waive.
         pytest.param(
             _frame("f", _lines("crsPurpose", "recipient", slots={"crsPurpose"})),
             (
@@ -697,9 +697,9 @@ _BY_SECTOR = {"role": "crsPurpose", "level": 1}
             ),
             [
                 _filter("step0", "in0", "recipient", "country/KEN"),
-                {**_aggregate("step1", "step0", "crsPurpose"), "allow_sparse": True},
+                _aggregate("step1", "step0", "crsPurpose"),
                 _filter("step2", "in0", "recipient", "country/GHA"),
-                {**_aggregate("step3", "step2", "crsPurpose"), "allow_sparse": True},
+                _aggregate("step3", "step2", "crsPurpose"),
                 _pair("step4", "compare", "step1", "step3", operation="difference"),
             ],
             id="compare-by-sector",

@@ -143,9 +143,8 @@ class CallWords:
             None,
         )
 
-    def text(self, text: str, *, params: Mapping[str, Any] | None = None) -> str:
-        """`text` with the derive's names and column words as the call states them. A label
-        `params` states of a member stays as it is, whatever words it holds."""
+    def text(self, text: str) -> str:
+        """`text` with the derive's names and column words as the call states them."""
         names = {name: self._frame(name) or "the frame" for name in self.derive.inputs}
         names |= {step["as"]: "the frame's rows" for step in self.derive.steps}
         last = self.derive.steps[-1]
@@ -156,7 +155,6 @@ class CallWords:
         names["allow_sparse"] = "allow_sparse_breakdowns"
         for source in self.sources.values():
             names |= {word: name for word, name in source.columns.items() if word != name}
-        names |= {label: label for label in _labels(params or {})}
         pattern = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
 
         def named(found: re.Match[str]) -> str:
@@ -174,13 +172,6 @@ class CallWords:
 
 # The columns a text names after the word, where `period` is one and no common noun.
 _COLUMN_LIST = re.compile(r"\bcolumns?:? \w+(?:, \w+)*")
-
-
-def _labels(params: Mapping[str, Any]) -> set[str]:
-    """The labels of the members the `params` of a warning state, alone or combined."""
-    named = [*(params.get("members") or ())]
-    named += [member for key in params.get("combinations") or () for member in key]
-    return {str(member["label"]) for member in named if member.get("label")}
 
 
 def frame_arguments(op_spec: OpSpecVariant) -> dict[str, FrameRef]:

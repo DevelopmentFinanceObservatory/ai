@@ -142,22 +142,18 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
-from analysis_mcp.derive.left_out import left_out_text
 from common.apis.components import COMPONENT_ID, VERSION_ID
-from common.apis.derive import DerivedWarning
 from common.materialisation.records.record_verdict import (
     RecordVerdict,
     Verdict,
     frame_verdict,
     lookups_for_call,
 )
-from common.materialisation.stores.holder import stored_derivation
 from common.mcp.echoed_text import truncate_value
 from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.mcp.refusal import RetryMode
@@ -510,12 +506,10 @@ class _Run:
         values and its pin there; so does `structuredContent`, which presentation-mcp
         leaves empty (`presentation_mcp.tools.SHELL_IN_STRUCTURED_CONTENT`). The caveats
         of the card it wrote are its warnings (`card_warnings`), then the component's
-        own (`component_warnings`), in the words an analysis answer gives them
-        (`in_readers_words`), and `component` is the
-        handle of the component it wrote."""
+        own (`component_warnings`), and `component` is the handle of the component it
+        wrote."""
         if not result.ok:
             return self.child_refused(result)
-        result = dataclasses.replace(result, meta=await in_readers_words(result.meta))
         images = [] if self.step else [b for b in result.content if isinstance(b, ImageContent)]
         text = answer_text(
             result,
@@ -733,77 +727,6 @@ def _card_caveats(meta: Mapping[str, Any] | None) -> tuple[Caveat, ...]:
         return model_caveats(card_facts(envelope))
     except (KeyError, TypeError, ValueError, AttributeError):
         return ()
-
-
-async def in_readers_words(meta: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
-    """A write reply's `_meta` with the warnings of a calculated frame as the analysis answer
-    words them, both the component's own and the card's.
-
-    dfo-apis writes a warning of a calculation for the author of its definition, whose inputs
-    and steps it names. The sentence a reader gets is stored with the frame, beside the values
-    the warning states (`common.materialisation.stores.holder.stored_derivation`). Where the
-    store holds no such frame, the sentence is written from those values alone
-    (`analysis_mcp.derive.left_out.left_out_text`), and a warning it has no words for stays."""
-    body = (meta or {}).get(COMPONENT_REPLY_META_KEY)
-    if meta is None or not isinstance(body, Mapping):
-        return meta
-    if not (own := stated_warnings(body.get("warnings"))):
-        return meta
-    envelope = meta.get(RESOLVED_PAYLOAD_META_KEY)
-    provenance = envelope.get("provenance") if isinstance(envelope, Mapping) else None
-    kept = await _stored_sentences(provenance)
-    said: dict[tuple[Any, Any], str] = {}
-    worded = []
-    for warning in own:
-        code, detail, params = (warning.get(name) for name in ("code", "detail", "params"))
-        params = params if isinstance(params, Mapping) else {}
-        if stored := kept.get(_stated(warning)):
-            sentence = stored.pop(0)
-        else:
-            unworded = DerivedWarning(
-                code=str(code),
-                severity=None,
-                detail=detail,
-                params=params,
-                inputs=tuple(map(str, warning.get("inputs") or ())),
-            )
-            sentence = left_out_text(unworded, words=None)
-        if sentence:
-            said[code, detail] = sentence
-        worded.append({**warning, "detail": sentence} if sentence else warning)
-    changed = {**meta, COMPONENT_REPLY_META_KEY: {**body, "warnings": worded}}
-    if isinstance(envelope, Mapping) and isinstance(provenance, Mapping):
-        card = [
-            {**warning, "detail": said.get(key, warning.get("detail"))}
-            if (key := (warning.get("code"), warning.get("detail"))) in said
-            else warning
-            for warning in stated_warnings(provenance.get("warnings"))
-        ]
-        if card:
-            changed[RESOLVED_PAYLOAD_META_KEY] = {
-                **envelope,
-                "provenance": {**provenance, "warnings": card},
-            }
-    return changed
-
-
-async def _stored_sentences(provenance: object) -> dict[tuple[str, str], list[str]]:
-    """The sentences stored for the warnings of the frame a card draws, in the warnings' order,
-    by what each warning states (`_stated`). Empty for a card that names no frame."""
-    inputs = provenance.get("inputs") if isinstance(provenance, Mapping) else None
-    pair = stored_pair(inputs[0]) if isinstance(inputs, list) and inputs else None
-    if pair is None:
-        return {}
-    derivation = await stored_derivation(**pair, logger=logger)
-    sentences: dict[tuple[str, str], list[str]] = {}
-    for warning in stated_warnings(derivation.get("warnings")):
-        sentences.setdefault(_stated(warning), []).append(str(warning.get("detail") or ""))
-    return sentences
-
-
-def _stated(warning: Mapping[str, Any]) -> tuple[str, str]:
-    """What `warning` states, whatever its words: its code and its values."""
-    return str(warning.get("code")), json.dumps(warning.get("params") or {}, sort_keys=True)
 
 
 def component_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:

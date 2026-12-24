@@ -147,8 +147,8 @@ class MembersLeftOut:
 @dataclass(frozen=True, kw_only=True)
 class ResolvedPeriods:
     """What the relative periods of the steps resolved to: the latest `period`, the `rule`
-    that chose it, the series `left_out` for holding no value there, each by its input and
-    label, and the start of each growth that states none (`starts`, by step)."""
+    that chose it, the series `left_out` for holding no value there, each by its label and by
+    its input, `None` for a pair of two inputs, and the start of each growth that states none (`starts`, by step)."""
 
     period: str | None
     rule: str | None

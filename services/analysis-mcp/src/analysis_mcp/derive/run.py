@@ -45,7 +45,6 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
-from analysis_mcp.derive.left_out import in_readers_words
 from analysis_mcp.derive.positions import Member, positions_of
 from analysis_mcp.derive.refusals import (
     CallWords,
@@ -173,7 +172,7 @@ async def _computed(
     words: CallWords, *, apis: DerivedApis, deadline: CallDeadline
 ) -> DerivedAnswer:
     version = await _built(words.derive, words.sources.values(), apis=apis, deadline=deadline)
-    version = in_readers_words(_with_reporters(version, words), words=words)
+    version = _with_reporters(version, words)
     async with derived_rows(
         apis.client, version, max_rows=apis.max_rows, deadline=deadline, storage=apis.storage
     ) as rows:

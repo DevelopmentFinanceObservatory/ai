@@ -67,14 +67,16 @@ could not check whether they were."""
 WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
     {
         # The v2 answer's own warnings: a match on a weak retrieval score, and a
-        # series that sums, splices, leaves out or converts its members, each of
-        # which changes what the number means.
+        # series that sums, splices, leaves out, lacks, mixes or converts its members,
+        # each of which changes what the number means.
         **_rows(
             _MODEL,
             "loose_match",
             "sums_components",
             "splices_components",
             "members_left_out",
+            "combinations_missing",
+            "measures_mixed",
             "places_or_donors_overlap",
             "group_total_differs",
             "unit_per_series",

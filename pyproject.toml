@@ -259,7 +259,6 @@ ignore_imports = [
     "harness.** -> data_mcp.frames.stat_var_list",
     "harness.** -> data_mcp.get_data.admission",
     "harness.** -> data_mcp.get_data.models",
-    "harness.** -> data_mcp.get_data.version_path",
     "harness.** -> data_mcp.refusals.codes",
     "harness.** -> data_mcp.refusals.refusal",
     "harness.** -> data_mcp.search.scope",
@@ -307,7 +306,6 @@ layers = [
     "edit | stream",
     "translate",
     "clients",
-    "refresh",
     "auth | answers",
 ]
 
