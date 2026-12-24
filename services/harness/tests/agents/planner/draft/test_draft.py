@@ -2512,7 +2512,8 @@ _NOT_KEPT = UnsupportedOperation.BREAKDOWN_NOT_KEPT
         ("no_operation_covers", {}, "no_operation_covers", None),
         ("in words", {}, "unsupported_ask", "unstated"),
         ("in words", {"gaps": {1: "timed_out"}}, "unsupported_ask", "timed_out"),
-        ("no_operation_covers", {"gaps": {1: "unread"}}, "unsupported_ask", "unread"),
+        ("no_operation_covers", {"gaps": {1: "unread"}}, "no_operation_covers", None),
+        ("unsupported_ask", {"gaps": {1: "unread"}}, "unsupported_ask", "unread"),
         ("in words", {"gaps": {0: "timed_out"}}, "unsupported_ask", "unstated"),
         (
             "calculation_over_combined",
@@ -2520,7 +2521,7 @@ _NOT_KEPT = UnsupportedOperation.BREAKDOWN_NOT_KEPT
             "calculation_over_combined",
             None,
         ),
-        ("in words", {"earned": frozenset({_COMBINED})}, "calculation_over_combined", None),
+        ("in words", {"earned": frozenset({_COMBINED})}, "unsupported_ask", "unstated"),
         ("in words", {"declines": {1: _NOT_KEPT}}, "breakdown_not_kept", None),
         (
             "in words",
@@ -2531,17 +2532,31 @@ _NOT_KEPT = UnsupportedOperation.BREAKDOWN_NOT_KEPT
             "unsupported_ask",
             "withheld",
         ),
+        ("no_operation_covers", {"declines": {1: _NOT_KEPT}}, "breakdown_not_kept", None),
+        (
+            "unsupported_ask",
+            {
+                "gaps": {1: "unread"},
+                "declines": {1: UnsupportedOperation.UNSUPPORTED_ASK},
+                "decline_reasons": {1: "timed_out"},
+            },
+            "unsupported_ask",
+            "unread",
+        ),
     ],
     ids=[
         "a-code",
         "nothing-known",
         "gap",
-        "gap-over-a-code-nothing-earned",
+        "another-code-over-gap",
+        "gap-over-unsupported-ask",
         "gap-of-another-ask",
         "earned-over-gap",
-        "the-one-earned",
+        "a-code-another-ask-earned",
         "held-by-the-plan",
         "held-with-its-reason",
+        "held-over-a-code-nothing-earned",
+        "gap-over-held",
     ],
 )
 def test_a_decline_takes_its_reason_from_what_the_entry_was_told(

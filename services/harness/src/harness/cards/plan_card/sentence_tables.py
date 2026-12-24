@@ -202,7 +202,30 @@ DECLINE_REASONS: Mapping[UnsupportedOperation, str] = {
 }
 
 # Why an ask is declined where no `UnsupportedOperation` says, with no cause claimed.
-_UNSTATED = "this could not be calculated"
+_UNSTATED = "the system could not calculate this"
+
+# Why an ask is declined, by why Search gave no series for a read it rests on. Each is a
+# whole clause that reads after "because", with "it" the ask.
+GAP_REASONS: Mapping[Gap, str] = {
+    Gap.NO_DATA: "there is no data for a series it needs",
+    Gap.OTHER_MEASURE: "a series it needs has data only for a different measure",
+    Gap.MISSING_FIGURES: "some of the figures it needs are missing",
+    Gap.TERM_NOT_APPLIED: "part of the request for a series it needs could not be applied",
+    Gap.MEASURE_NOT_FOUND: "no measure matched a series it needs",
+    Gap.PLACE_NOT_FOUND: "a place or organisation it names was not recognised",
+    Gap.PLACE_AMBIGUOUS: "a place or organisation it names could be read as more than one",
+    Gap.SOURCE_NOT_FOUND: "the source it names was not recognised",
+    Gap.SOURCE_AMBIGUOUS: "the source it names could be read as more than one",
+    Gap.UNIT_NOT_AVAILABLE: "a series it needs is not available in the unit asked for",
+    Gap.TOO_BROAD: "the request for a series it needs is too broad for one search",
+    Gap.TIMED_OUT: ("the search for a series it needs ran out of time, and asking again may work"),
+    Gap.UNREAD: "a source for a series it needs could not be read",
+    Gap.WITHHELD: "the figures for a series it needs are withheld",
+    Gap.NOT_SUPPORTED: "no supported dataset covers a series it needs",
+    Gap.NEEDS_ANALYSIS: "a series it needs must itself be calculated",
+    Gap.ABOUT_CATALOGUE: "part of it is a question about the sources",
+    Gap.UNKNOWN: "the search could not answer for a series it needs",
+}
 
 
 def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str:
@@ -213,7 +236,7 @@ def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str
         return DECLINE_REASONS[code]
     if reason != UNSTATED_REASON:
         with suppress(ValueError):
-            return gap_clause(Gap(reason), "a series this rests on")
+            return GAP_REASONS[Gap(reason)]
     return _UNSTATED
 
 
@@ -312,7 +335,7 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "This request has used its budget of {rounds} plan drafts, so nothing was recorded. "
         "Your next message starts with a fresh budget."
     ),
-    ProblemCode.NOTHING_TO_PLAN: ("This could not be calculated, so nothing was planned: {asks}."),
+    ProblemCode.NOTHING_TO_PLAN: "This could not be calculated, so nothing was planned: {asks}.",
     ProblemCode.PRICES_UNSERVED: (
         "The plan reads {reading}, and no series this turn's searches found measures it in "
         "{chosen}, which the user chose, so nothing was recorded. Search once for {reading} in "
@@ -652,6 +675,12 @@ def declined_because(detail: Mapping[Any, object]) -> str | None:
     causes = {_declined_why(decline) for decline in _declines(detail)}
     cause = next(iter(causes)) if len(causes) == 1 else None
     return None if cause == _UNSTATED else cause
+
+
+def search_timed_out(detail: Mapping[Any, object]) -> bool:
+    """Whether a decline of a refusal's `detail` rests on a search that ran out of time,
+    which the same plan may get past when it is made again."""
+    return any(decline.get("reason") == Gap.TIMED_OUT for decline in _declines(detail))
 
 
 def _reading_labels(readings: object) -> list[str]:

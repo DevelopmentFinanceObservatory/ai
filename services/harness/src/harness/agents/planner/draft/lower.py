@@ -138,20 +138,19 @@ def _declined_as(decline: Declined, readings: Readings) -> tuple[UnsupportedOper
 
     What the entry's own answers say comes before the model's `why`: a code an
     `unsupported` answer earned, then why Search gave no series for a read the ask rests
-    on. A `why` that is no code takes the one the plan being changed declines the ask
-    under, else the one code the entry earned. A decline nothing explains is logged, and
-    its reason claims no cause (`UNSTATED_REASON`)."""
+    on, over a `why` in words or `unsupported_ask`, then the code and reason the plan being changed declines the ask under. A decline
+    nothing explains is logged, and its reason claims no cause (`UNSTATED_REASON`): a code
+    another ask earned is no reason for this one."""
     code = UnsupportedOperation(decline.why) if decline.why in DECLINE_CODES else None
     if code in readings.earned:
         return code, None
-    if (gap := readings.gaps.get(decline.ask)) is not None:
+    gap = readings.gaps.get(decline.ask)
+    if gap is not None and code in (None, UnsupportedOperation.UNSUPPORTED_ASK):
         return UnsupportedOperation.UNSUPPORTED_ASK, gap
-    if code is not None:
-        return code, None
     if (held := readings.declines.get(decline.ask)) is not None:
         return held, readings.decline_reasons.get(decline.ask)
-    if len(readings.earned) == 1:
-        return next(iter(readings.earned)), None
+    if code is not None:
+        return code, None
     logger.warning("the planner declined ask %d under no known code", decline.ask)
     return UnsupportedOperation.UNSUPPORTED_ASK, UNSTATED_REASON
 

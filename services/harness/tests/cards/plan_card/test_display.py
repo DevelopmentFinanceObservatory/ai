@@ -24,6 +24,7 @@ from harness.agents.host.decision_pick import decision_pick
 from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import _card_names
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card import titles
 from harness.cards.plan_card.display import (
     _card_label,
@@ -854,7 +855,7 @@ def test_a_retrieve_then_aggregate_plan_produces_two_labelled_steps(
     [
         (Reduction.SUM, "Total population", "Total population by year"),
         (Reduction.SUM, "total ODA", "Total ODA by year"),
-        (Reduction.MEAN, "AVERAGE income", "AVERAGE income by year"),
+        (Reduction.MEAN, "AVERAGE income", "Average income by year"),
         (Reduction.MAX, "highest tariff", "Highest tariff by year"),
         (Reduction.MIN, "Lowest tariff", "Lowest tariff by year"),
         (Reduction.SUM, "Totalled receipts", "Total Totalled receipts by year"),
@@ -872,6 +873,27 @@ def test_a_reduction_word_its_input_opens_with_is_said_once(
 
     assert _label(totals, plan) == label
     assert _card_label(totals, plan, concepts={read.id: measure}, kept=("year",)) == label
+
+
+@pytest.mark.parametrize(
+    ("measure", "name"),
+    [
+        ("Total population", "total population"),
+        ("Total", "total"),
+        ("Totalled receipts", "total of Totalled receipts"),
+        ("population", "total of population"),
+    ],
+)
+def test_a_sentence_says_a_reduction_word_its_input_opens_with_once(
+    decision: DecisionFactory, measure: str, name: str
+) -> None:
+    plan = retrieve_then_aggregate_plan(decision)
+    read, totals = plan.evidence_requirements
+    read = read.model_copy(update={"measure": measure})
+    plan = plan.model_copy(update={"evidence_requirements": (read, totals)})
+
+    assert steps_._aggregate_wording(totals, plan).startswith(f"The {name}, ")
+    assert steps_._ranked_value(totals, plan) == f"the {name}"
 
 
 def test_the_yearly_and_cumulative_shares_of_one_pair_read_as_six_different_sentences(

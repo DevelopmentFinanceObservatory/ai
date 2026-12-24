@@ -28,6 +28,7 @@ from harness.graph.nodes.orchestrate import AgentHandBack
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.ledger import RunLedger
 from harness.pipeline.execution.outcomes import ListLines, Remedy, StepRecord, remedy
+from harness.pipeline.results import ProblemCode
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.text import authored_text
 from harness.plan.state.plan_slots import (
@@ -248,7 +249,8 @@ def _left_out(count: int) -> str:
 
 def _give_plan_back(ctx: NodeCtx[GraphEvent]) -> bool:
     """Give the orchestrator its plan call back (`BUDGETS`), once a turn, for
-    one brief that avoids the failure. It runs for a planner refusal the
+    one brief that avoids the failure, or the same one after a search that ran out
+    of time. It runs for a planner refusal the
     planner did not mark final, and for a stopped run, or a planner refusal
     to replan past one, only when a new plan is its remedy
     (`harness.pipeline.execution.outcomes.remedy`). Answers whether it gave the
@@ -1055,11 +1057,14 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     ctx, replanned_stop, readable_plan(ctx, ctx.state.get("plan"))
                 )
             else:
-                after = (
-                    " A brief that avoids the problem may be planned once more."
-                    if _give_plan_back(ctx)
-                    else ""
+                # A question declined whole is not final only where a search ran out of
+                # time, which no other brief avoids.
+                brief = (
+                    "The same brief"
+                    if node_input.get("code") == ProblemCode.NOTHING_TO_PLAN
+                    else "A brief that avoids the problem"
                 )
+                after = f" {brief} may be planned once more." if _give_plan_back(ctx) else ""
             computed = ""
             listing: dict[str, Any] = {}
             # A run of this call stopped, and the stored plan is the one it

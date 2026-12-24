@@ -166,6 +166,7 @@ from harness.cards.plan_card.sentence_tables import (
     declined_because,
     refusal_reason,
     refusal_sentence,
+    search_timed_out,
 )
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader, read_stated_scope
@@ -761,8 +762,9 @@ class PlannerAdapter:
 
     # Refusal codes after which no other plan for the same ask can succeed
     # in this turn: a fault in the system, a plan that failed the same way
-    # twice, a question whose every ask is declined, a data service that is
-    # not answering, or a request that spent a bound of its budget.
+    # twice, a question whose every ask is declined (save on a search that ran out
+    # of time, `search_timed_out`), a data service that is not answering, or a
+    # request that spent a bound of its budget.
     _FINAL_CODES = frozenset(
         {
             StopCode.TURN_MODEL_TIME_SPENT,
@@ -799,7 +801,8 @@ class PlannerAdapter:
         return {
             "refused": {
                 "text": refusal_sentence(refused),
-                "final": refused.get("code") in PlannerAdapter._FINAL_CODES,
+                "final": refused.get("code") in PlannerAdapter._FINAL_CODES
+                and not search_timed_out(detail),
                 "code": refused.get("code"),
                 **({"new_question_in": source} if isinstance(source, str) else {}),
                 **({"last_refusal": last} if isinstance(last, str) else {}),

@@ -46,7 +46,7 @@ from data_mcp.upstream.nodes import NodeOutcome
 from data_mcp.upstream.resolution import ResolutionOutcome
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.pipeline.translation.discovery.discover_source import SEARCH
+from harness.pipeline.translation.discovery.deadline import SEARCH
 from harness.plan.search.alternatives import (
     RULE_AXES,
     SWITCHED,

@@ -107,7 +107,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavai
 from harness.pipeline.translation.discovery.deadline import (
     DefinitionNotResolvedError,
     NoTimeLeftError,
-    call_within_entry,
+    search_within_entry,
 )
 from harness.pipeline.translation.discovery.describe import (
     compact_source,
@@ -219,7 +219,6 @@ DISCOVERY_CALL_BUDGET = 8
 DISCOVERY_CALL_BUDGET_PER_REQUIREMENT = 4
 
 # The data-mcp ops discovery calls, by their catalogue names.
-SEARCH = "search"
 
 # The referral kind to point at for each answer that is not `definite`. A
 # `definite` answer carries no hint: it names the source.
@@ -1910,7 +1909,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
             )
 
         try:
-            answer = await call_within_entry(surface, op=SEARCH, arguments={"parts": [part]})
+            answer = await search_within_entry(surface, {"parts": [part]})
         except ToolSurfaceUnavailableError as exc:
             if isinstance(exc, NoTimeLeftError):
                 # Never issued, so nothing is spent: no record, and the

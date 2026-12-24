@@ -12,6 +12,7 @@ from enum import StrEnum
 from typing import Literal, NamedTuple, cast
 
 from common.apis.held_back import HeldBack
+from common.mcp.search_gap import GAP_MENDS, Mend
 from pydantic_core import to_jsonable_python
 
 from harness.agents.planner.submit.alignment.bases import (
@@ -70,7 +71,6 @@ from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     REDUCTION_REFUSED_ASKS_SLOT,
     TERMINAL_DECLINES_SLOT,
-    UNSTATED_REASON,
     UNSUPPORTED_SLOT,
     PinSource,
 )
@@ -189,8 +189,9 @@ def _declinable(
     a `PERIOD_REDUCTION_UNSTATED` refusal named in the entry
     (`REDUCTION_REFUSED_ASKS_SLOT`): that refusal found a computation the
     ask states, and offered the change that answers it. Search giving no series for a
-    read the ask rests on earns its decline (`DECLINE_REASONS_SLOT`), and a decline whose
-    reason nothing states is allowed where `no_operation_covers` is.
+    read the ask rests on (`DECLINE_REASONS_SLOT`) earns its decline where no other call can
+    put that right (`common.mcp.search_gap.GAP_MENDS`). Any other reason, one nothing
+    states among them, is allowed where `no_operation_covers` is.
     """
     if decline.code in UNSUPPORTED_SLOT.read(view.state):
         return True
@@ -201,9 +202,13 @@ def _declinable(
     if decline.ask_ref is None or decline.code is not UnsupportedOperation.UNSUPPORTED_ASK:
         return False
     reason = DECLINE_REASONS_SLOT.read(view.state).get(decline.ask_ref)
-    if reason == UNSTATED_REASON:
-        return UnsupportedOperation.NO_OPERATION_COVERS in permitted
-    return reason is not None
+    if reason is None:
+        return False
+    return reason in _FINAL_GAPS or UnsupportedOperation.NO_OPERATION_COVERS in permitted
+
+
+# The gaps no other call can put right.
+_FINAL_GAPS = frozenset(gap.value for gap, mend in GAP_MENDS.items() if mend is Mend.NO_CALL)
 
 
 def ask_list(asks: Sequence[int]) -> str:

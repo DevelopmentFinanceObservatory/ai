@@ -33,7 +33,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from common.mcp.search_gap import Gap, gap_clause
+from common.mcp.search_gap import GAP_MENDS, Gap, Mend, gap_clause
 
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.agents.planner.translate.repairs import IssueResolution, issue_resolution
@@ -164,7 +164,8 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
     ),
     ProblemCode.DECLINE_UNEARNED: (
         "declined names a code no answer this turn gave. Answer the ask with a step, "
-        "or give why in words."
+        "or give why in words. Where Search gave no series for a read, change what the "
+        f"read names, or call {ASK_USER_NAME}."
     ),
     ProblemCode.NOTHING_TO_PLAN: (
         "The program answers no ask. Mark each step that answers one with its number."
@@ -269,11 +270,17 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
 
 
 def no_series_words(gap: Gap) -> str:
-    """What a read Search gives no series for says, by why (`common.mcp.search_gap.Gap`)."""
+    """What a read Search gives no series for says, by why (`common.mcp.search_gap.Gap`),
+    and what the planner does next: a decline only where no other call can put it right."""
     why = (
         "Search finds no data for this read" if gap is Gap.NO_DATA else gap_clause(gap, "this read")
     )
-    return f"{why[0].upper()}{why[1:]}. Read a listed reading, or decline the ask."
+    past = (
+        f"name what it reads another way, or call {ASK_USER_NAME}"
+        if GAP_MENDS[gap] is Mend.ANOTHER_CALL
+        else "or decline the ask"
+    )
+    return f"{why[0].upper()}{why[1:]}. Read a listed reading, {past}."
 
 
 _REFERRAL_WORDS: Mapping[ReferralKind, str] = {

@@ -161,7 +161,7 @@ from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
-from harness.pipeline.translation.discovery.discover_source import SEARCH
+from harness.pipeline.translation.discovery.deadline import search_within_entry
 from harness.pipeline.translation.stated_drop import (
     asked_before,
     clear_stated_drop,
@@ -870,6 +870,9 @@ class _Run:
         a translation that raised or by the caller's time limit, has its entry too: its
         proposal where admission took it, else `None`."""
         clear_plan(self.state)
+        # A decline the program carries from the plan being changed keeps its reason.
+        if self.prior_reasons:
+            DECLINE_REASONS_SLOT.write(self.state, self.prior_reasons)
         proposed = len(self.record.proposals)
         answer: dict[str, Any] | None = None
         try:
@@ -1173,9 +1176,9 @@ class _Run:
     async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | Gap:
         """The years Search finds for `part`, the `/v2` answer's first part's served years
         (`served_years`), or why it gives none (`answered_gap`): `Gap.UNKNOWN` where the
-        call failed."""
+        call failed. A search that runs out of time is made twice (`search_within_entry`)."""
         try:
-            answer = await self.tools.call_tool(op=SEARCH, arguments={"parts": [part]})
+            answer = await search_within_entry(self.tools, {"parts": [part]})
         except ToolSurfaceUnavailableError:
             return Gap.UNKNOWN
         if answer.is_error:

@@ -81,11 +81,12 @@ REDUCTION_WORDS: dict[Reduction, str] = {
 }
 
 
-def reduced_name(reduction: Reduction, name: str) -> str:
-    """`name` after the word for `reduction`, said once where `name` already opens with it."""
+def reduced_name(reduction: Reduction, name: str, *, joined: str = " ") -> str:
+    """`name` after the word for `reduction` and `joined`, or with the word said once
+    where `name` already opens with it."""
     word = REDUCTION_WORDS[reduction]
-    opens = name.split(maxsplit=1)[:1]
-    return name if opens and opens[0].casefold() == word else f"{word} {name}"
+    first, _, rest = name.partition(" ")
+    return f"{word} {rest}".rstrip() if first.casefold() == word else f"{word}{joined}{name}"
 
 
 THRESHOLD_WORDS: dict[str, str] = {
@@ -705,7 +706,7 @@ def _ranked_value(requirement: EvidenceRequirement, plan: Plan) -> str:
         upstream = _ranked_value(plan.requirement(requirement.input_id), plan)
         if requirement.reduction is None:
             return upstream
-        return f"the {REDUCTION_WORDS[requirement.reduction]} of {upstream}"
+        return f"the {reduced_name(requirement.reduction, upstream, joined=' of ')}"
     if isinstance(requirement, GrowthRequirement):
         upstream = _ranked_value(plan.requirement(requirement.input_id), plan)
         change = "percentage change" if requirement.change is GrowthChange.RELATIVE else "change"
@@ -1109,11 +1110,12 @@ def _sentence_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
 
 def _aggregate_wording(requirement: AggregateRequirement, plan: Plan) -> str:
     """`_sentence_aggregate`'s wording before it names its input."""
-    word = REDUCTION_WORDS[requirement.reduction]
+    measure = measure_of(plan.requirement(requirement.input_id), plan)
+    name = reduced_name(requirement.reduction, measure, joined=" of ")
     group = _group_by_phrase(
         requirement.group_by, breakdown=breakdown_of(requirement, plan), grouped=True
     )
-    return f"The {word} of {measure_of(plan.requirement(requirement.input_id), plan)}, {group}"
+    return f"The {name}, {group}"
 
 
 def _sentence_growth(requirement: GrowthRequirement, plan: Plan) -> str:

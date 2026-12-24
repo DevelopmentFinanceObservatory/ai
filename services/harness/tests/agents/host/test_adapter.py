@@ -2155,6 +2155,28 @@ def test_a_closing_referral_ends_the_entry_on_the_proposal_carrying_it(
     assert PlannerAdapter._refused(refused)["refused"]["final"] is True
 
 
+@pytest.mark.parametrize(
+    ("reasons", "final"),
+    [
+        (("timed_out",), False),
+        ((None, "timed_out"), False),
+        (("no_data",), True),
+        ((None,), True),
+    ],
+    ids=["timed-out", "one-of-two-timed-out", "no-data", "no-reason"],
+)
+def test_a_question_declined_whole_may_be_planned_again_only_after_a_search_timed_out(
+    reasons: tuple[str | None, ...], final: bool
+) -> None:
+    declined = [{"ask": "debt", "code": "unsupported_ask", "reason": reason} for reason in reasons]
+    refused = {"code": ProblemCode.NOTHING_TO_PLAN, "detail": {"declined": declined}}
+
+    said = PlannerAdapter._refused(refused)["refused"]
+
+    assert said["final"] is final
+    assert ("asking again may work" in said["text"]) is not final
+
+
 _NOT_CALLED = "'search' was not called: the planner entry has no time left for it"
 _CUT_OFF = "'search' did not answer in the 54 s the planner entry had left"
 
