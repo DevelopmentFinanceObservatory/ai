@@ -1241,6 +1241,40 @@ async def test_an_edit_of_a_pages_items_keeps_its_authors_layout(
     assert body == (patch if layout is None else {**patch, "layout": layout})
 
 
+@pytest.mark.parametrize(
+    ("code", "error", "patch", "sent"),
+    [
+        ("service_unavailable", "transient_unavailable", {"items": _CARDS}, 0),
+        ("version_withdrawn", "version_withdrawn", {"items": _CARDS}, 0),
+        ("not_found", "not_found", {"items": _CARDS}, 0),
+        ("service_unavailable", None, {"items": _CARDS, "layout": None}, 1),
+        ("service_unavailable", None, {"title": "New"}, 1),
+    ],
+    ids=["may-pass", "stands", "not-seen", "layout-stated", "items-alone"],
+)
+async def test_a_page_that_cannot_be_read_keeps_its_items_and_layout(
+    code: str, error: str | None, patch: dict[str, Any], sent: int
+) -> None:
+    """A change of items goes out only with the stored layout, which the read serves."""
+    patched: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "PATCH":
+            patched.append(request)
+            return httpx2.Response(200, json=_chart(revision=2), headers={"ETag": _ETAG})
+        return problem_response(code, headers={"ETag": _ETAG}, current=_ETAG)
+
+    async with _client(reply, drawings=[]) as client:
+        client._max_attempts = 1
+        with _visitor(_jwt("user", 120)):
+            edited = await client.revise_component(
+                component_id=_COMPONENT, patch=patch, write_token="", caller=Caller.FIRST_PARTY
+            )
+
+    assert len(patched) == sent
+    assert (edited.error if isinstance(edited, Refusal) else None) == error
+
+
 def _stored_unread_envelope(
     refused: object, *, tool: str, site: str | None = _SITE
 ) -> dict[str, Any]:

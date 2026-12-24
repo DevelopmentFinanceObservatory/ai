@@ -82,6 +82,7 @@ from presentation_mcp.assembler.native import (
     component_patch,
     invalid_response,
     native_create,
+    page_unread,
     presentation_body,
     response_object,
 )
@@ -950,7 +951,9 @@ class PlatformAssembler:
         it only for a patch that changes an intent field (`changes_intent`), which merges
         into the stored intent the drawing alone serves. An owner's read that fails with a
         validator still lets any other patch go under it, so an owner can take down or
-        retitle a component whose data can no longer be read.
+        retitle a component whose data can no longer be read. A patch that changes a page's
+        items and states no layout refuses on a failed read, since the platform would
+        remove the stored layout.
         """
         path = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
         merges = changes_intent(patch)
@@ -960,7 +963,12 @@ class PlatformAssembler:
             try:
                 component, tag = await self._owned_component(component_id)
             except PlatformError as exc:
-                if exc.validator is None or merges:
+                # A page's stored layout goes with a patch that changes its items, so the
+                # patch waits for the read.
+                needs_layout = patch.get("items") is not None and "layout" not in patch
+                if needs_layout and exc.retryable:
+                    raise page_unread(exc) from exc
+                if exc.validator is None or merges or needs_layout:
                     raise
                 logger.warning(
                     "revising %s, which cannot be read: status=%s code=%s",

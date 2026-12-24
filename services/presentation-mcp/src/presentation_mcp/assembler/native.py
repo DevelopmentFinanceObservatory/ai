@@ -111,6 +111,22 @@ def carried_layout(
     return carried
 
 
+def page_unread(exc: PlatformError) -> PlatformError:
+    """The refusal of a change to a page's items when its read failed with `exc`, which
+    another attempt may pass."""
+    return PlatformError(
+        status=exc.status,
+        code=None,
+        retryable=True,
+        detail=(
+            "Nothing was changed. The page could not be read, and changing its items "
+            "without that read would remove the layout its author gave it. Asking again "
+            "may work."
+        ),
+        retry_after_s=exc.retry_after_s,
+    )
+
+
 def changes_intent(patch: Mapping[str, Any]) -> bool:
     """Whether `patch` changes a field of a chart's stored intent, which it merges into
     (`component_patch`). A title, a text, a member of `ComponentPatch` and a whole native
