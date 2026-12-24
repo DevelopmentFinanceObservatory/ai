@@ -11,6 +11,7 @@ from typing import Any, Final, Literal, NamedTuple
 from weakref import WeakValueDictionary
 
 from common.apis.identity_view import is_version_2
+from common.mcp.search_gap import Gap, part_gap
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field, ValidationError
@@ -115,7 +116,8 @@ class DiscoveryRecord(StrictModel):
     is the phrase actually sent, the requirement's own `measure`. `reason`
     is a `no_data` answer's own
     closed reason code (`harness.plan.search.envelope.DiscoveryOutcome.reason`), `None`
-    for every other status. `warnings` are every warning the answer carried,
+    for every other status, and `gap` why that answer has no series
+    (`harness.plan.search.answer.answered_gap`). `warnings` are every warning the answer carried,
     and `blocked_by` the codes among them under which `search` dropped part
     of the ask, and `stated_choice_not_applied` for a definite answer that left
     out a choice the requirement's words state; a record with any is never
@@ -180,6 +182,7 @@ class DiscoveryRecord(StrictModel):
     spec_ids: tuple[SpecId, ...] = ()
     detail: str | None = None
     reason: str | None = None
+    gap: Gap | None = Field(default=None, exclude_if=lambda gap: gap is None)
     variable_sent: str | None = None
     warnings: tuple[PartWarning, ...] = ()
     ambiguous_sources: tuple[AmbiguousSourceReading, ...] = ()
@@ -711,6 +714,18 @@ class DiscoveryLog(StrictModel):
                 and record.status is DiscoveryStatus.NO_DATA
             ):
                 return record.reason
+        return None
+
+    def no_data_gap(self, requirement_key: str, requirement_id: str) -> Gap | None:
+        """Why the latest matching `no_data` answer for `requirement_id` has no series, read
+        from its reason alone on a record that states no `gap`; `None` with no such answer."""
+        for record in reversed(self.records):
+            if (
+                record.requirement_key == requirement_key
+                and record.requirement_id == requirement_id
+                and record.status is DiscoveryStatus.NO_DATA
+            ):
+                return record.gap or part_gap(record.reason)
         return None
 
     def with_record(

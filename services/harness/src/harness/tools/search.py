@@ -45,14 +45,14 @@ def _model_reading(reading: dict[str, Any]) -> dict[str, Any]:
     """`reading` as the model reads it: a copy holding only the warnings a model reads
     (`common.mcp.warning_audience.for_model`). The stored reading keeps every
     warning, which harness code reads. A part Search refused, `unsupported` or
-    `no_data` it could not read (`category` `unresolved`), keeps only the warnings
-    that explain a refusal, as data-mcp's search digest shows it; a `no_data` part
-    read as `unsupported` here keeps its `category` `absent` and is no refusal."""
+    `no_data` it could not read (`category` `unresolved`) or that ran out of time, keeps
+    only the warnings that explain a refusal, as data-mcp's search digest shows it; a
+    `no_data` part read as `unsupported` here has a `category` and is no refusal."""
     if not reading.get("warnings"):
         return reading
     status, category = reading.get("status"), reading.get("category")
-    refused = (status == "unsupported" and category != "absent") or (
-        status == "no_data" and category == "unresolved"
+    refused = (status == "unsupported" and category is None) or (
+        status == "no_data" and (category == "unresolved" or reading.get("reason") == "timed_out")
     )
     return {**reading, "warnings": for_model(reading["warnings"], refused=refused)}
 
@@ -184,7 +184,7 @@ def build_search(
         Returns `parts`, one per part: its `status` (definite: a spec_id to fetch;
         candidates: readings to choose between, each with a spec_id and
         label; no_data or unsupported: with warnings and, for no_data, its
-        `category` (unresolved or absent) and a `reason` code saying why; a
+        `category` (unresolved, unread, withheld or absent) and a `reason` code saying why; a
         part refused because an entity's words could mean several places or
         parties lists each such entity under `ambiguous_entities`, with its
         `text`, `role` and the `label` and `dcid` of each candidate; a part

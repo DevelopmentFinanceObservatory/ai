@@ -33,6 +33,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from common.mcp.search_gap import Gap, gap_clause
+
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.agents.planner.translate.repairs import IssueResolution, issue_resolution
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -265,6 +267,15 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
     ),
 }
 
+
+def no_series_words(gap: Gap) -> str:
+    """What a read Search gives no series for says, by why (`common.mcp.search_gap.Gap`)."""
+    why = (
+        "Search finds no data for this read" if gap is Gap.NO_DATA else gap_clause(gap, "this read")
+    )
+    return f"{why[0].upper()}{why[1:]}. Read a listed reading, or decline the ask."
+
+
 _REFERRAL_WORDS: Mapping[ReferralKind, str] = {
     ReferralKind.SOURCE_AMBIGUOUS: (
         f"Several readings fit a read. Pick the one the question names, or call "
@@ -274,9 +285,7 @@ _REFERRAL_WORDS: Mapping[ReferralKind, str] = {
         f"A party's name fits several places. Name it as the question settles it, or "
         f"call {ASK_USER_NAME} with the places as options."
     ),
-    ReferralKind.NO_DATA: (
-        "Search finds no data for this read. Read a listed reading, or decline the ask."
-    ),
+    ReferralKind.NO_DATA: no_series_words(Gap.UNKNOWN),
     ReferralKind.NO_OPERATION_COVERS: _DECLINE,
     ReferralKind.DISCOVERY_BUDGET_EXHAUSTED: (
         "Search ran out of tries for the reads with no reading. Read listed readings."
@@ -466,6 +475,9 @@ def translation_problems(
         said = " ".join(text for text in (given, str(translation.get("repair") or "")) if text)
         return [problem(step, "", kind, f"The choice is the user's. {said}", candidates)]
     stated = str(translation.get("reason") or "").strip()
+    if kind == ReferralKind.NO_DATA and (gap := translation.get("gap")):
+        words = no_series_words(Gap(gap))
+        return [problem(step, "", kind, f"{words} {stated}".strip(), candidates)]
     return [problem(step, "", kind, _said(kind, stated), candidates)]
 
 
