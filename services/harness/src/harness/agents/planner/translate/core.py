@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from typing import Any, Final
 
+from common.mcp.search_gap import Gap
 from common.telemetry.tracing import record_event
 from pydantic import ValidationError
 
@@ -522,12 +523,14 @@ def build_translator_core(
         withheld: tuple[WithheldSource, ...] = ()
         scope_repair: str | None = None
         no_data_reason: str | None = None
+        gap: Gap | None = None
         if kind in MAY_CARRY_CANDIDATES and requirement_id is not None and requirement is not None:
             key = requirement_revision(requirement)
             log = load_log(state)
             if kind is ReferralKind.NO_DATA:
                 candidates = log.nearest_for(key, requirement_id)
                 no_data_reason = log.no_data_reason(key, requirement_id)
+                gap = log.no_data_gap(key, requirement_id)
             elif kind is ReferralKind.PINNED_SOURCE_NOT_FOUND:
                 candidates, withheld, scope_repair = log.scope_kept(
                     plan, requirement, log.pinnable_for(key, requirement_id)
@@ -579,6 +582,7 @@ def build_translator_core(
                 ambiguous_sources=ambiguous_sources,
                 ambiguous_entities=ambiguous_entities,
                 no_data_reason=no_data_reason,
+                gap=gap,
                 constraint=constraint,
                 repair=REPAIR_OF.get(kind) or repair or scope_repair,
                 reference=(

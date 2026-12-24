@@ -713,6 +713,36 @@ def test_a_part_with_no_message_says_no_data_only_where_search_read_it_all(
     assert text.startswith(header)
 
 
+@pytest.mark.parametrize(
+    ("code", "warned", "header"),
+    [
+        ("timed_out", [], "Search ran out of time before it could answer this ask."),
+        (
+            "no_observations",
+            ["un_system_unavailable"],
+            "Search resolved this ask but could not read all its data.",
+        ),
+        (
+            "no_observations",
+            ["withheld_by_registry"],
+            "Search resolved this ask but its figures are withheld.",
+        ),
+    ],
+)
+def test_a_part_not_read_in_full_leaves_out_search_s_own_message(
+    code: str, warned: list[str], header: str
+) -> None:
+    text = _refused(
+        "No series has data at Kenya.",
+        "DFO elected 3 readings and none has data at Kenya.",
+        refusal={"code": code, "detail": "DFO elected 3 readings and none has data at Kenya."},
+        warnings=[{"code": w, "detail": "Left out."} for w in warned],
+    )
+
+    assert text.startswith(header)
+    assert "has data at Kenya" not in text
+
+
 _OTHER_ID = "spec_" + "1" * 32
 
 

@@ -101,6 +101,39 @@ _UNREAD_CODES = frozenset({"un_system_unavailable", "availability_probe_failed"}
 _WITHHELD_CODES = WITHHELD_CODES | {"withheld_by_registry"}
 
 
+# What is said of an ask with no series, by why it has none. `{}` is what was asked for.
+_CLAUSES: Mapping[Gap, str] = {
+    Gap.NO_DATA: "no data for {}",
+    Gap.OTHER_MEASURE: "only a different measure has data for {}",
+    Gap.MISSING_FIGURES: "figures needed to work out {} are missing",
+    Gap.TERM_NOT_APPLIED: "part of the request for {} could not be applied",
+    Gap.MEASURE_NOT_FOUND: "no measure matched {}",
+    Gap.PLACE_NOT_FOUND: "a place or organisation named for {} was not recognised",
+    Gap.PLACE_AMBIGUOUS: "a place or organisation named for {} could be more than one",
+    Gap.SOURCE_NOT_FOUND: "the source named for {} was not recognised",
+    Gap.SOURCE_AMBIGUOUS: "the source named for {} could be more than one",
+    Gap.UNIT_NOT_AVAILABLE: "the unit asked for {} is not available",
+    Gap.TOO_BROAD: "the request for {} is too broad for one search",
+    Gap.TIMED_OUT: "the search for {} ran out of time",
+    Gap.UNREAD: "a source for {} could not be read",
+    Gap.WITHHELD: "the figures for {} are withheld",
+    Gap.NOT_SUPPORTED: "no supported dataset for {}",
+    Gap.NEEDS_ANALYSIS: "{} needs a calculation",
+    Gap.ABOUT_CATALOGUE: "{} is a question about the sources",
+    Gap.UNKNOWN: "the search could not answer for {}",
+}
+
+
+UNREAD_IN_FULL = frozenset({Gap.TIMED_OUT, Gap.UNREAD, Gap.WITHHELD})
+"""The gaps whose part Search answered without reading, or without giving, all the data the
+ask needs. Search's own message can still say there is none, so no reader is shown it."""
+
+
+def gap_clause(gap: Gap, about: str) -> str:
+    """Why `about` has no series, as a clause: lower case, with no full stop."""
+    return _CLAUSES[gap].format(about)
+
+
 def part_gap(code: str | None, warnings: Collection[str | None] = ()) -> Gap:
     """Why a part refused with `code` has no series, `warnings` being the codes of its
     warnings. A part that rests on what the data holds is `UNREAD` where a warning says a

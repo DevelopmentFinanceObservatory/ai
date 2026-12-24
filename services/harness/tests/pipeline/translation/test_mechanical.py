@@ -23,12 +23,16 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
+from common.mcp.search_gap import UNREAD_IN_FULL, Gap
 from data_mcp.server import mcp as real_data_mcp
 from data_mcp.upstream import resolution
 from fastmcp import FastMCP
 from harness.agents.host.surface import child_executor
+from harness.agents.planner.entry_ends import not_ready
+from harness.agents.planner.prompt.refusals import no_series_words, translation_problems
 from harness.agents.planner.translate.core import build_translator_core
 from harness.agents.planner.translate.tool import build_translate
+from harness.cards.plan_card.sentence_tables import refusal_sentence
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
@@ -469,6 +473,40 @@ async def test_a_no_data_referral_reaches_the_caller_with_its_nearest_sources_un
     assert answer["no_data_reason"] == "no_observations"
     (nearest,) = answer["candidates"]
     assert "spec_id" not in nearest
+
+
+@pytest.mark.parametrize(
+    ("measure", "gap"),
+    [
+        ("nearly aid", "no_data"),
+        ("unicorn horns", "place_not_found"),
+        ("slow ask", "timed_out"),
+        ("unread ask", "unread"),
+        ("withheld ask", "withheld"),
+    ],
+)
+async def test_a_no_data_referral_says_why_search_gave_no_series(
+    measure: str,
+    gap: str,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    decision: DecisionFactory,
+    combined_surface: ParentSurface,
+    context_holding: ContextHolding,
+) -> None:
+    """The planner's problem and the plan card's sentence claim there is no data only where
+    Search read it all, and Search's own words that none has data reach neither."""
+    plan = _ranking_plan(requirement, derived_requirement, decision, measure=measure)
+
+    referral = await _planner_reads(plan, combined_surface, context_holding)
+
+    assert (referral["kind"], referral["gap"]) == ("no_data", gap)
+    [problem] = translation_problems(referral, ("gdp_gtm",))
+    ended = refusal_sentence(not_ready(referral))
+    assert problem["say"].startswith(no_series_words(Gap(gap)))
+    assert ("no data" in problem["say"], "no data" in ended) == (gap == "no_data",) * 2
+    if gap in UNREAD_IN_FULL:
+        assert not any(said in problem["say"] for said in ("none has data", "no_data"))
 
 
 async def test_a_compiled_plan_answers_the_outcome_alone(

@@ -96,6 +96,7 @@ from weakref import WeakValueDictionary
 
 from common.apis.identity_view import identity_window, is_version_2
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from common.mcp.search_gap import UNREAD_IN_FULL
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.check import sets_on_role
@@ -2036,6 +2037,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
                     "spec_ids": tuple(s.spec_id for s in sources),
                     "detail": outcome.detail,
                     "reason": outcome.reason,
+                    "gap": outcome.gap,
                     "ambiguous_sources": outcome.ambiguous_sources,
                     "ambiguous_entities": outcome.ambiguous_entities,
                     "warnings": outcome.warnings,
@@ -2111,8 +2113,11 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
                 else _HINT_KIND.get(outcome.status)
             )
             if hint_kind is not None:
-                reason = f"discover_source answered {outcome.status.value} for {requirement_id!r}"
-                if outcome.detail:
+                # Search's own detail can say there is no data where it did not read it all.
+                unread = outcome.gap if outcome.gap in UNREAD_IN_FULL else None
+                answered = unread or outcome.status
+                reason = f"discover_source answered {answered.value} for {requirement_id!r}"
+                if outcome.detail and unread is None:
                     reason = f"{reason}: {outcome.detail}"
                 action = Action(
                     call="return_to_planner",

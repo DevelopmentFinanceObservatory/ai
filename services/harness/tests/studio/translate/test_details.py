@@ -71,7 +71,7 @@ def _summary(status: str, code: str, warned: tuple[str, ...] = ()) -> dict[str, 
         "index": 0,
         "status": status,
         "question": "aid",
-        "refusal": {"code": code, "action": "stop"},
+        "refusal": {"code": code, "action": "stop", "detail": "None has data."},
         "warnings": [{"code": w, "severity": "warn"} for w in warned],
     }
     (summary,) = answer_digest({"status": status, "parts": [part]}, skill_descriptions={})[
@@ -133,3 +133,5 @@ def test_only_a_part_search_read_in_full_is_absent_to_the_model(
     assert summary["category"] == category
     stated = {w["code"] for w in summary["warnings"]}
     assert ("no_data" in stated) is (category == "absent")
+    shown = category in ("absent", "unresolved") or code not in GAPS
+    assert ("message" in summary) is shown

@@ -24,7 +24,7 @@ from typing import Any
 
 from common.apis.identity_view import identity_window
 from common.mcp.refusal import RetryMode
-from common.mcp.search_gap import Gap, part_gap
+from common.mcp.search_gap import UNREAD_IN_FULL, Gap, part_gap
 from common.mcp.warning_audience import split_withheld
 
 from harness.pipeline.contracts import (
@@ -224,13 +224,12 @@ def _wire_warnings(warnings: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _category(part: Mapping[str, Any], warnings: list[dict[str, Any]]) -> str:
-    """Why a `no_data` part holds nothing: `withheld`, its figures are left out; `unread`,
+def _category(part: Mapping[str, Any], gap: Gap) -> str:
+    """Why a `no_data` part with `gap` holds nothing: `withheld`, its figures are left out; `unread`,
     Search ran out of time, could not read a source, or gave a reason the harness does not
     know; `unresolved`, Search could not read the words; `absent`, it read them and the
     data holds nothing for them."""
-    code = text(mapping(part.get("refusal")).get("code"))
-    match part_gap(code, [warning["code"] for warning in warnings]):
+    match gap:
         case Gap.WITHHELD:
             return "withheld"
         case Gap.TIMED_OUT | Gap.UNREAD | Gap.UNKNOWN:
@@ -271,7 +270,9 @@ def _part_summary(
     (`harness.plan.search.answer.words_unread`) or offers nearest alternatives; any other
     is read as `unsupported`, with the `no_data` warning where its `category` (`_category`)
     is `absent` and the `unsupported` one elsewhere. An `unsupported` part states its
-    refusal's code as `reason` and no `category`. A `definite`
+    refusal's code as `reason` and no `category`. Search's `message` is left out of a
+    `no_data` part it did not read, or does not give, in full
+    (`common.mcp.search_gap.UNREAD_IN_FULL`), since it can say there is no data. A `definite`
     part whose measure Search elected beside other counts carries `counted_as` and
     `alternatives` (`harness.pipeline.contracts.measure_choice`), as the envelope's
     part does. A `no_data` part refused `source_ambiguous` or `source_code_ambiguous`
@@ -288,7 +289,10 @@ def _part_summary(
     warnings = _wire_warnings(own)
     refusal = mapping(part.get("refusal"))
     reason, message = text(refusal.get("code")), text(refusal.get("detail"))
-    category = _category(part, warnings)
+    gap = part_gap(reason, [warning["code"] for warning in warnings])
+    category = _category(part, gap)
+    if status == "no_data" and gap in UNREAD_IN_FULL:
+        message = None
     mentions = source_mentions(part, sent=sent_sources)
     rows = [row.model_dump(mode="json") for row in asked_rows(spec_block_view(part), sent=sent)]
     candidates: list[dict[str, Any]] = []

@@ -479,8 +479,7 @@ _CHECKED_VERDICTS: dict[Gap, tuple[str, str]] = {
         "None matches every term asked for.",
     ),
 }
-# The heading of a part whose refusal states no message, where Search did not finish the
-# read or the figures are left out.
+# The heading of a part where Search did not finish the read or the figures are left out.
 _GAP_HEADERS: dict[Gap, str] = {
     Gap.TIMED_OUT: "Search ran out of time before it could answer this ask.",
     Gap.UNREAD: "Search resolved this ask but could not read all its data.",
@@ -491,7 +490,8 @@ _GAP_HEADERS: dict[Gap, str] = {
 def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
     """A `no_data` part's block.
 
-    Search's own `message` explains the refusal where it sends one; with none, a
+    Search's own `message` explains the refusal where it sends one, unless Search left
+    data unread or withheld (`_GAP_HEADERS`); with none, a
     header says whether Search could not read the ask or read it and found no
     data, or names the phrases it could not apply to a same-variable match. An
     ambiguous entity wording replaces both with lines naming each candidate
@@ -507,7 +507,7 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
     if not ambiguous:
         sections.append(_no_data_header(entry))
     sections.extend(entity_lines)
-    if entry.near_series:
+    if entry.near_series and entry.gap not in _GAP_HEADERS:
         sections.append(entry.near_series)
     checked = entry.checked
     if checked and (verdict := _CHECKED_VERDICTS.get(entry.gap)):
@@ -528,11 +528,13 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
 
 
 def _no_data_header(entry: NoDataEntry) -> str:
-    """Search's `message` for a `no_data` part, else a header naming no reason code."""
-    if entry.message:
-        return capitalised(entry.message)
+    """The heading of a `no_data` part: the digest's own words where Search did not read, or
+    does not give, all the data (`_GAP_HEADERS`), since its `message` can say there is none;
+    else that `message`, else a header naming no reason code."""
     if header := _GAP_HEADERS.get(entry.gap):
         return header
+    if entry.message:
+        return capitalised(entry.message)
     if entry.unresolved:
         return "Search could not resolve this ask."
     if entry.reason == "qualifier_not_bound" and entry.flagged:
