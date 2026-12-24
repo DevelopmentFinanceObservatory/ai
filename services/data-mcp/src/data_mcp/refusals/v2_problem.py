@@ -19,10 +19,10 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from common.apis.errors import absent_route_group, route_group_absent_detail
-from common.apis.v2_problem import V2Problem, read_v2_problem
+from common.apis.v2_problem import V2Problem
 
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error
-from data_mcp.upstream.errors import UpstreamError, UpstreamTransportError, v2_upstream_error
+from data_mcp.upstream.errors import UpstreamError, v2_upstream_error
 
 logger = logging.getLogger(__name__)
 
@@ -73,9 +73,7 @@ DERIVE_CAUSES = frozenset(
 
 def problem_of(exc: UpstreamError) -> V2Problem | None:
     """The `/v2` problem `exc` answered, `None` for a transport error or any other body."""
-    if isinstance(exc, UpstreamTransportError):
-        return None
-    return read_v2_problem(exc.body, status=exc.status)
+    return exc.problem
 
 
 def relayed(

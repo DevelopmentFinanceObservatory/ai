@@ -7,7 +7,9 @@ reads of a dataset version's definition its own store misses
 (`read_version_definition`) and of a `/v2` dataset's stored definition
 (`read_dataset_definition`), the planner's and plan card's scope switches, which
 post an answer's ready edit (`post_dataset_edit`) and describe the dataset it stores
-(`describe_dataset`), and the planner's declared wholes (`post_dataset_whole`). Each call is one apis route and returns a small typed result or
+(`describe_dataset`), and the planner's declared wholes (`post_dataset_whole`). A service
+with no client of its own sends the version and derive routes through `request`
+(`common.apis.versions`, `common.apis.derive`). Each call is one apis route and returns a small typed result or
 raises `LiveApisError`.
 
 Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
@@ -117,7 +119,7 @@ from common.apis.parsers import (
     versions_page,
 )
 from common.http import default_sleep, retry_pause_s
-from common.service.call_limit import current_call_deadline
+from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import vouched_caller_headers
 
 logger = logging.getLogger(__name__)
@@ -219,6 +221,7 @@ class LiveApisClient:
         self._execution_identity: dict[str, str] | None = None
         self._execution_identity_expires = float("-inf")
         self._capabilities_read = asyncio.Lock()
+        self._read_timeout_s = read_timeout_s
         self._client = httpx2.AsyncClient(
             base_url=base_url,
             timeout=httpx2.Timeout(connect_timeout_s, read=read_timeout_s),
@@ -239,6 +242,51 @@ class LiveApisClient:
     def is_closed(self) -> bool:
         """Whether `aclose` has released the connection pool, after which a call raises."""
         return self._client.is_closed
+
+    @property
+    def read_timeout_s(self) -> float:
+        """The read timeout of a call that passes no `timeout` (`request`)."""
+        return self._read_timeout_s
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        route: str,
+        json: Any | None = None,
+        params: Mapping[str, Any] | None = None,
+        timeout: float | None = None,
+        retry: bool = True,
+        deadline: CallDeadline | None = None,
+        headers: Mapping[str, str] | None = None,
+        redirects: bool = False,
+    ) -> httpx2.Response:
+        """One call as `common.apis.versions.ApisSender` sends it, with the headers that name
+        the current caller to dfo-apis (`vouched_caller_headers`). `deadline` bounds the whole
+        call, its token, attempts and backoff included.
+
+        Raises:
+            LiveApisError: dfo-apis refused the call.
+            LiveApisTransportError: No answer arrived by `deadline`.
+        """
+        named = {**(headers or {}), **vouched_caller_headers(self._caller_principal, path=path)}
+        left_s = None if deadline is None else max(deadline.remaining(), 0.0)
+        try:
+            with use_call_deadline(deadline or current_call_deadline()):
+                async with asyncio.timeout(left_s):
+                    return await self._send(
+                        method,
+                        path,
+                        headers=named,
+                        json=json,
+                        params=params,
+                        read_timeout_s=timeout,
+                        attempts=self._max_attempts if retry else 1,
+                        redirects=redirects,
+                    )
+        except TimeoutError as exc:
+            raise LiveApisTransportError(detail=f"{method} {route} outlasted its call") from exc
 
     # Recipe routes, called with the publish principal.
 
@@ -845,13 +893,18 @@ class LiveApisClient:
         json: Any | None = None,
         params: Mapping[str, Any] | None = None,
         follow_redirects: bool = False,
+        read_timeout_s: float | None = None,
+        attempts: int | None = None,
+        redirects: bool = False,
     ) -> httpx2.Response:
         """Issue one call, retrying a transport failure, a `retryable` 5xx, or a
         `retryable` 408 or 429 (`TRANSIENT_STATUSES`), each after a jittered backoff
-        and no sooner than the wait the answer names (`_pause_s`).
+        and no sooner than the wait the answer names (`_pause_s`), up to `attempts`, else
+        `max_attempts`. `read_timeout_s` bounds each attempt's read in place of the client's.
 
-        Returns the 2xx response.
+        Returns the 2xx response, or with `redirects` a redirect, unfollowed.
         """
+        attempts = self._max_attempts if attempts is None else attempts
         headers = await self._with_auth(
             headers,
             v2=path == "/v2" or path.startswith("/v2/"),
@@ -867,6 +920,8 @@ class LiveApisClient:
                 json=json,
                 params=params,
                 follow_redirects=follow_redirects,
+                read_timeout_s=read_timeout_s,
+                redirects=redirects,
             )
             if isinstance(error, httpx2.Response):
                 return error
@@ -875,7 +930,7 @@ class LiveApisClient:
                 and error.status is not None
                 and (error.status >= 500 or error.status in TRANSIENT_STATUSES)
             )
-            if not transient or attempt >= self._max_attempts:
+            if not transient or attempt >= attempts:
                 raise error
             pause_s = self._pause_s(error, attempt=attempt)
             if pause_s is None:
@@ -924,7 +979,14 @@ class LiveApisClient:
         json: Any | None,
         params: Mapping[str, Any] | None,
         follow_redirects: bool,
+        read_timeout_s: float | None,
+        redirects: bool,
     ) -> httpx2.Response | LiveApisError:
+        timeout = (
+            self._client.timeout
+            if read_timeout_s is None
+            else httpx2.Timeout(**{**self._client.timeout.as_dict(), "read": read_timeout_s})
+        )
         try:
             response = await self._client.request(
                 method,
@@ -933,12 +995,13 @@ class LiveApisClient:
                 json=json,
                 params=params,
                 follow_redirects=follow_redirects,
+                timeout=timeout,
             )
         except httpx2.TransportError as exc:
             return LiveApisTransportError(detail=type(exc).__name__)
         except (httpx2.DecodingError, httpx2.TooManyRedirects) as exc:
             return LiveApisUnreadableAnswerError(detail=type(exc).__name__)
-        if response.is_success:
+        if response.is_success or (redirects and response.has_redirect_location):
             return response
         error = error_from(response)
         setting = absent_route_group(method, path, status=error.status, code=error.code)

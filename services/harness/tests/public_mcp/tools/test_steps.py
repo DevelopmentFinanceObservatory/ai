@@ -16,6 +16,7 @@ import pyarrow as pa
 import pytest
 from analysis_mcp.digest.shared import LEAD_CHARS
 from analysis_mcp.frames.seed import seed_fixture_store
+from common.apis.derive import DerivedVersion, DerivedWarning, InputVersion
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
@@ -1427,13 +1428,13 @@ async def test_a_plan_whose_tokens_do_not_fit_is_refused_whole_and_draws_none() 
         "ascending",
         "partition",
         "window",
-        "lineage",
+        "moved",
         "duplicate",
         "limit",
         "nonfinite",
     ],
 )
-async def test_public_steps_rank_the_version_the_caller_fetched(
+async def test_public_steps_rank_the_dataset_the_caller_fetched(
     case: str,
     records: InMemoryMaterialisationStore,
     monkeypatch: pytest.MonkeyPatch,
@@ -1490,23 +1491,35 @@ async def test_public_steps_rank_the_version_the_caller_fetched(
     derive_calls: list[Mapping[str, Any]] = []
 
     async def read_derived_dataset(
-        *, derive: Mapping[str, Any], deadline: CallDeadline
+        *, derive: Mapping[str, Any], read: Mapping[str, str], deadline: CallDeadline
     ) -> version_path.DerivedDatasetRead:
         assert deadline.remaining() > 0
+        assert read == {"data": source.content_version}
         # The step bounds (`by`, `limit`, `period`) are the contract's route 5 body's.
         check_body("DatasetCreateRequest", {"derive": derive})
         derive_calls.append(derive)
         await hold(derived, out, derived.content_version)
-        facts = {
-            "id": derived.content_version,
-            "dataset": {"id": derived.spec_id, "href": f"/v2/datasets/{derived.spec_id}"},
-            "inputs": {
-                "data": rendered.content_version if case == "lineage" else source.content_version
-            },
-            "warnings": [{"code": "not_kept", "detail": "This version is not kept."}],
-        }
+        # The source has a later version than the caller fetched in the case `moved`.
+        built = "cv_" + "7" * 32 if case == "moved" else source.content_version
+        version = DerivedVersion(
+            dataset_id=derived.spec_id,
+            version_id=derived.content_version,
+            inputs=(
+                InputVersion(
+                    name="data", dataset_id=source.spec_id, built=built, read=read["data"]
+                ),
+            ),
+            warnings=(
+                DerivedWarning(
+                    code="not_kept", severity="info", detail="This version is not kept."
+                ),
+            ),
+            members_left_out=(),
+            resolved_periods=None,
+            facts={},
+        )
         return version_path.DerivedDatasetRead(
-            ref=derived, facts=facts, role_keys=("observationAbout",), stat_var_count=1
+            ref=derived, version=version, role_keys=("observationAbout",), stat_var_count=1
         )
 
     monkeypatch.setattr(version_path, "read_derived_dataset", read_derived_dataset)
@@ -1545,7 +1558,7 @@ async def test_public_steps_rank_the_version_the_caller_fetched(
         return
     assert derive_calls == [
         {
-            "inputs": {"data": {"dataset": source.spec_id, "version": source.content_version}},
+            "inputs": {"data": source.spec_id},
             "steps": [
                 {
                     "as": "ranked",
@@ -1559,7 +1572,7 @@ async def test_public_steps_rank_the_version_the_caller_fetched(
             ],
         }
     ]
-    if case in {"lineage", "duplicate", "limit", "nonfinite"}:
+    if case in {"duplicate", "limit", "nonfinite"}:
         assert result.is_error is True
         assert step["code"] == "upstream_error"
         assert step["handle"] is None

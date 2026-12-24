@@ -40,14 +40,15 @@ from data_mcp.get_data.admission import (
 )
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from dfo_frame_grammar import Frame, frame_sha256
 from fastmcp import Client
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from testkit import identity_v2
 from testkit.clock import FakeClock
+from testkit.derives import APIS, RecordedDerives, recording
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import check_body, contract, dataset, problem, problem_response
+from testkit.v2_contract import check_body, contract, problem, problem_response, version_facts
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
 from ..support.upstream_client import _client, _settings, text_of
@@ -495,7 +496,11 @@ async def test_a_storage_read_that_trickles_past_the_deadline_refuses(
     with pytest.raises(version_path.Refused) as refused:
         await asyncio.wait_for(
             version_path._fetch_file(
-                _client(apis), f"{_ROWS}?format=parquet", deadline=CallDeadline.after(0.3)
+                _client(apis),
+                _facts(),
+                "parquet",
+                ref=FrameRef(spec_id=_DATASET, content_version=_CV),
+                deadline=CallDeadline.after(0.3),
             ),
             timeout=10.0,
         )
@@ -1563,127 +1568,78 @@ async def test_a_version_read_writes_no_mint_record_and_reads_back_as_the_versio
     assert read == FrameNotNamed(version=FrameRef(spec_id=_DATASET, content_version=_CV))
 
 
-def _rank() -> dict[str, Any]:
-    return {
-        "inputs": {"data": {"dataset": _OLD_ID, "version": "cv_" + "1" * 32}},
-        "steps": [
-            {
-                "as": "top",
-                "op": "rank",
-                "input": "data",
-                "by": "value",
-                "limit": 2,
-                "order": "desc",
-                "period": 2023,
-            }
-        ],
-    }
-
-
-def _created() -> dict[str, Any]:
-    definition = identity_v2.edited("groupby-level", **_rank())
-    return dataset(_DATASET, kind="derived", definition=definition)
-
-
-def _stored(created: dict[str, Any], *, new: bool = True) -> httpx2.Response:
-    """Route 5's answer to a derive: 201 with the dataset's link when `new`, else 200."""
-    headers = {"Location": created["links"]["versions"].removesuffix("/versions")} if new else {}
-    return httpx2.Response(201 if new else 200, json=created, headers=headers)
-
-
-@pytest.mark.parametrize("queued", [False, True])
-async def test_derived_dataset_builds_from_the_fetched_version(
-    frame_store: InMemoryMaterialisationStore, queued: bool
-) -> None:
-    facts = _facts(inputs={"data": _rank()["inputs"]["data"]["version"]})
-    job = _job("queued")
-    done = _job("succeeded", result=_RESULT)
-    apis = _apis(
-        {
-            ("POST", "/v2/datasets"): [_stored(_created(), new=not queued)],
-            ("POST", _VERSIONS): [_accepted(job) if queued else _built(facts)],
-            ("GET", f"/v2/jobs/{_JOB}"): [httpx2.Response(200, json=done)],
-            ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=facts)],
-            **_STORED_FILE,
-        }
+@pytest.fixture
+def derives(monkeypatch: pytest.MonkeyPatch) -> RecordedDerives:
+    """dfo-apis' recorded derived datasets, which the client of this test reads."""
+    fake = RecordedDerives()
+    monkeypatch.setattr(version_path, "storage_transport", fake.storage)
+    client_holder.set_client(
+        UpstreamClient(settings=_settings(dfo_apis_url=APIS), transport=fake.transport)
     )
-    client_holder.set_client(_client(apis))
+    return fake
+
+
+@pytest.mark.parametrize("name", ["rank", "queued"])
+async def test_a_derived_dataset_is_registered_under_the_version_it_was_built_at(
+    frame_store: InMemoryMaterialisationStore, derives: RecordedDerives, name: str
+) -> None:
+    held = recording(name)
     result = await version_path.read_derived_dataset(
-        derive=_rank(), deadline=CallDeadline.after(60.0)
+        derive=held.derive, read={"aid": _CV}, deadline=CallDeadline.after(60.0)
     )
 
     assert isinstance(result, version_path.DerivedDatasetRead)
-    assert result.ref == FrameRef(spec_id=_DATASET, content_version=_CV)
-    assert await frame_store.get(result.ref) is not None
-    assert result.facts == facts
-    assert result.role_keys == ("observationAbout",)
+    assert held.dataset_id is not None
+    assert held.version_id is not None
+    assert result.ref == FrameRef(spec_id=held.dataset_id, content_version=held.version_id)
+    stored = await frame_store.get(result.ref)
+    assert stored is not None
+    assert stored[0].num_rows == result.version.facts["coverage"]["rows"]
     assert result.stat_var_count == 1
-    assert json.loads(apis.calls[0].content) == {"derive": _rank()}
-    assert apis.routes() == [
-        "POST /v2/datasets",
-        f"POST {_VERSIONS}",
-        *([f"GET /v2/jobs/{_JOB}", f"GET {_VERSIONS}/{_CV}"] if queued else []),
-        f"GET {_ROWS}",
-    ]
+    [moved] = result.version.moved
+    assert (moved.read, moved.built) == (_CV, held.read["aid"])
 
-    # `download_data` links the file of the ranked version, like any fetched frame's.
-    linked = await download_data(frame_ref={**result.ref.model_dump()}, format="parquet")
-    assert linked.structured_content is not None, text_of(linked)
-    assert linked.structured_content["exported_frame_ref"] == result.ref.model_dump()
-    assert linked.structured_content["url"].endswith(f"{_ROWS}?format=parquet")
+    if name == "queued":
+        # `download_data` links the file of a derived version, like any fetched frame's.
+        linked = await download_data(frame_ref={**result.ref.model_dump()}, format="parquet")
+        assert linked.structured_content is not None, text_of(linked)
+        assert linked.structured_content["exported_frame_ref"] == result.ref.model_dump()
 
 
 @pytest.mark.parametrize(
-    "failure",
+    ("failure", "code", "upstream_code"),
     [
-        "floating",
-        "withdrawn",
-        "definition",
-        "changed_step",
-        "inputs",
-        "wrong_version",
-        "wrong_dataset",
+        ("refused_step", "upstream_error", "role_ambiguous"),
+        ("withdrawn", "upstream_error", "version_withdrawn"),
+        ("no_inputs", "upstream_error", None),
+        ("too_late", "service_unavailable", None),
     ],
 )
-async def test_derived_dataset_refuses_before_reading_or_saving_the_wrong_file(
-    frame_store: InMemoryMaterialisationStore, failure: str
+async def test_a_derived_dataset_that_cannot_be_read_refuses_and_stores_nothing(
+    frame_store: InMemoryMaterialisationStore,
+    derives: RecordedDerives,
+    failure: str,
+    code: str,
+    upstream_code: str | None,
 ) -> None:
-    derive = _rank()
-    created = _created()
-    facts = _facts(inputs={"data": derive["inputs"]["data"]["version"]})
-    if failure == "floating":
-        derive["inputs"]["data"] = _OLD_ID
-    elif failure == "definition":
-        created["definition"]["inputs"]["data"]["dataset"] = _DATASET
-    elif failure == "changed_step":
-        created["definition"]["steps"][0]["period"] = 2022
-    elif failure == "inputs":
-        del facts["inputs"]
-    elif failure == "wrong_version":
-        facts["inputs"]["data"] = _CV
-    elif failure == "wrong_dataset":
-        facts["dataset"] = {"id": _OLD_ID, "href": f"/v2/datasets/{_OLD_ID}"}
-    apis = _apis(
-        {
-            ("POST", "/v2/datasets"): [
-                _problem("version_withdrawn") if failure == "withdrawn" else _stored(created)
-            ],
-            ("POST", _VERSIONS): [httpx2.Response(200, json=facts)],
-        }
-    )
-    client_holder.set_client(_client(apis))
+    held = recording("refused_step" if failure == "refused_step" else "sum")
+    if failure == "withdrawn":
+        derives.answer_next("POST", "/v2/datasets", _problem("version_withdrawn"))
+    elif failure == "no_inputs":
+        assert held.dataset_id is not None
+        facts = version_facts(held.dataset_id, _CV)
+        derives.answer_next("POST", "/v2/datasets/{id}/versions", _built(facts))
+    seconds = version_path.current_call_budget().post_mint_reserve_s + 1.5
+
     result = await version_path.read_derived_dataset(
-        derive=derive, deadline=CallDeadline.after(60.0)
+        derive=held.derive,
+        read={},
+        deadline=CallDeadline.after(seconds if failure == "too_late" else 60.0),
     )
 
     assert not isinstance(result, version_path.DerivedDatasetRead)
-    assert result.is_error and result.structured_content is not None
-    assert result.structured_content["code"] == "upstream_error"
-    assert result.structured_content["retry_mode"] == "do_not_retry"
-    if failure == "withdrawn":
-        assert result.structured_content["upstream_code"] == "version_withdrawn"
-    assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
-    if failure == "floating":
-        assert not apis.calls
-    elif failure in {"withdrawn", "definition", "changed_step"}:
-        assert apis.routes() == ["POST /v2/datasets"]
+    assert result.is_error
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == code, result.structured_content
+    assert result.structured_content.get("upstream_code") == upstream_code
+    assert not [route for route in derives.routes() if route.endswith("/data")]

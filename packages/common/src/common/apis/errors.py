@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, override
 
-from common.apis.v2_problem import Action
+from common.apis.v2_problem import Action, V2Problem
 
 # The one code this module mints itself, for a 2xx answer outside the contract.
 RESPONSE_INVALID = "response_invalid"
@@ -62,7 +62,24 @@ WITHDRAWAL_CHECK_FAILED = "withdrawal_check_failed"
 they were withdrawn, and the code of the `LiveApisError` for one a caller cannot use."""
 
 
-class LiveApisError(Exception):
+class ApisCallError(Exception):
+    """A dfo-apis call failed, as every client of this workspace raises it: `status` and
+    `code` of the answer, `None` where none arrived or it states none, whether the same call
+    can pass later, and the wait the answer names."""
+
+    status: int | None
+    code: str | None
+    detail: str | None
+    retryable: bool
+    retry_after_s: float | None
+
+    @property
+    def problem(self) -> V2Problem | None:
+        """The `/v2` problem dfo-apis answered, `None` for any other failure."""
+        raise NotImplementedError
+
+
+class LiveApisError(ApisCallError):
     """An apis service call failed.
 
     `status` is the HTTP status and `code` the problem body's machine-readable
@@ -89,10 +106,12 @@ class LiveApisError(Exception):
         alternatives: tuple[dict[str, Any], ...] = (),
         action: Action | None = None,
         retry_after_s: float | None = None,
+        problem: V2Problem | None = None,
     ) -> None:
         self.status = status
         self.code = code
         self.retryable = retryable
+        self._problem = problem
         self.constraint_id = constraint_id
         self.detail = detail
         self.cause = cause
@@ -102,6 +121,11 @@ class LiveApisError(Exception):
         self.action = action
         self.retry_after_s = retry_after_s
         super().__init__(f"dfo-apis call failed: status={status} code={code}")
+
+    @property
+    @override
+    def problem(self) -> V2Problem | None:
+        return self._problem
 
 
 class LiveApisTransportError(LiveApisError):

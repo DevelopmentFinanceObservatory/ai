@@ -1,4 +1,4 @@
-"""Run a single-period public ranking on the version the caller fetched."""
+"""Run a single-period public ranking on the dataset whose version the caller fetched."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import pyarrow as pa
-from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.mcp.meta_keys import RESULT_CAVEATS_META_KEY
@@ -40,6 +39,8 @@ logger = logging.getLogger(__name__)
 _RANK_ROLES = frozenset(IDENTITY_KEY_AXES)
 _YEAR = re.compile(r"[1-9][0-9]{3}")
 _MAX_LIMIT = 1000
+# The name the derived dataset gives the fetched frame.
+_INPUT = "data"
 _DIGEST_ROWS = 25
 type RankOp = Literal["rank", "top_n"]
 
@@ -53,12 +54,12 @@ class _Rank:
 
     def definition(self, source: FrameRef) -> dict[str, Any]:
         return {
-            "inputs": {"data": {"dataset": source.spec_id, "version": source.content_version}},
+            "inputs": {_INPUT: source.spec_id},
             "steps": [
                 {
                     "as": "ranked",
                     "op": "rank",
-                    "input": "data",
+                    "input": _INPUT,
                     "by": "value",
                     "order": "asc" if self.ascending else "desc",
                     "period": self.year,
@@ -157,26 +158,19 @@ async def _native_rank(
     deadline = current_call_deadline()
     assert deadline is not None  # run_steps owns the deadline for every step
     result = await version_path.read_derived_dataset(
-        derive=shape.definition(source), deadline=deadline
+        derive=shape.definition(source),
+        read={_INPUT: source.content_version},
+        deadline=deadline,
     )
     if isinstance(result, ToolResult):
         return op_result(op, result)
-    return await _rank_result(op, source=source, rank=shape, result=result)
+    return await _rank_result(op, rank=shape, result=result)
 
 
 async def _rank_result(
-    op: RankOp, *, source: FrameRef, rank: _Rank, result: version_path.DerivedDatasetRead
+    op: RankOp, *, rank: _Rank, result: version_path.DerivedDatasetRead
 ) -> OpResult:
     ref = result.ref
-    facts = result.facts
-    if (
-        not ref.spec_id.startswith("spec_")
-        or not ref.content_version.startswith("cv_")
-        or dataset_ref_id(facts.get("dataset")) != ref.spec_id
-        or facts.get("id") != ref.content_version
-        or facts.get("inputs") != {"data": source.content_version}
-    ):
-        return _invalid_result(op, "The ranking did not name the requested source version.")
     digest = await read_frame(ref.model_dump(), lambda held: _rank_digest(held, rank))
     if isinstance(digest, FrameUnread):
         return _unread(op, ref, digest)
@@ -185,9 +179,7 @@ async def _rank_result(
             op, "The ranking returned rows outside the requested role, year or limit."
         )
     warnings = tuple(
-        warning["detail"]
-        for warning in facts.get("warnings") or []
-        if isinstance(warning, Mapping) and isinstance(warning.get("detail"), str)
+        warning.detail for warning in result.version.warnings if warning.detail is not None
     )
     content = [TextContent(type="text", text="\n".join((digest, *warnings)))]
     pair = ref.model_dump()
