@@ -33,7 +33,7 @@ from fastmcp.tools import ToolResult
 from testkit.derives import APIS, RecordedDerives, recording
 from testkit.derives.record import CALLS
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import check_body, contract, problem_response
+from testkit.v2_contract import contract, problem_response
 
 _READ = recording("sources").read
 _AID, _TOTALS = _READ
@@ -492,17 +492,6 @@ def _stated(**changes: Any) -> httpx2.Response:
     return _facts_reply(facts | changes)
 
 
-def _ahead_of_the_pin(facts: Mapping[str, Any]) -> httpx2.Response:
-    """The answer of `facts`, whose warnings name the `inputs` that pass them on. The pinned
-    contract states no such member, and a pin that does fails here: answer with `_facts_reply`
-    then."""
-    with pytest.raises(AssertionError, match="inputs"):
-        check_body("Warning", facts["warnings"][0])
-    return off_contract(
-        httpx2.Response(200, json=facts), reason="the pin states no `inputs` of a warning"
-    )
-
-
 async def test_a_caution_is_said_everywhere_in_the_words_dfo_apis_wrote(
     apis: RecordedDerives,
 ) -> None:
@@ -513,7 +502,13 @@ async def test_a_caution_is_said_everywhere_in_the_words_dfo_apis_wrote(
         "code": "members_left_out",
         "severity": "warn",
         "detail": said,
-        "params": {"kind": "unmatched", "step": "step2", "input": "step0", "count": 1},
+        "params": {
+            "kind": "unmatched",
+            "step": "step2",
+            "input": "step0",
+            "members": [{"id": "country/SOM", "label": "Somalia"}],
+            "count": 1,
+        },
         "inputs": ["in1"],
     }
     # The result is in no store yet, so its frame is stored with this answer's trace.
@@ -523,7 +518,7 @@ async def test_a_caution_is_said_everywhere_in_the_words_dfo_apis_wrote(
         await _put(store, ref)
     held = recording("call_share")
     facts = _facts("call_share", f"/v2/datasets/{held.dataset_id}/versions")
-    apis.answer_next("POST", _VERSIONS, _ahead_of_the_pin(facts | {"warnings": [warning]}))
+    apis.answer_next("POST", _VERSIONS, _facts_reply(facts | {"warnings": [warning]}))
 
     result = await verbs.share_of(**_SHARE)
 
@@ -579,7 +574,8 @@ async def test_a_caution_is_printed_whole_as_dfo_apis_wrote_it(
         "Only 4 of 12 combinations of donor, recipient, and year have a figure in "
         f'"{measure.strip()}".'
     )
-    short = {"code": "combinations_missing", "severity": "warn", "detail": detail}
+    params = {"step": "step1", "input": "step0", "present": 4, "expected": 12}
+    short = {"code": "combinations_missing", "severity": "warn", "detail": detail, "params": params}
     apis.answer_next("POST", _VERSIONS, _stated(warnings=[short]))
 
     text = _text(await verbs.compare(**_COMPARE))

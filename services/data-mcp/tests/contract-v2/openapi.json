@@ -185,6 +185,19 @@
    "x-in_some_years_of": "The id of the member that included shared in some years only, so the value may count it twice. Absent where shared is in both in the period.",
    "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known."
   },
+  "measures_mixed": {
+   "severity": "warn",
+   "params": [
+    "measures"
+   ],
+   "optional-params": [
+    "spans",
+    "count"
+   ],
+   "x-measures": "What a dataset that joins several measures end to end counts, in the order of its years. label names each, and from and to are the first and the last year it serves, absent where that end is open.",
+   "x-spans": "The first 20 spans of years of the values that rest on years of more than one of measures, each from the first to the last year a value reads. A growth reads two years, so its span is those two. A value whose years all have one measure is in none. Absent where it could not be read which years the values rest on.",
+   "x-count": "How many different spans there are. Present beside spans."
+  },
   "group_total_differs": {
    "severity": "warn",
    "params": [
@@ -243,6 +256,19 @@
    "x-members": "The first 20 members with a value in only some of the years_present. A year that no member has a value in counts against none of them. Each is counted over the years it has. Members that a sum, max or min adds together or picks from are not checked one by one, so a provider that stops reporting is not named in a total by recipient. Absent where the step reads several columns, which combinations then names, and where every member has a value in each of the years_present.",
    "x-combinations": "The first 20 combinations of members with a value in only some of the years_present, where the step reads several columns.",
    "x-count": "How many members, or combinations of members, have a value in only some of the years_present."
+  },
+  "combinations_missing": {
+   "severity": "warn",
+   "params": [
+    "step",
+    "input",
+    "present",
+    "expected"
+   ],
+   "x-step": "On a derived dataset, the as of a rank with per_period true, or of an aggregate with allow_sparse true, whose input has a value in under half of the combinations it reads.",
+   "x-input": "The input or step name the step reads.",
+   "x-present": "How many of the expected combinations have a value.",
+   "x-expected": "How many combinations there can be. For an aggregate, those of the members of its columns with one another, times the years where it keeps them apart. For a rank, those that have a value in any of its years, times the years. A year in which no member has a value is not counted, and neither is a code column such as crsPurpose, since a member with nothing under a code is no gap."
   },
   "bilateral_reading_unavailable": {
    "severity": "info",
@@ -418,7 +444,15 @@
    "severity": "warn"
   },
   "coverage_below_scope": {
-   "severity": "warn"
+   "severity": "warn",
+   "optional-params": [
+    "reasons",
+    "places",
+    "count"
+   ],
+   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
+   "x-places": "With places_without_data, the first five of the places the definition names that the source has no data for.",
+   "x-count": "With places_without_data, how many such places there are."
   },
   "empty_result": {
    "severity": "warn"
@@ -1273,7 +1307,7 @@
      "datasets"
     ],
     "summary": "Store a definition, apply an edit, derive, or import a version 1 definition",
-    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A definition of a measure observed at places that names no role holds every place its data covers, and a derive over it has the column place. Where the full list of places is too large or cannot be read, its version holds the countries with data alone and says so in a coverage_below_scope warning. A definition of a flow that names its provider or its recipient and says nothing of the other holds the rows of every one, published group totals such as DAC countries among them. A derive reads those rows without the group totals, as from a definition that opens the party with party_totals left_out, and no step can name the party. That holds where the definition opens the other party with party_totals kept too, since party_totals speaks of the parties in open_roles alone. A step that does answers 422 derive_step_invalid, with a next that stores the input with the party opened, unless its definition names a variable, which opens no party. open_roles takes provider and recipient. Any other role there, place included, and a null provenance facet answer 422 requested_option_unavailable at the member, since no version of the definition could build; leave place out, and bind a code column to a set of codes. A derive over a stored definition with either answers the same at the input. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank's period is one year (latest, the default, {\"latest\":-2} or 2020), {\"last\":3}, a span such as {\"from\":2015,\"to\":\"latest\"}, whose two bounds are both stated, or all. Over several years it ranks each line by one value, which operation makes of them, sum by default, mean, max or min. operation goes with a period of several years alone, and beside a period of one year, which latest is and a rank with no period reads, it answers 400 request_invalid at operation. With per_period true it ranks each of the years apart and takes no operation. Its limit is 1 to 1000 or all, and 10 by default. Its values are the amounts, and with output position, which takes per_period true and limit all, each line's position in its year. A rank with those two and no output answers 400 request_invalid at limit. partition_by names the columns to rank within, one or a list, and leaves out a key column of the input to rank. An aggregate gives one row for each year, and with period all one row for all years, a sum or a mean labelled with the years it covers and a max or a min with the year it comes from. Its by may then be an empty list, for one figure. A rank or an aggregate that makes one value of several years is served whatever the share of years its members have, and the version's date_coverage_partial warning states how many years it asks for and names the members with fewer. To aggregate some of the years, add a filter step on period before it. allow_sparse true on a rank or an aggregate counts coverage without the breakdown columns, for a breakdown whose missing values are no gaps. A filter compares period with a year, latest or {\"latest\":-4}, counted from the one latest period of the derive, which resolved_periods states. Members of a step that contradict one another answer 400 request_invalid at the member. The output of a growth, and of a rank or an aggregate that makes one value of several years, has one value a line for all of them, through any filter. A rank over it takes only period latest; any other answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over it answers it at the growth's input. Positions are no amounts, so a rank, a share, a relative growth, or an aggregate or compare whose operation is sum over them answers 422 derive_step_invalid with cause derived_input_ordinal at the side that has them, and a growth by difference is allowed. The by of a share, compare or join is the columns it matches its two sides on, at most 8, stated as a column, a list of columns both sides call by the same name, or a map from each column of input to the column of of with the same members, such as {\"recipient\":\"place\"}. The rows name each column as input does, and every step also matches on period, which by does not name. A by that repeats a column of either side or names period answers 400 request_invalid at by. A column a side lacks answers 422 derive_step_invalid at by, with cause share_of_key_unknown for a share, whose of answers it at of unless by is a map, and role_ambiguous for a compare or a join. A compare matches every key column of both sides. It needs no by where both have the same key columns, and a by that says the same is stored as none; one that leaves a key column out answers 422 derive_step_invalid with cause role_ambiguous. Members of one side with no match on the other are left out of the rows, and the version's members_left_out warning of kind unmatched names and counts them. Members both sides have, in no common period, are left out too, under kind period_unmatched, and members a quotient would divide by zero in every period under kind zero_denominator. Whatever else a step leaves out unasked the same warning names, under the kinds of x-warning-codes, such as single periods one side lacks, members of a growth with no value in its first or last year or no change to state, and members of a rank with no value in its period. A period that runs backwards once the latest period is known fails the build with derive_step_invalid and cause period_ends_before_it_starts. A share by columns has a match, which the stored step states. keyed divides each line by the line of the total, the input or step of names, with the same members of those columns, and pooled divides every line by the sum of the total's lines. A total that sums places of several levels, such as countries beside regions, fails the build with derive_step_invalid and cause place_levels_mixed; a filter step on place that keeps members of one level settles it. Places of a level the graph does not state count as mixed. A share by a map is keyed, and match pooled beside one answers 400 request_invalid at match. A share by a column or a list posted with no match is keyed where each column is a key column of the total. It is pooled where every column of the total is a column of the share's input outside by, or where the total is a single line and the input has one member of each column of by. Any other total leaves two readings, such as a total with some of the columns, one member of a column or the same column under another name, and answers 422 derive_step_invalid with cause share_of_key_unknown at the share's of until the share states its match. A share posted with match keyed over a total that lacks the column answers the same. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
+    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A definition of a measure observed at places that names no role holds every place its data covers, and a derive over it has the column place. Where the full list of places is too large or cannot be read, its version holds the countries with data alone and says so in a coverage_below_scope warning. A definition of a flow that names its provider or its recipient and says nothing of the other holds the rows of every one, published group totals such as DAC countries among them. A derive reads those rows without the group totals, as from a definition that opens the party with party_totals left_out, and no step can name the party. That holds where the definition opens the other party with party_totals kept too, since party_totals speaks of the parties in open_roles alone. A step that does answers 422 derive_step_invalid, with a next that stores the input with the party opened, unless its definition names a variable, which opens no party. open_roles takes provider and recipient. Any other role there, place included, and a null provenance facet answer 422 requested_option_unavailable at the member, since no version of the definition could build; leave place out, and give a code column, such as crsPurpose, a line for each code by an aggregate step over the dataset, or by binding it to a set of codes. A derive over a stored definition with either answers the same at the input. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank's period is one year (latest, the default, {\"latest\":-2} or 2020), {\"last\":3}, a span such as {\"from\":2015,\"to\":\"latest\"}, whose two bounds are both stated, or all. Over several years it ranks each line by one value, which operation makes of them, sum by default, mean, max or min. operation goes with a period of several years alone, and beside a period of one year, which latest is and a rank with no period reads, it answers 400 request_invalid at operation. With per_period true it ranks each of the years apart and takes no operation. Its limit is 1 to 1000 or all, and 10 by default. Its values are the amounts, and with output position, which takes per_period true and limit all, each line's position in its year. A rank with those two and no output answers 400 request_invalid at limit. partition_by names the columns to rank within, one or a list, and leaves out a key column of the input to rank. An aggregate gives one row for each year, and with period all one row for all years, a sum or a mean labelled with the years it covers and a max or a min with the year it comes from. Its by may then be an empty list, for one figure. An aggregate whose input is a definition may name in by, plain or at a level, a code column the definition leaves out, when every variable of its datasets has a code in that column and the codes do not overlap, as crsPurpose does. Its lines add up to the total without the column, and a code nobody listed has a line of its own. Any other step that names such a column answers 422 derive_step_invalid, with the edit in its detail; it reads that aggregate instead. A line for a code is what was reported under that code alone, so 112 leaves out what stands under 11220. The latest year of the steps over such an aggregate is counted over its totals, without the column, since a code with no figure in a year has no amount, and so is that of the steps over a stored calculation that holds the aggregate. The steps over any other stored calculation, such as a filter or a rank, count their latest year over its own rows, so it can be another year than the same steps give in one derive. A definition with several statistical variables is read as their sum by every step but a filter, and one whose variables are of two measures, such as gross and net, answers 422 derive_step_invalid at the build, naming both. A filter on value keeps them apart, so a step over it that takes one variable refuses it. A step reads one code of a column whose codes overlap, such as dac2aAidType, from each dataset. A rank or an aggregate that makes one value of several years is served whatever the share of years its members have, and the version's date_coverage_partial warning states how many years it asks for and names the members with fewer. To aggregate some of the years, add a filter step on period before it. An aggregate that adds rows together and has a value in under half of the combinations of its members, and of its years where it keeps them apart, answers 422 derive_step_invalid with cause coverage_insufficient. Codes are not counted, since a member with nothing under a code is no gap. An aggregate adds rows together unless its input has one member of each column its by leaves out, and one year where it keeps no years. With allow_sparse true it is served at any share. A rank is served at any share with or without allow_sparse. A combinations_missing warning states how many of the combinations have a value where such an aggregate, or a rank with per_period true, has under half. A filter compares period with a year, latest or {\"latest\":-4}, counted from the one latest period of the derive, which resolved_periods states. Members of a step that contradict one another answer 400 request_invalid at the member. The output of a growth, and of a rank or an aggregate that makes one value of several years, has one value a line for all of them, through any filter. A rank over it takes only period latest; any other answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over it answers it at the growth's input. Positions are no amounts, so a rank, a share, a relative growth, or an aggregate or compare whose operation is sum over them answers 422 derive_step_invalid with cause derived_input_ordinal at the side that has them, and a growth by difference is allowed. The by of a share, compare or join is the columns it matches its two sides on, at most 8, stated as a column, a list of columns both sides call by the same name, or a map from each column of input to the column of of with the same members, such as {\"recipient\":\"place\"}. The rows name each column as input does, and every step also matches on period, which by does not name. A by that repeats a column of either side or names period answers 400 request_invalid at by. A column a side lacks answers 422 derive_step_invalid at by, with cause share_of_key_unknown for a share, whose of answers it at of unless by is a map, and role_ambiguous for a compare or a join. A compare matches every key column of both sides. It needs no by where both have the same key columns, and a by that says the same is stored as none; one that leaves a key column out answers 422 derive_step_invalid with cause role_ambiguous. Members of one side with no match on the other are left out of the rows, and the version's members_left_out warning of kind unmatched names and counts them. Members both sides have, in no common period, are left out too, under kind period_unmatched, and members a quotient would divide by zero in every period under kind zero_denominator. Whatever else a step leaves out unasked the same warning names, under the kinds of x-warning-codes, such as single periods one side lacks, members of a growth with no value in its first or last year or no change to state, and members of a rank with no value in its period. A period that runs backwards once the latest period is known fails the build with derive_step_invalid and cause period_ends_before_it_starts. A share by columns has a match, which the stored step states. keyed divides each line by the line of the total, the input or step of names, with the same members of those columns, and pooled divides every line by the sum of the total's lines. A total that sums places of several levels, such as countries beside regions, fails the build with derive_step_invalid and cause place_levels_mixed; a filter step on place that keeps members of one level settles it. Places of a level the graph does not state count as mixed. A share by a map is keyed, and match pooled beside one answers 400 request_invalid at match. A share by a column or a list posted with no match is keyed where each column is a key column of the total. It is pooled where every column of the total is a column of the share's input outside by, or where the total is a single line and the input has one member of each column of by. Any other total leaves two readings, such as a total with some of the columns, one member of a column or the same column under another name, and answers 422 derive_step_invalid with cause share_of_key_unknown at the share's of until the share states its match. A share posted with match keyed over a total that lacks the column answers the same. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
     "x-route": 5,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -7220,7 +7254,8 @@
       ]
      },
      "detail": {
-      "type": "string"
+      "type": "string",
+      "description": "The caution in words, for a reader of the figures, who can be shown it as it stands. Of a derived version it names no step and no input of the definition, which params do. It gives at most five places or donors by name, with the count of the others, and an input by what it measures."
      },
      "params": {
       "type": "object",
@@ -7229,6 +7264,14 @@
      "dataset": {
       "$ref": "#/components/schemas/DatasetRef",
       "description": "The dataset the warning is about, where it is about one, such as the dataset whose rows date_coverage_partial says do not cover the years asked."
+     },
+     "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string"
+      },
+      "description": "Of a derived version, the names of its inputs that carry this caution, which it passes on. The step and input in params are then names in the definition of that input. Absent where the caution is of the version's own build."
      }
     },
     "allOf": [
@@ -7375,6 +7418,105 @@
        "properties": {
         "code": {
          "enum": [
+          "coverage_below_scope"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "reasons"
+         ],
+         "properties": {
+          "reasons": {
+           "type": "array",
+           "minItems": 1,
+           "uniqueItems": true,
+           "items": {
+            "type": "string",
+            "enum": [
+             "countries_with_data",
+             "years_without_data",
+             "places_without_data",
+             "series_without_data"
+            ]
+           }
+          },
+          "places": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 5,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "count": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "combinations_missing"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states how few of the combinations that a step reads have a value.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "step",
+          "input",
+          "present",
+          "expected"
+         ],
+         "properties": {
+          "step": {
+           "type": "string"
+          },
+          "input": {
+           "type": "string"
+          },
+          "present": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "expected": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
           "date_coverage_partial"
          ]
         }
@@ -7426,6 +7568,89 @@
             "minItems": 2,
             "items": {
              "$ref": "#/components/schemas/LabelledNode"
+            }
+           }
+          },
+          "count": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "measures_mixed"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states that a value rests on years in which its dataset has different measures, such as a change from net disbursements to grant equivalents.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "measures"
+         ],
+         "dependentRequired": {
+          "spans": [
+           "count"
+          ],
+          "count": [
+           "spans"
+          ]
+         },
+         "properties": {
+          "measures": {
+           "type": "array",
+           "minItems": 2,
+           "items": {
+            "type": "object",
+            "required": [
+             "label"
+            ],
+            "properties": {
+             "label": {
+              "type": "string"
+             },
+             "from": {
+              "type": "integer"
+             },
+             "to": {
+              "type": "integer"
+             }
+            }
+           }
+          },
+          "spans": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 20,
+           "items": {
+            "type": "object",
+            "required": [
+             "from",
+             "to"
+            ],
+            "properties": {
+             "from": {
+              "type": "integer"
+             },
+             "to": {
+              "type": "integer"
+             }
             }
            }
           },
@@ -11516,7 +11741,7 @@
      },
      "warnings": {
       "type": "array",
-      "description": "The cautions of this version's own build. The version of a calculation over a stored calculation does not repeat those of its inputs, so read the warnings of each version in inputs too.",
+      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs. A version built before cautions were passed on states its own alone, and so does a calculation over one, so read the warnings of each version in inputs for those.",
       "items": {
        "$ref": "#/components/schemas/Warning"
       }
@@ -11543,7 +11768,7 @@
      },
      "resolved_periods": {
       "type": "object",
-      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
+      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
       "dependentRequired": {
        "period": [
         "rule",
@@ -11590,7 +11815,7 @@
          "properties": {
           "input": {
            "type": "string",
-           "description": "The input name, in a derived version."
+           "description": "The input name, in a derived version. Absent where the series is a pair that two inputs were counted in, and where two inputs read its dataset."
           },
           "label": {
            "type": "string"
@@ -13352,6 +13577,10 @@
         "format": "date-time",
         "description": "When the component started drawing that version."
        },
+       "stale": {
+        "type": "boolean",
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and write responses."
+       },
        "fallback": {
         "description": "Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check. Null or absent when the component drew its latest version.",
         "oneOf": [
@@ -13453,7 +13682,7 @@
       "items": {
        "$ref": "#/components/schemas/Warning"
       },
-      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component made by a guest or without a token, whose params give the version and its expires_at. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
      },
      "payload": {
       "type": "object",
