@@ -41,6 +41,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Self
 
+from common.apis.dcid import ENTITY_DCID_MARKER
 from common.apis.v2_problem import Action
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
@@ -60,6 +61,7 @@ from fastmcp.tools import ToolResult
 
 from data_mcp.refusals.codes import (
     CEILING_REMEDIES,
+    ENTITY_CANDIDATE_CAP,
     RETRY_MODE_BY_CODE,
     TOOL_ARGUMENTS,
     CeilingKind,
@@ -71,6 +73,7 @@ from data_mcp.refusals.upstream_map import (
     OPERATION_FAILED_CODE,
     SPEC_ID_PREFIX,
     UPSTREAM_CODE_MAP,
+    EntityCandidate,
     FacetIssue,
     argument_pointer,
     facet_issues_from,
@@ -501,6 +504,74 @@ class ToolRefusal:
         )
 
     @classmethod
+    def entity_not_found(
+        cls,
+        *,
+        role: str,
+        query: str,
+        near_matches: Sequence[str],
+        not_held: bool = False,
+        memberless_kind: str | None = None,
+    ) -> Self:
+        """A `get_data` scope name that binds no place. `not_held` says that the name is a
+        known entity the graph holds no node for, and `memberless_kind` that it is a group of
+        that kind with no member country. Both set `fix.not_held`."""
+        near = list(near_matches)
+        if memberless_kind is not None:
+            message = (
+                f"{query!r} as {role} resolved to a {memberless_kind} with no member "
+                "countries, so it names no entity to fetch data for."
+            )
+        elif not_held:
+            message = (
+                f"{query!r} as {role} names a real place or organisation, but this "
+                "deployment's graph holds no node for it, so it has no data here -- "
+                "distinct from matching nothing at all."
+            )
+        elif near:
+            message = f"No match for {query!r} as {role}. Nearest: {near}."
+        else:
+            message = f"No match for {query!r} as {role}, and nothing close."
+        fix: dict[str, Any] = {
+            "role": role,
+            "near_matches": near,
+            "had_near_matches": bool(near),
+            "not_held": not_held or memberless_kind is not None,
+        }
+        if memberless_kind is not None:
+            fix["entity_type"] = memberless_kind
+        return cls(code=ToolErrorCode.ENTITY_NOT_FOUND, message=message, fix=fix)
+
+    @classmethod
+    def entity_ambiguous(
+        cls, *, role: str, query: str, candidates: Sequence[EntityCandidate]
+    ) -> Self:
+        """A `get_data` scope name that matches several entities. The message shows each
+        candidate's dcid behind `ENTITY_DCID_MARKER`, the string `get_data` takes in place of
+        the name, since a client may show the model the text alone. The count is that of every
+        candidate, of which at most `ENTITY_CANDIDATE_CAP` are listed."""
+        total = len(candidates)
+        capped = list(candidates)[:ENTITY_CANDIDATE_CAP]
+        shown = f"{len(capped)} of {total}" if len(capped) < total else str(total)
+        named = [f"{c.label} ({ENTITY_DCID_MARKER}{c.dcid})" for c in capped]
+        return cls(
+            code=ToolErrorCode.ENTITY_AMBIGUOUS,
+            message=(
+                f"{query!r} as {role} is ambiguous among {shown} candidates: "
+                f"{named}. Retry with the one meant in place of {query!r}, written as shown "
+                f"with its {ENTITY_DCID_MARKER} prefix."
+            ),
+            fix={
+                "role": role,
+                "candidates": [
+                    {**asdict(c), "entity": f"{ENTITY_DCID_MARKER}{c.dcid}"} for c in capped
+                ],
+                "candidate_count": total,
+                "truncated": total > len(capped),
+            },
+        )
+
+    @classmethod
     def definition_not_held(
         cls,
         *,
@@ -900,20 +971,16 @@ class ToolRefusal:
 
     @classmethod
     def derived_dataset_unavailable(cls, *, asks: Sequence[str]) -> Self:
-        """`get_data` reads a stored dataset as it stands, and the call `asks` for a
-        derived one: a changed `scope`, a sum (`stat_vars`) or a `breakdown`, each named by
-        its argument, or, for a recorded root a refresh reads
-        (`version_path.read_recorded_root`), a cut of party totals or other columns. No service
-        builds a derived dataset for this deployment yet, so the call makes no request."""
+        """A recorded root whose record asks for more than its dataset's stored version, a
+        `scope`, a sum, a cut of party totals or other columns, each named in `asks`
+        (`version_path.read_recorded_root`)."""
         named = list(asks)
         return cls(
             code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
             message=(
-                f"This call sets {', '.join(named)}, which needs a derived dataset, and "
-                "this deployment cannot build one yet. Call get_data with the spec_id "
-                "alone to read the dataset as stored, or first get a dataset that holds "
-                "what you want, by search or by editing this one with resolve_definition "
-                "where it is offered, and read that."
+                f"This retrieval was recorded with {', '.join(named)}, which its dataset as "
+                "stored does not hold, so it cannot be read again from the record. Call "
+                "get_data for the dataset to read it anew."
             ),
             fix={"asks": named},
         )

@@ -4,7 +4,9 @@ and read through `/v2`.
 `build_derived` posts a derive body to `POST /v2/datasets` (route 5), builds the dataset it
 answers (`common.apis.versions`), and returns the version's facts as a `DerivedVersion`.
 `derived_rows` reads the version's rows. A caller that keeps frames of its own, such as
-data-mcp's frame store, fetches the file itself (`versions.fetch_file`).
+data-mcp's frame store, fetches the file itself (`versions.fetch_file`), and one that also
+requests the version itself posts with `post_derived` and reads the facts with
+`derived_version`.
 
 The inputs of a derive body are dataset ids and name no version. dfo-apis then builds from
 the latest version of each and builds again when one moves, where an input fixed to a version
@@ -19,7 +21,7 @@ import asyncio
 import io
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx2
@@ -36,6 +38,7 @@ from dfo_frame_grammar import (
     unit_codes,
 )
 
+from common.apis.errors import ApisCallError
 from common.apis.parsers import text
 from common.apis.versions import (
     AnswerUnusable,
@@ -48,6 +51,7 @@ from common.apis.versions import (
     file_link,
     json_object,
     post_version_request,
+    read_version,
     version_answered,
     wait_s,
 )
@@ -61,8 +65,14 @@ DATASETS_ROUTE = "/v2/datasets"
 # The warning of a step that left members out of its rows.
 MEMBERS_LEFT_OUT = "members_left_out"
 
+# How close to its deadline a call ends for want of time. A timer may fire a clock tick early.
+_CLOCK_SLACK_S = 0.05
+
 # The columns every frame may hold. Any other is a role, which keys the frame's lines.
 _GRAMMAR_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
+
+
+_NOT_IN_TIME = "dfo-apis did not build the calculation in time"
 
 
 class BuildTimedOut(VersionUnread):
@@ -81,7 +91,8 @@ class RowsOverCeiling(VersionUnread):
 @dataclass(frozen=True, kw_only=True)
 class InputVersion:
     """One input of a derived dataset: the version the build used, and the one the caller
-    read, `None` where it named none."""
+    read, `None` where it named none. `build_derived` states `read` by the id dfo-apis has for
+    it now, so an identity version 1 id mapped to the built version is no move."""
 
     name: str
     dataset_id: str
@@ -169,6 +180,15 @@ class DerivedRows:
         return self.units[0] if len(self.units) == 1 else None
 
 
+@dataclass(frozen=True, kw_only=True)
+class PostedDerive:
+    """A stored calculation: its dataset, and the dataset each of its inputs names in the
+    stored definition, where dfo-apis has mapped a version 1 id to its own."""
+
+    dataset_id: str
+    inputs: Mapping[str, str]
+
+
 async def build_derived(
     sender: ApisSender,
     derive: Mapping[str, Any],
@@ -181,7 +201,8 @@ async def build_derived(
     states. `read` holds, by input name, the version the caller read of each input.
 
     The version request waits for the build, and a job that outlasts it is followed, both
-    until `deadline`.
+    until `deadline`. An input built at another version than the one read costs one more
+    request, for the id dfo-apis has for the version read (`_mapped`).
 
     Raises:
         ValueError: An input is no bare dataset id, or `read` names an input `derive` lacks.
@@ -197,18 +218,45 @@ async def build_derived(
         raise ValueError(f"read names inputs the calculation lacks: {', '.join(unknown)}")
     try:
         async with asyncio.timeout(max(deadline.remaining(), 0.0)):
-            dataset_id, datasets = await _post_derived(sender, derive, deadline=deadline)
+            posted = await post_derived(sender, derive, deadline=deadline)
             # dfo-apis refuses an anonymous caller a build it is not asked to wait for.
             if (wait := wait_s(deadline)) < 1:
                 raise BuildTimedOut("too little of the call is left to build the calculation")
-            response = await post_version_request(sender, dataset_id, wait=wait, deadline=deadline)
+            response = await post_version_request(
+                sender, posted.dataset_id, wait=wait, deadline=deadline
+            )
             facts = await version_answered(sender, response, deadline=deadline, sleep=sleep)
     except TimeoutError as exc:
-        raise BuildTimedOut("dfo-apis did not build the calculation in time") from exc
+        raise BuildTimedOut(_NOT_IN_TIME) from exc
+    except ApisCallError as exc:
+        # The client bounds each call by the same deadline, so its timer can fire first.
+        if exc.status is None and deadline.remaining() <= _CLOCK_SLACK_S:
+            raise BuildTimedOut(_NOT_IN_TIME) from exc
+        raise
+    version = derived_version(facts, inputs=posted.inputs, read=read)
+    if not version.moved:
+        return version
+    inputs = [
+        await _mapped(sender, each, derive["inputs"][each.name], deadline=deadline)
+        for each in version.inputs
+    ]
+    return replace(version, inputs=tuple(inputs))
+
+
+async def _mapped(
+    sender: ApisSender, source: InputVersion, dataset_id: str, *, deadline: CallDeadline
+) -> InputVersion:
+    """`source` with the version read from `dataset_id` by the id dfo-apis has for it: the one
+    its facts state, after any redirect to a kept version. The calculation is built by now, so
+    a read dfo-apis does not answer leaves `source` as it is, and counts as a move."""
+    if source.read is None or not source.moved:
+        return source
     try:
-        return _version(facts, datasets=datasets, read=read)
-    except (AttributeError, KeyError, TypeError) as exc:
-        raise AnswerUnusable("the version facts are outside the contract") from exc
+        async with asyncio.timeout(max(deadline.remaining(), 0.0)):
+            facts = await read_version(sender, dataset_id, source.read, deadline=deadline)
+    except (ApisCallError, VersionUnread, TimeoutError):
+        return source
+    return replace(source, read=str(facts["id"]))
 
 
 def _bare_inputs(derive: Mapping[str, Any]) -> frozenset[str]:
@@ -220,12 +268,18 @@ def _bare_inputs(derive: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(inputs)
 
 
-async def _post_derived(
+async def post_derived(
     sender: ApisSender, derive: Mapping[str, Any], *, deadline: CallDeadline
-) -> tuple[str, dict[str, str]]:
-    """The id of the dataset `derive` states, stored now or before, and the dataset each of
-    its inputs names in the stored definition, where dfo-apis has mapped a version 1 id to
-    its own."""
+) -> PostedDerive:
+    """Post `derive`, which stores the dataset it states and builds nothing, for a caller
+    that requests the version itself.
+
+    Raises:
+        ValueError: An input is no bare dataset id.
+        ApisCallError: dfo-apis refused the calculation.
+        AnswerUnusable: The answer is no derived dataset over those inputs.
+    """
+    _bare_inputs(derive)
     response = await sender.request(
         "POST",
         DATASETS_ROUTE,
@@ -243,7 +297,25 @@ async def _post_derived(
     datasets = {name: text(bound) for name, bound in stated.items()}
     if datasets.keys() != derive["inputs"].keys() or None in datasets.values():
         raise AnswerUnusable("the stored calculation has other inputs than the one posted")
-    return dataset_id, {name: bound for name, bound in datasets.items() if bound is not None}
+    return PostedDerive(
+        dataset_id=dataset_id,
+        inputs={name: bound for name, bound in datasets.items() if bound is not None},
+    )
+
+
+def derived_version(
+    facts: Mapping[str, Any], *, inputs: Mapping[str, str], read: Mapping[str, str]
+) -> DerivedVersion:
+    """The version `facts` states, built over `inputs` (`PostedDerive.inputs`), where `read`
+    holds, by input name, the version the caller read of each input.
+
+    Raises:
+        AnswerUnusable: The facts are outside the contract.
+    """
+    try:
+        return _version(facts, datasets=inputs, read=read)
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise AnswerUnusable("the version facts are outside the contract") from exc
 
 
 def _version(

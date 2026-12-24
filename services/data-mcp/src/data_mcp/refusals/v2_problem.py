@@ -27,7 +27,7 @@ from data_mcp.upstream.errors import UpstreamError, v2_upstream_error
 logger = logging.getLogger(__name__)
 
 # The code under which `/v2` derive refuses a step, its reason in `cause`.
-_DERIVE_STEP_INVALID = "derive_step_invalid"
+DERIVE_STEP_INVALID = "derive_step_invalid"
 
 # The causes the `/v2` problem registry lists for `derive_step_invalid`.
 DERIVE_CAUSES = frozenset(
@@ -88,7 +88,7 @@ def relayed(
     its code. Its `pointer` is rebased by `pointer_of` when one is given; a `parameter` is a query
     parameter or header and stays as stated. A trace id and a wait the document leaves out
     are `exc`'s."""
-    if problem.code == _DERIVE_STEP_INVALID and problem.cause in DERIVE_CAUSES:
+    if problem.code == DERIVE_STEP_INVALID and problem.cause in DERIVE_CAUSES:
         problem = replace(problem, code=problem.cause, cause=None)
     rebased = (
         pointer_of(problem.pointer)

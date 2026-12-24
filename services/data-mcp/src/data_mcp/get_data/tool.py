@@ -1,13 +1,13 @@
 """The `get_data` tool: retrieves the data behind a spec_id a prior `search` minted.
 
 `search` resolves an ask into a spec_id but never fetches the underlying data.
-`get_data` reads the dataset as stored through dfo-apis' `/v2` version routes
-(`data_mcp.get_data.version_path`) and returns a frame reference plus a digest. A call
-that asks for a derived dataset, a changed `scope`, a sum, a `breakdown` or a cut of party
-totals, refuses `derived_dataset_unavailable` before any request, since those routes
-build no derived dataset and dfo-apis' v1 mint door refuses a `/v2` dataset id. A
-background call from the harness (`data_mcp.get_data.admission`) asks dfo-apis to build
-the latest version and answers at once (`version_path.request_in_background`).
+`get_data` reads the latest version of the dataset through dfo-apis' `/v2` routes and returns
+a frame reference plus a digest. A call for the dataset as stored reads it as it stands
+(`data_mcp.get_data.version_path`). A call that sets a `scope`, a sum or a `breakdown` first
+stores the dataset it asks for, an edit of the base or a calculation over it, and reads that
+one (`data_mcp.get_data.asked`). A background call from the harness
+(`data_mcp.get_data.admission`) asks dfo-apis to build the latest version and answers at once
+(`version_path.request_in_background`).
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from data_mcp.get_data.admission import (
     BACKGROUND_MINT_SPAN_ATTRIBUTE,
     requested_admission,
 )
+from data_mcp.get_data.asked import changes_dataset, read_asked
 from data_mcp.get_data.models import Breakdown, GetDataScope, StatVarsReading
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.settings import settings
@@ -42,12 +43,6 @@ SPEC_ID_PATTERN = r"^spec_[0-9a-f]{32}$"
 
 # The clock a call's deadline reads. Tests replace it to move time without sleeping.
 _deadline_clock: Clock = time.monotonic
-
-# What a field that asks for a derived dataset states (`version_path.derived_asks`).
-_NEEDS_DERIVED = (
-    "Needs a derived dataset, which this deployment cannot build: a call that sets it "
-    "refuses derived_dataset_unavailable."
-)
 
 # The combined server sends each call with `place_types` set and lists the tool without
 # it (`server.PUBLIC_SHAPES`), so every public `get_data` frame carries these columns.
@@ -67,14 +62,23 @@ async def get_data(
     ],
     scope: Annotated[
         GetDataScope | None,
-        Field(default=None, description=f"Changes who and when. {_NEEDS_DERIVED}"),
+        Field(
+            default=None,
+            description="Changes who and when before reading; see the tool description.",
+        ),
     ] = None,
     stat_vars: Annotated[
         StatVarsReading,
         Field(
             description=(
-                '"separate" (the default) returns one series per StatVar of a spec that '
-                f'covers several. "sum" returns their total. {_NEEDS_DERIVED}'
+                "How to return a spec that covers several StatVars, such as aid to several "
+                'sectors. "separate" returns one series per StatVar. "sum" adds them up for '
+                "each year, provider, recipient or place, so a yearly total across "
+                'all recipients still needs an aggregate by period. Use "sum" when the '
+                'question asks for the total and "separate" when it compares or breaks down '
+                "the StatVars. A spec with one StatVar returns the same data either way. "
+                "StatVars that cannot be added up safely (gross and net amounts together, "
+                "for example) refuse with rollup_not_summable; do not retry it."
             )
         ),
     ] = "separate",
@@ -109,8 +113,14 @@ async def get_data(
         Field(
             default=None,
             description=(
-                "Sum the family up to one level of a hierarchical code system, e.g. "
-                f'{{"code_system": "crsPurpose", "level": 0}}. {_NEEDS_DERIVED}'
+                "Break the total down by one hierarchical code system, rolled up to one "
+                'level, e.g. {"code_system": "crsPurpose", "level": 0} for aid by sector '
+                "group. Every StatVar is added into its code's ancestor at that level, for "
+                "each year, provider, recipient or place, and the frame's "
+                "stat_var_<code_system> column names that ancestor. The spec must list "
+                "codes of that system, as one does whose search named several sectors; one "
+                "that lists a single code answers with its own rows, at that code's own level. "
+                'Use it with stat_vars "separate"; "sum" refuses beside it.'
             ),
         ),
     ] = None,
@@ -122,14 +132,28 @@ async def get_data(
 ) -> ToolResult:
     """Retrieve the data behind a spec_id a prior `search` call minted.
 
-    Call this after `search` has given you a spec_id: it reads the dataset as
-    stored and returns a frame reference -- `{spec_id, content_version}` --
-    that identifies this exact retrieval for downstream tools to use.
+    Call this after `search` has given you a spec_id: it reads the dataset and returns
+    a frame reference -- `{spec_id, content_version}` -- that identifies this exact
+    retrieval for downstream tools to use. A `scope`, a "sum" or a `breakdown` reads
+    another dataset made from this one, so the returned spec_id then differs from the
+    one you passed in; the returned id names the data served.
 
-    This deployment reads a dataset as stored. A call that sets `scope`,
-    `stat_vars` "sum" or `breakdown` needs a derived dataset and refuses
-    `derived_dataset_unavailable`. For other places,
-    years or measures, search again.
+    `scope` narrows or widens WHO and WHEN, never WHAT is measured -- a change to the
+    variable itself belongs to `search`. Each top-level member you supply (`entities`,
+    `window`, `facets`) REPLACES that whole member; anything you omit stays as it was.
+    So an addition must restate what it keeps: to add Ghana to a spec whose recipients
+    are Togo, with France as provider, send
+    `entities: {"provider": ["France"], "recipient": ["Togo", "Ghana"]}`. Sending
+    `{"recipient": ["Togo", "Ghana"]}` alone drops France and returns every provider to
+    Togo and Ghana. An empty map, `entities: {}`, is a deliberate clear: it covers
+    every place.
+
+    Entities are supplied as names, exactly as spoken ("France", "Sub-Saharan Africa").
+    A dcid skips resolution: a value marked `dcid:` (e.g. "dcid:GroupOfSeven", as an
+    `entity_ambiguous` refusal's candidates carry it) or an unmarked `namespace/id`
+    (e.g. "country/GEO"). Copy a dcid from a refusal or another tool's output; never
+    invent one. A group or region such as the G7 scopes its member countries. "World"
+    resolves to the world as one place.
 
     A spec that names no place covers every place with data, at every
     level: the world, regions, World Bank groups, countries and their
@@ -138,14 +162,15 @@ async def get_data(
     Args:
         spec_id: The spec_id from a prior `search` digest, or from this
             tool's own frame reference on a previous call.
-        scope: Who and when to change; refuses `derived_dataset_unavailable`.
-        stat_vars: "separate" (the default) for one series per StatVar;
-            "sum" refuses `derived_dataset_unavailable`.
+        scope: Who and when to change, replacing whole members (`entities`,
+            `window`, `facets`) as described above. Omit it to read the dataset as
+            stored.
+        stat_vars: "separate" (the default) for one series per StatVar; "sum" for
+            their total.
         place_types: Whether to add the places' types (`observationAbout_type`), or
             each party's type and its kind, class and whole cells on a flow frame, for a
             spec that names no place.
-        breakdown: A code system and level to sum the family within; refuses
-            `derived_dataset_unavailable`.
+        breakdown: The code system and hierarchy level to add the StatVars up within.
         goal: What the user wants to find out.
 
     Returns:
@@ -173,15 +198,20 @@ async def get_data(
                 'code to break it down by; use "separate" with breakdown',
             )
         )
-    asks = version_path.derived_asks(
-        scope=scope,
-        stat_vars=stat_vars,
-        breakdown=breakdown,
-    )
-    if asks:
-        # dfo-apis serves `/v2` datasets on the version routes alone, which build no
-        # derived dataset, and its v1 mint door refuses a `/v2` id.
-        return to_tool_result(ToolRefusal.derived_dataset_unavailable(asks=asks))
+    if changes_dataset(scope=scope, stat_vars=stat_vars, breakdown=breakdown):
+        return await read_asked(
+            client=get_client(),
+            spec_id=spec_id,
+            scope=scope,
+            stat_vars=stat_vars,
+            breakdown=breakdown,
+            settings=config,
+            writer=current_writer(),
+            deadline=deadline,
+            place_types=place_types,
+            background=admission == BACKGROUND_LOAD,
+            starts_only=admission == BACKGROUND_ADMISSION,
+        )
     if admission == BACKGROUND_ADMISSION:
         # This call asks dfo-apis to build the version ahead of the run
         # (`harness.pipeline.early_mint`) and answers once dfo-apis has answered.
