@@ -151,7 +151,7 @@ def _donor(code: str) -> _Step:
 _BY_DONOR_2020_TO_2022 = (
     _year(2020, comparison=">="),
     _year(2022, "step0", comparison="<="),
-    _op("aggregate", "step1", by=["provider"], operation="sum"),
+    _op("aggregate", "step1", by=["provider"], operation="sum", allow_sparse=True),
 )
 _SPAN = {"from": 2020, "to": 2022}
 
@@ -160,7 +160,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "call_filter": _call(_cut("country/KEN"), _op("filter", "step0", where=_LARGE)),
     "call_rank": _call(
         _op("filter", "in0", where={"column": "period", "comparison": "=", "value": 2022}),
-        _op("aggregate", "step0", by=["provider"], operation="sum"),
+        _op("aggregate", "step0", by=["provider"], operation="sum", allow_sparse=True),
         _op("rank", "step1", **_TOP_3, period=2022),
     ),
     "call_rolling_rank": _call(

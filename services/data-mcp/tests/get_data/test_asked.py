@@ -482,8 +482,13 @@ _BY_PARTIES = ["provider", "recipient"]
             [*_BY_PARTIES, {"role": "crsPurpose", "level": 0}],
         ),
         (_aid(roles={"provider": [_FRANCE]}, open_roles=["recipient"]), {"stat_vars": "sum"}, None),
+        (
+            _aid(shape=_slots(nettingBasis="Gross")),
+            {"breakdown": {"code_system": "crsPurpose", "level": 0}},
+            [*_BY_PARTIES, {"role": "crsPurpose", "level": 0}],
+        ),
     ],
-    ids=["sum", "breakdown", "an-open-party"],
+    ids=["sum", "breakdown", "an-open-party", "codes-the-definition-leaves-out"],
 )
 async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     ask: Any,
@@ -498,6 +503,8 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
 
     [posted] = apis.posted("derive")
     step = {"as": "total", "op": "aggregate", "input": "data", "by": by or _BY_PARTIES}
+    # Years and parties with no figure refuse no read of the dataset's own rows.
+    step["allow_sparse"] = True
     assert posted == {"derive": {"inputs": {"data": _BASE}, "steps": [step]}}
     assert apis.posted("base") == []
     content = _content(result)
@@ -575,6 +582,26 @@ async def test_a_breakdown_of_one_code_that_is_no_group_is_refused(
     assert stated.startswith(f"{field}: ")
     assert told in stated
     assert apis.posted("derive") == []
+
+
+@pytest.mark.parametrize("roles", [{"recipient": [_KENYA]}, None], ids=["a-party", "no-role"])
+async def test_a_breakdown_by_codes_that_do_not_add_up_is_refused_by_its_system(
+    ask: Any, roles: dict[str, Any] | None
+) -> None:
+    apis = _Apis(_aid(roles=roles))
+    apis.replies["derive"] = problem_response(
+        "derive_step_invalid",
+        detail="data has no column idsCreditorType. Its columns: recipient.",
+        cause="role_ambiguous",
+        pointer="/derive/steps/0/by/1",
+    )
+
+    content = _content(await ask(apis, breakdown={"code_system": "idsCreditorType", "level": 0}))
+
+    assert content["code"] == "request_invalid"
+    [stated] = content["fix"]["problems"]
+    assert stated.startswith("breakdown.code_system: ")
+    assert "Break it down by crsPurpose" in stated
 
 
 async def test_a_calculation_with_a_scope_is_over_the_edited_dataset(ask: Any) -> None:
@@ -679,11 +706,6 @@ async def test_an_early_load_of_a_calculation_waits_for_no_build(ask: Any) -> No
         (
             _aid(shape=_slots(crsPurpose=None)),
             {"breakdown": {"code_system": "crsPurpose", "level": 0}},
-            "breakdown.code_system",
-        ),
-        (
-            _aid(),
-            {"breakdown": {"code_system": "idsCreditorType", "level": 0}},
             "breakdown.code_system",
         ),
     ],

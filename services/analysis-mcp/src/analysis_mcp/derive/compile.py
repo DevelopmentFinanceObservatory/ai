@@ -22,15 +22,20 @@ One verb is one step, except where `/v2` reads a verb's input another way:
   of a `filter` is a step.
 - A `rank` over fewer columns than its input's lines have takes an `aggregate` first. Its mean
   over several years is one mean over every row, so that `aggregate` spans the years too. A
-  `filter` to the rank's own years comes before it, since dfo-apis refuses an `aggregate` with
-  a value in under half of its groups and years. A frame read at a breakdown level is summed
+  `filter` to the rank's own years comes before it, so that dfo-apis counts those years alone
+  when it says how many of the combinations have a figure. A frame read at a breakdown level is summed
   over every year first, since codes roll up over a base dataset alone.
+- An `aggregate` the compiler adds, as a frame's own sum or under a `rank`, states `allow_sparse`.
+  No call asks for that step, and dfo-apis serves the `rank` itself at any share. It adds up the
+  same rows either way, and warns `combinations_missing` with how many have a figure. The
+  `aggregate` a call asks for keeps the floor unless the call lifts it.
 - `compare` pairs two sides on all their keys, so a side with a key the call does not pair on
-  takes an `aggregate`. It holds one row for each group there, so it changes no value. The
-  same floor of half applies to it, and version 1's `compare` and `sum_of` have none.
+  takes an `aggregate`. It holds one row for each group there, so it changes no value, and
+  dfo-apis holds it to no floor.
 - A rank position within one year is a `filter` to that year under a `rank` of each year.
-- A frame read at a breakdown level is an `aggregate` by the role at that level, and one read
-  summed over some of its series an `aggregate` by the others.
+- A frame read at a breakdown level is an `aggregate` by the role at that level, directly over
+  its dataset, whose definition may leave that role out. One read summed over some of its series
+  is an `aggregate` by the others.
 
 `README.md` beside this module says what the caller passes for each frame and where it reads it.
 """
@@ -374,15 +379,15 @@ class _Compiler:
         """`source`, summed as its frame was read."""
         return self.as_read(self.source(ref, index))
 
-    def as_read(self, node: _Node, **options: Any) -> _Node:
+    def as_read(self, node: _Node) -> _Node:
         """`node` summed as its frame was read, and `node` itself when it was not summed."""
         if node.frame is None:
             return node
-        if node.lines.unbound:
+        if unbound := node.lines.unbound - node.frame.levels.keys():
             # The sum would add up the members of a column the definition does not name.
-            self.refuse_unbound(node.lines.unbound)
+            self.refuse_unbound(unbound)
         words = (node.lines.names - node.frame.summed) | set(node.frame.levels)
-        return self.at_levels(node, words, **options)
+        return self.at_levels(node, words, allow_sparse=True)
 
     def at_levels(self, node: _Node, words: Collection[str], **options: Any) -> _Node:
         """`node` summed by `words`, each code system its frame was read at a level of rolled
@@ -418,15 +423,15 @@ class _Compiler:
         **options: Any,
     ) -> _Node:
         """An `aggregate` of `node` by `words`, and by period unless `options` state
-        `period: "all"`."""
-        self.known(words, node.lines)
+        `period: "all"`. The columns `levels` rolls up need no place in the definition."""
+        levels = levels or {}
+        self.known(set(words) - levels.keys(), node.lines)
         if operation == "sum" and node.lines.rate:
             self.refuse(
                 Reason.RATE_SUM,
                 "The values are of one measure per another, and rates have no sum. Sum each "
                 "measure first, or take a mean.",
             )
-        levels = levels or {}
         by: list[str | dict[str, Any]] = [
             {"role": word, "level": levels[word]} if word in levels else word
             for word in sorted(words)
@@ -450,7 +455,7 @@ class _Compiler:
                 self.refuse_unknown(hidden, node.lines.names - frame.summed)
             if operation == "sum" and set(frame.levels) <= set(words):
                 return self.at_levels(node, words, **options)
-            node = self.as_read(node, **_sparse(options))
+            node = self.as_read(node)
         return self.aggregated(node, words, operation=operation, **options)
 
     def keyed_by(self, node: _Node, words: Collection[str]) -> _Node:
@@ -625,9 +630,9 @@ class _Compiler:
         self.no_place_level(ranked)
         window = self.window(op_spec.window_start, op_spec.window_end, op_spec.rolling)
         if op_spec.per_period:
-            node, step = self.per_period(node, op_spec, words, window, options)
+            node, step = self.per_period(node, op_spec, words, window)
         else:
-            node, step = self.over_periods(node, op_spec, words, window, options)
+            node, step = self.over_periods(node, op_spec, words, window)
         if op_spec.partition_by:
             within = sorted(words[len(op_spec.rank_by) :])
             if node.lines.keys <= set(within):
@@ -649,7 +654,6 @@ class _Compiler:
         op_spec: RankOpSpec,
         words: Collection[str],
         window: tuple[object, object],
-        options: Mapping[str, Any],
     ) -> tuple[_Node, dict[str, Any]]:
         """What a rank of each period on its own reads, and its members for the periods."""
         if node.lines.spans:
@@ -663,7 +667,7 @@ class _Compiler:
         )
         if cut_first:
             node = self.windowed(node, start, end)
-        node = self.ranked_lines(node, op_spec, words, options)
+        node = self.ranked_lines(node, op_spec, words)
         if one:
             node = node if cut_first else self.windowed(node, start, end)
             period = "all"
@@ -678,7 +682,6 @@ class _Compiler:
         op_spec: RankOpSpec,
         words: Collection[str],
         window: tuple[object, object],
-        options: Mapping[str, Any],
     ) -> tuple[_Node, dict[str, Any]]:
         """What one rank over a window reads, and its members for the periods: the year, the
         span and how each line's years become one value."""
@@ -686,14 +689,14 @@ class _Compiler:
         if node.lines.spans:
             if start is not None:
                 self.refuse_span("rank")
-            node = self.ranked_lines(node, op_spec, words, options)
+            node = self.ranked_lines(node, op_spec, words)
             # A ratio of two spans is one figure for each line too, which `/v2` reads as years.
             return node, {"period": "latest"} if node.lines.kind == "span" else _all_years(node)
         reduces = self.reduces(node, op_spec, words)
         if reduces and start is not None and _cut_first(node):
             node = self.windowed(node, start, end)
         if start is not None and start == end:
-            return self.ranked_lines(node, op_spec, words, options), {"period": start}
+            return self.ranked_lines(node, op_spec, words), {"period": start}
         if op_spec.aggregation is None:
             if not node.lines.one_period:
                 self.refuse(
@@ -701,13 +704,13 @@ class _Compiler:
                     "The frame may hold several years for each line, and the rank names neither "
                     "a year nor how to reduce them. Name one of the two.",
                 )
-            return self.ranked_lines(node, op_spec, words, options), _all_years(node)
+            return self.ranked_lines(node, op_spec, words), _all_years(node)
         if op_spec.aggregation == "mean" and reduces:
             if start is not None and not _cut_first(node):
-                node = self.windowed(self.as_read(node, **options), start, end)
-            node = self.reduced(node, words, operation="mean", period="all", **options)
+                node = self.windowed(self.as_read(node), start, end)
+            node = self.reduced(node, words, operation="mean", period="all", allow_sparse=True)
             return node, {"period": "latest"}
-        node = self.ranked_lines(node, op_spec, words, options)
+        node = self.ranked_lines(node, op_spec, words)
         if op_spec.aggregation == "sum" and node.lines.rate:
             self.refuse(
                 Reason.RATE_SUM,
@@ -732,13 +735,12 @@ class _Compiler:
         node: _Node,
         op_spec: RankOpSpec,
         words: Collection[str],
-        options: Mapping[str, Any],
     ) -> _Node:
         """`node` with one line for each group of `words`."""
         if op_spec.aggregation is None:
-            node = self.as_read(node, **options)
+            node = self.as_read(node)
         elif op_spec.aggregation not in AGGREGATIONS or self.reduces(node, op_spec, words):
-            return self.reduced(node, words, operation=op_spec.aggregation, **options)
+            return self.reduced(node, words, operation=op_spec.aggregation, allow_sparse=True)
         self.known(words, node.lines)
         self.one_series_each(node.lines, words)
         return node
@@ -995,10 +997,6 @@ def _by(pairs: Mapping[str, str]) -> str | list[str] | dict[str, str]:
 
 def _same_names(pairs: Mapping[str, str]) -> bool:
     return all(one == other for one, other in pairs.items())
-
-
-def _sparse(options: Mapping[str, Any]) -> dict[str, Any]:
-    return {name: value for name, value in options.items() if name == "allow_sparse"}
 
 
 def _same_unit(pin: UnitCell, unit: UnitCell | None) -> bool:

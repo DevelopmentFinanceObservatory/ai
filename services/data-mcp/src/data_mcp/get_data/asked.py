@@ -219,7 +219,7 @@ async def _found(
                 return base, None, None
             if (
                 breakdown is not None
-                and (code := _broken_down(base.definition, breakdown)) is not None
+                and (code := _one_code(base.definition, breakdown)) is not None
             ):
                 return base, None, await _one_group(client, code, breakdown, deadline=deadline)
             return base, await _calculate(client, base, breakdown, deadline=deadline), None
@@ -269,7 +269,13 @@ async def _calculate(
     A calculation keeps apart the lines of each role the definition binds or opens. A
     definition that names none covers every place where its measure is observed at places, and
     is one total otherwise. dfo-apis knows which: it refuses the column `place` where the
-    dataset has none, and the calculation is then posted again without it."""
+    dataset has none, and the calculation is then posted again without it.
+
+    A definition that leaves the code system out holds each of its codes, and dfo-apis breaks it
+    down where those codes add up to its total. It refuses the column otherwise.
+
+    The rows are the dataset's own, added up by code, so parties and years with no figure refuse
+    nothing: the step states `allow_sparse`, and dfo-apis warns how many have one."""
     words = tuple(sorted({word_of(role) for role in stated_roles(base.definition)}))
     argument = "stat_vars" if breakdown is None else "breakdown"
     if made_from is None and base.latest is not None:
@@ -283,10 +289,21 @@ async def _calculate(
         columns: list[Any] = list(by)
         if breakdown is not None:
             columns.append({"role": breakdown.code_system, "level": breakdown.level})
-        step = {"as": _STEP, "op": "aggregate", "input": _INPUT, "by": columns or ["period"]}
+        step = {
+            "as": _STEP,
+            "op": "aggregate",
+            "input": _INPUT,
+            "by": columns or ["period"],
+            "allow_sparse": True,
+        }
         derive = {"inputs": {_INPUT: base.dataset_id}, "steps": [step]}
-        with refusing():
-            return await post_derived(client, derive, deadline=deadline)
+        try:
+            with refusing():
+                return await post_derived(client, derive, deadline=deadline)
+        except UpstreamError as exc:
+            if breakdown is None or not _lacks_column(exc, len(by)):
+                raise
+            raise _lists_no_codes(base.definition, breakdown) from exc
 
     if words:
         posted = await post(words)
@@ -295,7 +312,7 @@ async def _calculate(
             words = (ROLE_WORDS["place"],)
             posted = await post(words)
         except UpstreamError as exc:
-            if not _lacks_first_column(exc):
+            if not _lacks_column(exc, 0):
                 raise
             words = ()
             posted = await post(words)
@@ -353,31 +370,41 @@ def _check_total(made_from: Mapping[str, Any], by: Collection[str], *, argument:
         )
 
 
-def _lacks_first_column(exc: UpstreamError) -> bool:
-    """Whether dfo-apis refused a calculation because its input lacks the first column the
-    step keeps apart."""
+def _lacks_column(exc: UpstreamError, position: int) -> bool:
+    """Whether dfo-apis refused a calculation because its input lacks the column at `position`
+    of those the step keeps apart."""
     problem = problem_of(exc)
     return (
         problem is not None
         and problem.code == DERIVE_STEP_INVALID
         and problem.cause == "role_ambiguous"
-        and problem.pointer == "/derive/steps/0/by/0"
+        and problem.pointer == f"/derive/steps/0/by/{position}"
     )
 
 
-def _broken_down(definition: Mapping[str, Any], breakdown: Breakdown) -> str | None:
-    """The one code of the `breakdown`'s system the dataset holds, `None` where it lists
-    several. Refuses a system it lists no codes of."""
+def _one_code(definition: Mapping[str, Any], breakdown: Breakdown) -> str | None:
+    """The one code of the `breakdown`'s system the dataset holds, `None` where it lists several
+    or leaves the system out. Refuses a system it states no code of."""
     slots, system = _slots(definition), breakdown.code_system
-    codes = _codes(slots.get(system))
-    if codes:
-        return codes[0] if len(codes) == 1 else None
-    listed = sorted(slot for slot, binding in slots.items() if len(_codes(binding)) > 1)
+    if system not in slots:
+        return None
+    if not (codes := _codes(slots[system])):
+        raise _lists_no_codes(definition, breakdown)
+    return codes[0] if len(codes) == 1 else None
+
+
+def _lists_no_codes(definition: Mapping[str, Any], breakdown: Breakdown) -> Refused:
+    """The refusal of a `breakdown` by a system the dataset has no codes of that add up."""
+    system = breakdown.code_system
+    slots = _slots(definition).items()
+    listed = sorted(slot for slot, binding in slots if len(_codes(binding)) > 1 and slot != system)
     if listed:
         remedy = f"Break it down by {joined(listed, conjunction='or')}"
     else:
         remedy = f"{_SEARCH_GROUPS}, or read this one without breakdown"
-    raise invalid("/breakdown/code_system", f"this dataset lists no {system} codes. {remedy}")
+    return invalid(
+        "/breakdown/code_system", f"this dataset lists no {system} codes that add up. {remedy}"
+    )
 
 
 async def _one_group(

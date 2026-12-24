@@ -40,16 +40,12 @@ A `Derive` holds the `lines` and `depth` of its result. Keep them to read that r
 
 ## Refusals the caller can act on
 
-`role_not_open` names in `columns` the roles a step needs and the definition leaves unbound. Edit the dataset with `{"base": id, "set": {"open_roles": [...]}}`, listing the roles already open too, because the edit replaces the list. Then pass the frame of the dataset that gives. A breakdown by a code system the definition does not bind needs this edit. The place of a definition that names no role does not.
+`role_not_open` names in `columns` the roles a step needs and the definition leaves unbound. Edit the dataset with `{"base": id, "set": {"open_roles": [...]}}`, listing the roles already open too, because the edit replaces the list. Then pass the frame of the dataset that gives. A breakdown by a code system the definition leaves out needs no edit: the `aggregate` that sums the frame to its level names the system directly over the dataset, and dfo-apis refuses a system whose codes do not add up. The place of a definition that names no role does not.
 
 `unit_pin` means that the verb picks a unit the frame is not known to hold alone. A derive has no step for a unit, because the unit belongs to the input dataset. Pass `unit` when the rows hold one. When they hold several, set `unit` or `facets.unit` on the dataset, and pass the frame of the dataset that gives.
 
 `several_periods` means that a rank names neither a year nor a way to reduce years, over a frame whose window can hold several. Name one.
 
-dfo-apis refuses `coverage_insufficient` where an `aggregate` has a value in under half of its groups and years. No step can state another floor: `allow_sparse` leaves breakdown columns out of the count, and the years, places and parties stay in. Version 1 checks no floor in these calls, so each can be refused where version 1 answers:
-
-- `compare` and `sum_of` over a side with a key the call does not pair on, such as two donors by recipient, since that side takes an `aggregate`.
-- `growth`, `share_of`, `quotient_of`, `compare`, `sum_of`, `join` and `filter` over a frame read at a breakdown level or summed over some of its series.
-- `rank` over a frame read at a breakdown level, whose sum reads every year.
+dfo-apis refuses `coverage_insufficient` where an `aggregate` that adds rows has a value in under half of its groups and years, unless the step states `allow_sparse`. The `aggregate` a call asks for states it only when the call sets `allow_sparse_breakdowns`. One the compiler adds, as a frame's own sum or under a `rank`, always does: the figures are the same, and the version warns `combinations_missing` with the counts. A side that `compare` or `sum_of` narrows to its paired columns adds no rows, so no floor applies to it.
 
 `API_GAPS` lists the forms `/v2` has no step for.

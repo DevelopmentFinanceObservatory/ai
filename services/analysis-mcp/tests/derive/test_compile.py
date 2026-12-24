@@ -116,6 +116,11 @@ def _aggregate(name: str, source: str, *by: Any, operation: str = "sum") -> dict
     return {"as": name, "op": "aggregate", "input": source, "by": [*by], "operation": operation}
 
 
+def _added(name: str, source: str, *by: Any, operation: str = "sum") -> dict[str, Any]:
+    """An `aggregate` that no call asks for, which no coverage floor refuses."""
+    return {**_aggregate(name, source, *by, operation=operation), "allow_sparse": True}
+
+
 def _rank(
     name: str, source: str, period: object, limit: object = 3, **members: Any
 ) -> dict[str, Any]:
@@ -206,7 +211,7 @@ _BY_RECIPIENT: Call = (
             [
                 _where_step("step0", "in0", column="period", comparison=">=", value={"latest": -2}),
                 _where_step("step1", "step0", column="period", comparison="<=", value="latest"),
-                _aggregate("step2", "step1", "provider"),
+                _added("step2", "step1", "provider"),
                 _rank("step3", "step2", {"last": 3}),
             ],
             id="rank-over-fewer-columns",
@@ -551,7 +556,7 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
             [
                 _where_step("step0", "in0", column="period", comparison=">=", value=2020),
                 _where_step("step1", "step0", column="period", comparison="<=", value=2022),
-                {**_aggregate("step2", "step1", "provider", operation="mean"), "period": "all"},
+                {**_added("step2", "step1", "provider", operation="mean"), "period": "all"},
                 _rank("step3", "step2", "latest"),
             ],
         ),
@@ -560,7 +565,7 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
             [
                 _where_step("step0", "in0", column="period", comparison=">=", value=2020),
                 _where_step("step1", "step0", column="period", comparison="<=", value=2022),
-                _aggregate("step2", "step1", "provider", operation="max"),
+                _added("step2", "step1", "provider", operation="max"),
                 _rank("step3", "step2", _SPAN, operation="max"),
             ],
         ),
@@ -574,7 +579,7 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
             ),
             [
                 _LINES_2022,
-                {**_aggregate("step1", "step0", "provider"), "allow_sparse": True},
+                _added("step1", "step0", "provider"),
                 _rank("step2", "step1", 2022, allow_sparse=True),
             ],
         ),
@@ -582,7 +587,7 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
             _ranked(rank_by=["origin"], aggregation="sum", per_period=True, **_YEAR),
             [
                 _LINES_2022,
-                _aggregate("step1", "step0", "provider"),
+                _added("step1", "step0", "provider"),
                 _rank("step2", "step1", "all", "all", per_period=True, output="position"),
             ],
         ),
@@ -658,7 +663,7 @@ _BY_SECTOR = {"role": "crsPurpose", "level": 1}
                 {"frame_ref": _SECTOR, "aggregation": "mean", "group_by": ["time_period"]},
             ),
             [
-                _aggregate("step0", "in0", _BY_SECTOR, "recipient"),
+                _added("step0", "in0", _BY_SECTOR, "recipient"),
                 _aggregate("step1", "step0", operation="mean"),
             ],
             id="mean-of-its-breakdown",
@@ -677,11 +682,22 @@ _BY_SECTOR = {"role": "crsPurpose", "level": 1}
                 },
             ),
             [
-                _aggregate("step0", "in0", _BY_SECTOR, "recipient"),
-                _aggregate("step1", "step0", "recipient", operation="mean"),
+                _added("step0", "in0", _BY_SECTOR, "recipient"),
+                _added("step1", "step0", "recipient", operation="mean"),
                 _rank("step2", "step1", 2022, "all"),
             ],
             id="rank-of-a-breakdown",
+        ),
+        # The definition leaves the sectors out, and the sum directly over it names them. The
+        # rank reads its result, whose sectors are lines apart.
+        pytest.param(
+            _frame("f", _lines(columns={"recipient"}, unbound={"crsPurpose"}), levels=_LEVELS),
+            _ranked(frame_ref=_SECTOR, rank_by=["stat_var_crsPurpose"], aggregation="sum", limit=3),
+            [
+                _added("step0", "in0", _BY_SECTOR),
+                _rank("step1", "step0", "all"),
+            ],
+            id="rank-of-sectors-the-definition-leaves-out",
         ),
         # A step that adds no rows has no coverage floor to waive.
         pytest.param(
@@ -718,7 +734,7 @@ _BY_SECTOR = {"role": "crsPurpose", "level": 1}
                 },
             ),
             [
-                _aggregate("step0", "in0", "recipient"),
+                _added("step0", "in0", "recipient"),
                 {
                     "as": "step1",
                     "op": "growth",
@@ -1233,10 +1249,7 @@ _PLANS: list[dict[str, Any]] = json.loads(
 # The calculations that name a role their dataset's definition leaves unbound.
 _ROLES_TO_OPEN = {
     ("rank-dac-humanitarian-2019-and-2023", "rank_donors"): {"recipient"},
-    ("rank-france-oda-by-sector-2024", "sector_ranking"): {"crsPurpose"},
-    ("rank-france-oda-by-sector-2024", "sector_shares"): {"crsPurpose", "recipient"},
-    ("rank-sectors-kenya", "top_sectors"): {"crsPurpose"},
-    ("series-oda-by-sector-kenya", "by_sector"): {"crsPurpose"},
+    ("rank-france-oda-by-sector-2024", "sector_shares"): {"recipient"},
 }
 # The calculations that keep the places of one level, which `/v2` has no step for.
 _ONE_LEVEL = {

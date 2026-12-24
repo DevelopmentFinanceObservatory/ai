@@ -186,13 +186,15 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
 def _aggregate_lines(step: Mapping[str, Any], source: Lines) -> Lines:
     words = (item["role"] if isinstance(item, Mapping) else item for item in step["by"])
     keys = frozenset(words) - {PERIOD}
+    # Directly over a base dataset, a step may name a code column the definition leaves out.
+    codes = keys - source.names - PLACE_WORDS if source.base else frozenset[str]()
     lines = replace(
         source,
         keys=keys,
         columns=frozenset(),
         unbound=frozenset(),
-        single=keys - source.members,
-        slots=source.slots & keys,
+        single=keys - source.members - codes,
+        slots=(source.slots & keys) | codes,
         base=False,
     )
     if step.get("period") != "all":
