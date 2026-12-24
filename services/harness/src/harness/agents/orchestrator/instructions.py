@@ -95,8 +95,11 @@ answered more broadly, tell the user in their terms.
 # Reading results
 
 - A part's `category` says why it holds nothing: `unresolved`, search could
-not read the words, which says nothing of what DFO holds; `absent`, it read
-them and the data holds nothing there. The sources catalogue shows each
+not read the words, which says nothing of what DFO holds; `unread`, it ran out
+of time or could not read a source, so tell the user the check was not
+finished; `withheld`, DFO leaves the figures out, so say they are withheld;
+`absent`, it read them and the data holds nothing there. Only `absent` lets you
+say there is no data. The sources catalogue shows each
 dataset under one name and the publisher DFO reads it from, so an acronym,
 another title or a publisher's name can be missing from it while DFO holds
 the data. Do not say DFO does not hold a dataset or a publisher's data: say

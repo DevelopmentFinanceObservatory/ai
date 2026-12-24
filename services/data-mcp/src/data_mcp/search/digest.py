@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from common.apis.held_back import HeldBack
 from common.mcp.echoed_text import quoted_value
 from common.mcp.refusal import detail_sentence
+from common.mcp.search_gap import Gap
 from common.reading.held_note import held_fact_line
 from common.reading.lists import joined
 from common.reading.periods import span_words, states_span
@@ -238,8 +239,8 @@ class FlaggedMatch:
 class NoDataEntry:
     """A no-data part: Search's message or why it found nothing, the ambiguities to
     settle, the nearby readings and flagged match it offers, how many matching
-    indicators it checked, whether Search left data the ask needs unread (`unread`), and
-    what its sentence says of a series it names no dataset for (`near_series`)."""
+    indicators it checked, why it has no series (`gap`), and what its sentence says of a
+    series it names no dataset for (`near_series`)."""
 
     message: str | None = None
     unresolved: bool = False
@@ -247,7 +248,7 @@ class NoDataEntry:
     unbound_qualifiers: tuple[UnboundQualifier, ...] = ()
     ambiguous_entities: tuple[AmbiguousEntity, ...] = ()
     checked: int = 0
-    unread: bool = False
+    gap: Gap = Gap.UNKNOWN
     nearest: tuple[NearbyEntry, ...] = ()
     flagged: FlaggedMatch | None = None
     near_series: str | None = None
@@ -466,6 +467,27 @@ def _render_candidates_part(entry: CandidatesEntry) -> str:
     return "\n\n".join([header, *blocks])
 
 
+# What the indicators Search checked lack, said of one and of several, by why the part has
+# no series. A gap with no row leaves open whether they hold data, so no count is given.
+_NO_DATA_VERDICT = ("It has no data for this ask.", "None has data for this ask.")
+_CHECKED_VERDICTS: dict[Gap, tuple[str, str]] = {
+    Gap.NO_DATA: _NO_DATA_VERDICT,
+    Gap.OTHER_MEASURE: _NO_DATA_VERDICT,
+    Gap.MISSING_FIGURES: _NO_DATA_VERDICT,
+    Gap.TERM_NOT_APPLIED: (
+        "It does not match every term asked for.",
+        "None matches every term asked for.",
+    ),
+}
+# The heading of a part whose refusal states no message, where Search did not finish the
+# read or the figures are left out.
+_GAP_HEADERS: dict[Gap, str] = {
+    Gap.TIMED_OUT: "Search ran out of time before it could answer this ask.",
+    Gap.UNREAD: "Search resolved this ask but could not read all its data.",
+    Gap.WITHHELD: "Search resolved this ask but its figures are withheld.",
+}
+
+
 def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
     """A `no_data` part's block.
 
@@ -488,13 +510,8 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
     if entry.near_series:
         sections.append(entry.near_series)
     checked = entry.checked
-    if checked and not entry.unread:
-        # An unapplied term leaves the indicators' data unread for this ask.
-        one, none = (
-            ("It does not match every term asked for.", "None matches every term asked for.")
-            if entry.reason == "qualifier_not_bound"
-            else ("It has no data for this ask.", "None has data for this ask.")
-        )
+    if checked and (verdict := _CHECKED_VERDICTS.get(entry.gap)):
+        one, none = verdict
         sections.append(
             f"Checked 1 matching indicator. {one}"
             if checked == 1
@@ -514,12 +531,14 @@ def _no_data_header(entry: NoDataEntry) -> str:
     """Search's `message` for a `no_data` part, else a header naming no reason code."""
     if entry.message:
         return capitalised(entry.message)
+    if header := _GAP_HEADERS.get(entry.gap):
+        return header
     if entry.unresolved:
         return "Search could not resolve this ask."
     if entry.reason == "qualifier_not_bound" and entry.flagged:
         return _unapplied_phrase_header(entry.unbound_qualifiers)
-    if entry.unread:
-        return "Search resolved this ask but could not read all its data."
+    if entry.gap is Gap.UNKNOWN:
+        return "Search could not answer this ask."
     return "Search resolved this ask but found no data."
 
 

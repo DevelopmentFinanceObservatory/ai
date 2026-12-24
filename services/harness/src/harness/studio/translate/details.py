@@ -7,6 +7,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, NamedTuple, get_args
 
 from common.mcp.refusal import RetryMode
+from common.mcp.search_gap import Gap, part_gap
+from common.mcp.warning_audience import warning_code
 from data_mcp.search.scope import REASON_COPY
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 
@@ -643,21 +645,46 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
     return text[:STEP_DETAIL_CAP] or None
 
 
+# What a part with no series says, by why it has none. `{}` is the measure asked for.
+_GAP_WORDS: Mapping[Gap, str] = {
+    Gap.NO_DATA: "no data for {}",
+    Gap.OTHER_MEASURE: "only a different measure has data for {}",
+    Gap.MISSING_FIGURES: "figures needed to work out {} are missing",
+    Gap.TERM_NOT_APPLIED: "part of the request for {} could not be applied",
+    Gap.MEASURE_NOT_FOUND: "no measure matched {}",
+    Gap.PLACE_NOT_FOUND: "a place or organisation named for {} was not recognised",
+    Gap.PLACE_AMBIGUOUS: "a place or organisation named for {} could be more than one",
+    Gap.SOURCE_NOT_FOUND: "the source named for {} was not recognised",
+    Gap.SOURCE_AMBIGUOUS: "the source named for {} could be more than one",
+    Gap.UNIT_NOT_AVAILABLE: "the unit asked for {} is not available",
+    Gap.TOO_BROAD: "the request for {} is too broad for one search",
+    Gap.TIMED_OUT: "the search for {} ran out of time",
+    Gap.UNREAD: "a source for {} could not be read",
+    Gap.WITHHELD: "the figures for {} are withheld",
+    Gap.NOT_SUPPORTED: "no supported dataset for {}",
+    Gap.NEEDS_ANALYSIS: "{} needs a calculation",
+    Gap.ABOUT_CATALOGUE: "{} is a question about the sources",
+    Gap.UNKNOWN: "the search could not answer for {}",
+}
+
+
 def _unmet(part: Mapping[str, Any], variable: str) -> str:
-    """Why a search part has no series. A part Search marks unsupported with the
-    reason `no_observations` has a dataset that holds no value for what was asked, and
-    its `year_unavailable` departure says the years asked are what it lacks."""
-    if part.get("status") == "unsupported" and part.get("reason") != "no_observations":
-        return f"no supported dataset for {variable}"
+    """Why a search part has no series (`common.mcp.search_gap.part_gap`). An unsupported
+    part with no reason has no supported dataset. A `year_unavailable` departure says the
+    years asked are what a dataset with no data lacks."""
+    reason = part.get("reason")
+    if reason is None and part.get("status") == "unsupported":
+        return _GAP_WORDS[Gap.NOT_SUPPORTED].format(variable)
+    gap = part_gap(reason, [warning_code(w) for w in part.get("warnings") or []])
     codes = {departure.get("code") for departure in part.get("departures") or []}
-    years = " in the years asked" if "year_unavailable" in codes else ""
-    return f"no data for {variable}{years}"
+    years = " in the years asked" if gap is Gap.NO_DATA and "year_unavailable" in codes else ""
+    return _GAP_WORDS[gap].format(variable) + years
 
 
 def search_limits(answer: dict[str, Any]) -> str | None:
     """What a search result says limits the answer, in the words it already
     holds: each found measure's years, the parts with more than one reading,
-    and the parts with no data. Codes, ids and the resolver's warnings,
+    and why each part with no series has none. Codes, ids and the resolver's warnings,
     which can name dcids, stay out."""
     limits: list[str] = []
     for part in answer.get("parts") or []:

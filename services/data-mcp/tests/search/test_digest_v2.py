@@ -669,6 +669,8 @@ def test_a_refusal_shows_the_series_its_sentence_names_and_claims_no_more_than_s
         ),
         ("no_observations", 3, ["un_system_unavailable"], None),
         ("no_observations", 3, ["withheld_by_registry"], None),
+        ("timed_out", 3, [], None),
+        ("a_code_not_in_the_contract", 3, [], None),
     ],
 )
 def test_the_count_of_indicators_checked_says_no_more_than_was_read(
@@ -683,12 +685,32 @@ def test_the_count_of_indicators_checked_says_no_more_than_was_read(
     assert [s for s in text.split("\n\n") if s.startswith("Checked")] == ([line] if line else [])
 
 
-def test_a_part_with_no_sentence_and_data_left_unread_does_not_say_there_is_none() -> None:
-    unread = {"code": "un_system_unavailable", "detail": "The UN System could not be read."}
+@pytest.mark.parametrize(
+    ("code", "warned", "header"),
+    [
+        ("no_observations", [], "Search resolved this ask but found no data."),
+        ("timed_out", [], "Search ran out of time before it could answer this ask."),
+        ("a_code_not_in_the_contract", [], "Search could not answer this ask."),
+        (
+            "no_observations",
+            ["un_system_unavailable"],
+            "Search resolved this ask but could not read all its data.",
+        ),
+        (
+            "no_observations",
+            ["withheld_by_registry"],
+            "Search resolved this ask but its figures are withheld.",
+        ),
+    ],
+)
+def test_a_part_with_no_message_says_no_data_only_where_search_read_it_all(
+    code: str, warned: list[str], header: str
+) -> None:
+    text = _refused(
+        "", "", refusal={"code": code}, warnings=[{"code": w, "detail": w} for w in warned]
+    )
 
-    text = _refused("", "", warnings=[unread])
-
-    assert text.startswith("Search resolved this ask but could not read all its data.")
+    assert text.startswith(header)
 
 
 _OTHER_ID = "spec_" + "1" * 32
