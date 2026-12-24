@@ -1802,7 +1802,7 @@ async def test_a_resume_under_another_experiment_is_refused(tmp_path: Path) -> N
 
 
 def test_a_run_at_another_planner_thinking_level_is_another_experiment(
-    monkeypatch: pytest.MonkeyPatch, hydrogen_studio: None
+    monkeypatch: pytest.MonkeyPatch, helium_studio: None
 ) -> None:
     def digest(level: ThinkingLevelName) -> str:
         monkeypatch.setenv("PLANNER_THINKING_LEVEL", level)
@@ -1812,7 +1812,7 @@ def test_a_run_at_another_planner_thinking_level_is_another_experiment(
 
 
 def test_a_run_on_another_recording_set_or_on_stale_recordings_is_another_experiment(
-    hydrogen_studio: None,
+    helium_studio: None,
 ) -> None:
     def digest(**treated: Any) -> str:
         return run.experiment(

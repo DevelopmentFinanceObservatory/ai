@@ -23,7 +23,8 @@ consumer-equality register gives each member the digest reads:
   only carries them.
 - Candidates are `candidates[].dataset.id` and `sentence`, counted by `candidates_total`.
 - A no-data part's message is `refusal.detail`, its reason `refusal.code`, its checked
-  count `refusal.params.elected_count`, its unbound qualifiers the `measure_not_applied`
+  count `refusal.params.elected_count`, whether Search left data unread a warning in
+  `_UNREAD`, its unbound qualifiers the `measure_not_applied`
   and `measure_not_recognised` departures, its nearby readings the `nearest` alternatives
   and the `alternate` its heading names, and its flagged match the part's `sentence`, `dataset` and entity names, the
   places and recipients before the providers, as v1 lists a reading's entities. A group the
@@ -122,6 +123,9 @@ _UNRESOLVED = frozenset(
         "timed_out",
     }
 )
+# The warnings that say Search left data the ask needs unread: the UN System could not be
+# read in full, or dfo-apis does not admit a source that holds some.
+_UNREAD = frozenset({"un_system_unavailable", "withheld_by_registry"})
 _SOURCE_AXIS = "source"
 # The name kinds that name an entity, and the flow side of the two that sit on one.
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place"})
@@ -478,6 +482,7 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
             if d.get("code") in (_UNBOUND, _NO_VOCABULARY) and d.get("asked")
         ),
         checked=elected if isinstance(elected, int) and not isinstance(elected, bool) else 0,
+        unread=any(w.get("code") in _UNREAD for w in part.get("warnings") or []),
         nearest=tuple(
             NearbyEntry(
                 _summary(a.get("dataset"), a.get("sentence"), withheld=withheld_text(w)),

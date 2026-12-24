@@ -269,7 +269,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources, include_block
-from harness.plan.terms.parties import PARTY_ROLES, across_party, party_role
+from harness.plan.terms.parties import COUNTRY, PARTY_ROLES, across_party, party_role
 from harness.plan.terms.records import (
     MAX_IDENTIFIER_CHARS,
     Identifier,
@@ -1292,8 +1292,16 @@ def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
 
     `detail.dropped` holds each ask's number and the parties its answer
     drops, with every party one output has to keep as `together` for an
-    ask that breaks down by several.
+    ask that breaks down by several. A dropped `country` is kept by places
+    named with no role, since no entity's `role` takes that word.
     """
+    words = {word for roles in exc.dropped.values() for word in roles}
+    if COUNTRY not in words:
+        named_with = "that role"
+    elif len(words) == 1:
+        named_with = "no role"
+    else:
+        named_with = f"that role, or no role for {COUNTRY!r},"
     declined = UnsupportedOperation.BREAKDOWN_NOT_KEPT.value
     joint = (
         " The parties an ask lists together are one result: one output keeps them all."
@@ -1303,7 +1311,7 @@ def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
     return problem(
         ProblemCode.ASK_ROLE_DROPPED,
         f"{exc}.{joint} Keep each party to the answer: name its members as `entities` with "
-        "that role when the question names them; otherwise pin a source whose search reading "
+        f"{named_with} when the question names them; otherwise pin a source whose search reading "
         "holds it open and name it in the dataset requirement's `across`. Carry it to the "
         "output, through a rank whose `axis` is that party or no aggregate that sums it away. When "
         "the source this ask's answer pins cannot hold the party open, answer the ask "

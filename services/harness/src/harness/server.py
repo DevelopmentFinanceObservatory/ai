@@ -35,7 +35,12 @@ from harness.agents.host.events import GraphEvent
 from harness.agents.host.surface import build_studio_surface
 from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.settings import AgentSettings
-from harness.agents.models.surface import check_studio_models, resolved_model_name
+from harness.agents.models.surface import (
+    check_studio_models,
+    resolved_model_name,
+    resolved_title_models,
+)
+from harness.agents.models.title import TitleWriter
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
@@ -44,6 +49,7 @@ from harness.db.errors import own_refusal
 from harness.db.migrate import MigrationChecksumError, apply_pending
 from harness.graph.workflow import studio_graph
 from harness.pipeline.early_mint import EarlyMints
+from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.public_mcp.combined import build_combined_mcp
 from harness.public_mcp.server.parent import children_start_once, public_http_app
 from harness.settings import (
@@ -52,6 +58,7 @@ from harness.settings import (
     HistorySettings,
     Settings,
 )
+from harness.studio.clients.early_load import EarlyLoadSurface, start_early_load
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.resolver import McpResolver
 from harness.studio.edit.generative import GeminiEdit
@@ -60,6 +67,7 @@ from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import StudioRunner
 from harness.studio.stream.stream import SHUTDOWN_WAIT_S
 from harness.tools.build import build_orchestrator_tools
+from harness.tools.early import EarlyFetch
 from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.store.live import (
     make_canvas_cards,
@@ -334,6 +342,10 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     except Exception:
         logger.exception("failed to end the kept work during shutdown")
     try:
+        await app.state.write_title.aclose()
+    except Exception:
+        logger.exception("failed to close the title writer during shutdown")
+    try:
         await app.state.live_refresh.aclose()
     except Exception:
         logger.exception("failed to close the live refresh clients during shutdown")
@@ -406,6 +418,7 @@ def create_app(
         planner_model_name=agent_settings.planner_model_name,
         fallback_model_name=resolved_settings.studio_fallback_model,
     )
+    title_models = resolved_title_models(resolved_settings)
 
     # Every gated `FastMCP(...)` already carries a `BearerTokenVerifier`:
     # the three singletons from import time (`common.service.auth`), the
@@ -535,6 +548,18 @@ def create_app(
     # of schemas, read once, rather than each fetching its own copy.
     # Opens no connection at construction.
     tool_surface = build_studio_surface(settings=resolved_settings)
+    # With early loads on, the orchestrator's `fetch` resolves a definition through a
+    # surface that takes the answer an early fetch kept.
+    early: EarlyFetch | None = None
+    fetch_definitions: ToolSurface = tool_surface
+    if resolved_settings.early_load:
+        early = EarlyFetch(
+            start=start_early_load,
+            executor=executor.early,
+            definition_surface=EarlyLoadSurface(bare=tool_surface, early=True),
+        )
+        fetch_definitions = EarlyLoadSurface(bare=tool_surface, early=False)
+    logger.info("early loads: %s", "on" if early is not None else "off")
     # One for the process, since it holds a connection pool `_lifespan` closes.
     stated_scope = build_stated_scope_reader(resolved_settings)
     app.state.stated_scope = stated_scope
@@ -558,6 +583,12 @@ def create_app(
             passes_text=True,
         )
 
+    # Its client is apart from `genai_client`, so the title's request, sent beside
+    # the agent's first, does not take the warm connection from its pool.
+    write_title = TitleWriter(model_names=title_models, client=genai.Client)
+    app.state.write_title = write_title
+    logger.info("session title models: %s", ", ".join(title_models) or "off")
+
     # Runs are kept in the conversation's `runs` table, and a run completes
     # once its derived results are published with their replay recipes.
     run_ledger = StudioRunLedger(store)
@@ -571,12 +602,13 @@ def create_app(
             executor=recorder,
             surface=surface_recorder,
             dfo_faq_surface=tool_surface,
-            definition_surface=tool_surface,
+            definition_surface=fetch_definitions,
             recall_part=make_recall_part(store),
             canvas_series=make_canvas_series(store),
             canvas_cards=make_canvas_cards(store),
             remove_cards=make_remove_cards(store),
             stated_scope=stated_scope,
+            early=early,
         )
         return studio_graph(
             # A planner that cannot plan hands its reason back to the agent
@@ -640,6 +672,7 @@ def create_app(
         place_options=place_options,
         history=history,
         model_name=model_name,
+        write_title=write_title if title_models else None,
     )
     app.state.studio = studio
     app.include_router(create_studio_router(studio, settings=resolved_settings))

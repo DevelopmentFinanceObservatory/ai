@@ -29,6 +29,7 @@ from common.apis.edit import DatasetEdit
 from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from common.mcp.refusal import RetryMode
+from common.moves import jev
 from dfo_frame_grammar import Frame
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import FrameColumns
@@ -1228,6 +1229,51 @@ async def test_a_second_change_keeps_the_first_and_is_offered_after_it(
     assert _offers(created, first)
     assert _offers(created, second)
     assert created["card_changes"]["spec_id"] == last_fetch["spec_id"]
+
+
+async def test_a_follow_up_after_card_changes_sends_jev_the_users_own_words_alone(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Jev reads the question the user typed before three card changes, and none of
+    the lines the changes wrote in the turns' records."""
+    asked: list[Any] = []
+
+    async def answer(request: httpx2.Request) -> httpx2.Response:
+        asked.append(json.loads(request.content)["state"])
+        return httpx2.Response(503)
+
+    client_to_jev = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
+
+    async def shared() -> httpx2.AsyncClient:
+        return client_to_jev
+
+    monkeypatch.setattr(jev, "_shared_client", shared)
+    jev.jev_settings.set(jev.JevSettings(dfo_jev_api_key="k"))
+    app = build_app(
+        *first_turn(),
+        text_part("It rose."),
+        resolver=Answers(),
+        executor=ScriptedExecutor(first_turn_results()),
+        tool_surface=Search(),  # ty: ignore[invalid-argument-type] -- the one tool a change reads
+        engine=pg_engine,
+    )
+    app.state.studio.place_options = Places()
+    async with app_client(app) as client:
+        frames = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("France's aid to Kenya")
+        )
+        app.state.studio.recorder._executor = Changer()
+        for step in ("years", "places", "unit"):
+            created = frame_of(frames, "component.created")
+            frames = await stream_frames(client, "/api/studio/turn", _STEPS[step](created))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("Did it rise?"))
+        await asyncio.gather(*jev._exchanges, return_exceptions=True)
+
+    assert len(app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns) == 5
+    assert asked == [
+        {"user_query": "France's aid to Kenya"},
+        {"user_query": "Did it rise?", "earlier_questions": ["France's aid to Kenya"]},
+    ]
 
 
 async def test_a_card_offers_its_places_and_a_change_swaps_one(pg_engine: AsyncEngine) -> None:
@@ -6175,6 +6221,9 @@ async def _search_seed(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], st
     }
     async with app_client(app) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)
+    # The page matches on this name (docs/studio-contract-v1.md).
+    running = [f for f in frames if f.get("tool") and f["status"] == "running"]
+    assert running[0]["tool"] == "fetch"
     return frames, SPEC
 
 

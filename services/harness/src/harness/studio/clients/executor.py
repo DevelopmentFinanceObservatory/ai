@@ -86,7 +86,12 @@ from common.mcp.meta_keys import (
 from common.mcp.refusal import RetryMode as WireRetryMode
 from common.mcp.warning_audience import stated_warnings
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
-from data_mcp.get_data.admission import BACKGROUND_ADMISSION, background_outcome
+from data_mcp.get_data.admission import (
+    BACKGROUND_ADMISSION,
+    BACKGROUND_LOAD,
+    Admission,
+    background_outcome,
+)
 from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.assembler.contract import period_members
 
@@ -117,7 +122,7 @@ from harness.pipeline.contracts import PRESENTATION_TOOLS, HarnessCode, harness_
 from harness.pipeline.execution.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from harness.pipeline.execution.completion import FramePublished, PublishFault
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
-from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
+from harness.pipeline.surface.retrieved import Retrieved, RetrievedError, parse_retrieved
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
     ProgressReport,
@@ -127,9 +132,11 @@ from harness.pipeline.surface.tool_surface import (
     record_tool_result,
 )
 from harness.settings import Settings
+from harness.studio.clients.early_load import EARLY_LOAD_SPAN, claim_early, keep_early
 from harness.studio.clients.resolver import (
     DESCRIBE_PENDING_MESSAGE,
     DESCRIBE_REFUSED_MESSAGE,
+    EARLY_MINT_SPAN_NAME,
     LINEAGE_READ_BUDGET_S,
     InProcessCalls,
     _McpTimeoutError,
@@ -201,6 +208,36 @@ async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
             retryable=False,
         )
     return FramePublished(replay_key=recipe["replay_key"])
+
+
+def _refused_load(result: Any) -> str | None:
+    """Why an early load's `get_data` was refused, as one word
+    (`data_mcp.get_data.admission.background_outcome`: the refusal's code, `unspecified`
+    when it states none), `unspecified` for an answer that is not a version result, and
+    `None` for a version result."""
+    if result.is_error:
+        outcome = background_outcome(result.structured_content)
+        return HarnessCode.UNSPECIFIED.value if outcome == "answered" else outcome
+    try:
+        parse_retrieved(result.structured_content or {})
+    except RetrievedError:
+        return HarnessCode.UNSPECIFIED.value
+    return None
+
+
+def _retrieved_outcome(
+    manifest: Mapping[str, Any], retrieved: Retrieved, *, ref: Mapping[str, str | None]
+) -> dict[str, Any]:
+    """The outcome of a `get_data` that answered `manifest`, read as `retrieved`, whose
+    frame dfo-apis serves under `ref`."""
+    return {
+        "outcome": "ok",
+        "frame_refs": [dict(ref)],
+        "store_refs": [retrieved.frame_ref.model_dump(mode="json")],
+        "summary": retrieval_summary(manifest),
+        "rows": retrieved.version.coverage.rows,
+        "warnings": [dict(warning) for warning in retrieved.version.warnings],
+    }
 
 
 def _replay_unavailable(frame: FrameRef, why: str) -> PublishFault:
@@ -371,7 +408,29 @@ class McpExecutor:
                 )
             except CardWithheld as withheld:
                 return {"outcome": "refusal", "refusal": card_withheld_words(withheld)}
+        # Claimed before `_retried` starts its clock, so a wait that gives no answer takes
+        # nothing from the deadline and the retries of the call made after it.
+        if (taken := await self._taken_early(tool, args)) is not None:
+            return taken
         return await self._retried(tool, args, on_progress=on_progress, call=self._attempt)
+
+    async def _taken_early(self, tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
+        """The outcome of `tool` with `args` from the answer an early load holds for it
+        (`harness.studio.clients.early_load.claim_early`), else `None`. A `get_data`
+        answer is recorded as the call's own, and so is a cancel of the wait for one."""
+        if tool == "describe_frame":
+            return await claim_early(tool, args)
+        if tool != "get_data":
+            return None
+        try:
+            result = await claim_early(tool, args)
+        except asyncio.CancelledError:
+            record_tool_failure(tool, outcome="cancelled")
+            raise
+        if result is None:
+            return None
+        record_tool_result(tool, is_error=False, structured_content=result.structured_content)
+        return self._accepted(args, result.structured_content)
 
     async def _retried[T: Mapping[str, Any] | Written](
         self,
@@ -460,8 +519,45 @@ class McpExecutor:
         (`record_get_data`), and the turn hears no fetched spec from it. A failed call
         raises, as `InProcessCalls.call` does.
         """
-        result = await self._recorded_get_data(args, background=True)
+        result = await self._recorded_get_data(args, admission=BACKGROUND_ADMISSION)
         return background_outcome(result.structured_content)
+
+    async def early(
+        self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
+    ) -> dict[str, Any]:
+        """One `get_data` or `describe_frame` of an early load
+        (`harness.studio.clients.early_load`), its answer kept for the model's own call,
+        in the outcome `__call__` gives. The executor an early fetch runs on.
+
+        Sent once, without `_retried`. `get_data` is marked `BACKGROUND_LOAD`
+        (`data_mcp.get_data.admission`), so it waits for no build: a version
+        dfo-apis has yet to build is refused, which ends the load. Nothing is written to
+        the provenance store and the turn hears no fetched spec: the model's own
+        `get_data` does both, from the answer it claims. A call that does not succeed
+        cancels the load (`EarlyLoads.keep`).
+        """
+        if tool != "get_data":
+            return await keep_early(
+                tool,
+                args,
+                lambda: self._presentation(tool, args, on_progress=on_progress),
+                refused=lambda outcome: (
+                    str(refusal.get("code") or HarnessCode.UNSPECIFIED.value)
+                    if (refusal := refusal_of(outcome)) is not None
+                    else None
+                ),
+            )
+        result = await keep_early(
+            tool,
+            args,
+            lambda: self._recorded_get_data(
+                args, on_progress=on_progress, admission=BACKGROUND_LOAD
+            ),
+            refused=_refused_load,
+        )
+        manifest = dict(result.structured_content or {})
+        retrieved = parse_retrieved(manifest)
+        return _retrieved_outcome(manifest, retrieved, ref=retrieved.version_ref.model_dump())
 
     async def _restore_card_lineage(
         self, args: Mapping[str, Any], *, hint: tuple[str, str] | None
@@ -658,14 +754,17 @@ class McpExecutor:
         args: dict[str, Any],
         *,
         on_progress: ProgressCallback | None = None,
-        background: bool = False,
+        admission: Admission = None,
     ) -> Any:
         """One `get_data` call on data-mcp, which adds one `dfo.tool_result`
         observation however it ends: its result,
         `timeout`, `cancelled`, or `transport_failed`. A cancel by
         `_retried`'s budget is left for `_retried` to record as `timeout`.
-        A `background` call is marked so (`McpExecutor.get_data_in_background`)."""
-        meta = {MINT_ADMISSION_META_KEY: BACKGROUND_ADMISSION} if background else None
+        A call with a background `admission` is marked so (`McpExecutor.get_data_in_background`,
+        `McpExecutor.early`)."""
+        background = admission is not None
+        meta = {MINT_ADMISSION_META_KEY: admission} if background else None
+        root = EARLY_LOAD_SPAN if admission == BACKGROUND_LOAD else EARLY_MINT_SPAN_NAME
         try:
             result = await self._data_calls.call(
                 "get_data", args, on_progress=on_progress, meta=meta
@@ -674,6 +773,7 @@ class McpExecutor:
             record_get_data(
                 partial(record_tool_failure, "get_data", outcome="timeout"),
                 background=background,
+                root=root,
             )
             attempt_recorded.set(True)
             raise
@@ -683,6 +783,7 @@ class McpExecutor:
                 record_get_data(
                     partial(record_tool_failure, "get_data", outcome="cancelled"),
                     background=background,
+                    root=root,
                 )
                 attempt_recorded.set(True)
             raise
@@ -690,6 +791,7 @@ class McpExecutor:
             record_get_data(
                 partial(record_tool_failure, "get_data", outcome="transport_failed"),
                 background=background,
+                root=root,
             )
             attempt_recorded.set(True)
             raise
@@ -701,6 +803,7 @@ class McpExecutor:
                 structured_content=result.structured_content,
             ),
             background=background,
+            root=root,
         )
         attempt_recorded.set(True)
         return result
@@ -724,7 +827,12 @@ class McpExecutor:
         result = await self._recorded_get_data(args, on_progress=on_progress)
         if result.is_error:
             return refusal_outcome(result.structured_content, fallback_text=result_text(result))
-        manifest = dict(result.structured_content or {})
+        return self._accepted(args, result.structured_content)
+
+    def _accepted(self, args: dict[str, Any], answer: Mapping[str, Any] | None) -> dict[str, Any]:
+        """The outcome of a `get_data` with `args` that gave `answer`, its lineage stored
+        and its spec noted as fetched."""
+        manifest = dict(answer or {})
         try:
             retrieved = parse_retrieved(manifest)
         except RetrievedError as exc:
@@ -737,14 +845,7 @@ class McpExecutor:
             manifest=manifest,
             requested_spec_id=requested_spec(args),
         )
-        outcome = {
-            "outcome": "ok",
-            "frame_refs": [ref],
-            "store_refs": [retrieved.frame_ref.model_dump(mode="json")],
-            "summary": retrieval_summary(manifest),
-            "rows": retrieved.version.coverage.rows,
-            "warnings": [dict(warning) for warning in retrieved.version.warnings],
-        }
+        outcome = _retrieved_outcome(manifest, retrieved, ref=ref)
         # Only a built outcome counts as the attempt's result: a retry the
         # budget cancels before this tells the turn of no fetched spec.
         note_spec_use("fetched", retrieved.version.dataset.id)

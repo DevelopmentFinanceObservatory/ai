@@ -98,7 +98,7 @@ from ...support.agents.planner_entry import (
     run_minimal,
 )
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
+pytestmark = pytest.mark.usefixtures("helium_studio")
 
 # One translation of a scripted run: given production's translation and the call,
 # what the entry's translation answers.
@@ -1246,6 +1246,7 @@ def test_each_referral_kind_has_new_words_or_a_kept_shape() -> None:
 # The compile issues a `requirement_needs_repair` problem names a change for; any
 # other repairable issue says `UNMAPPED_REPAIR`.
 _REPAIRED = {
+    "country_not_listed",
     "input_shape_unsupported",
     "keys_disjoint",
     "members_not_read",

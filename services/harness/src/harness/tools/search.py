@@ -22,6 +22,7 @@ from harness.plan.state.slot import SessionState
 from harness.tools.arguments import add_next_steps
 from harness.tools.budgets import service_failed, spend
 from harness.tools.call import OrchestratorCall
+from harness.tools.early import StartEarlyLoad
 from harness.tools.fetch import asked_roles, open_roles
 from harness.turn.slots.searches import conversation_readings, store_search
 from harness.turn.slots.units import held_part_records
@@ -99,8 +100,11 @@ def _search_context(state: SessionState) -> SearchContext:
     )
 
 
-def build_search(ctx: ToolContext) -> FunctionType:
-    """The orchestrator's `search` tool over `ctx`."""
+def build_search(
+    ctx: ToolContext, *, start_early_load: StartEarlyLoad | None = None
+) -> FunctionType:
+    """The orchestrator's `search` tool over `ctx`. `start_early_load` is called with
+    the parts of each result as `search` returns it (`harness.tools.early`)."""
     resolver = ctx.resolver
 
     async def search(
@@ -239,6 +243,8 @@ def build_search(ctx: ToolContext) -> FunctionType:
             found["skills_note"] = SKILLS_NOTE
             if len(skills) > _SKILLS_SHOWN:
                 found["more_skills"] = len(skills) - _SKILLS_SHOWN
+        if start_early_load is not None:
+            start_early_load(call, found["parts"])
         return found
 
     return search

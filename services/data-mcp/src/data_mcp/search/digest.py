@@ -238,8 +238,8 @@ class FlaggedMatch:
 class NoDataEntry:
     """A no-data part: Search's message or why it found nothing, the ambiguities to
     settle, the nearby readings and flagged match it offers, how many matching
-    indicators it checked, and what its sentence says of a series it names no dataset
-    for (`near_series`)."""
+    indicators it checked, whether Search left data the ask needs unread (`unread`), and
+    what its sentence says of a series it names no dataset for (`near_series`)."""
 
     message: str | None = None
     unresolved: bool = False
@@ -247,6 +247,7 @@ class NoDataEntry:
     unbound_qualifiers: tuple[UnboundQualifier, ...] = ()
     ambiguous_entities: tuple[AmbiguousEntity, ...] = ()
     checked: int = 0
+    unread: bool = False
     nearest: tuple[NearbyEntry, ...] = ()
     flagged: FlaggedMatch | None = None
     near_series: str | None = None
@@ -486,11 +487,18 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
     sections.extend(entity_lines)
     if entry.near_series:
         sections.append(entry.near_series)
-    if checked := entry.checked:
+    checked = entry.checked
+    if checked and not entry.unread:
+        # An unapplied term leaves the indicators' data unread for this ask.
+        one, none = (
+            ("It does not match every term asked for.", "None matches every term asked for.")
+            if entry.reason == "qualifier_not_bound"
+            else ("It has no data for this ask.", "None has data for this ask.")
+        )
         sections.append(
-            "Checked 1 matching indicator. It has no data for this ask."
+            f"Checked 1 matching indicator. {one}"
             if checked == 1
-            else f"Checked {checked:,} matching indicators. None has data for this ask."
+            else f"Checked {checked:,} matching indicators. {none}"
         )
     sections.extend(_nearest_real_line(nearby) for nearby in entry.nearest)
     if entry.flagged is not None:
@@ -510,6 +518,8 @@ def _no_data_header(entry: NoDataEntry) -> str:
         return "Search could not resolve this ask."
     if entry.reason == "qualifier_not_bound" and entry.flagged:
         return _unapplied_phrase_header(entry.unbound_qualifiers)
+    if entry.unread:
+        return "Search resolved this ask but could not read all its data."
     return "Search resolved this ask but found no data."
 
 

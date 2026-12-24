@@ -645,6 +645,52 @@ def test_a_refusal_shows_the_series_its_sentence_names_and_claims_no_more_than_s
     assert text.split("\n\n") == [section for section in shown if section]
 
 
+@pytest.mark.parametrize(
+    ("code", "checked", "warned", "line"),
+    [
+        ("no_observations", 1, [], "Checked 1 matching indicator. It has no data for this ask."),
+        (
+            "no_observations",
+            1_500,
+            [],
+            "Checked 1,500 matching indicators. None has data for this ask.",
+        ),
+        (
+            "qualifier_not_bound",
+            1,
+            [],
+            "Checked 1 matching indicator. It does not match every term asked for.",
+        ),
+        (
+            "qualifier_not_bound",
+            6_310,
+            [],
+            "Checked 6,310 matching indicators. None matches every term asked for.",
+        ),
+        ("no_observations", 3, ["un_system_unavailable"], None),
+        ("no_observations", 3, ["withheld_by_registry"], None),
+    ],
+)
+def test_the_count_of_indicators_checked_says_no_more_than_was_read(
+    code: str, checked: int, warned: list[str], line: str | None
+) -> None:
+    refusal = {"code": code, "detail": _REFUSED, "params": {"elected_count": checked}}
+
+    text = _refused(
+        _REFUSED, _REFUSED, refusal=refusal, warnings=[{"code": w, "detail": w} for w in warned]
+    )
+
+    assert [s for s in text.split("\n\n") if s.startswith("Checked")] == ([line] if line else [])
+
+
+def test_a_part_with_no_sentence_and_data_left_unread_does_not_say_there_is_none() -> None:
+    unread = {"code": "un_system_unavailable", "detail": "The UN System could not be read."}
+
+    text = _refused("", "", warnings=[unread])
+
+    assert text.startswith("Search resolved this ask but could not read all its data.")
+
+
 _OTHER_ID = "spec_" + "1" * 32
 
 

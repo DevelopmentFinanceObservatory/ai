@@ -630,10 +630,8 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
             found.append(str(part.get(SENTENCE_KEY) or variable))
         elif status == "candidates":
             found.append(f"{variable} (more than one reading)")
-        elif status == "no_data":
-            missed.append(f"no data for {variable}")
-        elif status == "unsupported":
-            missed.append(f"no supported dataset for {variable}")
+        elif status in ("no_data", "unsupported"):
+            missed.append(_unmet(part, variable))
         else:
             missed.append(f"no match for {variable}")
     outcome = []
@@ -643,6 +641,17 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
     words = "; ".join(outcome)
     text = " · ".join(str(piece) for piece in (searched, words) if piece)
     return text[:STEP_DETAIL_CAP] or None
+
+
+def _unmet(part: Mapping[str, Any], variable: str) -> str:
+    """Why a search part has no series. A part Search marks unsupported with the
+    reason `no_observations` has a dataset that holds no value for what was asked, and
+    its `year_unavailable` departure says the years asked are what it lacks."""
+    if part.get("status") == "unsupported" and part.get("reason") != "no_observations":
+        return f"no supported dataset for {variable}"
+    codes = {departure.get("code") for departure in part.get("departures") or []}
+    years = " in the years asked" if "year_unavailable" in codes else ""
+    return f"no data for {variable}{years}"
 
 
 def search_limits(answer: dict[str, Any]) -> str | None:
@@ -662,10 +671,8 @@ def search_limits(answer: dict[str, Any]) -> str | None:
         elif status == "candidates":
             count = len(part.get("candidates") or [])
             limits.append(f"{variable}: {count} possible readings")
-        elif status == "no_data":
-            limits.append(f"no data for {variable}")
-        elif status == "unsupported":
-            limits.append(f"no supported dataset for {variable}")
+        elif status in ("no_data", "unsupported"):
+            limits.append(_unmet(part, variable))
     return "; ".join(limits) or None
 
 

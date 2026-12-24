@@ -13,7 +13,7 @@ from harness.agents.models.surface import STUDIO_FALLBACK_MODEL, STUDIO_MODEL
 from harness.settings import Settings
 from harness.studio.translate.details import MODEL_SWITCH_NOTE
 from sqlalchemy.ext.asyncio import AsyncEngine
-from testkit.harness.scripted_genai import Reply
+from testkit.harness.scripted_genai import Reply, call_part
 from testkit.harness.scripted_tools import (
     CannedSearch,
     chart,
@@ -59,7 +59,7 @@ async def test_a_search_fetch_and_chart_turn_lands_a_card_over_the_studio_routes
 ) -> None:
     search = CannedSearch(definite_envelope())
     app, model = orchestrator_app(
-        search_call("life expectancy"),
+        Reply(chunks=[[call_part("recall", {"part": "canvas"}), search_call("life expectancy")]]),
         fetch_call(),
         make_charts_call(chart(frame_for())),
         types.Part.from_text(text="Life expectancy in Kenya rose to 62 years."),
@@ -75,6 +75,11 @@ async def test_a_search_fetch_and_chart_turn_lands_a_card_over_the_studio_routes
     assert call["context"] is not None
     tools = [f.get("tool") for f in frames if f["event"] == "activity.step"]
     assert {"search", "fetch", "make_charts", "write_component"} <= set(tools)
+    # Both calls of the first response show before either closes, which the page reads
+    # as the turn's opening, matching on `search` (docs/studio-contract-v1.md).
+    opening = [(f["tool"], f["status"]) for f in frames if f.get("tool")][:4]
+    assert opening[:2] == [("recall", "running"), ("search", "running")]
+    assert {tool for tool, status in opening[2:] if status != "running"} == {"recall", "search"}
     created = [f for f in frames if f["event"] == "component.created"]
     assert [f["component_id"] for f in created] == ["cmp_scripted0002"]
     assert frames[-1]["event"] == "done"

@@ -113,7 +113,7 @@ from ..support.studio.studio_resume import (
     resume_body,
 )
 
-pytestmark = pytest.mark.usefixtures("hydrogen_studio")
+pytestmark = pytest.mark.usefixtures("helium_studio")
 
 _RESET = "studio history: chain reset"
 # The principal the route tests' bearer token signs in as.

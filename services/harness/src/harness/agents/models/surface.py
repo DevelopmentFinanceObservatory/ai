@@ -5,11 +5,13 @@ Studio's agents run on one model, `STUDIO_MODEL`, and fall back to one other,
 The orchestrator's and the
 planner's instructions, the orchestrator's tool descriptions
 (`harness.agents.orchestrator.declarations`) and the wording of some tool
-results and referrals are written for it and evaluated on it.
+results and referrals were written for `gemini-4-hydrogen` and are evaluated
+on `STUDIO_MODEL`.
 `harness.server.create_app` refuses to start when `MODEL_NAME` or
 `PLANNER_MODEL_NAME` names another model, or when the `STUDIO_FALLBACK_MODEL`
 environment setting names a model other than the constant of that name
-(`check_studio_models`).
+(`check_studio_models`), or when a session title's model is outside
+`TITLE_MODELS` (`resolved_title_models`).
 
 Each model call's span names the surface it was sent
 (`surface_fingerprint`).
@@ -24,10 +26,15 @@ from harness.settings import Settings, StudioHistory
 
 # The model Studio's orchestrator, planner and Edit Card run on, by the name the
 # developer API takes (`resolved_model_name`).
-STUDIO_MODEL = "gemini-4-hydrogen"
+STUDIO_MODEL = "gemini-helium"
 
 # The model a late call to `STUDIO_MODEL` is resent to, by the same name.
 STUDIO_FALLBACK_MODEL = "gemini-3.8-flash"
+
+# The models tried for writing titles at thinking level `MINIMAL`, which the title
+# call sends (`harness.agents.models.title.TitleWriter`). Gemini refuses the level
+# on a model that lacks it.
+TITLE_MODELS = frozenset({"gemma-4-31b-it", "gemini-3.5-flash-lite"})
 
 # The names Gemini serves: its own models, Gemma 4 and later, the model
 # optimizer, a fine-tuned Vertex AI endpoint and a Vertex AI Gemini resource
@@ -60,8 +67,8 @@ class ModelNameRefusedError(RuntimeError):
 
 
 class SurfaceRefusedError(RuntimeError):
-    """A model setting names a model other than `STUDIO_MODEL`, or a fallback
-    other than `STUDIO_FALLBACK_MODEL`."""
+    """A model setting names a model other than `STUDIO_MODEL`, a fallback other
+    than `STUDIO_FALLBACK_MODEL`, or a title model outside `TITLE_MODELS`."""
 
 
 def resolved_model_name(name: str, *, setting: str = "MODEL_NAME") -> str:
@@ -69,7 +76,7 @@ def resolved_model_name(name: str, *, setting: str = "MODEL_NAME") -> str:
     prefix dropped (`gemini_model_name`), so the orchestrator and Edit Card
     call one model under one name.
 
-    A leading `models/` is dropped, so `models/gemini-4-hydrogen` names the
+    A leading `models/` is dropped, so `models/gemini-helium` names the
     same model as its bare name. `setting` names the variable `name` came from
     in a refusal.
 
@@ -119,7 +126,7 @@ def check_studio_models(
     for setting, name in (("MODEL_NAME", model_name), ("PLANNER_MODEL_NAME", planner_model_name)):
         if resolved_model_name(name, setting=setting) != STUDIO_MODEL:
             raise SurfaceRefusedError(
-                f"{setting} {name!r} names a model Studio's texts were not written for. "
+                f"{setting} {name!r} names a model Studio is not evaluated on. "
                 f"Studio runs {STUDIO_MODEL}."
             )
     if fallback_model_name is None:
@@ -130,6 +137,33 @@ def check_studio_models(
             f"{setting} {fallback_model_name!r} names a model Studio's texts were not "
             f"written for. Studio falls back to {STUDIO_FALLBACK_MODEL}."
         )
+
+
+def resolved_title_models(settings: Settings) -> list[str]:
+    """The models `settings` names to write a session's title, in the order they are
+    asked, as the developer API takes them. Empty when `STUDIO_TITLE_MODEL` is blank.
+
+    Raises:
+        ModelNameRefusedError: A name names no model the developer API serves.
+        SurfaceRefusedError: A name is outside `TITLE_MODELS`.
+    """
+    if settings.studio_title_model is None:
+        return []
+    models = []
+    for setting, name in (
+        ("STUDIO_TITLE_MODEL", settings.studio_title_model),
+        ("STUDIO_TITLE_FALLBACK_MODEL", settings.studio_title_fallback_model),
+    ):
+        if name is None:
+            continue
+        resolved = resolved_model_name(name, setting=setting)
+        if resolved not in TITLE_MODELS:
+            raise SurfaceRefusedError(
+                f"{setting} {name!r} writes no session title. Name one of "
+                f"{', '.join(sorted(TITLE_MODELS))}."
+            )
+        models.append(resolved)
+    return models
 
 
 def surface_fingerprint(
@@ -156,11 +190,13 @@ def _short_sha(text: str) -> str:
 __all__ = [
     "STUDIO_FALLBACK_MODEL",
     "STUDIO_MODEL",
+    "TITLE_MODELS",
     "ModelNameRefusedError",
     "SurfaceRefusedError",
     "check_studio_models",
     "gemini_model_name",
     "resolved_fallback_model",
     "resolved_model_name",
+    "resolved_title_models",
     "surface_fingerprint",
 ]

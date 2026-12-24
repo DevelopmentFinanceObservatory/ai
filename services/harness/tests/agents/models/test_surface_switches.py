@@ -23,6 +23,7 @@ from harness.agents.models.surface import (
     SurfaceRefusedError,
     check_studio_models,
     gemini_model_name,
+    resolved_title_models,
 )
 from harness.agents.orchestrator import agent as agent_module
 from harness.agents.orchestrator import declarations, minimal_surface
@@ -46,7 +47,7 @@ from ...support.agents.pai_runs import DIGESTS, TODAY
 
 # A retired model's name, which Studio refuses.
 _FLASH = "gemini-3.8-flash"
-_HYDROGEN = "gemini-4-hydrogen"
+_HELIUM = "gemini-helium"
 # Startup refuses before it opens the database.
 _NO_DATABASE = "postgresql+asyncpg://refused@127.0.0.1:1/never"
 
@@ -92,7 +93,7 @@ async def _request_of(orchestrator: Orchestrator) -> Request:
 
 @pytest.mark.parametrize(
     ("model", "planner_model"),
-    [(_HYDROGEN, _HYDROGEN), (f"models/{_HYDROGEN}", f"Gemini:{_HYDROGEN}")],
+    [(_HELIUM, _HELIUM), (f"models/{_HELIUM}", f"Gemini:{_HELIUM}")],
 )
 def test_studios_model_passes_the_check_under_any_name_for_it(model, planner_model) -> None:
     check_studio_models(
@@ -103,9 +104,9 @@ def test_studios_model_passes_the_check_under_any_name_for_it(model, planner_mod
 @pytest.mark.parametrize(
     ("model", "planner_model", "setting"),
     [
-        ("gemini-4-flash", _HYDROGEN, "MODEL_NAME"),
-        (_FLASH, _HYDROGEN, "MODEL_NAME"),
-        (_HYDROGEN, _FLASH, "PLANNER_MODEL_NAME"),
+        ("gemini-4-flash", _HELIUM, "MODEL_NAME"),
+        (_FLASH, _HELIUM, "MODEL_NAME"),
+        (_HELIUM, _FLASH, "PLANNER_MODEL_NAME"),
     ],
 )
 def test_a_model_other_than_studios_is_refused(model, planner_model, setting) -> None:
@@ -118,22 +119,45 @@ def test_a_model_other_than_studios_is_refused(model, planner_model, setting) ->
 @pytest.mark.parametrize("fallback", [None, _FLASH, f"models/{_FLASH}"])
 def test_the_fallback_passes_as_none_or_under_any_name_for_flash(fallback) -> None:
     check_studio_models(
-        model_name=_HYDROGEN, planner_model_name=_HYDROGEN, fallback_model_name=fallback
+        model_name=_HELIUM, planner_model_name=_HELIUM, fallback_model_name=fallback
     )
 
 
-@pytest.mark.parametrize("fallback", [_HYDROGEN, "gemini-2.5-pro"])
+@pytest.mark.parametrize("fallback", [_HELIUM, "gemini-2.5-pro"])
 def test_a_fallback_other_than_flash_is_refused(fallback) -> None:
     with pytest.raises(SurfaceRefusedError, match="STUDIO_FALLBACK_MODEL"):
         check_studio_models(
-            model_name=_HYDROGEN, planner_model_name=_HYDROGEN, fallback_model_name=fallback
+            model_name=_HELIUM, planner_model_name=_HELIUM, fallback_model_name=fallback
         )
+
+
+@pytest.mark.parametrize(
+    ("model", "fallback", "resolved"),
+    [
+        ("gemma-4-31b-it", "gemini-3.5-flash-lite", ["gemma-4-31b-it", "gemini-3.5-flash-lite"]),
+        ("models/gemini-3.5-flash-lite", None, ["gemini-3.5-flash-lite"]),
+        (None, "gemini-3.5-flash-lite", []),
+    ],
+    ids=["both", "no fallback", "off"],
+)
+def test_the_title_models_resolve_in_the_order_they_are_asked(model, fallback, resolved) -> None:
+    settings = Settings(studio_title_model=model, studio_title_fallback_model=fallback)
+
+    assert resolved_title_models(settings) == resolved
+
+
+@pytest.mark.parametrize("field", ["studio_title_model", "studio_title_fallback_model"])
+def test_a_title_model_outside_the_ones_tried_is_refused(field) -> None:
+    names = {"studio_title_model": "gemma-4-31b-it", field: _FLASH}
+
+    with pytest.raises(SurfaceRefusedError, match=field.upper()):
+        resolved_title_models(Settings(**names))
 
 
 def test_a_planner_model_name_the_developer_api_cannot_serve_is_refused() -> None:
     with pytest.raises(ModelNameRefusedError, match="PLANNER_MODEL_NAME"):
         check_studio_models(
-            model_name=_HYDROGEN,
+            model_name=_HELIUM,
             planner_model_name="claude-sonnet-5-5",
             fallback_model_name=None,
         )
@@ -153,8 +177,8 @@ async def test_the_app_builds_before_a_release_is_admitted_and_each_request_stat
         return built[-1]
 
     monkeypatch.setattr(server_module, "orchestrator_agent", recorded_agent)
-    monkeypatch.setenv("PLANNER_MODEL_NAME", _HYDROGEN)
-    create_app(settings=Settings(database_url=pg_database_url, model_name=_HYDROGEN))
+    monkeypatch.setenv("PLANNER_MODEL_NAME", _HELIUM)
+    create_app(settings=Settings(database_url=pg_database_url, model_name=_HELIUM))
     (orchestrator,) = built
     lowered = ChartLimits(
         line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
@@ -202,9 +226,9 @@ async def test_a_turn_with_no_release_admitted_runs_without_make_charts(
     ("model", "planner_model", "refusal"),
     [
         ("gemini-4-flash", "gemini-4-flash", SurfaceRefusedError),
-        (_HYDROGEN, _FLASH, SurfaceRefusedError),
-        (_FLASH, _HYDROGEN, SurfaceRefusedError),
-        (_HYDROGEN, "claude-sonnet-5-5", ModelNameRefusedError),
+        (_HELIUM, _FLASH, SurfaceRefusedError),
+        (_FLASH, _HELIUM, SurfaceRefusedError),
+        (_HELIUM, "claude-sonnet-5-5", ModelNameRefusedError),
     ],
 )
 def test_startup_refuses_a_model_other_than_studios(
@@ -217,12 +241,12 @@ def test_startup_refuses_a_model_other_than_studios(
 
 
 def test_startup_refuses_a_fallback_other_than_flash(monkeypatch) -> None:
-    monkeypatch.setenv("PLANNER_MODEL_NAME", _HYDROGEN)
+    monkeypatch.setenv("PLANNER_MODEL_NAME", _HELIUM)
 
     with pytest.raises(SurfaceRefusedError, match="STUDIO_FALLBACK_MODEL"):
         create_app(
             settings=Settings(
-                database_url=_NO_DATABASE, model_name=_HYDROGEN, studio_fallback_model=_HYDROGEN
+                database_url=_NO_DATABASE, model_name=_HELIUM, studio_fallback_model=_HELIUM
             )
         )
 
@@ -471,22 +495,22 @@ async def test_each_model_call_s_span_names_the_surface_it_was_sent(
 @pytest.mark.parametrize(
     ("model_name", "sent"),
     [
-        pytest.param("gemini-4-hydrogen", "gemini-4-hydrogen", id="gemini"),
+        pytest.param("gemini-helium", "gemini-helium", id="gemini"),
         pytest.param("gemma-4-31b-it", "gemma-4-31b-it", id="gemma-4"),
         pytest.param("gemma-3-27b-it", None, id="gemma-3"),
         pytest.param("openai/gpt-4o", None, id="litellm-path"),
         pytest.param("claude-3-5-sonnet", None, id="claude"),
-        pytest.param("Gemini:gemini-4-hydrogen", "gemini-4-hydrogen", id="gemini-prefix"),
+        pytest.param("Gemini:gemini-helium", "gemini-helium", id="gemini-prefix"),
         pytest.param("gemini:gemma-3-27b-it", "gemma-3-27b-it", id="gemini-prefix-any-name"),
-        pytest.param("openai:gemini-4-hydrogen", None, id="other-prefix"),
+        pytest.param("openai:gemini-helium", None, id="other-prefix"),
         pytest.param(
             "projects/p/locations/l/endpoints/e",
             "projects/p/locations/l/endpoints/e",
             id="endpoint",
         ),
         pytest.param(
-            "projects/p/locations/l/publishers/google/models/gemini-4-hydrogen",
-            "projects/p/locations/l/publishers/google/models/gemini-4-hydrogen",
+            "projects/p/locations/l/publishers/google/models/gemini-helium",
+            "projects/p/locations/l/publishers/google/models/gemini-helium",
             id="vertex-path",
         ),
     ],
