@@ -6,7 +6,8 @@ The files are the two forms of the `/v2` contract, the version 2 identity schema
 vectors, the chart count vectors and the scenario answers the harness tests read (`_COPIES`).
 The rev is the `rev=` of the dfo-analysis-engine git source in `uv.lock`. The chart count
 vectors' `copied_from` key is a note about the copy and is left out of the comparison. A
-failed fetch fails the check.
+fetch that a busy server refuses is made again after each of `_WAITS_S`. One that still fails,
+or names a missing file, fails the check.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -39,6 +41,8 @@ _COPIES = {
 }
 _RAW = "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/apis/{rev}/{path}"
 _MISSING = "<absent>"
+_WAITS_S = (2, 5, 15)
+_BUSY = range(500, 600)
 _REV = re.compile(r'name = "dfo-analysis-engine", git = "[^"]*[?&]rev=([0-9a-f]{40})"')
 
 
@@ -69,13 +73,25 @@ def first_difference(left: object, right: object, path: str = "$") -> str | None
     return None
 
 
+def fetched(url: str) -> object:
+    for wait in (*_WAITS_S, None):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as answer:
+                return json.load(answer)
+        except (urllib.error.URLError, TimeoutError) as error:
+            refused = isinstance(error, urllib.error.HTTPError) and error.code not in (429, *_BUSY)
+            if wait is None or refused:
+                raise
+        time.sleep(wait)
+    raise AssertionError("the last wait is None")
+
+
 def check(rev: str, source: str, copy: str) -> int:
     """0 when `copy` matches dfo-apis' `source` at `rev`, 1 when it differs and 2 when the
     source cannot be read."""
     url = _RAW.format(rev=rev, path=source)
     try:
-        with urllib.request.urlopen(url, timeout=30) as answer:
-            upstream = json.load(answer)
+        upstream = fetched(url)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
         print(f"could not fetch {url}: {error}", file=sys.stderr)
         return 2
