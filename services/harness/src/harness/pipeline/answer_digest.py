@@ -24,6 +24,7 @@ from typing import Any
 
 from common.apis.identity_view import identity_window
 from common.mcp.refusal import RetryMode
+from common.mcp.search_gap import UNREAD_IN_FULL, Gap, part_gap
 from common.mcp.warning_audience import split_withheld
 
 from harness.pipeline.contracts import (
@@ -223,6 +224,19 @@ def _wire_warnings(warnings: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _category(part: Mapping[str, Any], gap: Gap) -> str:
+    """Why a `no_data` part with `gap` holds nothing: `withheld`, its figures are left out; `unread`,
+    Search ran out of time, could not read a source, or gave a reason the harness does not
+    know; `unresolved`, Search could not read the words; `absent`, it read them and the
+    data holds nothing for them."""
+    match gap:
+        case Gap.WITHHELD:
+            return "withheld"
+        case Gap.TIMED_OUT | Gap.UNREAD | Gap.UNKNOWN:
+            return "unread"
+    return "unresolved" if words_unread(part) else "absent"
+
+
 def _refused_summary(
     warnings: list[dict[str, Any]], *, code: str, message: str | None
 ) -> dict[str, Any]:
@@ -253,9 +267,12 @@ def _part_summary(
     with (`source_mentions`).
 
     A `no_data` part keeps its status when it refused an ask it could not read
-    (`harness.plan.search.answer.words_unread`, its `category` `unresolved`) or offers
-    nearest alternatives (`absent`); any other is read as `unsupported` with the
-    `no_data` warning, as the envelope's understood-but-absent part is. A `definite`
+    (`harness.plan.search.answer.words_unread`) or offers nearest alternatives; any other
+    is read as `unsupported`, with the `no_data` warning where its `category` (`_category`)
+    is `absent` and the `unsupported` one elsewhere. An `unsupported` part states its
+    refusal's code as `reason` and no `category`. Search's `message` is left out of a
+    `no_data` part it did not read, or does not give, in full
+    (`common.mcp.search_gap.UNREAD_IN_FULL`), since it can say there is no data. A `definite`
     part whose measure Search elected beside other counts carries `counted_as` and
     `alternatives` (`harness.pipeline.contracts.measure_choice`), as the envelope's
     part does. A `no_data` part refused `source_ambiguous` or `source_code_ambiguous`
@@ -272,6 +289,10 @@ def _part_summary(
     warnings = _wire_warnings(own)
     refusal = mapping(part.get("refusal"))
     reason, message = text(refusal.get("code")), text(refusal.get("detail"))
+    gap = part_gap(reason, [warning["code"] for warning in warnings])
+    category = _category(part, gap)
+    if status == "no_data" and gap in UNREAD_IN_FULL:
+        message = None
     mentions = source_mentions(part, sent=sent_sources)
     rows = [row.model_dump(mode="json") for row in asked_rows(spec_block_view(part), sent=sent)]
     candidates: list[dict[str, Any]] = []
@@ -315,21 +336,23 @@ def _part_summary(
             "warnings": warnings,
             "candidates": candidates,
             "spec_block": None,
-            "category": "unresolved" if words_unread(part) else "absent",
+            "category": category,
             **{key: value for key, value in (("reason", reason), ("message", message)) if value},
         }
     elif status == "no_data":
         summary = {
             **_refused_summary(
                 warnings,
-                code=NO_DATA_WARNING,
-                message=reason or "the data is not available",
+                code=NO_DATA_WARNING if category == "absent" else UNSUPPORTED_WARNING,
+                message=reason or "Search gave no reason",
             ),
-            "category": "absent",
+            "category": category,
             **{key: value for key, value in (("reason", reason), ("message", message)) if value},
         }
     else:
         summary = _refused_summary(warnings, code=UNSUPPORTED_WARNING, message=message)
+        if reason:
+            summary["reason"] = reason
     summary["variable"] = text(part.get("question"))
     if status == "no_data" and reason in SOURCE_AMBIGUITY_CODES:
         readings = ambiguous_source_readings(refusal)

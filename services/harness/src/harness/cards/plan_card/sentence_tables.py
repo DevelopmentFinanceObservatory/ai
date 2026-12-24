@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from common.mcp.search_gap import Gap, gap_clause
+
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.classify import ExecutorCode
@@ -62,13 +64,16 @@ _TOOLS_FAULT = (
     "rather than in the request"
 )
 
+_ASKED = "what was asked"
+
 REFERRAL_REASONS: Mapping[ReferralKind, str] = {
     ReferralKind.SOURCE_AMBIGUOUS: "more than one dataset fits, and which one to use is not settled",
     ReferralKind.SOURCE_NAME_AMBIGUOUS: (
         "the source named could be more than one publisher or table"
     ),
     ReferralKind.ENTITY_NAME_AMBIGUOUS: "a place or party named could be more than one in the data",
-    ReferralKind.NO_DATA: "no data was found for what was asked",
+    # A referral that states why reads `_no_series_reason`.
+    ReferralKind.NO_DATA: gap_clause(Gap.UNKNOWN, _ASKED),
     ReferralKind.UNSUPPORTED_ASK: _CANNOT_ANSWER,
     ReferralKind.REQUIREMENT_UNMEETABLE: _NOT_COVERED,
     ReferralKind.NO_OPERATION_COVERS: _NO_CALCULATION,
@@ -484,15 +489,22 @@ _UNKNOWN_REFUSAL = "No plan was made for this request, and nothing was recorded.
 _STOPPED = "the planner stopped before the plan was ready"
 
 
+def _no_series_reason(gap: Gap) -> str:
+    if gap is Gap.NO_DATA:
+        return f"no data was found for {_ASKED}"
+    return gap_clause(gap, _ASKED)
+
+
 def referral_reason(
-    kind: object, constraint: object = None, *, source_mismatch: bool = False
+    kind: object, constraint: object = None, *, source_mismatch: bool = False, gap: object = None
 ) -> str:
     """The reason clause for a referral of `kind`.
 
     A `requirement_needs_repair` referral reads the compile issue it names as
     `constraint`, which says more than the kind. A `requirement_unmeetable`
     referral marked `source_mismatch` says the source named holds none of the
-    data. A kind or constraint outside the vocabularies gives the plain stop
+    data. A `no_data` referral says why Search gave no series, its `gap`
+    (`common.mcp.search_gap.Gap`). A kind or constraint outside the vocabularies gives the plain stop
     clause.
     """
     if source_mismatch and kind == ReferralKind.REQUIREMENT_UNMEETABLE:
@@ -500,6 +512,9 @@ def referral_reason(
     if kind == ReferralKind.REQUIREMENT_NEEDS_REPAIR and isinstance(constraint, str):
         with suppress(ValueError):
             return COMPILE_REASONS[CompileIssueCode(constraint)]
+    if kind == ReferralKind.NO_DATA and isinstance(gap, str):
+        with suppress(ValueError):
+            return _no_series_reason(Gap(gap))
     if isinstance(kind, str):
         with suppress(ValueError):
             return REFERRAL_REASONS[ReferralKind(kind)]
@@ -578,7 +593,7 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
         "mixed": _realigned(basis, about, words)
         if basis is not None
         else f"{f'for {about}, ' if about else ''}{unsupported}",
-        "why": referral_reason(detail.get("kind"), detail.get("constraint")),
+        "why": referral_reason(detail.get("kind"), detail.get("constraint"), gap=detail.get("gap")),
         "asks": "; ".join(
             str(decline.get("ask"))
             for decline in (declined if isinstance(declined, list) else [])

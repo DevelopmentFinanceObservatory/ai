@@ -77,6 +77,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from common.mcp.search_gap import Gap
 from common.telemetry.tracing import current_trace_id
 from google.genai import Client, types
 from pydantic import ValidationError
@@ -134,6 +135,7 @@ from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME, declar
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.prompt.refusals import (
     admission_problems,
+    no_series_words,
     problem,
     tool_problem,
     translation_problems,
@@ -166,7 +168,7 @@ from harness.pipeline.translation.stated_drop import (
 )
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.answer import served_years
+from harness.plan.search.answer import answered_gap, served_years
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
@@ -1110,7 +1112,8 @@ class _Run:
         """`draft` with the years of each read no reading serves and that leaves an
         end open taken from Search (`takes_searched_years`, `with_window`), or the
         problems where the read lowers to no dataset requirement (`bad_field`, as
-        `search_part` refuses it) or Search finds none (`no_data_found`)."""
+        `search_part` refuses it) or Search gives none, by why (`no_data_found`, else
+        the `common.mcp.search_gap.Gap`)."""
         steps: list[DraftStep] = []
         problems: list[dict[str, Any]] = []
         for step in draft.steps:
@@ -1124,36 +1127,32 @@ class _Run:
                 steps.append(step)
                 continue
             window = await self._searched_window(part)
-            if window is None:
-                problems.append(
-                    problem(
-                        step.id,
-                        "measure",
-                        "no_data_found",
-                        "Search finds no data for this read. Read a listed reading, "
-                        "or decline the ask.",
-                    )
-                )
+            if isinstance(window, Gap):
+                code = "no_data_found" if window is Gap.NO_DATA else window.value
+                problems.append(problem(step.id, "measure", code, no_series_words(window)))
                 steps.append(step)
                 continue
             steps.append(with_window(step, window))
         return draft.model_copy(update={"steps": tuple(steps)}), problems
 
-    async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | None:
-        """The years Search finds for `part`, `None` where it answers with none: the `/v2`
-        answer's first part's served years (`served_years`)."""
+    async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | Gap:
+        """The years Search finds for `part`, the `/v2` answer's first part's served years
+        (`served_years`), or why it gives none (`answered_gap`): `Gap.UNKNOWN` where the
+        call failed."""
         try:
             answer = await self.tools.call_tool(op=SEARCH, arguments={"parts": [part]})
         except ToolSurfaceUnavailableError:
-            return None
+            return Gap.UNKNOWN
         if answer.is_error:
-            return None
+            return Gap.UNKNOWN
         v2_answer = (answer.meta or {}).get(SEARCH_ANSWER_META_KEY)
         if not isinstance(v2_answer, Mapping):
-            return None
+            return Gap.UNKNOWN
         parts = v2_answer.get("parts")
         first = parts[0] if isinstance(parts, list) and parts else None
-        return served_years(first) if isinstance(first, Mapping) else None
+        if not isinstance(first, Mapping):
+            return Gap.UNKNOWN
+        return served_years(first) or answered_gap(v2_answer, first)
 
     async def _get_skill(self, args: Mapping[str, Any], generation: int) -> dict[str, Any]:
         arguments = {key: value for key, value in args.items() if value is not None}

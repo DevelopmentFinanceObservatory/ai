@@ -20,6 +20,7 @@ from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Any
 
+from common.mcp.search_gap import Gap
 from pydantic import TypeAdapter
 
 from harness.plan.search.groups import (
@@ -107,7 +108,7 @@ class DiscoveryOutcome(StrictModel):
     rather than a closed set of our own: the vocabulary belongs to another
     service, and a value it does not yet recognise is still data to carry,
     not a reason to fail the whole envelope. `None` for every status but
-    `no_data`. `warnings` are the envelope's request-level
+    `no_data`. `gap` is why a `no_data` answer has no series. `warnings` are the envelope's request-level
     `diagnostics.warnings` followed by the part's own -- the one upstream
     signal that a role or time phrase was dropped from the search. Discovery
     sends one part per call, so a request-level warning bears on it.
@@ -123,6 +124,7 @@ class DiscoveryOutcome(StrictModel):
     blocks: tuple[dict[str, Any], ...] = ()
     detail: str | None = None
     reason: str | None = None
+    gap: Gap | None = None
     warnings: tuple[PartWarning, ...] = ()
     ambiguous_sources: tuple[AmbiguousSourceReading, ...] = ()
     ambiguous_entities: tuple[AmbiguousEntityReading, ...] = ()

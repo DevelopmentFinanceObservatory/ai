@@ -7,6 +7,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, NamedTuple, get_args
 
 from common.mcp.refusal import RetryMode
+from common.mcp.search_gap import Gap, gap_clause, part_gap
+from common.mcp.warning_audience import warning_code
 from data_mcp.search.scope import REASON_COPY
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 
@@ -644,20 +646,22 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
 
 
 def _unmet(part: Mapping[str, Any], variable: str) -> str:
-    """Why a search part has no series. A part Search marks unsupported with the
-    reason `no_observations` has a dataset that holds no value for what was asked, and
-    its `year_unavailable` departure says the years asked are what it lacks."""
-    if part.get("status") == "unsupported" and part.get("reason") != "no_observations":
-        return f"no supported dataset for {variable}"
+    """Why a search part has no series (`common.mcp.search_gap.part_gap`). An unsupported
+    part with no reason has no supported dataset. A `year_unavailable` departure says the
+    years asked are what a dataset with no data lacks."""
+    reason = part.get("reason")
+    if reason is None and part.get("status") == "unsupported":
+        return gap_clause(Gap.NOT_SUPPORTED, variable)
+    gap = part_gap(reason, [warning_code(w) for w in part.get("warnings") or []])
     codes = {departure.get("code") for departure in part.get("departures") or []}
-    years = " in the years asked" if "year_unavailable" in codes else ""
-    return f"no data for {variable}{years}"
+    years = " in the years asked" if gap is Gap.NO_DATA and "year_unavailable" in codes else ""
+    return gap_clause(gap, variable) + years
 
 
 def search_limits(answer: dict[str, Any]) -> str | None:
     """What a search result says limits the answer, in the words it already
     holds: each found measure's years, the parts with more than one reading,
-    and the parts with no data. Codes, ids and the resolver's warnings,
+    and why each part with no series has none. Codes, ids and the resolver's warnings,
     which can name dcids, stay out."""
     limits: list[str] = []
     for part in answer.get("parts") or []:

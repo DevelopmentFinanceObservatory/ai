@@ -332,6 +332,19 @@ def _elsewhere() -> dict[str, Any]:
     }
 
 
+def _no_data(code: str) -> dict[str, Any]:
+    return search_answer(
+        {
+            "index": 0,
+            "status": "no_data",
+            "sentence": "Aid to Kenya.",
+            "tokens": [{"kind": "text", "text": "Aid to Kenya.", "segment": "heading"}],
+            "names": [],
+            "refusal": {"code": code, "detail": "No series", "action": "fix"},
+        }
+    )
+
+
 _REFUSED = problem(404, "dataset_unknown", "fix", "No stored definition has the id.")
 
 _STALE_ANSWERS: dict[str, tuple[dict[str, Any] | None, str]] = {
@@ -339,18 +352,10 @@ _STALE_ANSWERS: dict[str, tuple[dict[str, Any] | None, str]] = {
         search_answer(_elsewhere()),
         f"Search now resolves it to another dataset ({_dataset('elsewhere').id})",
     ),
-    "no-data": (
-        search_answer(
-            {
-                "index": 0,
-                "status": "no_data",
-                "sentence": "Aid to Kenya.",
-                "tokens": [{"kind": "text", "text": "Aid to Kenya.", "segment": "heading"}],
-                "names": [],
-                "refusal": {"code": "no_series", "detail": "No series", "action": "fix"},
-            }
-        ),
-        "Search finds no data for it (no_series)",
+    "no-data": (_no_data("no_observations"), "Search finds no data for it (no_observations)"),
+    "timed-out": (
+        _no_data("timed_out"),
+        "Search ran out of time before it could check it (timed_out)",
     ),
     "no-dataset": (
         {
