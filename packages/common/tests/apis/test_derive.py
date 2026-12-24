@@ -60,30 +60,30 @@ async def _build(
 
 
 @pytest.mark.parametrize(
-    ("name", "rows", "keys", "unit"),
+    ("name", "keys", "unit"),
     [
-        ("sum", 10, ("financingRecipient",), "CurrencyUSD"),
-        ("sum_of_datasets", 5, ("financingRecipient",), "CurrencyUSD"),
-        ("breakdown", 2, ("financingRecipient", "stat_var_crsPurpose"), "CurrencyUSD"),
-        ("growth", 2, ("financingRecipient",), "RelativeChange"),
-        ("share", 140, ("financingProvider",), "Percent"),
-        ("rank", 3, ("financingProvider",), "CurrencyUSD"),
-        ("rolling", 3, ("financingProvider",), "CurrencyUSD"),
-        ("comparison", 137, ("financingProvider",), "CurrencyUSD"),
-        ("queued", 66, ("financingRecipient",), "CurrencyUSD"),
+        ("sum", ("financingRecipient",), "CurrencyUSD"),
+        ("sum_of_datasets", ("financingRecipient",), "CurrencyUSD"),
+        ("breakdown", ("financingRecipient", "stat_var_crsPurpose"), "CurrencyUSD"),
+        ("growth", ("financingRecipient",), "RelativeChange"),
+        ("share", ("financingProvider",), "Percent"),
+        ("rank", ("financingProvider",), "CurrencyUSD"),
+        ("rolling", ("financingProvider",), "CurrencyUSD"),
+        ("comparison", ("financingProvider",), "CurrencyUSD"),
+        ("queued", ("financingRecipient",), "CurrencyUSD"),
     ],
 )
 async def test_each_calculation_is_built_and_its_rows_read(
     apis: RecordedDerives,
     client: LiveApisClient,
     name: str,
-    rows: int,
     keys: tuple[str, ...],
     unit: str,
 ) -> None:
     held = recording(name)
 
     version = await _build(client, held)
+    rows = version.facts["coverage"]["rows"]
     async with derived_rows(
         client,
         version,

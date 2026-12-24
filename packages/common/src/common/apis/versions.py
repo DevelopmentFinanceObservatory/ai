@@ -179,17 +179,23 @@ def _answer_timeout_s(sender: ApisSender, wait: int) -> float:
 
 
 async def post_version_request(
-    sender: ApisSender, dataset_id: str, *, wait: int, deadline: CallDeadline
+    sender: ApisSender,
+    dataset_id: str,
+    *,
+    wait: int,
+    deadline: CallDeadline,
+    background: bool = False,
 ) -> httpx2.Response:
     """The answer of the version request for `dataset_id` with `Prefer: wait=`: 200, 201 or
-    202. Follows one 308."""
+    202. With `background` its body asks for `priority: "background"`, and otherwise names
+    no priority. Follows one 308."""
     path = VERSIONS_ROUTE.format(id=segment(dataset_id))
     for _ in range(2):
         response = await sender.request(
             "POST",
             path,
             route=VERSIONS_ROUTE,
-            json={},
+            json={"priority": "background"} if background else {},
             headers={"Prefer": f"wait={wait}"},
             timeout=_answer_timeout_s(sender, wait),
             retry=False,

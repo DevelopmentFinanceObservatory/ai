@@ -1590,6 +1590,7 @@ async def test_public_steps_rank_the_dataset_the_caller_fetched(
         assert ghana not in text
     assert "current prices, US dollars" in text
     assert "This version is not kept." in text
+    assert ("latest version of the dataset" in text) is (case == "moved")
 
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["unconfirmed", "recorded-v1"])

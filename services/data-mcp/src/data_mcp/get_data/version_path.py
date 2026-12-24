@@ -739,7 +739,7 @@ async def _read_frame(
     deadline: CallDeadline,
     place_types: bool,
     follow_job: bool = True,
-    wait: bool = True,
+    background: bool = False,
     content_version: str | None = None,
 ) -> tuple[dict[str, Any], FrameRef, tuple[str, ...], int]:
     """The facts of the latest version of `dataset_id`, or of its stored version
@@ -747,8 +747,9 @@ async def _read_frame(
     and StatVar count its frame is registered under (`_register`), read with the
     places' types when `place_types` is set. The version request and the job read wait
     until the call's post-mint reserve (`CallBudget.post_mint_reserve_s`), which the
-    version read, the file read, the parse and the store write share. With `wait` false
-    the version request sends `Prefer: wait=0`.
+    version read, the file read, the parse and the store write share. With
+    `background` the version request asks for a background build and sends
+    `Prefer: wait=0`.
 
     Raises:
         Refused: The read refused.
@@ -765,8 +766,9 @@ async def _read_frame(
                 response = await versions.post_version_request(
                     client,
                     dataset_id,
-                    wait=versions.wait_s(waits_until) if wait else 0,
+                    wait=0 if background else versions.wait_s(waits_until),
                     deadline=waits_until,
+                    background=background,
                 )
         except UpstreamError as exc:
             _refuse_not_held(exc, dataset_id=dataset_id)
@@ -881,16 +883,17 @@ async def read_stored_version(
     writer: str,
     deadline: CallDeadline,
     place_types: bool = False,
-    wait_for_build: bool = True,
+    background: bool = False,
 ) -> ToolResult:
     """`get_data`'s result for the latest version of `dataset_id`, read through the
     `/v2` version routes, or its refusal. `place_types` reads the version's CSV file too
     and adds the places' types to the frame (`with_place_types`).
 
-    The version request and the job read wait as `_read_frame` says. With
-    `wait_for_build` false neither waits: a version dfo-apis does not store starts
-    building as a job, and the call refuses `operation_still_processing` at once, which
-    leaves the next request for the dataset to join that job.
+    The version request and the job read wait as `_read_frame` says. With `background`
+    neither waits: dfo-apis queues the build of a version it does not store as a
+    background job, and the call refuses `operation_still_processing` at once, which
+    leaves the next request for the dataset to join that job. `Prefer: wait=0` keeps the
+    request from waiting on a build it joins.
 
     The result's text is the digest (`_digest`), and
     its `_meta` names the frame's pair under `FRAME_REF_META_KEY`, the digest's series
@@ -907,8 +910,8 @@ async def read_stored_version(
             writer=writer,
             deadline=deadline,
             place_types=place_types,
-            follow_job=wait_for_build,
-            wait=wait_for_build,
+            follow_job=not background,
+            background=background,
         )
     except _Pending as pending:
         return to_tool_result(

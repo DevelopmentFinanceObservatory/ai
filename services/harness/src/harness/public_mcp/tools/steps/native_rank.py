@@ -42,6 +42,10 @@ _MAX_LIMIT = 1000
 # The name the derived dataset gives the fetched frame.
 _INPUT = "data"
 _DIGEST_ROWS = 25
+_LATEST_USED = (
+    "This ranking uses the latest version of the dataset, not the one the input frame holds, "
+    "so its values can differ from that frame's."
+)
 type RankOp = Literal["rank", "top_n"]
 
 
@@ -178,8 +182,9 @@ async def _rank_result(
         return _invalid_result(
             op, "The ranking returned rows outside the requested role, year or limit."
         )
-    warnings = tuple(
-        warning.detail for warning in result.version.warnings if warning.detail is not None
+    warnings = (
+        *(_LATEST_USED for _ in result.version.moved),
+        *(warning.detail for warning in result.version.warnings if warning.detail is not None),
     )
     content = [TextContent(type="text", text="\n".join((digest, *warnings)))]
     pair = ref.model_dump()

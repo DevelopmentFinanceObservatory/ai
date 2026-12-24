@@ -16,8 +16,8 @@ harness sends it for a card's retrievals before the user approves the card
 
 A `BACKGROUND_LOAD` call reads the frame of a version dfo-apis stores, as a foreground
 call does, and answers with the digest. It waits for no build: its version request
-carries `Prefer: wait=0` too, and where a job builds the version the call refuses
-`operation_still_processing` at once
+asks for `priority: "background"` with `Prefer: wait=0`, and where a job builds the
+version the call refuses `operation_still_processing` at once
 (`data_mcp.get_data.version_path.read_stored_version`). The harness sends it for a
 dataset a search settled before the model asks for it
 (`harness.studio.clients.early_load`), and the model's own call then joins that job.
