@@ -1,0 +1,47 @@
+# From analysis verbs to one derived dataset
+
+`compile_derive` writes the `{"derive": {"inputs", "steps"}}` body of `POST /v2/datasets` for one result of a unit of verbs, or names what stops it. It reads nothing itself. The caller reads each frame's facts first and passes them as a `SourceFrame`.
+
+```python
+frame = SourceFrame(
+    dataset_id=facts["dataset"]["id"],
+    version_id=facts["id"],
+    lines=base_lines(definition, columns=role_columns, unit=unit),
+)
+outcome = compile_derive(steps, frames={(ref.spec_id, ref.content_version): frame}, result=last)
+```
+
+`facts` is a version's facts (`GET /v2/datasets/{id}/versions/{cv}`). `definition` is the dataset's `definition` (`GET /v2/datasets/{id}`), which the facts do not hold.
+
+## What to pass for each frame
+
+| Field | Value | Where it is read |
+|---|---|---|
+| `dataset_id` | the bare dataset id | facts `dataset.id` |
+| `version_id` | the version the frame holds | facts `id` |
+| `lines` | `base_lines(...)` for a base dataset, `derived_lines(...)` for a derived one | `definition` |
+| `depth` | 0 for a base dataset, one more than the deepest input's for a derived one | `inputs` of `definition`, one dataset at a time |
+| `levels` | `{code_system: level}` | the `breakdown` of the `get_data` call. No fact of the version states it |
+| `summed` | `lines.slots` less the keys of `levels`, when the call states `stat_vars: "sum"`, else empty | the same call |
+
+`base_lines` takes two more facts.
+
+`columns` is the role columns of the rows, such as `origin` or `stat_var_crsPurpose`. They show which roles the definition leaves unbound. Always include `observationAbout` when the rows have it: a definition that binds no place holds every place, and `base_lines` then makes `place` a key with no edit.
+
+`unit` is the one unit of the rows. Leave it out when the definition binds it: `unit` for a converted currency, or `facets.unit` for a unit named by id. Otherwise read the rows' `unit` cells, and pass the unit when they all hold the same one. `series[].unit` in the facts is a label for readers and matches no pin.
+
+`one_period` comes from the definition's `window`. `coverage.from` and `coverage.to` describe one version, and the dataset can gain a year later, so they do not decide it.
+
+## A derived dataset as a frame
+
+A `Derive` holds the `lines` and `depth` of its result. Keep them to read that result in a later unit. Without them, walk the definition: `derived_lines(definition, inputs)` takes the lines of each input by its name in `definition["inputs"]`.
+
+## Refusals the caller can act on
+
+`role_not_open` names in `columns` the roles a step needs and the definition leaves unbound. Edit the dataset with `{"base": id, "set": {"open_roles": [...]}}`, listing the roles already open too, because the edit replaces the list. Then pass the frame of the dataset that gives. A breakdown by a code system the definition does not bind needs this edit. An unbound place does not.
+
+`unit_pin` means that the verb picks a unit the frame is not known to hold alone. A derive has no step for a unit, because the unit belongs to the input dataset. Pass `unit` when the rows hold one. When they hold several, set `unit` or `facets.unit` on the dataset, and pass the frame of the dataset that gives.
+
+`several_periods` means that a rank names neither a year nor a way to reduce years, over a frame whose window can hold several. Name one.
+
+`API_GAPS` lists the forms `/v2` has no step for.
