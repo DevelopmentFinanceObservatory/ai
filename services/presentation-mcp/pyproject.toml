@@ -57,4 +57,4 @@ dev = [
 [tool.uv.sources]
 testkit = { workspace = true }
 common = { workspace = true }
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "ab53a309903fb9d7bf14792ad1ac31c8b0929516", subdirectory = "packages/spec-kit" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "27d1ea366652530379df8c8f83e934ae5567d1a5", subdirectory = "packages/spec-kit" }
