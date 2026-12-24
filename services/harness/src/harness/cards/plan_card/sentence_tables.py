@@ -1155,6 +1155,11 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "member_not_resolvable": FailureText(
         "The data holds indicators the system cannot confirm", "so ask for it from another source"
     ),
+    # The data is held and fits the question. No analysis step reads a `/v2` dataset
+    # version, so its class's text would blame the data for a limit of the system's.
+    "derived_dataset_unavailable": FailureText(
+        "The data was found, but the system cannot do this calculation on it yet"
+    ),
     "growth_gap_year": FailureText(
         "The data has no figure in the first or the last year of that period",
         "so name years it holds",
