@@ -1539,8 +1539,15 @@ async def test_a_derived_dataset_is_registered_under_the_version_it_was_built_at
     frame_store: InMemoryMaterialisationStore, derives: RecordedDerives, name: str
 ) -> None:
     held = recording(name)
+    read = held.read
+    if name == "rank":
+        read = {"aid": _CV}
+        facts = version_facts(held.derive["inputs"]["aid"], _CV)
+        derives.answer_next(
+            "GET", "/v2/datasets/{id}/versions/{cv}", httpx2.Response(200, json=facts)
+        )
     result = await version_path.read_derived_dataset(
-        derive=held.derive, read={"aid": _CV}, deadline=CallDeadline.after(60.0)
+        derive=held.derive, read=read, deadline=CallDeadline.after(60.0)
     )
 
     assert isinstance(result, version_path.DerivedDatasetRead)
@@ -1551,8 +1558,8 @@ async def test_a_derived_dataset_is_registered_under_the_version_it_was_built_at
     assert stored is not None
     assert stored[0].num_rows == result.version.facts["coverage"]["rows"]
     assert result.stat_var_count == 1
-    [moved] = result.version.moved
-    assert (moved.read, moved.built) == (_CV, held.read["aid"])
+    moved = [(each.read, each.built) for each in result.version.moved]
+    assert moved == ([(_CV, held.read["aid"])] if name == "rank" else [])
 
     if name == "queued":
         # `download_data` links the file of a derived version, like any fetched frame's.

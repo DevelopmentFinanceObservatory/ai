@@ -21,7 +21,7 @@ import asyncio
 import io
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx2
@@ -38,6 +38,7 @@ from dfo_frame_grammar import (
     unit_codes,
 )
 
+from common.apis.errors import ApisCallError
 from common.apis.parsers import text
 from common.apis.versions import (
     AnswerUnusable,
@@ -50,6 +51,7 @@ from common.apis.versions import (
     file_link,
     json_object,
     post_version_request,
+    read_version,
     version_answered,
     wait_s,
 )
@@ -63,8 +65,14 @@ DATASETS_ROUTE = "/v2/datasets"
 # The warning of a step that left members out of its rows.
 MEMBERS_LEFT_OUT = "members_left_out"
 
+# How close to its deadline a call ends for want of time. A timer may fire a clock tick early.
+_CLOCK_SLACK_S = 0.05
+
 # The columns every frame may hold. Any other is a role, which keys the frame's lines.
 _GRAMMAR_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
+
+
+_NOT_IN_TIME = "dfo-apis did not build the calculation in time"
 
 
 class BuildTimedOut(VersionUnread):
@@ -83,7 +91,8 @@ class RowsOverCeiling(VersionUnread):
 @dataclass(frozen=True, kw_only=True)
 class InputVersion:
     """One input of a derived dataset: the version the build used, and the one the caller
-    read, `None` where it named none."""
+    read, `None` where it named none. `build_derived` states `read` by the id dfo-apis has for
+    it now, so an identity version 1 id mapped to the built version is no move."""
 
     name: str
     dataset_id: str
@@ -192,7 +201,8 @@ async def build_derived(
     states. `read` holds, by input name, the version the caller read of each input.
 
     The version request waits for the build, and a job that outlasts it is followed, both
-    until `deadline`.
+    until `deadline`. An input built at another version than the one read costs one more
+    request, for the id dfo-apis has for the version read (`_mapped`).
 
     Raises:
         ValueError: An input is no bare dataset id, or `read` names an input `derive` lacks.
@@ -217,8 +227,36 @@ async def build_derived(
             )
             facts = await version_answered(sender, response, deadline=deadline, sleep=sleep)
     except TimeoutError as exc:
-        raise BuildTimedOut("dfo-apis did not build the calculation in time") from exc
-    return derived_version(facts, inputs=posted.inputs, read=read)
+        raise BuildTimedOut(_NOT_IN_TIME) from exc
+    except ApisCallError as exc:
+        # The client bounds each call by the same deadline, so its timer can fire first.
+        if exc.status is None and deadline.remaining() <= _CLOCK_SLACK_S:
+            raise BuildTimedOut(_NOT_IN_TIME) from exc
+        raise
+    version = derived_version(facts, inputs=posted.inputs, read=read)
+    if not version.moved:
+        return version
+    inputs = [
+        await _mapped(sender, each, derive["inputs"][each.name], deadline=deadline)
+        for each in version.inputs
+    ]
+    return replace(version, inputs=tuple(inputs))
+
+
+async def _mapped(
+    sender: ApisSender, source: InputVersion, dataset_id: str, *, deadline: CallDeadline
+) -> InputVersion:
+    """`source` with the version read from `dataset_id` by the id dfo-apis has for it: the one
+    its facts state, after any redirect to a kept version. The calculation is built by now, so
+    a read dfo-apis does not answer leaves `source` as it is, and counts as a move."""
+    if source.read is None or not source.moved:
+        return source
+    try:
+        async with asyncio.timeout(max(deadline.remaining(), 0.0)):
+            facts = await read_version(sender, dataset_id, source.read, deadline=deadline)
+    except (ApisCallError, VersionUnread, TimeoutError):
+        return source
+    return replace(source, read=str(facts["id"]))
 
 
 def _bare_inputs(derive: Mapping[str, Any]) -> frozenset[str]:

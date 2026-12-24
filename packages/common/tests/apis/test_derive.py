@@ -111,15 +111,46 @@ async def test_each_calculation_is_built_and_its_rows_read(
     ]
 
 
+_OLD, _KEPT = "cv_" + "0" * 32, "cv_" + "1" * 32
+
+
+@pytest.mark.parametrize("answer", ["held", "withdrawn", "kept"])
 async def test_an_input_built_at_another_version_than_was_read_is_named(
-    client: LiveApisClient,
+    apis: RecordedDerives, client: LiveApisClient, answer: str
 ) -> None:
     held = recording("sum_of_datasets")
+    debt = held.derive["inputs"]["debt"]
+    replies = {
+        "held": [httpx2.Response(200, json=version_facts(debt, _OLD))],
+        "withdrawn": [problem_response("version_withdrawn")],
+        "kept": [_redirect(debt, _KEPT), httpx2.Response(200, json=version_facts(debt, _KEPT))],
+    }
+    apis.answer_next("GET", f"{_VERSIONS}/{{cv}}", *replies[answer])
 
-    version = await _build(client, held, debt="cv_" + "0" * 32)
+    version = await _build(client, held, debt=_OLD)
 
     [moved] = version.moved
-    assert (moved.name, moved.read, moved.built) == ("debt", "cv_" + "0" * 32, held.read["debt"])
+    read = _KEPT if answer == "kept" else _OLD
+    assert (moved.name, moved.read, moved.built) == ("debt", read, held.read["debt"])
+
+
+async def test_a_version_1_id_of_the_built_version_is_no_move(
+    apis: RecordedDerives, client: LiveApisClient
+) -> None:
+    held = recording("sum_of_datasets")
+    debt, built = held.derive["inputs"]["debt"], held.read["debt"]
+    facts = httpx2.Response(200, json=version_facts(debt, built))
+    apis.answer_next("GET", f"{_VERSIONS}/{{cv}}", _redirect(debt, built), facts)
+
+    version = await _build(client, held, debt=_OLD)
+
+    assert version.moved == ()
+    assert {each.name: each.read for each in version.inputs} == held.read
+
+
+def _redirect(dataset_id: str, cv: str) -> httpx2.Response:
+    """Route 10's answer to a version 1 id: the version kept under a new one."""
+    return httpx2.Response(308, headers={"Location": f"/v2/datasets/{dataset_id}/versions/{cv}"})
 
 
 async def test_the_facts_a_reader_is_told_are_typed(
@@ -260,12 +291,34 @@ async def test_an_unanswered_build_ends_with_its_call_and_leaves_no_task(end: st
         await asked.wait()
         if end == "cancelled":
             call.cancel()
-        expected = asyncio.CancelledError if end == "cancelled" else (ApisCallError, BuildTimedOut)
+        expected = asyncio.CancelledError if end == "cancelled" else BuildTimedOut
         async with asyncio.timeout(5.0):
             with pytest.raises(expected):
                 await call
 
     assert asyncio.all_tasks() == before
+
+
+@pytest.mark.parametrize(("passed_s", "raised"), [(30.0, BuildTimedOut), (0.0, ApisCallError)])
+async def test_a_call_that_ends_unanswered_names_the_deadline_only_where_it_passed(
+    passed_s: float, raised: type[Exception]
+) -> None:
+    now = [0.0]
+
+    def unanswered(request: httpx2.Request) -> httpx2.Response:
+        now[0] += passed_s
+        raise httpx2.ReadTimeout("no answer", request=request)
+
+    async with LiveApisClient(
+        base_url=APIS, transport=StubTransport(unanswered, apis=APIS)
+    ) as client:
+        with pytest.raises(raised):
+            await build_derived(
+                client,
+                recording("sum").derive,
+                read={},
+                deadline=CallDeadline.after(20.0, clock=lambda: now[0]),
+            )
 
 
 async def test_too_short_a_call_asks_for_no_build(

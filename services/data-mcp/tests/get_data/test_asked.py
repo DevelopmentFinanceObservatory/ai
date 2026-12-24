@@ -3,6 +3,7 @@ the calculation it posts, the dataset it then reads, and its refusals."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from collections.abc import Mapping
@@ -80,10 +81,49 @@ def _parquet(*variables: str, roles: tuple[str, ...]) -> bytes:
 _FLOW = ("financingProvider", "financingRecipient")
 
 
+# Each code by its parent: health sits under social infrastructure, above basic health.
+_SOCIAL, _HEALTH, _BASIC = (f"CRSPurposeCode{code}" for code in ("100", "120", "122"))
+_HIERARCHY = {_SOCIAL: None, _HEALTH: _SOCIAL, _BASIC: _HEALTH}
+# A code the graph holds and its system's listing lacks.
+_UNLISTED = "CRSPurposeCode998"
+
+
+def _codes_listed() -> list[dict[str, Any]]:
+    return [
+        {"id": code, "label": "health", "code": code[-3:], "parent": parent}
+        for code, parent in _HIERARCHY.items()
+    ]
+
+
+def _code_node(code: str) -> dict[str, Any]:
+    """The node batch entry of `code`."""
+    if code not in {*_HIERARCHY, _UNLISTED}:
+        return {"ref": code, "status": "not_held"}
+    parent = _HIERARCHY.get(code)
+    return {
+        "ref": code,
+        "kind": "code",
+        "label": f"{code} (CRS Purpose)",
+        "types": ["CRSPurposeCodeEnum"],
+        "description": None,
+        "links": {},
+        "gaps": [],
+        "built_from": {},
+        "code": {
+            "code_system": {"ref": "CRSPurposeCodeEnum", "label": "CRS Purpose"},
+            "property": "crsPurpose",
+            "code": code[-3:],
+            "parent": parent and {"ref": parent, "label": parent},
+            "synonyms": [],
+        },
+    }
+
+
 class _Apis:
     """dfo-apis holding one base dataset, `definition`. An edit makes `_EDITED`, and a
     calculation over either makes `_DERIVED`. Every dataset is stored at `_BUILT`, the
-    calculation at `_SUMMED`."""
+    calculation at `_SUMMED`. A dataset that names no role has the column `place` with
+    `places` alone. The graph holds `_HIERARCHY`."""
 
     def __init__(
         self,
@@ -91,7 +131,9 @@ class _Apis:
         *,
         latest: str | None = _BUILT,
         files: Mapping[str, bytes] | None = None,
-        count: int = 1,
+        count: int | None = 1,
+        places: bool = False,
+        dimensions: bool = True,
     ) -> None:
         self.definition = definition or _aid()
         self.latest = latest
@@ -102,7 +144,12 @@ class _Apis:
             **(files or {}),
         }
         self.count = count
+        self.places = places
+        self.dimensions = dimensions
         self.replies: dict[str, httpx2.Response] = {}
+        # No file is served until this is set.
+        self.rows_served = asyncio.Event()
+        self.rows_served.set()
         self.calls: list[httpx2.Request] = []
 
     def posted(self, member: str) -> list[dict[str, Any]]:
@@ -114,20 +161,22 @@ class _Apis:
         ]
         return [body for body in bodies if member in body]
 
-    def _facts(self, dataset_id: str) -> dict[str, Any]:
+    def _facts(self, dataset_id: str, cv: str | None = None) -> dict[str, Any]:
         derived = dataset_id == _DERIVED
         data = self.files[dataset_id]
-        cv = _SUMMED if derived else _BUILT
+        cv = cv or (_SUMMED if derived else _BUILT)
         frame = frame_from_verified_parquet_bytes(data)
         made = {"inputs": {"data": _BUILT}}
-        base = {
+        base: dict[str, Any] = {
             "sentence": "Aid from France to Kenya for two sectors",
             "citation": [{"source": "OECD CRS", "level": "official", "licence": "CC-BY-4.0"}],
-            "dimensions": [
-                {"name": name, "axis": axis, "count": self.count}
-                for name, axis in zip(_FLOW, ("origin", "destination"), strict=True)
-            ],
         }
+        if self.dimensions:
+            counted = {} if self.count is None else {"count": self.count}
+            base["dimensions"] = [
+                {"name": name, "axis": axis, **counted}
+                for name, axis in zip(_FLOW, ("origin", "destination"), strict=True)
+            ]
         return contract_facts(
             dataset_id,
             cv,
@@ -150,6 +199,13 @@ class _Apis:
             return reply
         if kind == "edit":
             return dataset_created(_EDITED, definition=self.definition)
+        if body["derive"]["steps"][0]["by"][0] == "place" and not self.places:
+            return problem_response(
+                "derive_step_invalid",
+                detail="data has no column place. Its columns: none.",
+                cause="role_ambiguous",
+                pointer="/derive/steps/0/by/0",
+            )
         return dataset_created(
             _DERIVED, kind="derived", definition={"identity_version": 2, **body["derive"]}
         )
@@ -160,6 +216,14 @@ class _Apis:
         body = json.loads(request.content) if request.content else {}
         if path == "/v2/datasets":
             return self._stored(body)
+        if "/graph/" in path:
+            listed = path == "/v2/graph/node/members"
+            answer = (
+                {"items": _codes_listed()}
+                if listed
+                else {"nodes": [*map(_code_node, body["dcids"])]}
+            )
+            return httpx2.Response(200, json=answer)
         dataset_id = path.split("/")[3]
         if path.endswith("/versions"):
             facts = self._facts(dataset_id)
@@ -170,7 +234,8 @@ class _Apis:
         if path.endswith("/data"):
             return httpx2.Response(302, headers={"Location": f"https://storage.test/{dataset_id}"})
         if "/versions/" in path:
-            return httpx2.Response(200, json=self._facts(dataset_id))
+            self.rows_served.set()
+            return httpx2.Response(200, json=self._facts(dataset_id, path.split("/")[-1]))
         latest = self.latest and {
             "id": self.latest,
             "built_at": "2026-12-15T00:00:00Z",
@@ -196,13 +261,20 @@ def ask(monkeypatch: pytest.MonkeyPatch, frames: InMemoryMaterialisationStore) -
     async def call(
         apis: _Apis, meta: dict[str, Any] | None = None, **arguments: Any
     ) -> CallToolResult:
-        def stored(request: httpx2.Request) -> httpx2.Response:
+        async def stored(request: httpx2.Request) -> httpx2.Response:
+            if isinstance(apis, _Apis):
+                async with asyncio.timeout(5):
+                    await apis.rows_served.wait()
             return httpx2.Response(200, content=apis.files[request.url.path.strip("/")])
 
         monkeypatch.setattr(version_path, "storage_transport", StubTransport(stored, apis=None))
         with _as_the_harness():
             return await _call_get_data(
-                apis, _StubStore(None), {"spec_id": _BASE, **arguments}, meta=meta
+                apis,
+                _StubStore(None),
+                {"spec_id": _BASE, **arguments},
+                meta=meta,
+                routes_nodes="breakdown" in arguments,
             )
 
     return call
@@ -239,6 +311,15 @@ _KENYA, _GHANA, _FRANCE = "country/KEN", "country/GHA", "country/FRA"
                 "clear": ["roles.provider"],
             },
             id="a-party-left-out-is-opened",
+        ),
+        pytest.param(
+            _aid(party_totals="kept"),
+            {"entities": {"provider": [_FRANCE]}},
+            {
+                "set": {"roles": {"provider": [_FRANCE]}, "open_roles": ["recipient"]},
+                "clear": ["roles.recipient"],
+            },
+            id="a-party-is-opened-with-its-group-totals",
         ),
         pytest.param(
             _aid(roles={"provider": [_FRANCE]}, open_roles=["recipient"]),
@@ -283,6 +364,72 @@ async def test_a_scope_reads_the_dataset_its_edit_stores(
     left_out = [path.removeprefix("roles.") for path in edit.get("clear", ()) if "roles." in path]
     opened = [role for role in left_out if f"covers every {role}" in text_of(result)]
     assert opened == [role for role in left_out if not role.startswith("open_")]
+    totals = [role for role in left_out if f"Totals for groups of {role}s" in text_of(result)]
+    kept = definition.get("party_totals") == "kept"
+    assert totals == [role for role in opened if role != "place" and not kept]
+
+
+_DOLLARS = {"currency": "USD", "prices": "constant", "base_year": 2022}
+
+
+@pytest.mark.parametrize(
+    ("held", "facets", "edit"),
+    [
+        (
+            {"unit": _DOLLARS},
+            {"provenance": {"ref": "provenance/OECDDAC1"}},
+            {
+                "set": {"facets": {"provenance": "provenance/OECDDAC1"}},
+                "clear": ["facets.unit"],
+            },
+        ),
+        (
+            {"unit": _DOLLARS, "facets": None},
+            {},
+            {"clear": ["facets.unit"]},
+        ),
+        (
+            {"unit": _DOLLARS},
+            {"unit": {"currency": "EUR", "prices": "current"}},
+            {
+                "set": {"unit": {"currency": "EUR", "prices": "current"}},
+                "clear": ["facets.provenance"],
+            },
+        ),
+        (
+            {"facets": {"unit": "USDollar"}},
+            {"unit": {**_DOLLARS, "currency": {"role": "destination"}}},
+            {"set": {"unit": {**_DOLLARS, "currency": {"role": "recipient"}}}},
+        ),
+        (
+            {"facets": None},
+            {"unit": {"national_currency": {"role": "observationAbout"}}},
+            {"set": {"facets": {"unit": {"national_currency": {"role": "place"}}}}},
+        ),
+        (
+            {"facets": None},
+            {"unit": {"ref": None}, "measurementMethod": {"ref": None}},
+            {"set": {"facets": {"unit": None, "measurement_method": None}}},
+        ),
+    ],
+    ids=[
+        "another-source-drops-the-conversion",
+        "none-drops-the-conversion",
+        "a-conversion",
+        "a-conversion-by-role",
+        "a-national-currency",
+        "no-value-stated",
+    ],
+)
+async def test_facets_replace_the_unit_with_the_rest(
+    ask: Any, held: dict[str, Any], facets: dict[str, Any], edit: dict[str, Any]
+) -> None:
+    apis = _Apis(_aid(**held))
+
+    result = await ask(apis, scope={"facets": facets})
+
+    assert _content(result)["frame_ref"]["spec_id"] == _EDITED
+    assert apis.posted("base") == [{"base": _BASE, **edit}]
 
 
 async def test_a_scope_resolves_names_and_labels_their_places(ask: Any) -> None:
@@ -334,14 +481,8 @@ _BY_PARTIES = ["provider", "recipient"]
             [*_BY_PARTIES, {"role": "crsPurpose", "level": 0}],
         ),
         (_aid(roles={"provider": [_FRANCE]}, open_roles=["recipient"]), {"stat_vars": "sum"}, None),
-        (_aid(roles=None), {"stat_vars": "sum"}, ["period"]),
-        (
-            _aid(roles=None, shape={**_AID["shape"], "population_type": "Person"}),
-            {"stat_vars": "sum"},
-            ["place"],
-        ),
     ],
-    ids=["sum", "breakdown", "an-open-party", "no-party", "every-place"],
+    ids=["sum", "breakdown", "an-open-party"],
 )
 async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     ask: Any,
@@ -372,6 +513,67 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     assert set(derived["columns"]) == set(held[0].columns)
     assert "Aid from France to Kenya for two sectors" in text_of(result)
     assert "OECD CRS" in text_of(result)
+
+
+@pytest.mark.parametrize("population", ["FinancialFlow", "FinancialObligation", "Person"])
+@pytest.mark.parametrize("places", [False, True], ids=["one-total", "every-place"])
+@pytest.mark.parametrize("broken_down", [False, True], ids=["sum", "breakdown"])
+async def test_dfo_apis_says_whether_a_dataset_that_names_no_role_has_places(
+    ask: Any, population: str, places: bool, broken_down: bool
+) -> None:
+    shape = {**_AID["shape"], "population_type": population}
+    apis = _Apis(_aid(roles=None, shape=shape), places=places)
+    level = {"code_system": "crsPurpose", "level": 0}
+
+    result = await ask(apis, **({"breakdown": level} if broken_down else {"stat_vars": "sum"}))
+
+    assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
+    codes = [{"role": "crsPurpose", "level": 0}] if broken_down else []
+    asked = [body["derive"]["steps"][0]["by"] for body in apis.posted("derive")]
+    kept = ["place", *codes]
+    assert asked == ([kept] if places else [kept, codes or ["period"]])
+
+
+@pytest.mark.parametrize(
+    ("code", "level"),
+    [(_HEALTH, 1), (_BASIC, 2), (_BASIC, 9)],
+    ids=["its-own-level", "the-lowest-level", "below-the-lowest-level"],
+)
+async def test_a_breakdown_of_one_code_is_the_datasets_own_rows(
+    ask: Any, code: str, level: int
+) -> None:
+    apis = _Apis(_aid(shape=_slots(crsPurpose=code)))
+
+    result = await ask(apis, breakdown={"code_system": "crsPurpose", "level": level})
+
+    assert _content(result)["frame_ref"]["spec_id"] == _BASE
+    assert apis.posted("derive") == []
+    told = f"one crsPurpose code, «health» ({code}), at level {min(level, 2)}"
+    assert told in text_of(result)
+
+
+@pytest.mark.parametrize(
+    ("code", "level", "field", "told"),
+    [
+        (_HEALTH, 0, "breakdown.level", "Use level 1"),
+        (_HEALTH, 2, "breakdown.level", "use level 1"),
+        ("CRSPurposeCode999", 0, "breakdown.code_system", "Leave breakdown out"),
+        (_UNLISTED, 0, "breakdown.code_system", "Leave breakdown out"),
+    ],
+    ids=["its-group", "the-codes-below-it", "a-code-the-graph-lacks", "an-unlisted-code"],
+)
+async def test_a_breakdown_of_one_code_that_is_no_group_is_refused(
+    ask: Any, code: str, level: int, field: str, told: str
+) -> None:
+    apis = _Apis(_aid(shape=_slots(crsPurpose=code)))
+
+    content = _content(await ask(apis, breakdown={"code_system": "crsPurpose", "level": level}))
+
+    assert content["code"] == "request_invalid"
+    [stated] = content["fix"]["problems"]
+    assert stated.startswith(f"{field}: ")
+    assert told in stated
+    assert apis.posted("derive") == []
 
 
 async def test_a_calculation_with_a_scope_is_over_the_edited_dataset(ask: Any) -> None:
@@ -464,7 +666,17 @@ async def test_an_early_load_of_a_calculation_waits_for_no_build(ask: Any) -> No
         (_aid(), {"scope": {"facets": {"sector": {"ref": "x"}}}}, "scope.facets.sector"),
         (_aid(), {"scope": {"facets": {"unit": {"code": "x"}}}}, "scope.facets.unit"),
         (
-            _aid(shape=_slots(crsPurpose="CRSPurposeCode110")),
+            _aid(),
+            {"scope": {"facets": {"unit": {"currency": "USD", "prices": "constant"}}}},
+            "scope.facets.unit",
+        ),
+        (
+            _aid(),
+            {"scope": {"facets": {"provenance": {"national_currency": {"role": "place"}}}}},
+            "scope.facets.provenance",
+        ),
+        (
+            _aid(shape=_slots(crsPurpose=None)),
             {"breakdown": {"code_system": "crsPurpose", "level": 0}},
             "breakdown.code_system",
         ),
@@ -494,6 +706,7 @@ async def test_an_argument_the_dataset_cannot_take_is_refused_before_it_is_poste
         ("edit", "/set/window/from", "scope.window"),
         ("edit", "/set/roles/recipient/0", "scope.entities.recipient"),
         ("edit", "/set", "scope"),
+        ("edit", "/set/unit/currency/role", "scope.facets.unit"),
         ("edit", "/base", "spec_id"),
         ("derive", "/derive/steps/0/by/2/level", "breakdown.level"),
     ],
@@ -521,19 +734,33 @@ async def test_a_problem_dfo_apis_answers_is_told_in_the_tools_arguments(
     [stated] = content["fix"]["problems"]
     assert stated.startswith(f"{field}: ")
     assert "No data holds X" in stated
+    assert ("Search again" in stated) is (field == "spec_id")
     assert "/v2/" not in content["message"]
 
 
 @pytest.mark.parametrize("built", [False, True], ids=["posted", "built"])
 @pytest.mark.parametrize(
-    ("cause", "code"),
-    [("unit_heterogeneous", "rollup_not_summable"), ("role_ambiguous", "request_invalid")],
+    ("cause", "field"),
+    [
+        ("role_ambiguous", "stat_vars"),
+        ("coverage_insufficient", "scope"),
+        ("unit_heterogeneous", "scope.facets.unit"),
+        ("facet_heterogeneous", "scope.facets"),
+        ("stat_var_unresolved", "stat_vars"),
+        ("mixed_time_grain", "stat_vars"),
+        ("composed_unit_sum_unsupported", "stat_vars"),
+        ("non_finite_result", None),
+    ],
 )
-async def test_series_that_do_not_add_up_refuse_as_a_sum(
-    ask: Any, cause: str, code: str, built: bool
+async def test_series_that_do_not_add_up_refuse_in_the_tools_own_words(
+    ask: Any, cause: str, field: str | None, built: bool
 ) -> None:
     apis = _Apis()
-    stated = {"detail": "d mixes units.", "cause": cause, "pointer": "/derive/steps/0/by"}
+    stated = {
+        "detail": "The step total fails. Add a filter step.",
+        "cause": cause,
+        "pointer": "/derive/steps/0/by",
+    }
     if built:
         failed = job("failed", done=True, problem=problem("derive_step_invalid", **stated))
         apis.replies["version"] = httpx2.Response(
@@ -544,14 +771,70 @@ async def test_series_that_do_not_add_up_refuse_as_a_sum(
 
     content = _content(await ask(apis, stat_vars="sum"))
 
-    assert content["code"] == code
+    assert content["code"] == ("rollup_not_summable" if field is None else "request_invalid")
+    assert " step" not in json.dumps(content)
+    if field is not None:
+        assert content["fix"]["problems"][0].startswith(f"{field}: ")
 
 
-async def test_a_total_over_places_the_call_did_not_name_is_refused(ask: Any) -> None:
-    content = _content(await ask(_Apis(_aid(roles=None), count=9), stat_vars="sum"))
+@pytest.mark.parametrize("count", [9, None], ids=["several", "not-counted"])
+@pytest.mark.parametrize("latest", [_BUILT, None], ids=["stored", "not-built"])
+async def test_a_total_over_parties_the_call_did_not_name_is_refused(
+    ask: Any, count: int | None, latest: str | None
+) -> None:
+    apis = _Apis(_aid(roles=None), count=count, latest=latest)
+
+    content = _content(await ask(apis, stat_vars="sum"))
 
     assert content["code"] == "request_invalid"
     assert content["fix"]["problems"][0].startswith("stat_vars: ")
+    # A dataset with a stored version is refused before the total is posted.
+    assert bool(apis.posted("derive")) is (latest is None)
+
+
+async def test_a_total_of_data_that_does_not_state_its_dimensions_is_refused(ask: Any) -> None:
+    content = _content(await ask(_Apis(dimensions=False), stat_vars="sum"))
+
+    assert content["code"] == "upstream_error"
+    assert "dimensions" in json.dumps(content)
+
+
+@pytest.mark.parametrize("latest", [_BUILT, None], ids=["stored", "not-built"])
+async def test_the_source_of_a_total_is_read_once_and_beside_its_rows(
+    ask: Any, latest: str | None
+) -> None:
+    apis = _Apis(latest=latest)
+    apis.rows_served.clear()
+
+    result = await ask(apis, stat_vars="sum")
+
+    assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
+    paths = [call.url.path for call in apis.calls]
+    assert paths.count(f"/v2/datasets/{_BASE}/versions/{_BUILT}") == 1
+
+
+@pytest.mark.parametrize(
+    ("family", "source", "warned"),
+    [
+        ("dataset/InternationalAidTransparencyInitiative", None, True),
+        ("dataset/InternationalAidTransparencyInitiative", "provenance/IATIWorldBank", False),
+        (None, "dataset/InternationalAidTransparencyInitiative", True),
+        ("provenance/OECDCreditorReportingSystem", None, False),
+    ],
+    ids=["every-publisher", "one-publisher", "by-source", "another-dataset"],
+)
+async def test_a_total_over_iati_says_that_it_can_count_money_twice(
+    ask: Any, family: str | None, source: str | None, warned: bool
+) -> None:
+    named = family and f"{family}@FinancialFlow|amount|measuredValue|Nominal|"
+    apis = _Apis(_aid(family=named, facets=source and {"provenance": source}))
+
+    result = await ask(apis, stat_vars="sum")
+
+    assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
+    assert ("counted twice" in text_of(result)) is warned
+    codes = [warning["code"] for warning in _content(result)["derived"]["warnings"]]
+    assert ("reporters_summed" in codes) is warned
 
 
 async def test_a_role_the_frame_has_no_column_for_is_refused(ask: Any) -> None:

@@ -51,7 +51,7 @@ import csv
 import hashlib
 import io
 import logging
-from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -762,6 +762,7 @@ async def _read_frame(
     follow_job: bool = True,
     background: bool = False,
     content_version: str | None = None,
+    beside: Callable[[Mapping[str, Any]], Coroutine[Any, Any, None]] | None = None,
 ) -> tuple[dict[str, Any], RegisteredFrame]:
     """The facts of the latest version of `dataset_id`, or of its stored version
     `content_version` (route 10, `read_version`) where given, and its frame as it is
@@ -770,7 +771,8 @@ async def _read_frame(
     until the call's post-mint reserve (`CallBudget.post_mint_reserve_s`), which the
     version read, the file read, the parse and the store write share. With
     `background` the version request asks for a background build and sends
-    `Prefer: wait=0`.
+    `Prefer: wait=0`. `beside` is what the caller reads with the facts while the frame is read
+    and stored; its failure is raised once the frame is stored.
 
     Raises:
         Refused: The read refused.
@@ -797,14 +799,23 @@ async def _read_frame(
         facts = await _version_answered(
             client, response, deadline=waits_until, follow_job=follow_job
         )
-    return facts, await _read_facts(
-        client,
-        facts,
-        settings=settings,
-        writer=writer,
-        deadline=deadline,
-        place_types=place_types,
-    )
+    with_facts = None if beside is None else asyncio.create_task(beside(facts))
+    try:
+        frame = await _read_facts(
+            client,
+            facts,
+            settings=settings,
+            writer=writer,
+            deadline=deadline,
+            place_types=place_types,
+        )
+        if with_facts is not None:
+            await with_facts
+        return facts, frame
+    finally:
+        if with_facts is not None:
+            with_facts.cancel()
+            await asyncio.gather(with_facts, return_exceptions=True)
 
 
 async def _read_facts(
@@ -907,10 +918,12 @@ async def read_registered(
     deadline: CallDeadline,
     place_types: bool,
     background: bool,
+    beside: Callable[[Mapping[str, Any]], Coroutine[Any, Any, None]] | None = None,
 ) -> tuple[dict[str, Any], RegisteredFrame]:
     """The facts and the registered frame of the latest version of `dataset_id`, read
     through the `/v2` version routes. `place_types` reads the version's CSV file too
-    and adds the places' types to the frame (`with_place_types`).
+    and adds the places' types to the frame (`with_place_types`). `beside` runs with the
+    facts while the frame is read (`_read_frame`).
 
     The version request and the job read wait as `_read_frame` says. With `background`
     neither waits: dfo-apis queues the build of a version it does not store as a
@@ -932,6 +945,7 @@ async def read_registered(
             place_types=place_types,
             follow_job=not background,
             background=background,
+            beside=beside,
         )
     except _Pending as pending:
         raise Refused(

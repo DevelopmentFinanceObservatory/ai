@@ -18,7 +18,7 @@ from typing import Any
 
 from common.apis import versions
 from common.apis.derive import DATASETS_ROUTE
-from common.apis.edit import DatasetEdit, EditFacets, EditSet, EditWindow
+from common.apis.edit import DatasetEdit, EditFacets, EditSet, EditUnit, EditWindow
 from common.apis.parsers import segment
 from common.mcp.refusal import shape_mismatch_detail
 from common.reading.lists import joined
@@ -119,14 +119,12 @@ async def base_dataset(
         if scope.window is not None:
             members["window"] = _window(scope.window)
         if scope.facets is not None:
-            facets = _facets(scope.facets)
+            facets, unit = _facets(scope.facets)
             if facets.model_fields_set:
                 members["facets"] = facets
-            clear += [
-                f"facets.{axis}"
-                for axis in definition.get("facets") or {}
-                if axis not in facets.model_fields_set
-            ]
+            if unit is not None:
+                members["unit"] = unit
+            clear += _facets_left_out(definition, facets, unit)
         if members or clear:
             edit = DatasetEdit.model_validate(
                 {
@@ -306,8 +304,22 @@ def _window_fault(exc: ValidationError) -> str:
     return f"it does not take the {named} given"
 
 
-def _facets(stated: Mapping[str, Any]) -> EditFacets:
+def _facets_left_out(
+    definition: Mapping[str, Any], facets: EditFacets, unit: EditUnit | None
+) -> list[str]:
+    """The paths that clear each facet `definition` binds and the call does not name. A
+    definition holds a currency conversion in `unit`, beside its `facets`, and dfo-apis clears
+    it with the unit facet."""
+    held = {*(definition.get("facets") or {}), *(["unit"] if definition.get("unit") else [])}
+    named = facets.model_fields_set | ({"unit"} if unit is not None else set())
+    return [f"facets.{axis}" for axis in sorted(held - named)]
+
+
+def _facets(stated: Mapping[str, Any]) -> tuple[EditFacets, EditUnit | None]:
+    """The facets a call names, and the conversion it asks for under `unit`, which an edit
+    states apart. A null `ref` binds the figures that state no value on the axis."""
     bound: dict[str, Any] = {}
+    unit: EditUnit | None = None
     for axis, value in stated.items():
         pointer = f"/scope/facets/{axis}"
         if (name := _FACET_AXES.get(axis)) is None:
@@ -315,11 +327,39 @@ def _facets(stated: Mapping[str, Any]) -> EditFacets:
                 pointer,
                 f"{axis!r} is no facet; the facets are provenance, measurementMethod and unit",
             )
-        ref = value.get("ref") if isinstance(value, dict) else value
-        if not isinstance(ref, str) or not ref:
-            raise invalid(pointer, 'a facet is given as {"ref": "..."}, naming one node')
-        bound[name] = ref
-    return EditFacets.model_validate(bound)
+        binding = value if isinstance(value, dict) else {"ref": value or ""}
+        try:
+            if name == "unit" and binding.keys() == {"national_currency"}:
+                currency = {"national_currency": _currency_role(binding["national_currency"])}
+                bound[name] = EditFacets.model_validate({name: currency}).unit
+            elif name == "unit" and "currency" in binding:
+                currency = _currency_role(binding["currency"])
+                unit = EditUnit.model_validate({**binding, "currency": currency})
+            elif binding.keys() == {"ref"}:
+                bound[name] = getattr(EditFacets.model_validate({name: binding["ref"]}), name)
+            else:
+                raise invalid(pointer, _FACET_FORMS[name == "unit"])
+        except ValidationError as exc:
+            raise invalid(pointer, _FACET_FORMS[name == "unit"]) from exc
+    return EditFacets(**bound), unit
+
+
+def _currency_role(stated: object) -> object:
+    """`stated`, a currency code, or the role whose national currency it is, by the name a
+    definition has for that role."""
+    if isinstance(stated, dict) and isinstance(role := stated.get("role"), str):
+        return {**stated, "role": word_of(role)}
+    return stated
+
+
+# The forms a facet takes, and those the unit takes too.
+_FACET_FORMS = (
+    'a facet is given as {"ref": "..."}, naming one node',
+    'a unit is given as {"ref": "..."}, naming one node, as {"currency": "USD", "prices": '
+    '"constant", "base_year": 2022} or {"currency": "USD", "prices": "current"} to convert the '
+    'figures, or as {"national_currency": {"role": "recipient"}} for figures in the currency of '
+    "each place",
+)
 
 
 async def _resolved(
