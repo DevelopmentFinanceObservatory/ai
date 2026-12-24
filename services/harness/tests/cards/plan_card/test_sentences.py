@@ -397,6 +397,12 @@ def test_a_recipe_no_retry_settles_reads_neither_as_gone_data_nor_a_moments_wait
     )
 
 
+def test_a_calculation_the_deployment_cannot_run_is_not_blamed_on_the_data() -> None:
+    """`derived_dataset_unavailable` refuses a sum of data that was fetched, so it reads
+    apart from the codes whose data does not support the calculation."""
+    assert failure_cause("derived_dataset_unavailable") != failure_cause("rollup_not_summable")
+
+
 def test_the_retry_mode_advises_where_the_text_does_not() -> None:
     unadvised = next(code for code, text in _TEXTS.items() if text.advice is None)
 
