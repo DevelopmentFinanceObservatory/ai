@@ -1,4 +1,4 @@
-"""Run a single-period public ranking on the version the caller fetched."""
+"""Run a single-period public ranking on the dataset whose version the caller fetched."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import pyarrow as pa
-from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.mcp.meta_keys import RESULT_CAVEATS_META_KEY
@@ -40,29 +39,38 @@ logger = logging.getLogger(__name__)
 _RANK_ROLES = frozenset(IDENTITY_KEY_AXES)
 _YEAR = re.compile(r"[1-9][0-9]{3}")
 _MAX_LIMIT = 1000
+# The name the derived dataset gives the fetched frame.
+_INPUT = "data"
 _DIGEST_ROWS = 25
+_LATEST_USED = (
+    "This ranking uses the latest version of the dataset, not the one the input frame holds, "
+    "so its values can differ from that frame's."
+)
 type RankOp = Literal["rank", "top_n"]
 
 
 @dataclass(frozen=True)
 class _Rank:
+    """The ranking a call asks for. `year` and `limit` are None where the call names none: the
+    build reads the source's latest version, whose year and members can differ from the frame's."""
+
     role: str
-    year: int
-    limit: int
+    year: int | None
+    limit: int | None
     ascending: bool
 
     def definition(self, source: FrameRef) -> dict[str, Any]:
         return {
-            "inputs": {"data": {"dataset": source.spec_id, "version": source.content_version}},
+            "inputs": {_INPUT: source.spec_id},
             "steps": [
                 {
                     "as": "ranked",
                     "op": "rank",
-                    "input": "data",
+                    "input": _INPUT,
                     "by": "value",
                     "order": "asc" if self.ascending else "desc",
-                    "period": self.year,
-                    "limit": self.limit,
+                    "period": "latest" if self.year is None else self.year,
+                    "limit": _MAX_LIMIT if self.limit is None else self.limit,
                 }
             ],
         }
@@ -157,37 +165,27 @@ async def _native_rank(
     deadline = current_call_deadline()
     assert deadline is not None  # run_steps owns the deadline for every step
     result = await version_path.read_derived_dataset(
-        derive=shape.definition(source), deadline=deadline
+        derive=shape.definition(source),
+        read={_INPUT: source.content_version},
+        deadline=deadline,
     )
     if isinstance(result, ToolResult):
         return op_result(op, result)
-    return await _rank_result(op, source=source, rank=shape, result=result)
+    return await _rank_result(op, rank=shape, result=result)
 
 
 async def _rank_result(
-    op: RankOp, *, source: FrameRef, rank: _Rank, result: version_path.DerivedDatasetRead
+    op: RankOp, *, rank: _Rank, result: version_path.DerivedDatasetRead
 ) -> OpResult:
     ref = result.ref
-    facts = result.facts
-    if (
-        not ref.spec_id.startswith("spec_")
-        or not ref.content_version.startswith("cv_")
-        or dataset_ref_id(facts.get("dataset")) != ref.spec_id
-        or facts.get("id") != ref.content_version
-        or facts.get("inputs") != {"data": source.content_version}
-    ):
-        return _invalid_result(op, "The ranking did not name the requested source version.")
-    digest = await read_frame(ref.model_dump(), lambda held: _rank_digest(held, rank))
+    digest = await read_frame(ref.model_dump(), lambda held: _rank_digest(op, held, rank))
     if isinstance(digest, FrameUnread):
         return _unread(op, ref, digest)
-    if digest is None:
-        return _invalid_result(
-            op, "The ranking returned rows outside the requested role, year or limit."
-        )
-    warnings = tuple(
-        warning["detail"]
-        for warning in facts.get("warnings") or []
-        if isinstance(warning, Mapping) and isinstance(warning.get("detail"), str)
+    if isinstance(digest, OpResult):
+        return digest
+    warnings = (
+        *(_LATEST_USED for _ in result.version.moved),
+        *(warning.detail for warning in result.version.warnings if warning.detail is not None),
     )
     content = [TextContent(type="text", text="\n".join((digest, *warnings)))]
     pair = ref.model_dump()
@@ -215,6 +213,7 @@ def _rank_shape(
     if isinstance(role, PickRefusal):
         return role.message
     points = table.filter(array_kernel("is_valid", held.frame.column(VALUE_COLUMN)))
+    named_year = year
     if year is None:
         periods = array_kernel("unique", points[TIME_PERIOD_COLUMN])
         year = periods[0].as_py() if len(periods) == 1 else None
@@ -230,10 +229,10 @@ def _rank_shape(
         if column not in ignored and enrichment_role(column, roles=roles) is None
     ):
         return f"Use one comparable series with finite values across {role} in {year}."
-    effective_limit = points.num_rows if limit is None else limit
-    if type(effective_limit) is not int or not 1 <= effective_limit <= _MAX_LIMIT:
+    members = points.num_rows if limit is None else limit
+    if type(members) is not int or not 1 <= members <= _MAX_LIMIT:
         return f"Choose a rank limit from 1 to {_MAX_LIMIT}."
-    return _Rank(role, int(year), effective_limit, ascending)
+    return _Rank(role, None if named_year is None else int(named_year), limit, ascending)
 
 
 def _distinct(table: pa.Table, column: str) -> int:
@@ -248,18 +247,30 @@ def _finite(values: pa.Array) -> bool:
     )
 
 
-def _rank_digest(held: FrameRows, rank: _Rank) -> str | None:
+def _rank_digest(op: RankOp, held: FrameRows, rank: _Rank) -> str | OpResult:
+    """The ranking `held` as text, or the refusal of one that is not what `rank` asked for."""
     frame = held.frame
+    outside = _invalid_result(
+        op, "The ranking returned rows outside the requested role, year or limit."
+    )
+    periods = frame.periods().cells
     if (
         rank.role not in frame.columns
         or not _finite(frame.column(VALUE_COLUMN))
-        or any(period != str(rank.year) for period in frame.periods().cells)
+        or len(periods) != 1
+        or periods[0] != str(rank.year or periods[0])
     ):
-        return None
+        return outside
     members = frame.column(rank.role)
     units = frame.cells(UNIT_COLUMN).cells
     if members.null_count or len(frame.cells(rank.role).cells) != frame.num_rows or len(units) > 1:
-        return None
+        return outside
+    if rank.limit is None and frame.num_rows >= _MAX_LIMIT:
+        return _unsupported(
+            op,
+            f"The latest version of the dataset has {_MAX_LIMIT} or more members to rank. "
+            "Give a limit.",
+        )
     ranked = frame.table.select([rank.role, VALUE_COLUMN]).sort_by(
         [
             (VALUE_COLUMN, "ascending" if rank.ascending else "descending"),
@@ -267,9 +278,13 @@ def _rank_digest(held: FrameRows, rank: _Rank) -> str | None:
         ]
     )
     ordered = ranked[VALUE_COLUMN]
-    if ranked.num_rows > rank.limit and ordered[rank.limit - 1].as_py() != ordered[-1].as_py():
-        return None
-    lines = [f"Ranked {ranked.num_rows} members by {rank.role} in {rank.year}."]
+    if (
+        rank.limit is not None
+        and ranked.num_rows > rank.limit
+        and ordered[rank.limit - 1].as_py() != ordered[-1].as_py()
+    ):
+        return outside
+    lines = [f"Ranked {ranked.num_rows} members by {rank.role} in {periods[0]}."]
     if units and (unit := unit_reading(units[0])).label:
         scale = f" in multiples of {unit.scale:g}" if unit.scale != 1 else ""
         lines.append(f"Unit: {unit.label}{scale}.")

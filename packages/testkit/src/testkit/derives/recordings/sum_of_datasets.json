@@ -1,0 +1,287 @@
+{
+  "derive": {
+    "inputs": {
+      "aid": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+      "debt": "spec_0dd96154409f7b37474d049a1262f8f2"
+    },
+    "steps": [
+      {
+        "as": "ghana",
+        "op": "filter",
+        "input": "aid",
+        "where": {
+          "column": "recipient",
+          "in": [
+            "country/GHA"
+          ]
+        }
+      },
+      {
+        "as": "aid_total",
+        "op": "aggregate",
+        "input": "ghana",
+        "by": "recipient"
+      },
+      {
+        "as": "debt_total",
+        "op": "aggregate",
+        "input": "debt",
+        "by": "recipient"
+      },
+      {
+        "as": "both",
+        "op": "compare",
+        "input": "aid_total",
+        "of": "debt_total",
+        "operation": "sum"
+      }
+    ]
+  },
+  "read": {
+    "aid": "cv_28cc52b1b7d8bf8210e901ef24bb241b",
+    "debt": "cv_4f0d0c08940ba6561b628a0f21da097f"
+  },
+  "dataset_id": "spec_7d235afbb3e820c102816ba4228e87e9",
+  "version_id": "cv_742b24fb5988b2a7a243bad732165152",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "aid": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+            "debt": "spec_0dd96154409f7b37474d049a1262f8f2"
+          },
+          "steps": [
+            {
+              "as": "ghana",
+              "op": "filter",
+              "input": "aid",
+              "where": {
+                "column": "recipient",
+                "in": [
+                  "country/GHA"
+                ]
+              }
+            },
+            {
+              "as": "aid_total",
+              "op": "aggregate",
+              "input": "ghana",
+              "by": "recipient"
+            },
+            {
+              "as": "debt_total",
+              "op": "aggregate",
+              "input": "debt",
+              "by": "recipient"
+            },
+            {
+              "as": "both",
+              "op": "compare",
+              "input": "aid_total",
+              "of": "debt_total",
+              "operation": "sum"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9"
+        },
+        "body": {
+          "id": "spec_7d235afbb3e820c102816ba4228e87e9",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "aid": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+              "debt": "spec_0dd96154409f7b37474d049a1262f8f2"
+            },
+            "steps": [
+              {
+                "as": "ghana",
+                "input": "aid",
+                "op": "filter",
+                "where": {
+                  "column": "recipient",
+                  "in": [
+                    "country/GHA"
+                  ]
+                }
+              },
+              {
+                "as": "aid_total",
+                "by": [
+                  "recipient"
+                ],
+                "input": "ghana",
+                "op": "aggregate",
+                "operation": "sum"
+              },
+              {
+                "as": "debt_total",
+                "by": [
+                  "recipient"
+                ],
+                "input": "debt",
+                "op": "aggregate",
+                "operation": "sum"
+              },
+              {
+                "as": "both",
+                "input": "aid_total",
+                "of": "debt_total",
+                "op": "compare",
+                "operation": "sum"
+              }
+            ]
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions/cv_742b24fb5988b2a7a243bad732165152",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_742b24fb5988b2a7a243bad732165152",
+          "dataset": {
+            "id": "spec_7d235afbb3e820c102816ba4228e87e9",
+            "href": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9"
+          },
+          "built_at": "2026-12-24T10:42:03Z",
+          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "series": [
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 5037571689.9,
+                "period": "2018"
+              },
+              "label": "Ghana",
+              "change": 0.278,
+              "latest": {
+                "value": 6440291882.9,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 3449430968.4,
+                "period": "2020"
+              },
+              "highest": {
+                "value": 9898803751.5,
+                "period": "2019"
+              },
+              "change_value": 1402720193.0
+            }
+          ],
+          "preview": [
+            {
+              "value": 5037571689.9,
+              "period": "2018",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 9898803751.5,
+              "period": "2019",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 3449430968.4,
+              "period": "2020",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 4094939731.3,
+              "period": "2021",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 6440291882.9,
+              "period": "2022",
+              "financingRecipient": "Ghana"
+            }
+          ],
+          "coverage": {
+            "to": 2022,
+            "from": 2018,
+            "rows": 5,
+            "series": 1
+          },
+          "rows_sha256": "53167f5efb2fb2f1c1857727ad8583fba96ec13d34f22670d876cfc028dbd173",
+          "facts_format": 1,
+          "series_total": 1,
+          "inputs": {
+            "aid": "cv_28cc52b1b7d8bf8210e901ef24bb241b",
+            "debt": "cv_4f0d0c08940ba6561b628a0f21da097f"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions/cv_742b24fb5988b2a7a243bad732165152/data?format=bundle",
+              "state": "pending",
+              "ready_in": 3
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions/cv_742b24fb5988b2a7a243bad732165152/data?format=csv",
+              "bytes": 1116,
+              "sha256": "d5f08eaa513892652eed246548d8c0d8fa40d0a76e5819b189acebe3cc08e539",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions/cv_742b24fb5988b2a7a243bad732165152/data?format=frame",
+              "bytes": 3583,
+              "sha256": "f1a3f6f8f202b387dd09bbd2f63d90ebca5a4d1a896f0e43602684877cacf6e5",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions/cv_742b24fb5988b2a7a243bad732165152/data?format=parquet",
+              "bytes": 5578,
+              "sha256": "db0ad9f68f1d88e6658f54f72f69079aeb9440e36f16da4153be7e4c6abfcc88",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions/cv_742b24fb5988b2a7a243bad732165152/data?format=xlsx",
+              "state": "pending",
+              "ready_in": 3
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-23T10:17:02Z",
+          "cite_as": "https://data.example/v/cv_742b24fb5988b2a7a243bad732165152"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions/cv_742b24fb5988b2a7a243bad732165152/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "content-type": "text/html",
+          "location": "https://files.example/cv_742b24fb5988b2a7a243bad732165152.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_742b24fb5988b2a7a243bad732165152.frame": "UEFSMRUEFVoVbEwVAhUAEgAAKLUv/SAtaQEAKQAAAGRjaWQ6b3BzXzAxZWM4NWNmN2JlMGRlNGI4OTUzODk0MDY1OWIwZWU5FQAVEhUkLBUKFRAVBhUGHDYAKClkY2lkOm9wc18wMWVjODVjZjdiZTBkZTRiODk1Mzg5NDA2NTliMGVlORgpZGNpZDpvcHNfMDFlYzg1Y2Y3YmUwZGU0Yjg5NTM4OTQwNjU5YjBlZTkREQAAACi1L/0gCUkAAAIAAAAKAQEKABUEFR4VMEwVAhUAEgAAKLUv/SAPeQAACwAAAGNvdW50cnkvR0hBFQAVEhUkLBUKFRAVBhUGHDYAKAtjb3VudHJ5L0dIQRgLY291bnRyeS9HSEEREQAAACi1L/0gCUkAAAIAAAAKAQEKABUEFVAVTkwVChUAEgAAKLUv/SAo9QAAoAQAAAAyMDE4OTIwMQQAAAAyMDIyAwAgIxhsWYkDFQAVFhUoLBUKFRAVBhUGHDYAKAQyMDIyGAQyMDE4EREAAAAotS/9IAtZAAACAAAACgEDA4hGABUEFVAVYkwVChUAEgAAKLUv/SAoQQEAZmae5jPE8kEAADwRHnACQs3MDHdEs+lBmplpSnqC7kFmZq7i8P33QRUAFRYVKCwVChUQFQYVBhwYCAAAPBEecAJCGAjNzAx3RLPpQRYAKAgAADwRHnACQhgIzcwMd0Sz6UEREQAAACi1L/0gC1kAAAIAAAAKAQMDiEYAFQQVHhUwTBUCFQASAAAotS/9IA95AAALAAAAQ3VycmVuY3lVU0QVABUSFSQsFQoVEBUGFQYcNgAoC0N1cnJlbmN5VVNEGAtDdXJyZW5jeVVTRBERAAAAKLUv/SAJSQAAAgAAAAoCAQoAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFQoVEBUGFQYcNgoAAAAotS/9IAc5AAACAAAACgEAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFQoVEBUGFQYcNgoAAAAotS/9IAc5AAACAAAACgEAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFQoVEBUGFQYcNgoAAAAotS/9IAc5AAACAAAACgEAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFQoVEBUGFQYcNgoAAAAotS/9IAc5AAACAAAACgEAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFQoVEBUGFQYcNgoAAAAotS/9IAc5AAACAAAACgAAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFQoVEBUGFQYcNgoAAAAotS/9IAc5AAACAAAACgAAFQQVABUSTBUAFQASAAAotS/9IAABAAAVABUOFSAsFQoVEBUGFQYcAAAAKLUv/SAHOQAAAgAAAAoAABUEGfwPNQAYBnNjaGVtYRUQABUMJQIYCHN0YXRfdmFyJQBMHAAAABUMJQIYEmZpbmFuY2luZ1JlY2lwaWVudCUATBwAAAAVDCUCGAt0aW1lX3BlcmlvZCUATBwAAAAVCiUCGAV2YWx1ZQA1AhgEdW5pdBUGABUMJQIYA3JlZiUATBwAAAA1AhgHcmVxdWVzdBUGABUMJQIYCGN1cnJlbmN5JQBMHAAAABUMJQIYBnByaWNlcyUATBwAAAAVBCUCGAliYXNlX3llYXIAFQwlAhgIY29tcG9zZWQlAEwcAAAAFQwlAhgRbWVhc3VyZW1lbnRNZXRob2QlAEwcAAAAFQwlAhgKcHJvdmVuYW5jZSUATBwAAAAVAiUCGAZzdGF0dXNsvAAAABYKGRwZzCYAHBUMGTUABhAZGAhzdGF0X3ZhchUMFgoW4gIWhgMmkAEmCBw2ACgpZGNpZDpvcHNfMDFlYzg1Y2Y3YmUwZGU0Yjg5NTM4OTQwNjU5YjBlZTkYKWRjaWQ6b3BzXzAxZWM4NWNmN2JlMGRlNGI4OTUzODk0MDY1OWIwZWU5EREAGSwVBBUAFQIAFQAVEBUCADwWmgMZBhkmAAoAAAAmABwVDBk1AAYQGRgSZmluYW5jaW5nUmVjaXBpZW50FQwWChauARbSASbaAyaOAxw2ACgLY291bnRyeS9HSEEYC2NvdW50cnkvR0hBEREAGSwVBBUAFQIAFQAVEBUCADwWbhkGGSYACgAAACYAHBUMGTUABhAZGAt0aW1lX3BlcmlvZBUMFgoWyAEW2AEmygUm4AQcNgAoBDIwMjIYBDIwMTgREQAZLBUEFQAVAgAVABUQFQIAPBYoGQYZJgAKAAAAJgAcFQoZNQAGEBkYBXZhbHVlFQwWChaAAhakAia2Bya4BhwYCAAAPBEecAJCGAjNzAx3RLPpQRYAKAgAADwRHnACQhgIzcwMd0Sz6UEREQAZLBUEFQAVAgAVABUQFQIAPCkGGSYACgAAACYAHBUMGTUABhAZKAR1bml0A3JlZhUMFgoWrgEW0gEmqAkm3AgcNgAoC0N1cnJlbmN5VVNEGAtDdXJyZW5jeVVTRBERABksFQQVABUCABUAFRAVAgA8Fm4ZBhk2AAAKAAAAJgAcFQwZNQAGEBk4BHVuaXQHcmVxdWVzdAhjdXJyZW5jeRUMFgoWVBZ4JtwKJq4KHDYKABksFQQVABUCABUAFRAVAgA8FgAZBhlGAAoAAAAAACYAHBUMGTUABhAZOAR1bml0B3JlcXVlc3QGcHJpY2VzFQwWChZUFngm1AsmpgscNgoAGSwVBBUAFQIAFQAVEBUCADwWABkGGUYACgAAAAAAJgAcFQQZNQAGEBk4BHVuaXQHcmVxdWVzdAliYXNlX3llYXIVDBYKFlQWeCbMDCaeDBw2CgAZLBUEFQAVAgAVABUQFQIAPCkGGUYACgAAAAAAJgAcFQwZNQAGEBkoBHVuaXQIY29tcG9zZWQVDBYKFlQWeCbEDSaWDRw2CgAZLBUEFQAVAgAVABUQFQIAPBYAGQYZNgAKAAAAACYAHBUMGTUABhAZGBFtZWFzdXJlbWVudE1ldGhvZBUMFgoWVBZ4JrwOJo4OHDYKABksFQQVABUCABUAFRAVAgA8FgAZBhkmCgAAAAAmABwVDBk1AAYQGRgKcHJvdmVuYW5jZRUMFgoWVBZ4JrQPJoYPHDYKABksFQQVABUCABUAFRAVAgA8FgAZBhkmCgAAAAAmABwVAhk1AAYQGRgGc3RhdHVzFQwWChZQFnQmrBAm/g8pLBUEFQAVAgAVABUQFQIAPCkGGSYKAAAAABbODRYKJggW6hAAGRwYDEFSUk9XOnNjaGVtYRj4By8vLy8vL0FDQUFBUUFBQUFBQUFLQUF3QUJnQUZBQWdBQ2dBQUFBQUJCQUFNQUFBQUNBQUlBQUFBQkFBSUFBQUFCQUFBQUFnQUFBQ1FBZ0FBU0FJQUFCZ0NBQURrQVFBQW1BQUFBR0FBQUFBd0FBQUFCQUFBQUtEOS8vOEFBQUVCRUFBQUFCZ0FBQUFFQUFBQUFBQUFBQVlBQUFCemRHRjBkWE1BQUl6OS8vL0kvZi8vQUFBQkJSQUFBQUFjQUFBQUJBQUFBQUFBQUFBS0FBQUFjSEp2ZG1WdVlXNWpaUUFBdVAzLy8vVDkvLzhBQUFFRkVBQUFBQ1FBQUFBRUFBQUFBQUFBQUJFQUFBQnRaV0Z6ZFhKbGJXVnVkRTFsZEdodlpBQUFBT3o5Ly84by92Ly9BQUFCRFJ3QUFBQWtBQUFBQkFBQUFBTUFBQUFNQVFBQVJBQUFBQlFBQUFBRUFBQUFkVzVwZEFBQUFBQWcvdi8vWFA3Ly93QUFBUVVRQUFBQUhBQUFBQVFBQUFBQUFBQUFDQUFBQUdOdmJYQnZjMlZrQUFBQUFFeisvLytJL3YvL0FBQUJEUndBQUFBa0FBQUFCQUFBQUFNQUFBQ0FBQUFBVkFBQUFCUUFBQUFIQUFBQWNtVnhkV1Z6ZEFDQS92Ly92UDcvL3dBQUFRSVFBQUFBSkFBQUFBUUFBQUFBQUFBQUNRQUFBR0poYzJWZmVXVmhjZ0FBQUFnQURBQUlBQWNBQ0FBQUFBQUFBQUZBQUFBQStQNy8vd0FBQVFVUUFBQUFHQUFBQUFRQUFBQUFBQUFBQmdBQUFIQnlhV05sY3dBQTVQNy8veUQvLy84QUFBRUZFQUFBQUJ3QUFBQUVBQUFBQUFBQUFBZ0FBQUJqZFhKeVpXNWplUUFBQUFBUS8vLy9UUC8vL3dBQUFRVVFBQUFBRkFBQUFBUUFBQUFBQUFBQUF3QUFBSEpsWmdBMC8vLy9jUC8vL3dBQUFRTVFBQUFBSEFBQUFBUUFBQUFBQUFBQUJRQUFBSFpoYkhWbEFBWUFDQUFHQUFZQUFBQUFBQUlBb1AvLy93QUFBUVVRQUFBQUhBQUFBQVFBQUFBQUFBQUFDd0FBQUhScGJXVmZjR1Z5YVc5a0FKRC8vLy9NLy8vL0FBQUJCUkFBQUFBa0FBQUFCQUFBQUFBQUFBQVNBQUFBWm1sdVlXNWphVzVuVW1WamFYQnBaVzUwQUFERS8vLy9FQUFVQUFnQUJnQUhBQXdBQUFBUUFCQUFBQUFBQUFFRkVBQUFBQ0FBQUFBRUFBQUFBQUFBQUFnQUFBQnpkR0YwWDNaaGNnQUFBQUFFQUFRQUJBQUFBQT09ABggcGFycXVldC1jcHAtYXJyb3cgdmVyc2lvbiAyNi4wLjEZzBwAABwAABwAABwAABwAABwAABwAABwAABwAABwAABwAABwAAAC+CQAAUEFSMQ=="
+  }
+}

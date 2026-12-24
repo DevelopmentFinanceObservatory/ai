@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from common.apis import versions
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from data_mcp.frames import parse
 from data_mcp.get_data import version_path
@@ -69,7 +70,7 @@ class StoredVersions:
         for file_format, data in stored.items():
             self.files[f"{_STORAGE}/{spec_id}/{cv}.{file_format}"] = data
             files[file_format] = {
-                "href": f"{version_path.ROWS_ROUTE.format(id=spec_id, cv=cv)}?format={file_format}",
+                "href": f"{versions.ROWS_ROUTE.format(id=spec_id, cv=cv)}?format={file_format}",
                 "bytes": len(data),
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "state": "stored",
@@ -91,9 +92,9 @@ class StoredVersions:
         of a stored version, else `None`."""
         path = request.url.path
         for spec_id, facts in self.facts.items():
-            if request.method == "POST" and path == version_path.VERSIONS_ROUTE.format(id=spec_id):
+            if request.method == "POST" and path == versions.VERSIONS_ROUTE.format(id=spec_id):
                 return httpx2.Response(200, json=facts)
-            if request.method == "GET" and path == version_path.ROWS_ROUTE.format(
+            if request.method == "GET" and path == versions.ROWS_ROUTE.format(
                 id=spec_id, cv=facts["id"]
             ):
                 location = f"{_STORAGE}/{spec_id}/{facts['id']}.{request.url.params['format']}"

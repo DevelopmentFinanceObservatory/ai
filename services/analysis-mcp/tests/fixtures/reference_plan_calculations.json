@@ -1,0 +1,8743 @@
+[
+ {
+  "datasets": {
+   "spec_aae4062ed5a008d3d95f9ec99d68c7cc": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": {
+     "code_system": "crsPurpose",
+     "level": 0
+    },
+    "columns": [
+     "destination",
+     "origin",
+     "stat_var_crsPurpose"
+    ],
+    "dataset": "spec_aae4062ed5a008d3d95f9ec99d68c7cc",
+    "stat_vars": "separate"
+   }
+  },
+  "plan": "series-oda-by-sector-kenya",
+  "results": [
+   "by_sector"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period",
+      "stat_var_crsPurpose"
+     ]
+    },
+    "id": "by_sector",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_cb14765ddbb5ea1b4bed2aaa77194132": {
+    "definition": {
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_cb14765ddbb5ea1b4bed2aaa77194132",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-average-gdp-ghana",
+  "results": [
+   "average"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "mean",
+     "group_by": [
+      "observationAbout"
+     ]
+    },
+    "id": "average",
+    "reads": {
+     "frame_ref": "gdp"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_ddb6cc498ac820f87a01dc594b5b8671": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_ddb6cc498ac820f87a01dc594b5b8671",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-average-oda-kenya",
+  "results": [
+   "average"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "time_period"
+     ]
+    },
+    "id": "yearly",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "mean",
+     "group_by": [
+      "destination"
+     ]
+    },
+    "id": "average",
+    "reads": {
+     "frame_ref": "yearly"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_0e6c30f5c1f8845e76c79564dd5b707c": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/KEN",
+       "country/UGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_0e6c30f5c1f8845e76c79564dd5b707c",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-combined-oda-kenya-uganda",
+  "results": [
+   "combined"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "combined",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_c9c6f0edd690dfbe5d823e0dd76b0d6e": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/WorldBankInternationalDebtStatistics"
+     },
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/CHN"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "financialFlowType": "Disbursement",
+       "financingResource": {
+        "absent": true
+       },
+       "guaranteeStatus": {
+        "absent": true
+       },
+       "idsConcessionality": {
+        "absent": true
+       },
+       "idsCreditorType": {
+        "absent": true
+       },
+       "idsDebtorType": {
+        "absent": true
+       },
+       "includesIMFCredit": {
+        "absent": true
+       },
+       "interestRateVariability": {
+        "absent": true
+       },
+       "maturityBand": {
+        "absent": true
+       },
+       "netOf": "PrincipalRepayment",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2020,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "net_flows": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_c9c6f0edd690dfbe5d823e0dd76b0d6e",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-cumulative-debt-flows-china-kenya",
+  "results": [
+   "cumulative"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "origin"
+     ]
+    },
+    "id": "cumulative",
+    "reads": {
+     "frame_ref": "net_flows"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_e7f6d149a02ab356dbb9557d11865fa0": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "GroupOfSeven"
+      ],
+      "recipient": [
+       "DACAfrica"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
+     "window": {
+      "from": 1965,
+      "kind": "range"
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_e7f6d149a02ab356dbb9557d11865fa0",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-cumulative-oda-g7-africa",
+  "results": [
+   "cumulative"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination"
+     ]
+    },
+    "id": "cumulative",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_3cc208204c984ea87585607fd1f7e9f4": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/OECDCreditorReportingSystem"
+     },
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/GHA",
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode120",
+         "CRSPurposeCode130"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2023,
+      "currency": "USD",
+      "prices": "constant"
+     },
+     "window": {
+      "from": 2020,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda_health": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_3cc208204c984ea87585607fd1f7e9f4",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "aggregate-health-oda-kenya-ghana",
+  "results": [
+   "table"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "time_period"
+     ]
+    },
+    "id": "table",
+    "reads": {
+     "frame_ref": "oda_health"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_4314482549f1ab506ce1bb504b6a7b00": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider",
+      "recipient"
+     ],
+     "party_totals": "left_out",
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode120",
+         "CRSPurposeCode130"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda_health": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_4314482549f1ab506ce1bb504b6a7b00",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "aggregate-health-population-oda-all-donors",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "oda_health"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_ade8f5be5bc8c529297628578d57490f": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/OECDCreditorReportingSystem"
+     },
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/DEU"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode120",
+         "CRSPurposeCode130"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2018,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "combined": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_ade8f5be5bc8c529297628578d57490f",
+    "stat_vars": "sum"
+   },
+   "split": {
+    "breakdown": {
+     "code_system": "crsPurpose",
+     "level": 1
+    },
+    "columns": [
+     "destination",
+     "origin",
+     "stat_var_crsPurpose"
+    ],
+    "dataset": "spec_ade8f5be5bc8c529297628578d57490f",
+    "stat_vars": "separate"
+   }
+  },
+  "plan": "aggregate-health-population-oda-germany-by-sector",
+  "results": [
+   "by_sector",
+   "combined_yearly",
+   "overall"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period",
+      "stat_var_crsPurpose"
+     ]
+    },
+    "id": "by_sector",
+    "reads": {
+     "frame_ref": "split"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "origin",
+      "time_period"
+     ]
+    },
+    "id": "combined_yearly",
+    "reads": {
+     "frame_ref": "combined"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "origin"
+     ]
+    },
+    "id": "overall",
+    "reads": {
+     "frame_ref": "combined"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_5f5ebe8412f41146d222f1dea3335a79": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode120",
+         "CRSPurposeCode130"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2020,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "combined": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_5f5ebe8412f41146d222f1dea3335a79",
+    "stat_vars": "sum"
+   },
+   "split": {
+    "breakdown": {
+     "code_system": "crsPurpose",
+     "level": 1
+    },
+    "columns": [
+     "destination",
+     "origin",
+     "stat_var_crsPurpose"
+    ],
+    "dataset": "spec_5f5ebe8412f41146d222f1dea3335a79",
+    "stat_vars": "separate"
+   }
+  },
+  "plan": "aggregate-health-population-oda-kenya-by-sector",
+  "results": [
+   "by_sector",
+   "yearly"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period",
+      "stat_var_crsPurpose"
+     ]
+    },
+    "id": "by_sector",
+    "reads": {
+     "frame_ref": "split"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "time_period"
+     ]
+    },
+    "id": "yearly",
+    "reads": {
+     "frame_ref": "combined"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_17c2883d817abe87bbb860619ac683dd": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": "CRSPurposeCode12262",
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2000,
+      "kind": "range"
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "malaria": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_17c2883d817abe87bbb860619ac683dd",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "aggregate-malaria-oda-all-recipients",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "malaria"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_8920434f5f4440d12aaefce643ef2336": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2025
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_8920434f5f4440d12aaefce643ef2336",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-peak-year-oda-kenya",
+  "results": [
+   "peak"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "max",
+     "group_by": [
+      "destination"
+     ]
+    },
+    "id": "peak",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_8920434f5f4440d12aaefce643ef2336": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2025
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_8920434f5f4440d12aaefce643ef2336",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-total-aid-kenya-all-years",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_f0faba53178f77a27243a3972405be35": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/ZMB"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "financialFlowType": "ServicingPayment",
+       "interestRateVariability": {
+        "absent": true
+       }
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "debt_service": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_f0faba53178f77a27243a3972405be35",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-total-debt-service-zambia",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "debt_service"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_a381d4207df127decf04a8c5bddbef96": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": "CRSPurposeCode110",
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1990,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "education": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_a381d4207df127decf04a8c5bddbef96",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "aggregate-total-education-oda-kenya-all-providers",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "education"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_a381d4207df127decf04a8c5bddbef96": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": "CRSPurposeCode110",
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1990,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "education": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_a381d4207df127decf04a8c5bddbef96",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "aggregate-total-education-oda-kenya-coverage-brief",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "education"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_ddb6cc498ac820f87a01dc594b5b8671": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_ddb6cc498ac820f87a01dc594b5b8671",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-total-oda-kenya",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_9935452f0a3bba0dadb492986e417200": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/GBR",
+       "country/USA"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_9935452f0a3bba0dadb492986e417200",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-two-donors-yearly",
+  "results": [
+   "combined"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "combined",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_8226c5c071452da39ed202880983c0a3": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/ZMB"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialPosition",
+      "slots": {
+       "financialPositionType": "AmountOutstanding"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2012,
+      "kind": "range",
+      "to": 2020
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "debt": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_8226c5c071452da39ed202880983c0a3",
+    "stat_vars": null
+   }
+  },
+  "plan": "growth-absolute-debt-zambia",
+  "results": [
+   "change"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "change": "absolute",
+     "entity_by": [
+      "destination"
+     ],
+     "window_end": "2020",
+     "window_start": "2012"
+    },
+    "id": "change",
+    "reads": {
+     "frame_ref": "debt"
+    },
+    "verb": "growth"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_e12952a78614dc5dda12ab70d80f2d8d": {
+    "definition": {
+     "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "shape": {
+      "measure": "grantEquivalent",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
+     "window": {
+      "from": 2020,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda_constant": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_e12952a78614dc5dda12ab70d80f2d8d",
+    "stat_vars": null
+   }
+  },
+  "plan": "growth-dac-countries-cut-oda-2020-2024",
+  "results": [
+   "oda_cut_countries"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "origin_type",
+       "kind": "place_level",
+       "level": "Country",
+       "strict": true
+      }
+     ]
+    },
+    "id": "dac_countries",
+    "reads": {
+     "frame_ref": "oda_constant"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "entity_by": [
+      "origin"
+     ],
+     "window_end": "2024",
+     "window_start": "2020"
+    },
+    "id": "oda_growth",
+    "reads": {
+     "frame_ref": "dac_countries"
+    },
+    "verb": "growth"
+   },
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "value",
+       "kind": "ordered_threshold",
+       "op": "lt",
+       "value": 0.0
+      }
+     ]
+    },
+    "id": "oda_cut_countries",
+    "reads": {
+     "frame_ref": "oda_growth"
+    },
+    "verb": "filter"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_f458bcb8b8dce7c05ec54f0a74c2c88f": {
+    "definition": {
+     "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "shape": {
+      "measure": "grantEquivalent",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
+     "window": {
+      "from": 2024,
+      "kind": "range",
+      "to": 2025
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda_dac": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_f458bcb8b8dce7c05ec54f0a74c2c88f",
+    "stat_vars": null
+   }
+  },
+  "plan": "growth-dac-countries-cut-oda-2024-2025",
+  "results": [
+   "cut_countries"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "origin_type",
+       "kind": "place_level",
+       "level": "Country",
+       "strict": true
+      }
+     ]
+    },
+    "id": "dac_countries",
+    "reads": {
+     "frame_ref": "oda_dac"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "entity_by": [
+      "origin"
+     ],
+     "window_end": "2025",
+     "window_start": "2024"
+    },
+    "id": "oda_growth",
+    "reads": {
+     "frame_ref": "dac_countries"
+    },
+    "verb": "growth"
+   },
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "value",
+       "kind": "ordered_threshold",
+       "op": "lt",
+       "value": 0.0
+      }
+     ]
+    },
+    "id": "cut_countries",
+    "reads": {
+     "frame_ref": "oda_growth"
+    },
+    "verb": "filter"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_f6b3e54a1a3ea71fd245392438b716c2": {
+    "definition": {
+     "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/DEU"
+      ]
+     },
+     "shape": {
+      "measure": "grantEquivalent",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2023,
+      "kind": "range",
+      "to": 2025
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_f6b3e54a1a3ea71fd245392438b716c2",
+    "stat_vars": null
+   }
+  },
+  "plan": "growth-decline-german-oda",
+  "results": [
+   "decline"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "entity_by": [
+      "origin"
+     ],
+     "window_end": "2025",
+     "window_start": "2023"
+    },
+    "id": "decline",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "growth"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_3f0fa86833ac596f353a76baf6fb4303": {
+    "definition": {
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_3f0fa86833ac596f353a76baf6fb4303",
+    "stat_vars": null
+   }
+  },
+  "plan": "growth-gdp-kenya",
+  "results": [
+   "growth"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "entity_by": [
+      "observationAbout"
+     ],
+     "window_end": "2022",
+     "window_start": "2015"
+    },
+    "id": "growth",
+    "reads": {
+     "frame_ref": "gdp"
+    },
+    "verb": "growth"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_5655333bda1d27b2cb3b924d53091391": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/NGA"
+      ]
+     },
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2000,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": null
+   }
+  },
+  "frames": {
+   "population": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_5655333bda1d27b2cb3b924d53091391",
+    "stat_vars": null
+   }
+  },
+  "plan": "growth-population-nigeria",
+  "results": [
+   "increase"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "change": "absolute",
+     "entity_by": [
+      "observationAbout"
+     ],
+     "window_end": "2023",
+     "window_start": "2000"
+    },
+    "id": "increase",
+    "reads": {
+     "frame_ref": "population"
+    },
+    "verb": "growth"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_39e5c5b7077653dffbad523b7803ed7e": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2012,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_39e5c5b7077653dffbad523b7803ed7e",
+    "stat_vars": null
+   }
+  },
+  "plan": "growth-total-oda-ghana",
+  "results": [
+   "growth"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "time_period"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "entity_by": [
+      "destination"
+     ],
+     "window_end": "2021",
+     "window_start": "2012"
+    },
+    "id": "growth",
+    "reads": {
+     "frame_ref": "total"
+    },
+    "verb": "growth"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_1ca8549eaa6e03bae66fc32c4287e60f": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/GBR"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_1ca8549eaa6e03bae66fc32c4287e60f",
+    "stat_vars": null
+   }
+  },
+  "plan": "growth-uk-oda-kenya",
+  "results": [
+   "change"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "entity_by": [
+      "origin",
+      "destination"
+     ],
+     "window_end": "2022",
+     "window_start": "2015"
+    },
+    "id": "change",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "growth"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_2791d7de0a63f4541aada91afbcbd9b3": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEOECDHeadlineODA"
+     },
+     "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/GBR"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2010,
+      "kind": "range",
+      "to": 2025
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "uk_oda": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_2791d7de0a63f4541aada91afbcbd9b3",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "growth-uk-total-oda-2010-2025",
+  "results": [
+   "uk_oda_growth"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "entity_by": [
+      "origin"
+     ],
+     "window_end": "2025",
+     "window_start": "2010"
+    },
+    "id": "uk_oda_growth",
+    "reads": {
+     "frame_ref": "uk_oda"
+    },
+    "verb": "growth"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_c5a593c8c3d1536a59f3591e7ae3d62e": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "financialFlowType": "ServicingPayment",
+       "interestRateVariability": {
+        "absent": true
+       }
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2016,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_fa5caa8f8e35c32fa3726d51686c14fc": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode120",
+         "CRSPurposeCode130"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2016,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "debt_service": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_c5a593c8c3d1536a59f3591e7ae3d62e",
+    "stat_vars": null
+   },
+   "health": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_fa5caa8f8e35c32fa3726d51686c14fc",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "comparison-debt-service-health-oda-kenya",
+  "results": [
+   "gap"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "health_total",
+    "reads": {
+     "frame_ref": "health"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "gap",
+    "reads": {
+     "frame_ref": "health_total",
+     "right_frame_ref": "debt_service"
+    },
+    "verb": "compare"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_35010256397e6497e8bd7cd0e8be4bf7": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialPosition",
+      "slots": {
+       "financialPositionType": "AmountOutstanding"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "currency": "USD",
+      "prices": "current"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_985377230005c9265b94682c957cc01c": {
+    "definition": {
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "currency": "USD",
+      "prices": "current"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "debt": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_35010256397e6497e8bd7cd0e8be4bf7",
+    "stat_vars": null
+   },
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_985377230005c9265b94682c957cc01c",
+    "stat_vars": null
+   }
+  },
+  "plan": "comparison-debt-stock-gdp-ghana",
+  "results": [
+   "gap"
+  ],
+  "steps": [
+   {
+    "arguments": {},
+    "id": "gap",
+    "reads": {
+     "frame_ref": "debt",
+     "right_frame_ref": "gdp"
+    },
+    "verb": "compare"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_0e6c30f5c1f8845e76c79564dd5b707c": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/KEN",
+       "country/UGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_0e6c30f5c1f8845e76c79564dd5b707c",
+    "stat_vars": null
+   }
+  },
+  "plan": "comparison-oda-kenya-uganda",
+  "results": [
+   "gap"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "time_period"
+     ]
+    },
+    "id": "by_country",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "left_entity": {
+      "destination": "country/UGA"
+     },
+     "right_entity": {
+      "destination": "country/KEN"
+     }
+    },
+    "id": "gap",
+    "reads": {
+     "frame_ref": "by_country"
+    },
+    "verb": "compare"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_206855f155f6d786c68119bdd375bde7": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/UGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": "CRSPurposeCode110",
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "currency": "USD",
+      "prices": "current"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_2832e12803d91c91ea673749823cac0c": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/UGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode120",
+         "CRSPurposeCode130"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "currency": "USD",
+      "prices": "current"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "education_aid_uganda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_206855f155f6d786c68119bdd375bde7",
+    "stat_vars": "sum"
+   },
+   "health_aid_uganda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_2832e12803d91c91ea673749823cac0c",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "comparison-uganda-health-education-aid",
+  "results": [
+   "agg_education",
+   "agg_health",
+   "diff_health_edu"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "agg_education",
+    "reads": {
+     "frame_ref": "education_aid_uganda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "agg_health",
+    "reads": {
+     "frame_ref": "health_aid_uganda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "diff_health_edu",
+    "reads": {
+     "frame_ref": "agg_education",
+     "right_frame_ref": "agg_health"
+    },
+    "verb": "compare"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_9935452f0a3bba0dadb492986e417200": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/GBR",
+       "country/USA"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_9935452f0a3bba0dadb492986e417200",
+    "stat_vars": null
+   }
+  },
+  "plan": "comparison-us-uk-oda-kenya",
+  "results": [
+   "gap"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "left_entity": {
+      "origin": "country/GBR"
+     },
+     "right_entity": {
+      "origin": "country/USA"
+     }
+    },
+    "id": "gap",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "compare"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_cc0e9e1d7a0743b5c87e9b7d903697b0": {
+    "definition": {
+     "family": "provenance/OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/FRA"
+      ],
+      "recipient": [
+       "country/GTM"
+      ]
+     },
+     "shape": {
+      "measure": "attributedAmount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType106",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2010,
+      "kind": "range"
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_fd0417200cacd889da5932e689ba4665": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/FRA"
+      ],
+      "recipient": [
+       "country/GTM"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2010,
+      "kind": "range"
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "bilateral": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_fd0417200cacd889da5932e689ba4665",
+    "stat_vars": null
+   },
+   "imputed": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_cc0e9e1d7a0743b5c87e9b7d903697b0",
+    "stat_vars": null
+   }
+  },
+  "plan": "sum-bilateral-plus-imputed-france-guatemala",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "left_unit": "CurrencyUSD",
+     "right_unit": "CurrencyUSD"
+    },
+    "id": "yearly",
+    "reads": {
+     "frame_ref": "bilateral",
+     "right_frame_ref": "imputed"
+    },
+    "verb": "sum_of"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": []
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "yearly"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_7352cacc25930a08e72110d6efd1b8f1": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/JPN"
+      ],
+      "recipient": [
+       "country/IDN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_f1efe7edf9804f236d8194782e511455": {
+    "definition": {
+     "family": "provenance/OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/JPN"
+      ],
+      "recipient": [
+       "country/IDN"
+      ]
+     },
+     "shape": {
+      "measure": "attributedAmount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType106",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "bilateral": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_7352cacc25930a08e72110d6efd1b8f1",
+    "stat_vars": null
+   },
+   "imputed": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_f1efe7edf9804f236d8194782e511455",
+    "stat_vars": null
+   }
+  },
+  "plan": "sum-bilateral-plus-imputed-japan-indonesia",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "left_unit": "CurrencyUSD",
+     "right_unit": "CurrencyUSD"
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "bilateral",
+     "right_frame_ref": "imputed"
+    },
+    "verb": "sum_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_3a4645017c5f8cdafdf72b232b6fc5c4": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/WorldBankInternationalDebtStatistics"
+     },
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "financialFlowType": "Disbursement",
+       "financingResource": {
+        "absent": true
+       },
+       "guaranteeStatus": {
+        "absent": true
+       },
+       "idsConcessionality": {
+        "absent": true
+       },
+       "idsCreditorType": {
+        "absent": true
+       },
+       "idsDebtorType": {
+        "absent": true
+       },
+       "includesIMFCredit": "WithIMFCredit",
+       "interestRateVariability": {
+        "absent": true
+       },
+       "maturityBand": "LongTermMaturity",
+       "netOf": {
+        "absent": true
+       },
+       "nettingBasis": {
+        "absent": true
+       }
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_ddb6cc498ac820f87a01dc594b5b8671": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "disbursements": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_3a4645017c5f8cdafdf72b232b6fc5c4",
+    "stat_vars": null
+   },
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_ddb6cc498ac820f87a01dc594b5b8671",
+    "stat_vars": null
+   }
+  },
+  "plan": "sum-oda-debt-disbursements-kenya",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "time_period"
+     ]
+    },
+    "id": "disbursements_total",
+    "reads": {
+     "frame_ref": "disbursements"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "time_period"
+     ]
+    },
+    "id": "oda_total",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "left_unit": "CurrencyUSD",
+     "right_unit": "CurrencyUSD"
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "oda_total",
+     "right_frame_ref": "disbursements_total"
+    },
+    "verb": "sum_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_1b23846f59f79eafbcafd77097ca082f": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/ETH"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_57e8910f35b96b2c786ce7d1291b9d1c": {
+    "definition": {
+     "family": "provenance/OECDDAC2B@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/ETH"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2bAidType": "DAC2bAidType972",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_1b23846f59f79eafbcafd77097ca082f",
+    "stat_vars": null
+   },
+   "oof": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_57e8910f35b96b2c786ce7d1291b9d1c",
+    "stat_vars": null
+   }
+  },
+  "plan": "sum-oda-oof-ethiopia",
+  "results": [
+   "total"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "left_unit": "CurrencyUSD",
+     "right_unit": "CurrencyUSD"
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "oda",
+     "right_frame_ref": "oof"
+    },
+    "verb": "sum_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_4bf14b7f5a4c8fdf3dab723c99f984d9": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/DEU"
+      ],
+      "recipient": [
+       "country/TZA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_5a13599319534fcb9c6eadfeb14f2cf0": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/TZA"
+      ]
+     },
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": null
+   },
+   "spec_997e411db35f2d5329d0c6cc00760847": {
+    "definition": {
+     "family": "provenance/OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/DEU"
+      ],
+      "recipient": [
+       "country/TZA"
+      ]
+     },
+     "shape": {
+      "measure": "attributedAmount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType106",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "bilateral": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_4bf14b7f5a4c8fdf3dab723c99f984d9",
+    "stat_vars": null
+   },
+   "imputed": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_997e411db35f2d5329d0c6cc00760847",
+    "stat_vars": null
+   },
+   "population": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_5a13599319534fcb9c6eadfeb14f2cf0",
+    "stat_vars": null
+   }
+  },
+  "plan": "sum-then-quotient-germany-tanzania",
+  "results": [
+   "per_head"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "left_unit": "CurrencyUSD",
+     "right_unit": "CurrencyUSD"
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "bilateral",
+     "right_frame_ref": "imputed"
+    },
+    "verb": "sum_of"
+   },
+   {
+    "arguments": {
+     "numerator_unit": "CurrencyUSD"
+    },
+    "id": "per_head",
+    "reads": {
+     "denominator_frame_ref": "population",
+     "frame_ref": "total"
+    },
+    "verb": "quotient_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_2cfe7c8ed067244a84837c9b4829a3cd": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/AGO",
+       "country/BDI",
+       "country/BEN",
+       "country/BFA",
+       "country/BWA",
+       "country/CAF",
+       "country/CIV",
+       "country/CMR",
+       "country/COD",
+       "country/COG",
+       "country/COM",
+       "country/CPV",
+       "country/DJI",
+       "country/DZA",
+       "country/EGY",
+       "country/ERI",
+       "country/ETH",
+       "country/GAB",
+       "country/GHA",
+       "country/GIN",
+       "country/GMB",
+       "country/GNB",
+       "country/GNQ",
+       "country/KEN",
+       "country/LBR",
+       "country/LBY",
+       "country/LSO",
+       "country/MAR",
+       "country/MDG",
+       "country/MLI",
+       "country/MOZ",
+       "country/MRT",
+       "country/MUS",
+       "country/MWI",
+       "country/NAM",
+       "country/NER",
+       "country/NGA",
+       "country/RWA",
+       "country/SDN",
+       "country/SEN",
+       "country/SLE",
+       "country/SOM",
+       "country/SSD",
+       "country/STP",
+       "country/SWZ",
+       "country/SYC",
+       "country/TCD",
+       "country/TGO",
+       "country/TUN",
+       "country/TZA",
+       "country/UGA",
+       "country/ZAF",
+       "country/ZMB",
+       "country/ZWE"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2021,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_2cfe7c8ed067244a84837c9b4829a3cd",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-bottom-five-african-oda-2021",
+  "results": [
+   "bottom_five"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": true,
+     "limit": 5,
+     "rank_by": [
+      "destination"
+     ]
+    },
+    "id": "bottom_five",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_485822e6e8113abb3dc7a1af1543db6c": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/AUS",
+       "country/AUT",
+       "country/BEL",
+       "country/CAN",
+       "country/CHE",
+       "country/CZE",
+       "country/DEU",
+       "country/DNK",
+       "country/ESP",
+       "country/EST",
+       "country/FIN",
+       "country/FRA",
+       "country/GBR",
+       "country/GRC",
+       "country/HUN",
+       "country/IRL",
+       "country/ISL",
+       "country/ITA",
+       "country/JPN",
+       "country/KOR",
+       "country/LTU",
+       "country/LUX",
+       "country/LVA",
+       "country/NLD",
+       "country/NOR",
+       "country/NZL",
+       "country/POL",
+       "country/PRT",
+       "country/SVK",
+       "country/SVN",
+       "country/SWE",
+       "country/USA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode720",
+         "CRSPurposeCode730",
+         "CRSPurposeCode740"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2019,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "req_humanitarian_aid": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_485822e6e8113abb3dc7a1af1543db6c",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "rank-dac-humanitarian-2019-and-2023",
+  "results": [
+   "rank_donors"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "time_period",
+       "kind": "ordered_threshold",
+       "op": "ne",
+       "value": "2020"
+      },
+      {
+       "column": "time_period",
+       "kind": "ordered_threshold",
+       "op": "ne",
+       "value": "2021"
+      },
+      {
+       "column": "time_period",
+       "kind": "ordered_threshold",
+       "op": "ne",
+       "value": "2022"
+      }
+     ]
+    },
+    "id": "two_years",
+    "reads": {
+     "frame_ref": "req_humanitarian_aid"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 10,
+     "per_period": true,
+     "rank_by": [
+      "origin"
+     ]
+    },
+    "id": "rank_donors",
+    "reads": {
+     "frame_ref": "two_years"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_5d2e3e38ca49e7a9224d4e38266cee47": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/AUS",
+       "country/AUT",
+       "country/BEL",
+       "country/CAN",
+       "country/CHE",
+       "country/CZE",
+       "country/DEU",
+       "country/DNK",
+       "country/ESP",
+       "country/EST",
+       "country/FIN",
+       "country/FRA",
+       "country/GBR",
+       "country/GRC",
+       "country/HUN",
+       "country/IRL",
+       "country/ISL",
+       "country/ITA",
+       "country/JPN",
+       "country/KOR",
+       "country/LTU",
+       "country/LUX",
+       "country/LVA",
+       "country/NLD",
+       "country/NOR",
+       "country/NZL",
+       "country/POL",
+       "country/PRT",
+       "country/SVK",
+       "country/SVN",
+       "country/SWE",
+       "country/USA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode720",
+         "CRSPurposeCode730",
+         "CRSPurposeCode740"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2023,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "humanitarian_aid": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "rank-dac-humanitarian-2023",
+  "results": [
+   "top_dac_donors"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "origin",
+      "time_period"
+     ]
+    },
+    "id": "donor_totals",
+    "reads": {
+     "frame_ref": "humanitarian_aid"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "origin"
+     ]
+    },
+    "id": "top_dac_donors",
+    "reads": {
+     "frame_ref": "donor_totals"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_af1bf0f39a1618acf66df456bf851d51": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2018,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_af1bf0f39a1618acf66df456bf851d51",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-donor-each-year-kenya",
+  "results": [
+   "leader"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 1,
+     "per_period": true,
+     "rank_by": [
+      "origin"
+     ]
+    },
+    "id": "leader",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_46fb76002a998a72bb1b64c3aafd26b7": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/AGO",
+       "country/BDI",
+       "country/BEN",
+       "country/BFA",
+       "country/BWA",
+       "country/CAF",
+       "country/CIV",
+       "country/CMR",
+       "country/COD",
+       "country/COG",
+       "country/COM",
+       "country/CPV",
+       "country/DJI",
+       "country/DZA",
+       "country/EGY",
+       "country/ERI",
+       "country/ETH",
+       "country/GAB",
+       "country/GHA",
+       "country/GIN",
+       "country/GMB",
+       "country/GNB",
+       "country/GNQ",
+       "country/KEN",
+       "country/LBR",
+       "country/LBY",
+       "country/LSO",
+       "country/MAR",
+       "country/MDG",
+       "country/MLI",
+       "country/MOZ",
+       "country/MRT",
+       "country/MUS",
+       "country/MWI",
+       "country/NAM",
+       "country/NER",
+       "country/NGA",
+       "country/RWA",
+       "country/SDN",
+       "country/SEN",
+       "country/SLE",
+       "country/SOM",
+       "country/SSD",
+       "country/STP",
+       "country/SWZ",
+       "country/SYC",
+       "country/TCD",
+       "country/TGO",
+       "country/TUN",
+       "country/TZA",
+       "country/UGA",
+       "country/ZAF",
+       "country/ZMB",
+       "country/ZWE"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialPosition",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2020,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "debt": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_46fb76002a998a72bb1b64c3aafd26b7",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-external-debt-african-countries",
+  "results": [
+   "ranking_2024"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "time_period",
+       "kind": "ordered_threshold",
+       "op": "eq",
+       "value": "2024"
+      }
+     ]
+    },
+    "id": "debt_2024",
+    "reads": {
+     "frame_ref": "debt"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "ascending": false,
+     "rank_by": [
+      "destination"
+     ]
+    },
+    "id": "ranking_2024",
+    "reads": {
+     "frame_ref": "debt_2024"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_9c5f186a125c9da3b786cce2f77a780a": {
+    "definition": {
+     "facets": {
+      "unit": "USDollar"
+     },
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_9c5f186a125c9da3b786cce2f77a780a",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-fastest-gdp-growth",
+  "results": [
+   "fastest"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "observationAbout_type",
+       "kind": "place_level",
+       "level": "Country"
+      }
+     ]
+    },
+    "id": "countries",
+    "reads": {
+     "frame_ref": "gdp"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "entity_by": [
+      "observationAbout"
+     ],
+     "window_end": "2022",
+     "window_start": "2015"
+    },
+    "id": "growth",
+    "reads": {
+     "frame_ref": "countries"
+    },
+    "verb": "growth"
+   },
+   {
+    "arguments": {
+     "ascending": false,
+     "limit": 5,
+     "rank_by": [
+      "observationAbout"
+     ]
+    },
+    "id": "fastest",
+    "reads": {
+     "frame_ref": "growth"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_02ddd74babd6f084e84f9272b90a96c2": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "recipient"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "provider": [
+       "country/FRA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2024,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "france_bilateral_oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_02ddd74babd6f084e84f9272b90a96c2",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-france-bilateral-oda-recipients-2024",
+  "results": [
+   "top_10_recipients",
+   "top_10_shares"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "france_total_bilateral_oda",
+    "reads": {
+     "frame_ref": "france_bilateral_oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "destination"
+     ],
+     "window_end": "2024",
+     "window_start": "2024"
+    },
+    "id": "top_10_recipients",
+    "reads": {
+     "frame_ref": "france_bilateral_oda"
+    },
+    "verb": "rank"
+   },
+   {
+    "arguments": {
+     "numerator_by": [
+      "destination"
+     ]
+    },
+    "id": "top_10_shares",
+    "reads": {
+     "denominator_frame_ref": "france_total_bilateral_oda",
+     "frame_ref": "top_10_recipients"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_5767875bf2c172f9b0779c6428a4d14f": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/OECDCreditorReportingSystem"
+     },
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/FRA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2024,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "french_oda_by_sector": {
+    "breakdown": {
+     "code_system": "crsPurpose",
+     "level": 0
+    },
+    "columns": [
+     "destination",
+     "origin",
+     "stat_var_crsPurpose"
+    ],
+    "dataset": "spec_5767875bf2c172f9b0779c6428a4d14f",
+    "stat_vars": "separate"
+   }
+  },
+  "plan": "rank-france-oda-by-sector-2024",
+  "results": [
+   "sector_ranking",
+   "sector_shares"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period",
+      "stat_var_crsPurpose"
+     ]
+    },
+    "id": "sector_totals",
+    "reads": {
+     "frame_ref": "french_oda_by_sector"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "ascending": false,
+     "rank_by": [
+      "stat_var_crsPurpose"
+     ],
+     "window_end": "2024",
+     "window_start": "2024"
+    },
+    "id": "sector_ranking",
+    "reads": {
+     "frame_ref": "sector_totals"
+    },
+    "verb": "rank"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "total_oda",
+    "reads": {
+     "frame_ref": "french_oda_by_sector"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "numerator_by": [
+      "stat_var_crsPurpose"
+     ]
+    },
+    "id": "sector_shares",
+    "reads": {
+     "denominator_frame_ref": "total_oda",
+     "frame_ref": "sector_totals"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_09e2d8a9553f35db9b6f09f7b8e4888c": {
+    "definition": {
+     "facets": {
+      "unit": "USDollar"
+     },
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_09e2d8a9553f35db9b6f09f7b8e4888c",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-gdp-every-country-2022",
+  "results": [
+   "top"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "observationAbout_type",
+       "kind": "place_level",
+       "level": "Country"
+      }
+     ]
+    },
+    "id": "gdp_countries",
+    "reads": {
+     "frame_ref": "gdp"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "observationAbout"
+     ]
+    },
+    "id": "top",
+    "reads": {
+     "frame_ref": "gdp_countries"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_78c6b8aea25ff768651b4ee05476b686": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "recipient"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "provider": [
+       "country/DEU"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2024,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "german_aid_recipients": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_78c6b8aea25ff768651b4ee05476b686",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-germany-aid-targeting-2024",
+  "results": [
+   "recipient_share",
+   "top_10_recipients"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "numerator_by": [
+      "destination"
+     ]
+    },
+    "id": "recipient_share",
+    "reads": {
+     "frame_ref": "german_aid_recipients"
+    },
+    "verb": "share_of"
+   },
+   {
+    "arguments": {
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "destination"
+     ],
+     "window_end": "2024",
+     "window_start": "2024"
+    },
+    "id": "top_10_recipients",
+    "reads": {
+     "frame_ref": "german_aid_recipients"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_dbf53477d655ebe3b82aad9785b2a154": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": {
+     "code_system": "crsPurpose",
+     "level": 0
+    },
+    "columns": [
+     "destination",
+     "origin",
+     "stat_var_crsPurpose"
+    ],
+    "dataset": "spec_dbf53477d655ebe3b82aad9785b2a154",
+    "stat_vars": "separate"
+   }
+  },
+  "plan": "rank-sectors-kenya",
+  "results": [
+   "top_sectors"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 3,
+     "rank_by": [
+      "stat_var_crsPurpose"
+     ]
+    },
+    "id": "top_sectors",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_3cb5de4b2eb498f8cb34583c6f3d0eb2": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/AFG",
+       "country/HTI",
+       "country/SOM"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2020,
+      "kind": "range",
+      "to": 2020
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "aid_afghanistan": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_3cb5de4b2eb498f8cb34583c6f3d0eb2",
+    "stat_vars": null
+   },
+   "aid_haiti": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_3cb5de4b2eb498f8cb34583c6f3d0eb2",
+    "stat_vars": null
+   },
+   "aid_somalia": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_3cb5de4b2eb498f8cb34583c6f3d0eb2",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-top-donors-afghanistan-somalia-haiti-2020",
+  "results": [
+   "rank_afghanistan",
+   "rank_haiti",
+   "rank_somalia"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "destination",
+       "kind": "category_match",
+       "values": [
+        "country/AFG"
+       ]
+      }
+     ]
+    },
+    "id": "only_afghanistan",
+    "reads": {
+     "frame_ref": "aid_afghanistan"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "destination",
+       "kind": "category_match",
+       "values": [
+        "country/HTI"
+       ]
+      }
+     ]
+    },
+    "id": "only_haiti",
+    "reads": {
+     "frame_ref": "aid_haiti"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "destination",
+       "kind": "category_match",
+       "values": [
+        "country/SOM"
+       ]
+      }
+     ]
+    },
+    "id": "only_somalia",
+    "reads": {
+     "frame_ref": "aid_somalia"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 6,
+     "rank_by": [
+      "origin"
+     ]
+    },
+    "id": "rank_afghanistan",
+    "reads": {
+     "frame_ref": "only_afghanistan"
+    },
+    "verb": "rank"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 6,
+     "rank_by": [
+      "origin"
+     ]
+    },
+    "id": "rank_haiti",
+    "reads": {
+     "frame_ref": "only_haiti"
+    },
+    "verb": "rank"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 6,
+     "rank_by": [
+      "origin"
+     ]
+    },
+    "id": "rank_somalia",
+    "reads": {
+     "frame_ref": "only_somalia"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_20c3d7dae0439ee1e5d979205a85fd23": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/GTM"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_20c3d7dae0439ee1e5d979205a85fd23",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-top-donors-guatemala",
+  "results": [
+   "top_donors"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "origin"
+     ],
+     "window_end": "2024",
+     "window_start": "2024"
+    },
+    "id": "top_donors",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_c67fb708004230d95b67fd67efe0faee": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/GTM"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2020,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_c67fb708004230d95b67fd67efe0faee",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-top-donors-guatemala-since-2020",
+  "results": [
+   "top_donors"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "origin"
+     ],
+     "window_end": "2024",
+     "window_start": "2020"
+    },
+    "id": "top_donors",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_bd8b089a40becabb1baa973d421ec006": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/MWI"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_bd8b089a40becabb1baa973d421ec006",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-top-donors-malawi",
+  "results": [
+   "top_donors"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "origin"
+     ],
+     "window_end": "2024",
+     "window_start": "2024"
+    },
+    "id": "top_donors",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_bd8b089a40becabb1baa973d421ec006": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/MWI"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_bd8b089a40becabb1baa973d421ec006",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-top-donors-malawi-latest-year-and-series",
+  "results": [
+   "top_donors"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "origin"
+     ],
+     "window_end": "2024",
+     "window_start": "2024"
+    },
+    "id": "top_donors",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_009824ab898595856241b0ccaf9996e3": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/ETH"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "currency": "USD",
+      "prices": "current"
+     },
+     "window": {
+      "from": 2014,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "ethiopia_oda_by_donor": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_009824ab898595856241b0ccaf9996e3",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-top-five-donors-ethiopia",
+  "results": [
+   "annual_top_five",
+   "top_five_donors"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 5,
+     "per_period": true,
+     "rank_by": [
+      "origin"
+     ],
+     "window_end": "2023",
+     "window_start": "2014"
+    },
+    "id": "annual_top_five",
+    "reads": {
+     "frame_ref": "ethiopia_oda_by_donor"
+    },
+    "verb": "rank"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 5,
+     "rank_by": [
+      "origin"
+     ],
+     "window_end": "2023",
+     "window_start": "2014"
+    },
+    "id": "top_five_donors",
+    "reads": {
+     "frame_ref": "ethiopia_oda_by_donor"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_09e2d8a9553f35db9b6f09f7b8e4888c": {
+    "definition": {
+     "facets": {
+      "unit": "USDollar"
+     },
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_09e2d8a9553f35db9b6f09f7b8e4888c",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-top-gdp-2022",
+  "results": [
+   "top"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "observationAbout_type",
+       "kind": "place_level",
+       "level": "Country"
+      }
+     ]
+    },
+    "id": "countries",
+    "reads": {
+     "frame_ref": "gdp"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "observationAbout"
+     ]
+    },
+    "id": "top",
+    "reads": {
+     "frame_ref": "countries"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_f6ec7f3d61bffcc7a7fcdde63c36f79f": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "recipient"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "provider": [
+       "InternationalDevelopmentAssociation"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "ida_disbursements": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_f6ec7f3d61bffcc7a7fcdde63c36f79f",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-top-ida-recipients-2022",
+  "results": [
+   "rank_top10"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "destination"
+     ],
+     "window_end": "2022",
+     "window_start": "2022"
+    },
+    "id": "rank_top10",
+    "reads": {
+     "frame_ref": "ida_disbursements"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_afe3900e819025b95f0562bde543902e": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "recipient"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "provider": [
+       "country/USA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2023,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "us_oda_2023": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_afe3900e819025b95f0562bde543902e",
+    "stat_vars": null
+   }
+  },
+  "plan": "rank-us-top-recipients-2023",
+  "results": [
+   "top_10_recipients"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "destination_type",
+       "kind": "place_level",
+       "level": "Country",
+       "strict": true
+      }
+     ]
+    },
+    "id": "recipient_countries",
+    "reads": {
+     "frame_ref": "us_oda_2023"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "ascending": false,
+     "limit": 10,
+     "rank_by": [
+      "destination"
+     ],
+     "window_end": "2023",
+     "window_start": "2023"
+    },
+    "id": "top_10_recipients",
+    "reads": {
+     "frame_ref": "recipient_countries"
+    },
+    "verb": "rank"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_568875b91259d4c7810bc3293710d509": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/UGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_6c67b76b48de078cf6189790ad444ca2": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/UGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_568875b91259d4c7810bc3293710d509",
+    "stat_vars": null
+   },
+   "official_oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_6c67b76b48de078cf6189790ad444ca2",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-each-donor-of-uganda-oda",
+  "results": [
+   "donor_share"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "numerator_by": [
+      "origin"
+     ]
+    },
+    "id": "donor_share",
+    "reads": {
+     "denominator_frame_ref": "official_oda",
+     "frame_ref": "oda"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_3b87b343fc2dc605ebcf591b93f96975": {
+    "definition": {
+     "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACCountriesTotal"
+      ]
+     },
+     "shape": {
+      "measure": "grantEquivalent",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_863cb711c7d7ec1b165898c5d3a02ac7": {
+    "definition": {
+     "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/FRA"
+      ]
+     },
+     "shape": {
+      "measure": "grantEquivalent",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "dac_total_oda": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_3b87b343fc2dc605ebcf591b93f96975",
+    "stat_vars": null
+   },
+   "france_oda": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_863cb711c7d7ec1b165898c5d3a02ac7",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-france-of-dac-total-oda-2022",
+  "results": [
+   "france_share"
+  ],
+  "steps": [
+   {
+    "arguments": {},
+    "id": "france_share",
+    "reads": {
+     "denominator_frame_ref": "dac_total_oda",
+     "frame_ref": "france_oda"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_4d89942e3e35343097b50f3755491fbf": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateralAndImputedMultilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "GroupOfSeven"
+      ],
+      "recipient": [
+       "DACAfrica"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1975,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_9ad9795719ef3bb50896be009cc2e139": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateralAndImputedMultilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "recipient"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "provider": [
+       "GroupOfSeven"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1975,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "g7_africa_aid": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_4d89942e3e35343097b50f3755491fbf",
+    "stat_vars": "sum"
+   },
+   "g7_developing_by_recipient": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_9ad9795719ef3bb50896be009cc2e139",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "share-g7-africa-of-g7-developing-inclusive",
+  "results": [
+   "g7_africa_share"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "g7_developing_aid",
+    "reads": {
+     "frame_ref": "g7_developing_by_recipient"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "g7_africa_share",
+    "reads": {
+     "denominator_frame_ref": "g7_developing_aid",
+     "frame_ref": "g7_africa_aid"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_8a57ca144a63e31d30765eb8690f0317": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "GroupOfSeven"
+      ],
+      "recipient": [
+       "DACAfrica"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_c3d637cf07ca8433e51d02cc5a90808b": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "GroupOfSeven"
+      ],
+      "recipient": [
+       "DACDevelopingCountries"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "g7_africa_aid": {
+    "breakdown": null,
+    "columns": [],
+    "dataset": "spec_8a57ca144a63e31d30765eb8690f0317",
+    "stat_vars": null
+   },
+   "g7_total_aid": {
+    "breakdown": null,
+    "columns": [],
+    "dataset": "spec_c3d637cf07ca8433e51d02cc5a90808b",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-g7-africa-of-g7-total-aid",
+  "results": [
+   "g7_africa_share"
+  ],
+  "steps": [
+   {
+    "arguments": {},
+    "id": "g7_africa_share",
+    "reads": {
+     "denominator_frame_ref": "g7_total_aid",
+     "frame_ref": "g7_africa_aid"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_09e2d8a9553f35db9b6f09f7b8e4888c": {
+    "definition": {
+     "facets": {
+      "unit": "USDollar"
+     },
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "USDollar"
+   },
+   "spec_d4a94a531911408c77ee539926eb2fcd": {
+    "definition": {
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "Earth"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_09e2d8a9553f35db9b6f09f7b8e4888c",
+    "stat_vars": null
+   },
+   "world_gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_d4a94a531911408c77ee539926eb2fcd",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-gdp-each-country-of-world-2022",
+  "results": [
+   "share"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "observationAbout_type",
+       "kind": "place_level",
+       "level": "Country"
+      }
+     ]
+    },
+    "id": "gdp_countries",
+    "reads": {
+     "frame_ref": "gdp"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "numerator_by": [
+      "observationAbout"
+     ]
+    },
+    "id": "share",
+    "reads": {
+     "denominator_frame_ref": "world_gdp",
+     "frame_ref": "gdp_countries"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_1b23846f59f79eafbcafd77097ca082f": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/ETH"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_a9a2c9a024af585a93a693fa88a0e3f0": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/DEU"
+      ],
+      "recipient": [
+       "country/ETH"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "all_oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_1b23846f59f79eafbcafd77097ca082f",
+    "stat_vars": null
+   },
+   "germany": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_a9a2c9a024af585a93a693fa88a0e3f0",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-germany-of-oda-ethiopia",
+  "results": [
+   "share"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "all_by_year",
+    "reads": {
+     "frame_ref": "all_oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "share",
+    "reads": {
+     "denominator_frame_ref": "all_by_year",
+     "frame_ref": "germany"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_7fe5d4056b7e3d3a72d14adc191f7c7b": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode120",
+         "CRSPurposeCode130"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_928461865b091b35b0ffa68bf0e5cc46": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda_health": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_7fe5d4056b7e3d3a72d14adc191f7c7b",
+    "stat_vars": "sum"
+   },
+   "oda_total": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_928461865b091b35b0ffa68bf0e5cc46",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-health-oda-kenya",
+  "results": [
+   "share"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination"
+     ]
+    },
+    "id": "health_period",
+    "reads": {
+     "frame_ref": "oda_health"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination"
+     ]
+    },
+    "id": "total_period",
+    "reads": {
+     "frame_ref": "oda_total"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "share",
+    "reads": {
+     "denominator_frame_ref": "total_period",
+     "frame_ref": "health_period"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_19e67783ca634688697760c3b20d34c6": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode120",
+         "CRSPurposeCode130"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2024,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_eac70d40df6f0234ec853f0faa70bddb": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/OECDCreditorReportingSystem"
+     },
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2024,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "health_oda_kenya": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_19e67783ca634688697760c3b20d34c6",
+    "stat_vars": "sum"
+   },
+   "total_oda_kenya": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_eac70d40df6f0234ec853f0faa70bddb",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "share-kenya-health-of-oda-2024",
+  "results": [
+   "health_share"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period",
+      "destination"
+     ]
+    },
+    "id": "health_oda_kenya_total",
+    "reads": {
+     "frame_ref": "health_oda_kenya"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period",
+      "destination"
+     ]
+    },
+    "id": "total_oda_kenya_sum",
+    "reads": {
+     "frame_ref": "total_oda_kenya"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "health_share",
+    "reads": {
+     "denominator_frame_ref": "total_oda_kenya_sum",
+     "frame_ref": "health_oda_kenya_total"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_086d02c8db9dfe770396f774ef532787": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/NGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": "CRSPurposeCode110",
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2016,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_9831c86857aa662f6557a531787b142d": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/NGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode120",
+         "CRSPurposeCode130"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2016,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_9dde16f178cdca089ffefb2da14098c5": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/NGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2016,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "edu_aid": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_086d02c8db9dfe770396f774ef532787",
+    "stat_vars": "sum"
+   },
+   "health_aid": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_9831c86857aa662f6557a531787b142d",
+    "stat_vars": "sum"
+   },
+   "total_aid": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_9dde16f178cdca089ffefb2da14098c5",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-nigeria-education-health-of-total-aid",
+  "results": [
+   "share_edu",
+   "share_health"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "agg_edu",
+    "reads": {
+     "frame_ref": "edu_aid"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "agg_health",
+    "reads": {
+     "frame_ref": "health_aid"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "agg_total",
+    "reads": {
+     "frame_ref": "total_aid"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "share_edu",
+    "reads": {
+     "denominator_frame_ref": "agg_total",
+     "frame_ref": "agg_edu"
+    },
+    "verb": "share_of"
+   },
+   {
+    "arguments": {},
+    "id": "share_health",
+    "reads": {
+     "denominator_frame_ref": "agg_total",
+     "frame_ref": "agg_health"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_5655333bda1d27b2cb3b924d53091391": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/NGA"
+      ]
+     },
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2000,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": null
+   },
+   "spec_9a755391ef2247c0b42f0359dec1ea84": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "Earth"
+      ]
+     },
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2000,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": null
+   }
+  },
+  "frames": {
+   "pop_nigeria": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_5655333bda1d27b2cb3b924d53091391",
+    "stat_vars": null
+   },
+   "pop_world": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_9a755391ef2247c0b42f0359dec1ea84",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-nigeria-world-population",
+  "results": [
+   "share"
+  ],
+  "steps": [
+   {
+    "arguments": {},
+    "id": "share",
+    "reads": {
+     "denominator_frame_ref": "pop_world",
+     "frame_ref": "pop_nigeria"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_1c99f0124604f2728f1e0c9141200a02": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/OECDDAC1"
+     },
+     "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "shape": {
+      "measure": "grantEquivalent",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_d7a6e66d5e7dd32834d13314c43a23de": {
+    "definition": {
+     "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors",
+       "DACPrivateDonors",
+       "country/SAU"
+      ]
+     },
+     "shape": {
+      "measure": "grantEquivalent",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda_all_donors": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_1c99f0124604f2728f1e0c9141200a02",
+    "stat_vars": null
+   },
+   "oda_saudi": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_d7a6e66d5e7dd32834d13314c43a23de",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-saudi-arabia-of-all-donors-oda-2022",
+  "results": [
+   "saudi_share"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "oda_all_donors_sum",
+    "reads": {
+     "frame_ref": "oda_all_donors"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "numerator_entity": {
+      "origin": "country/SAU"
+     }
+    },
+    "id": "saudi_share",
+    "reads": {
+     "denominator_frame_ref": "oda_all_donors_sum",
+     "frame_ref": "oda_saudi"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_b0cc188dd1e38a14ba2a307945bc7a9a": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/TGO"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2016,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_cfe889b5731e95057286e0a96936987b": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/TGO"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": "CRSPurposeCode110",
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2016,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_fd5814e466fdcdc49d2bd535eb0ed50d": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/OECDCreditorReportingSystem"
+     },
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/TGO"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": {
+        "set": [
+         "CRSPurposeCode120",
+         "CRSPurposeCode130"
+        ]
+       },
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2016,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "req_edu": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_cfe889b5731e95057286e0a96936987b",
+    "stat_vars": "sum"
+   },
+   "req_health": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_fd5814e466fdcdc49d2bd535eb0ed50d",
+    "stat_vars": "sum"
+   },
+   "req_total": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_b0cc188dd1e38a14ba2a307945bc7a9a",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-togo-education-health-of-total-aid",
+  "results": [
+   "share_edu",
+   "share_health"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "agg_edu",
+    "reads": {
+     "frame_ref": "req_edu"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "agg_health",
+    "reads": {
+     "frame_ref": "req_health"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "agg_total",
+    "reads": {
+     "frame_ref": "req_total"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "share_edu",
+    "reads": {
+     "denominator_frame_ref": "agg_total",
+     "frame_ref": "agg_edu"
+    },
+    "verb": "share_of"
+   },
+   {
+    "arguments": {},
+    "id": "share_health",
+    "reads": {
+     "denominator_frame_ref": "agg_total",
+     "frame_ref": "agg_health"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_928461865b091b35b0ffa68bf0e5cc46": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_9935452f0a3bba0dadb492986e417200": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/GBR",
+       "country/USA"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda_total": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_928461865b091b35b0ffa68bf0e5cc46",
+    "stat_vars": null
+   },
+   "oda_two": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_9935452f0a3bba0dadb492986e417200",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-two-donors-of-kenya-oda",
+  "results": [
+   "share"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": []
+    },
+    "id": "oda_total_period",
+    "reads": {
+     "frame_ref": "oda_total"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": []
+    },
+    "id": "two_donors",
+    "reads": {
+     "frame_ref": "oda_two"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "share",
+    "reads": {
+     "denominator_frame_ref": "oda_total_period",
+     "frame_ref": "two_donors"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_14585991ed36a1eec26cb212a1757c7d": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEOECDHeadlineODA"
+     },
+     "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/GBR"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2025
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_479e3baf9aec61cbd1a877cc4243f1db": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEOECDHeadlineODA"
+     },
+     "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACCountriesTotal"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2025
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "dac_total_oda": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_479e3baf9aec61cbd1a877cc4243f1db",
+    "stat_vars": "sum"
+   },
+   "uk_oda": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_14585991ed36a1eec26cb212a1757c7d",
+    "stat_vars": "sum"
+   }
+  },
+  "plan": "share-uk-of-dac-total-oda-over-time",
+  "results": [
+   "uk_share_of_dac_oda"
+  ],
+  "steps": [
+   {
+    "arguments": {},
+    "id": "uk_share_of_dac_oda",
+    "reads": {
+     "denominator_frame_ref": "dac_total_oda",
+     "frame_ref": "uk_oda"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_099b134ac11331be64bfa960f05ee50d": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/USA"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_93f4544defad1473220154ce9a609a14": {
+    "definition": {
+     "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/USA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2023
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "bilateral_kenya": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_099b134ac11331be64bfa960f05ee50d",
+    "stat_vars": null
+   },
+   "total_us_oda": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_93f4544defad1473220154ce9a609a14",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative",
+  "results": [
+   "share_cumulative",
+   "share_yearly"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "origin",
+      "destination"
+     ]
+    },
+    "id": "bilateral_kenya_sum",
+    "reads": {
+     "frame_ref": "bilateral_kenya"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "origin"
+     ]
+    },
+    "id": "total_us_oda_sum",
+    "reads": {
+     "frame_ref": "total_us_oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "share_cumulative",
+    "reads": {
+     "denominator_frame_ref": "total_us_oda_sum",
+     "frame_ref": "bilateral_kenya_sum"
+    },
+    "verb": "share_of"
+   },
+   {
+    "arguments": {},
+    "id": "share_yearly",
+    "reads": {
+     "denominator_frame_ref": "total_us_oda",
+     "frame_ref": "bilateral_kenya"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_a34906988acc994ea6ef4c29a8c3c36c": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/USA"
+      ],
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_e731e500f035f966a70d90b226286658": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "all_oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_e731e500f035f966a70d90b226286658",
+    "stat_vars": null
+   },
+   "united_states": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_a34906988acc994ea6ef4c29a8c3c36c",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-us-of-kenya-oda-scoped-pin",
+  "results": [
+   "share"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "all_by_year",
+    "reads": {
+     "frame_ref": "all_oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "share",
+    "reads": {
+     "denominator_frame_ref": "all_by_year",
+     "frame_ref": "united_states"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_9c37e048caae4dac4e3255c1221d177a": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/USA"
+      ],
+      "recipient": [
+       "country/NGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2020,
+      "kind": "range",
+      "to": 2020
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_d5b1fdc4c1931849ff86a7f7878a28b7": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/NGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2020,
+      "kind": "range",
+      "to": 2020
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "official_oda_nigeria": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_d5b1fdc4c1931849ff86a7f7878a28b7",
+    "stat_vars": null
+   },
+   "us_oda_nigeria": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_9c37e048caae4dac4e3255c1221d177a",
+    "stat_vars": null
+   }
+  },
+  "plan": "share-us-of-nigeria-oda-2020",
+  "results": [
+   "us_share"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period",
+      "destination"
+     ]
+    },
+    "id": "official_oda_nigeria_sum",
+    "reads": {
+     "frame_ref": "official_oda_nigeria"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {},
+    "id": "us_share",
+    "reads": {
+     "denominator_frame_ref": "official_oda_nigeria_sum",
+     "frame_ref": "us_oda_nigeria"
+    },
+    "verb": "share_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_620574eb1c61e3c57c70fcb1d63749af": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "financialFlowType": "ServicingPayment",
+       "interestRateVariability": {
+        "absent": true
+       }
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2012,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_8a62cddab37fa65046e9156b45f68dda": {
+    "definition": {
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2012,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "debt_service": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_620574eb1c61e3c57c70fcb1d63749af",
+    "stat_vars": null
+   },
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_8a62cddab37fa65046e9156b45f68dda",
+    "stat_vars": null
+   }
+  },
+  "plan": "quotient-debt-service-per-gdp-ghana",
+  "results": [
+   "ratio"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "denominator_unit": "USDollar",
+     "numerator_unit": "CurrencyUSD"
+    },
+    "id": "ratio",
+    "reads": {
+     "denominator_frame_ref": "gdp",
+     "frame_ref": "debt_service"
+    },
+    "verb": "quotient_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_32d6c37328dc04da68e93e05609fb076": {
+    "definition": {
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/KEN",
+       "country/NGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2025
+     }
+    },
+    "unit": "USDollar"
+   },
+   "spec_f5ec1fe7e53fc9a4af266cb8fc9a310c": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/KEN",
+       "country/NGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialPosition",
+      "slots": {
+       "financialPositionType": "AmountOutstanding"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1970,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "debt": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_f5ec1fe7e53fc9a4af266cb8fc9a310c",
+    "stat_vars": null
+   },
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_32d6c37328dc04da68e93e05609fb076",
+    "stat_vars": null
+   }
+  },
+  "plan": "quotient-external-debt-gdp-kenya-nigeria",
+  "results": [
+   "debt_to_gdp"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "denominator_by": {
+      "destination": "observationAbout"
+     },
+     "denominator_unit": "USDollar",
+     "numerator_by": [
+      "destination"
+     ],
+     "numerator_unit": "CurrencyUSD"
+    },
+    "id": "debt_to_gdp",
+    "reads": {
+     "denominator_frame_ref": "gdp",
+     "frame_ref": "debt"
+    },
+    "verb": "quotient_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_06a9ef0f540836cbb69c0dbd057acd95": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": null
+   },
+   "spec_09e2d8a9553f35db9b6f09f7b8e4888c": {
+    "definition": {
+     "facets": {
+      "unit": "USDollar"
+     },
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_09e2d8a9553f35db9b6f09f7b8e4888c",
+    "stat_vars": null
+   },
+   "pop": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_06a9ef0f540836cbb69c0dbd057acd95",
+    "stat_vars": null
+   }
+  },
+  "plan": "quotient-gdp-per-person-every-country-2022",
+  "results": [
+   "per_person"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "observationAbout_type",
+       "kind": "place_level",
+       "level": "Country"
+      }
+     ]
+    },
+    "id": "gdp_countries",
+    "reads": {
+     "frame_ref": "gdp"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "observationAbout_type",
+       "kind": "place_level",
+       "level": "Country"
+      }
+     ]
+    },
+    "id": "pop_countries",
+    "reads": {
+     "frame_ref": "pop"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "denominator_by": {
+      "observationAbout": "observationAbout"
+     },
+     "numerator_by": [
+      "observationAbout"
+     ],
+     "numerator_unit": "USDollar"
+    },
+    "id": "per_person",
+    "reads": {
+     "denominator_frame_ref": "pop_countries",
+     "frame_ref": "gdp_countries"
+    },
+    "verb": "quotient_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_c10a3790c96a0c04f31c4e6313d4a524": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/GTM"
+      ]
+     },
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": null
+   },
+   "spec_df6767482634908a7644cdbf144f577a": {
+    "definition": {
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/GTM"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_df6767482634908a7644cdbf144f577a",
+    "stat_vars": null
+   },
+   "population": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_c10a3790c96a0c04f31c4e6313d4a524",
+    "stat_vars": null
+   }
+  },
+  "plan": "quotient-gdp-per-person-guatemala",
+  "results": [
+   "gdp_per_person",
+   "table"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "numerator_unit": "USDollar"
+    },
+    "id": "gdp_per_person",
+    "reads": {
+     "denominator_frame_ref": "population",
+     "frame_ref": "gdp"
+    },
+    "verb": "quotient_of"
+   },
+   {
+    "arguments": {
+     "join_keys": [
+      "observationAbout"
+     ],
+     "right_keys": {
+      "observationAbout": "observationAbout"
+     }
+    },
+    "id": "table",
+    "reads": {
+     "frame_ref": "gdp",
+     "right_frame_ref": "population"
+    },
+    "verb": "join"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_0252a43cd1558d56e5dbeca4ca83a896": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/KEN",
+       "country/TZA",
+       "country/UGA"
+      ]
+     },
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2021,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": null
+   },
+   "spec_279304cc0a123cbca4c1c0b03e0fff59": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN",
+       "country/TZA",
+       "country/UGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2021,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_279304cc0a123cbca4c1c0b03e0fff59",
+    "stat_vars": null
+   },
+   "population": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_0252a43cd1558d56e5dbeca4ca83a896",
+    "stat_vars": null
+   }
+  },
+  "plan": "quotient-keyed-oda-per-person-three",
+  "results": [
+   "per_head"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "denominator_by": {
+      "destination": "observationAbout"
+     },
+     "numerator_by": [
+      "destination"
+     ],
+     "numerator_unit": "CurrencyUSD"
+    },
+    "id": "per_head",
+    "reads": {
+     "denominator_frame_ref": "population",
+     "frame_ref": "total"
+    },
+    "verb": "quotient_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_1b23846f59f79eafbcafd77097ca082f": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/ETH"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_743a6611fa8897971a3fddba1c390d6a": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/ETH"
+      ]
+     },
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": null
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_1b23846f59f79eafbcafd77097ca082f",
+    "stat_vars": null
+   },
+   "population": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_743a6611fa8897971a3fddba1c390d6a",
+    "stat_vars": null
+   }
+  },
+  "plan": "quotient-oda-per-person-ethiopia",
+  "results": [
+   "per_person"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "numerator_unit": "CurrencyUSD"
+    },
+    "id": "per_person",
+    "reads": {
+     "denominator_frame_ref": "population",
+     "frame_ref": "total"
+    },
+    "verb": "quotient_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_02dd58f575b58d7c114410f95daf0fe2": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "recipient"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2021,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_b87b22ae1b0693c6b3191ad1cdecb79d": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2021,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": null
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_02dd58f575b58d7c114410f95daf0fe2",
+    "stat_vars": null
+   },
+   "pop": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_b87b22ae1b0693c6b3191ad1cdecb79d",
+    "stat_vars": null
+   }
+  },
+  "plan": "quotient-oda-per-person-every-recipient-2021",
+  "results": [
+   "per_person"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "observationAbout_type",
+       "kind": "place_level",
+       "level": "Country"
+      }
+     ]
+    },
+    "id": "pop_countries",
+    "reads": {
+     "frame_ref": "pop"
+    },
+    "verb": "filter"
+   },
+   {
+    "arguments": {
+     "denominator_by": {
+      "destination": "observationAbout"
+     },
+     "numerator_by": [
+      "destination"
+     ],
+     "numerator_unit": "CurrencyUSD"
+    },
+    "id": "per_person",
+    "reads": {
+     "denominator_frame_ref": "pop_countries",
+     "frame_ref": "oda"
+    },
+    "verb": "quotient_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_88e3dc5eb686df87ef00e8b008b18d9c": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEOECDHeadlineODA"
+     },
+     "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/FRA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2025
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_f90cb3f2ba1811b0cf770aa83801acb0": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/FRA"
+      ]
+     },
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2025
+     }
+    },
+    "unit": null
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_88e3dc5eb686df87ef00e8b008b18d9c",
+    "stat_vars": "sum"
+   },
+   "population": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_f90cb3f2ba1811b0cf770aa83801acb0",
+    "stat_vars": null
+   }
+  },
+  "plan": "quotient-oda-per-person-france",
+  "results": [
+   "per_person"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "numerator_unit": "CurrencyUSD"
+    },
+    "id": "per_person",
+    "reads": {
+     "denominator_frame_ref": "population",
+     "frame_ref": "oda"
+    },
+    "verb": "quotient_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_6b4aeea3cfc21ae34d145324f51cdf0c": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/MWI"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_9e98f1a0480188b0c550082bc71b5a61": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/MWI"
+      ]
+     },
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": null
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_6b4aeea3cfc21ae34d145324f51cdf0c",
+    "stat_vars": null
+   },
+   "population": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_9e98f1a0480188b0c550082bc71b5a61",
+    "stat_vars": null
+   }
+  },
+  "plan": "quotient-oda-per-person-malawi",
+  "results": [
+   "per_head"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "time_period"
+     ]
+    },
+    "id": "total",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "numerator_unit": "CurrencyUSD"
+    },
+    "id": "per_head",
+    "reads": {
+     "denominator_frame_ref": "population",
+     "frame_ref": "total"
+    },
+    "verb": "quotient_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_1f76743949599b74f2ed530d0688fba8": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "financialFlowType": "ServicingPayment",
+       "interestRateVariability": {
+        "absent": true
+       }
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_cb14765ddbb5ea1b4bed2aaa77194132": {
+    "definition": {
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "debt_service": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_1f76743949599b74f2ed530d0688fba8",
+    "stat_vars": null
+   },
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_cb14765ddbb5ea1b4bed2aaa77194132",
+    "stat_vars": null
+   }
+  },
+  "plan": "join-gdp-debt-service-ghana",
+  "results": [
+   "table"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "join_keys": [
+      "observationAbout"
+     ],
+     "right_keys": {
+      "observationAbout": "destination"
+     }
+    },
+    "id": "table",
+    "reads": {
+     "frame_ref": "gdp",
+     "right_frame_ref": "debt_service"
+    },
+    "verb": "join"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_a738f2d39eb4edd6645a31e538e3146e": {
+    "definition": {
+     "family": "@undata/who/SERIES-MAL_DOM_EXP|value|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "value",
+      "population_type": "undata/who/SERIES-MAL_DOM_EXP",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "undata/UNIT_MEASURE-CR_USD_K"
+   },
+   "spec_dc645aa509486bcb9c943cb5aba9d5d9": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": "CRSPurposeCode120",
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2003,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "aid": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_dc645aa509486bcb9c943cb5aba9d5d9",
+    "stat_vars": "sum"
+   },
+   "domestic": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_a738f2d39eb4edd6645a31e538e3146e",
+    "stat_vars": null
+   }
+  },
+  "plan": "join-malaria-domestic-and-aid-kenya",
+  "results": [
+   "aid_total",
+   "both"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "time_period"
+     ]
+    },
+    "id": "aid_total",
+    "reads": {
+     "frame_ref": "aid"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "join_keys": [
+      "observationAbout"
+     ],
+     "right_keys": {
+      "observationAbout": "destination"
+     }
+    },
+    "id": "both",
+    "reads": {
+     "frame_ref": "domestic",
+     "right_frame_ref": "aid_total"
+    },
+    "verb": "join"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_45f4f0c43456db7750b1bbfab9014ad1": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/ZMB"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_f0faba53178f77a27243a3972405be35": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/ZMB"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "financialFlowType": "ServicingPayment",
+       "interestRateVariability": {
+        "absent": true
+       }
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "debt_service": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_f0faba53178f77a27243a3972405be35",
+    "stat_vars": null
+   },
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_45f4f0c43456db7750b1bbfab9014ad1",
+    "stat_vars": null
+   }
+  },
+  "plan": "join-oda-debt-service-zambia",
+  "results": [
+   "table"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "time_period"
+     ]
+    },
+    "id": "oda_total",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "join_keys": [
+      "destination"
+     ],
+     "right_keys": {
+      "destination": "destination"
+     }
+    },
+    "id": "table",
+    "reads": {
+     "frame_ref": "oda_total",
+     "right_frame_ref": "debt_service"
+    },
+    "verb": "join"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_1755e32a80a469da37c9ce22ee858c10": {
+    "definition": {
+     "family": "@Person|count|measuredValue||",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "count",
+      "population_type": "Person",
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2010,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": null
+   },
+   "spec_cf28c83b1fe4ce0c5052c8ce22195085": {
+    "definition": {
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "place": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2010,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "USDollar"
+   }
+  },
+  "frames": {
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_cf28c83b1fe4ce0c5052c8ce22195085",
+    "stat_vars": null
+   },
+   "population": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_1755e32a80a469da37c9ce22ee858c10",
+    "stat_vars": null
+   }
+  },
+  "plan": "join-population-gdp-kenya",
+  "results": [
+   "table"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "join_keys": [
+      "observationAbout"
+     ],
+     "right_keys": {
+      "observationAbout": "observationAbout"
+     }
+    },
+    "id": "table",
+    "reads": {
+     "frame_ref": "population",
+     "right_frame_ref": "gdp"
+    },
+    "verb": "join"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_01554bab475def916b7ce176a2f9870c": {
+    "definition": {
+     "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "shape": {
+      "measure": "grantEquivalent",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac1AidType": "DAC1AidType1010",
+       "financialFlowType": "Disbursement"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "currency": "USD",
+      "prices": "current"
+     },
+     "window": {
+      "from": 2021,
+      "kind": "range",
+      "to": 2021
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "origin"
+    ],
+    "dataset": "spec_01554bab475def916b7ce176a2f9870c",
+    "stat_vars": null
+   }
+  },
+  "plan": "filter-donors-above-10b-2021",
+  "results": [
+   "above_10b"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "value",
+       "kind": "ordered_threshold",
+       "op": "gt",
+       "value": 10000000000.0
+      }
+     ]
+    },
+    "id": "above_10b",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "filter"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_f036b57f88a1941afc08de6b2583ef48": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "currency": "USD",
+      "prices": "current"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_f036b57f88a1941afc08de6b2583ef48",
+    "stat_vars": null
+   }
+  },
+  "plan": "filter-donors-above-200m-kenya",
+  "results": [
+   "above_200m"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "value",
+       "kind": "ordered_threshold",
+       "op": "gt",
+       "value": 200000000.0
+      }
+     ]
+    },
+    "id": "above_200m",
+    "reads": {
+     "frame_ref": "oda"
+    },
+    "verb": "filter"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_4271baa2b1ef6290fa05ac6d8ada9c6b": {
+    "definition": {
+     "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "EconomicActivity",
+      "slots": {
+       "activitySource": "GrossDomesticProduction"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "currency": "USD",
+      "prices": "current"
+     },
+     "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "gdp": {
+    "breakdown": null,
+    "columns": [
+     "observationAbout"
+    ],
+    "dataset": "spec_4271baa2b1ef6290fa05ac6d8ada9c6b",
+    "stat_vars": null
+   }
+  },
+  "plan": "filter-gdp-above-trillion-2022",
+  "results": [
+   "above_trillion"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "predicates": [
+      {
+       "column": "observationAbout_type",
+       "kind": "place_level",
+       "level": "Country"
+      },
+      {
+       "column": "value",
+       "kind": "ordered_threshold",
+       "op": "gt",
+       "value": 1000000000000.0
+      }
+     ]
+    },
+    "id": "above_trillion",
+    "reads": {
+     "frame_ref": "gdp"
+    },
+    "verb": "filter"
+   }
+  ]
+ }
+]

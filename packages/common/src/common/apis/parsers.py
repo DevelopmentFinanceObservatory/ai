@@ -88,6 +88,7 @@ def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
         alternatives=problem.alternatives,
         action=problem.action,
         retry_after_s=problem.retry_after_s,
+        problem=problem,
     )
 
 

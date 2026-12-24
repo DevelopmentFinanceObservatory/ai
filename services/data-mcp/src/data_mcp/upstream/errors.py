@@ -7,13 +7,14 @@ deployment cannot make, plus the probe's verdict as its own catchable type.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, override
 
-from common.apis.v2_problem import Action, V2Problem
+from common.apis.errors import ApisCallError
+from common.apis.v2_problem import Action, V2Problem, read_v2_problem
 from common.mcp.refusal import relayed_problem
 
 
-class UpstreamError(Exception):
+class UpstreamError(ApisCallError):
     """An apis service call failed with a parsed or classified RFC 9457 problem.
 
     #26 reads `status` and `code` together. A refusal apis meant to send
@@ -61,6 +62,11 @@ class UpstreamError(Exception):
         self.attempts = 1
         self.elapsed_s = 0.0
         super().__init__(f"upstream call failed: status={status} code={code} title={title}")
+
+    @property
+    @override
+    def problem(self) -> V2Problem | None:
+        return read_v2_problem(self.body, status=self.status)
 
 
 # The members of a `/v2` problem `UpstreamError` names itself; the rest are extensions.

@@ -34,6 +34,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, Literal
 
+from common.apis import versions
 from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import NameUnread
@@ -263,7 +264,7 @@ async def _file_ready(
         response = await get_client().request(
             "GET",
             path,
-            route=version_path.ROWS_ROUTE,
+            route=versions.ROWS_ROUTE,
             retry=False,
             deadline=deadline,
             redirects=True,
