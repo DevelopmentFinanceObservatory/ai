@@ -70,35 +70,52 @@ def in_readers_words(version: DerivedVersion, *, words: CallWords) -> DerivedVer
     return replace(version, warnings=warnings, facts={**version.facts, "warnings": stated})
 
 
-def left_out_text(warning: DerivedWarning, *, words: CallWords) -> str | None:
+def left_out_text(warning: DerivedWarning, *, words: CallWords | None) -> str | None:
     """What `warning` says was left out, or `None` where it is no such warning, is of a kind
-    this module has no words for, or lacks a value the sentence needs."""
+    this module has no words for, or lacks a value the sentence needs. Without the `words` of a
+    call the sentence names no side of it."""
     if warning.code == YEARS_LACKING:
         return _years_text(warning.params)
     if warning.code == SCOPE_LACKING:
-        return _scope_text(warning, words=words)
+        return None if words is None else _scope_text(warning, words=words)
     if warning.code != MEMBERS_LEFT_OUT:
         return None
     kind = warning.params.get("kind")
     if (write := _PARTIES.get(str(kind))) is not None:
-        return write(warning.params)
+        return write(warning.params, words=words)
     reason = _REASONS.get(str(kind))
     return None if reason is None else _reason_text(warning.params, reason, words=words)
 
 
-def _total_text(params: Mapping[str, Any]) -> str | None:
+def _total_text(params: Mapping[str, Any], *, words: CallWords | None) -> str | None:
     if (rows := params.get("rows")) is None:
         return None
+    side = "the data" if words is None else _read_as(str(params.get("input")), words=words)
     text = (
-        f"{counted(rows, _ROWS)} of group totals{_such_as(params)} "
-        f"{_are(rows)} left out, because a group total can include amounts of the other parties."
+        f"{side[0].upper()}{side[1:]} lists group totals{_such_as(params).removesuffix(',')}. "
+        "They are left out, because a group total can include amounts of the other parties: "
+        f"{counted(rows, _ROWS)} of all the rows it holds."
     )
+    # A call whose steps are not known gets the caution too.
+    if words is None or any(map(_adds, words.derive.steps)):
+        text += " A sum of the other rows can come to less than a published total."
     if periods := params.get("periods_without_rows"):
         text += f" Series with only group totals for {listed(periods)} have no row there."
     return text
 
 
-def _residual_text(params: Mapping[str, Any]) -> str | None:
+def _adds(step: Mapping[str, Any]) -> bool:
+    """Whether `step` adds values of its inputs, a ranking of several years included."""
+    period = step.get("period")
+    years = period == "all" or (isinstance(period, Mapping) and "latest" not in period)
+    return (
+        step["op"] in ("aggregate", "share")
+        or (step["op"] == "compare" and step.get("operation") == "sum")
+        or (step["op"] == "rank" and years and not step.get("per_period"))
+    )
+
+
+def _residual_text(params: Mapping[str, Any], *, words: CallWords | None) -> str | None:
     if (rows := params.get("rows")) is None:
         return None
     return (
@@ -107,13 +124,13 @@ def _residual_text(params: Mapping[str, Any]) -> str | None:
     )
 
 
-_PARTIES: Mapping[str, Callable[[Mapping[str, Any]], str | None]] = {
+_PARTIES: Mapping[str, Callable[..., str | None]] = {
     "total": _total_text,
     "residual": _residual_text,
 }
 
 
-def _reason_text(params: Mapping[str, Any], reason: str, *, words: CallWords) -> str | None:
+def _reason_text(params: Mapping[str, Any], reason: str, *, words: CallWords | None) -> str | None:
     rows, members = params.get("rows"), _members(params)
     side, other = _sides(params.get("input"), words=words)
     of_side = f" of {side}" if side else ""
@@ -207,8 +224,10 @@ def _are(count: int) -> str:
     return "is" if count == 1 else "are"
 
 
-def _sides(name: object, *, words: CallWords) -> tuple[str | None, str]:
+def _sides(name: object, *, words: CallWords | None) -> tuple[str | None, str]:
     """The side of the call's last step that reads `name`, and the side it is paired with."""
+    if words is None:
+        return None, "the other side"
     last, sides = words.derive.steps[-1], SIDES.get(words.op_spec.verb)
     if sides is not None and last["input"] != last["of"]:
         if name == last["input"]:

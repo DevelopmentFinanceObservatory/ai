@@ -6,8 +6,9 @@ Runs each calculation of `CALCULATIONS`, `CALLS`, `FORM_CALLS` and `QUEUED` thro
 `common.apis.derive`, and the reads of `SOURCES`, or the ones named, and writes
 `recordings/<name>.json`. `forms` names every calculation of `FORM_CALLS`. The builds are stored
 on the dfo-apis it calls. It sends about four requests a calculation, spaced to stay under
-fifteen a minute, with an identity token from `gcloud auth print-identity-token`, or none to a
-proxy on this machine, which adds its own.
+fifteen a minute. A Cloud Run service, an `https` host that ends in `.run.app`, gets an identity
+token from `gcloud auth print-identity-token`. A proxy on this machine gets none and adds its own,
+and any other address is refused.
 
 The token reaches no file: a recording keeps the path, body and named headers of each exchange,
 `_KEPT_HEADERS`, a stand-in for the address of each file, and no `trace_id`. It exits 1 naming
@@ -424,12 +425,27 @@ def _identity_token() -> str:
     return subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip()
 
 
+def _token(base_url: str) -> str:
+    """The identity token to send to `base_url`: none to a proxy on this machine, the caller's
+    to a Cloud Run service over `https`.
+
+    Raises:
+        SystemExit: `base_url` is neither.
+    """
+    url = httpx2.URL(base_url)
+    if url.host in ("localhost", "127.0.0.1"):
+        return ""
+    if url.scheme == "https" and url.host.endswith(".run.app"):
+        return _identity_token()
+    raise SystemExit(f"{base_url} is no proxy on this machine and no https address of Cloud Run")
+
+
 async def main(names: list[str]) -> None:
     names = [each for name in names for each in (FORM_CALLS if name == FORMS else (name,))]
     if unknown := set(names) - {*CALCULATIONS, *CALLS, *FORM_CALLS, SOURCES, QUEUED}:
         raise SystemExit(f"no calculation named {', '.join(sorted(unknown))}")
     base_url = os.environ["DFO_APIS_URL"]
-    token = "" if httpx2.URL(base_url).host in ("localhost", "127.0.0.1") else _identity_token()
+    token = _token(base_url)
     sent, unbuilt = 0, []
     for name in names or (*CALCULATIONS, *CALLS, *FORM_CALLS, SOURCES, QUEUED):
         if name == SOURCES:

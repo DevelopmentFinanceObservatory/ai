@@ -195,10 +195,11 @@ _REPORTERS_SUMMED = {
             [
                 _REPORTERS_SUMMED,
                 {"code": "a_code_this_harness_does_not_name", "severity": "info", "message": "m"},
-                _REPORTERS_SUMMED | {"message": "said again"},
+                _REPORTERS_SUMMED,
+                _REPORTERS_SUMMED | {"message": "said of another step"},
                 {"code": "no_message"},
             ],
-            ["reporters_summed", "a_code_this_harness_does_not_name"],
+            ["reporters_summed", "a_code_this_harness_does_not_name", "reporters_summed"],
             id="raised",
         ),
         pytest.param(None, [], id="none-raised"),
@@ -211,7 +212,7 @@ async def test_a_run_keeps_the_warnings_an_analysis_answer_raised_where_the_rele
     raised: list[dict[str, Any]] | None,
     codes: list[str],
 ) -> None:
-    """The `aggregate` answer's warnings reach its step, each code once, a code
+    """The `aggregate` answer's warnings reach its step, each code and message once, a code
     the harness does not name kept and an entry it cannot read left out. The
     ledger stores them beside the outcome, by step id, so the released harness
     still reads the stored run and its outcome, and the run driven again hands

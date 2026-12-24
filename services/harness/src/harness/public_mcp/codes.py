@@ -117,6 +117,7 @@ type PublicCode = Literal[
     "rolling_grain_unsupported",
     "rolling_populations_differ",
     "rolling_reanchor_unavailable",
+    "rolling_replay_not_configured",
     "rolling_replay_pending",
     "rolling_replay_refused",
     "rollup_not_summable",

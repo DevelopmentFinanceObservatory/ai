@@ -335,9 +335,8 @@ class McpExecutor:
         # collected while they do.
         self._abandoned_reads: set[asyncio.Task[Any]] = set()
         # The rules for a card whose period follows the latest data, with the
-        # frames they have found, shared by every conversation. Cards
-        # passed in are closed by the refresh that built them
-        # (`harness.studio.refresh.LiveRefresh.rolling_cards`).
+        # frames they have found, shared by every conversation. A caller
+        # that passes its own closes them.
         self._rolling_cards = (
             rolling_cards if rolling_cards is not None else RollingCards(clock=clock)
         )
@@ -959,10 +958,11 @@ class McpExecutor:
         from the cached mint manifest(s) of that frame. The component's own
         `warnings`, where `reply` states any, ride as given. A card drawn from a
         derived (`ops_`) frame also states the warnings dfo-apis serves in
-        that frame's manifest (`derived_frame_warnings`), then those the
-        step that produced the frame raised (`ProvenanceStore.warnings`),
-        after the retrievals' own and each code once, so a failed manifest
-        read still states what the step raised. `period`, the period members
+        that frame's manifest (`derived_frame_warnings`) under codes the step
+        that produced the frame did not raise, then those the step raised
+        (`ProvenanceStore.warnings`), after the retrievals' own and each code
+        and message once, so a failed manifest read still states what the
+        step raised. `period`, the period members
         the result carries in `_meta` (`Written.period`), rides under
         `STREAM_PERIOD_KEY`, which only the stream frames read.
 
@@ -1017,7 +1017,12 @@ class McpExecutor:
             spec_id=frame_ref.get("spec_id"),
             content_version=frame_ref.get("content_version"),
         )
-        frame_warnings = [*await derived_frame_warnings(frame_ref), *step_warnings]
+        raised = {warning.get("code") for warning in step_warnings}
+        served = await derived_frame_warnings(frame_ref)
+        frame_warnings = [
+            *(warning for warning in served if warning.get("code") not in raised),
+            *step_warnings,
+        ]
         component = {
             "component_id": component_id,
             "revision": revision,

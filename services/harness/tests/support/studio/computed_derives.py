@@ -52,7 +52,7 @@ from dfo_frame_grammar import (
     unit_codes,
 )
 from testkit import identity_v2
-from testkit.stub_transport import StubTransport, off_contract
+from testkit.stub_transport import StubTransport
 from testkit.v2_contract import dataset, problem_response, version_facts
 
 from .stored_versions import StoredVersions, stored_versions
@@ -70,8 +70,9 @@ type _Compiled = tuple[Sequence[VerbStep], Mapping[Pair, SourceFrame]]
 @dataclass
 class ComputedDerives:
     """The derived datasets of one test. `builds` holds the verb of each version request that
-    computed one, in order, and `LATEST_YEAR` for a calculation of several. While `held` is clear a build waits for it, and `building` is
-    set once one waits. `by_pair` is whether a calculation that pairs two sides counts its
+    computed one, in order, and `LATEST_YEAR` for a calculation of several. `requested` holds
+    the dataset each version request names, in order, one whose caller went away included.
+    While `held` is clear a build waits for it, and `building` is set once one waits. `by_pair` is whether a calculation that pairs two sides counts its
     latest year over the years both report, and over every series of both otherwise."""
 
     stored: StoredVersions
@@ -202,7 +203,7 @@ class ComputedDerives:
     async def _version(self, spec_id: str, body: Mapping[str, Any]) -> httpx2.Response:
         steps, frames = self._compiled[_key(body)]
         verb = LATEST_YEAR if len(steps) > 1 else str(steps[0].op_spec.verb)
-        self.requested.append(verb)
+        self.requested.append(spec_id)
         read = {name: self._latest(bound) for name, bound in body["inputs"].items()}
         if spec_id not in self._facts or self._facts[spec_id]["inputs"] != read:
             if not self.held.is_set():
@@ -323,22 +324,23 @@ class ComputedDerives:
             inputs={name: read[bound] for name, bound in body["inputs"].items()},
             **rolled,
         )
-        # Beside the ones the contract admits, since it states no such kind of member left out.
         return {**facts, "warnings": _unmatched(body["steps"][-1], evaluation)}
 
 
 def _facts_reply(facts: Mapping[str, Any]) -> httpx2.Response:
-    return off_contract(
-        httpx2.Response(200, json=facts),
-        reason="the pinned contract states no unmatched members of a two-sided step",
-    )
+    return httpx2.Response(200, json=facts)
 
 
 def _unmatched(step: Mapping[str, Any], evaluation: Evaluation) -> list[dict[str, Any]]:
-    """The keys each side of the two-sided `step` holds and the other does not."""
+    """The keys each side of the two-sided `step` holds and the other does not: their names
+    where one column tells them apart, else how many rows they are."""
     if "of" not in step:
         return []
-    sides = [evaluation.shape.dropped_key_count, evaluation.shape.right_dropped_key_count]
+    shape = evaluation.shape
+    sides = [
+        (shape.dropped_key_count, ("left", "numerator")),
+        (shape.right_dropped_key_count, ("right", "denominator")),
+    ]
     if step["op"] == "compare":
         # A comparison's result is its right side less its left.
         sides.reverse()
@@ -347,11 +349,26 @@ def _unmatched(step: Mapping[str, Any], evaluation: Evaluation) -> list[dict[str
             "code": "members_left_out",
             "severity": "warn",
             "detail": f"The step {step['as']} leaves out {count} members of {side}.",
-            "params": {"kind": "unmatched", "step": step["as"], "input": side, "count": count},
+            "params": {"kind": "unmatched", "step": step["as"], "input": side, "count": count}
+            | _dropped_keys(evaluation, names),
         }
-        for side, count in zip((step["input"], step["of"]), sides, strict=True)
+        for side, (count, names) in zip((step["input"], step["of"]), sides, strict=True)
         if count
     ]
+
+
+def _dropped_keys(evaluation: Evaluation, side: Sequence[str]) -> dict[str, Any]:
+    """What a warning states of the keys of `side` with no match."""
+    dropped = [
+        each
+        for each in evaluation.exclusions
+        if each.side in side and each.reason in ("unmatched_key", "period_unmatched")
+    ]
+    keys = [each.entities for each in dropped if each.reason == "unmatched_key"]
+    if len(keys) == 1 and len(keys[0]) == 1:
+        [members] = keys[0].values()
+        return {"members": [{"id": member, "label": member} for member in members]}
+    return {"rows": sum(each.rows for each in dropped)}
 
 
 def _key(body: Mapping[str, Any]) -> str:
@@ -364,11 +381,8 @@ def _dataset(status: int, spec_id: str, body: Mapping[str, Any]) -> httpx2.Respo
         **dataset(spec_id, kind="derived"),
         "definition": {**identity_v2.vector("groupby-level"), **body},
     }
-    return off_contract(
-        httpx2.Response(status, json=served, headers={"location": f"{_DATASETS}/{spec_id}"}),
-        reason="the pinned contract states no relative year in a filter, no rank over several "
-        "years and no rank of every line",
-    )
+    created = {"location": f"{_DATASETS}/{spec_id}"} if status == httpx2.codes.CREATED else {}
+    return httpx2.Response(status, json=served, headers=created)
 
 
 def _of_rows(frame: Frame) -> dict[str, Any]:
@@ -387,6 +401,8 @@ def _of_rows(frame: Frame) -> dict[str, Any]:
             for row in frame.table.slice(0, 5).to_pylist()
         ],
         "trace": {
+            "release": "e" * 64,
+            "sources": [],
             "facets": [{"axis": "unit", "ref": unit} for unit in units if len(units) == 1],
         },
     }

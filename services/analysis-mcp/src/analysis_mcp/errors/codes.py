@@ -26,6 +26,7 @@ class ToolErrorCode(StrEnum):
     FRAME_INTEGRITY_FAILED = "frame_integrity_failed"
     COMPARISON_PERIODS_DISJOINT = "comparison_periods_disjoint"
     GROWTH_GAP_YEAR = "growth_gap_year"
+    PERIOD_ENDS_BEFORE_IT_STARTS = "period_ends_before_it_starts"
     CROSS_FRAME_UNIT_MISMATCH = "cross_frame_unit_mismatch"
     CROSS_FRAME_UNIT_UNBOUND = "cross_frame_unit_unbound"
     CROSS_FRAME_FACET_MISMATCH = "cross_frame_facet_mismatch"
@@ -47,8 +48,11 @@ class ToolErrorCode(StrEnum):
     DERIVED_INPUT_UNRECOVERABLE = "derived_input_unrecoverable"
     DERIVED_INPUT_ORDINAL = "derived_input_ordinal"
     PLACE_LEVELS_MIXED = "place_levels_mixed"
+    BREAKDOWN_LABEL_AMBIGUOUS = "breakdown_label_ambiguous"
+    SEVERAL_MEMBERS = "several_members"
     ROLLING_ANCHOR_UNRESOLVED = "rolling_anchor_unresolved"
     ROLLING_GRAIN_UNSUPPORTED = "rolling_grain_unsupported"
+    ROLLING_POPULATIONS_DIFFER = "rolling_populations_differ"
     ROLLING_REANCHOR_UNAVAILABLE = "rolling_reanchor_unavailable"
     SERVICE_UNAVAILABLE = "service_unavailable"
     RENDERING_NOT_RECORDED = "rendering_not_recorded"
@@ -100,6 +104,7 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.FRAME_INTEGRITY_FAILED: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.COMPARISON_PERIODS_DISJOINT: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.GROWTH_GAP_YEAR: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.PERIOD_ENDS_BEFORE_IT_STARTS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.CROSS_FRAME_UNIT_MISMATCH: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.CROSS_FRAME_UNIT_UNBOUND: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.CROSS_FRAME_FACET_MISMATCH: RetryMode.CORRECT_AND_RETRY,
@@ -121,8 +126,11 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.DERIVED_INPUT_UNRECOVERABLE: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.DERIVED_INPUT_ORDINAL: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.PLACE_LEVELS_MIXED: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.BREAKDOWN_LABEL_AMBIGUOUS: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.SEVERAL_MEMBERS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.ROLLING_ANCHOR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.ROLLING_GRAIN_UNSUPPORTED: RetryMode.DO_NOT_RETRY,
+    ToolErrorCode.ROLLING_POPULATIONS_DIFFER: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.ROLLING_REANCHOR_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.SERVICE_UNAVAILABLE: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.RENDERING_NOT_RECORDED: RetryMode.CORRECT_AND_RETRY,

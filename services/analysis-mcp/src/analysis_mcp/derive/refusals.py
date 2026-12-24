@@ -279,12 +279,7 @@ def _edit(code: ToolErrorCode, argument: str | None, *, words: CallWords | None)
         )
     if code is ToolErrorCode.DERIVED_INPUT_ORDINAL and words is not None:
         return _amounts_edit(words.op_spec.verb)
-    if (
-        code is ToolErrorCode.STAT_VAR_UNRESOLVED
-        and words is not None
-        and words.op_spec.verb is Verb.GROWTH
-    ):
-        # A growth whose first year is after the latest one has this code.
+    if code is ToolErrorCode.PERIOD_ENDS_BEFORE_IT_STARTS:
         return "Change window_start or window_end, then call again."
     if code is ToolErrorCode.UNIT_HETEROGENEOUS:
         return _searched("with one unit")

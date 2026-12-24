@@ -66,6 +66,9 @@ DATASETS_ROUTE = "/v2/datasets"
 MEMBERS_LEFT_OUT = "members_left_out"
 # The warning of a value that adds up the rows of several reporting organisations.
 REPORTERS_SUMMED = "reporters_summed"
+# The warning of a result calculated from a later version of its data than the caller read. It
+# holds for one call, so a version's own warnings never state it.
+DATASET_MOVED = "dataset_moved"
 
 _IATI = "dataset/InternationalAidTransparencyInitiative"
 _IATI_PUBLISHER = "provenance/IATI"

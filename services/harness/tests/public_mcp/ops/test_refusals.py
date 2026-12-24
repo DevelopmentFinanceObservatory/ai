@@ -1048,6 +1048,7 @@ _REPLACED = {
     ("write_component", "payload_too_large"): ("chart_too_large", _CALLERS),
     ("write_component", "dataset_unknown"): ("definition_not_held", _CALLERS),
     ("write_component", "dataset_not_carried_over"): ("definition_not_held", _CALLERS),
+    ("rank", "period_ends_before_it_starts"): ("op_spec_invalid", _CALLERS),
     ("rank", "excluded_by_registry"): ("definition_not_servable", _CALLERS),
     ("rank", "members_not_held"): ("definition_not_servable", _CALLERS),
     ("rank", "snapshot_not_found"): ("frame_not_held", _CALLERS),

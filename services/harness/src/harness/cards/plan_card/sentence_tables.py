@@ -840,6 +840,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "requirement_unmet",
             "comparison_periods_disjoint",
             "growth_gap_year",
+            "period_ends_before_it_starts",
             "facet_heterogeneous",
             "cross_frame_facet_mismatch",
             "quotient_of_no_key_matched",
@@ -1179,6 +1180,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "growth_gap_year": FailureText(
         "The data has no figure in the first or the last year of that period",
         "so name years it holds",
+    ),
+    "period_ends_before_it_starts": FailureText(
+        "The period asked for starts after the latest year the data holds",
+        "so ask for an earlier start",
     ),
     "comparison_periods_disjoint": FailureText(
         "The figures being compared share no period", "so name a period both cover"

@@ -550,13 +550,16 @@ def _wire_warnings(
     manifest: Mapping[str, Any], frame_warnings: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
     """The card's wire warnings: every warning of `manifest`, the retrievals',
-    then each of `frame_warnings` whose code none of those holds, each code once."""
+    then each of `frame_warnings` none of those says, each code and message once."""
+
+    def said(warning: Mapping[str, Any]) -> tuple[str, str]:
+        return str(warning.get("code", "unspecified")), str(warning.get("message", ""))
+
     stated = list(manifest.get("warnings") or [])
-    codes = {str(warning.get("code", "unspecified")) for warning in stated}
+    held = {said(warning) for warning in stated}
     for warning in frame_warnings:
-        code = str(warning.get("code", "unspecified"))
-        if code not in codes:
-            codes.add(code)
+        if said(warning) not in held:
+            held.add(said(warning))
             stated.append(warning)
     return [
         {

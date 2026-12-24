@@ -23,6 +23,27 @@ The proxy signs each request as your gcloud account, which needs `roles/run.invo
 
 `just setup` is safe to re-run and skips what is already done. It checks prerequisites, builds `.env`, syncs the workspace members into the shared `.venv`, and installs pre-commit hooks. `just doctor` checks tooling, gcloud auth, which config keys resolved, and whether the workspace is synced, and prints the command that fixes anything it finds.
 
+### Running against a `/v2` API
+
+Calculations are computed by dfo-apis' `/v2` routes, so trying one in Studio needs a deployment that serves them. Its proxy takes the place of `just apis-proxy` on port 8083, and the harness needs no other address:
+
+```bash
+gcloud run services proxy <service> --region <region> --project <project> --port 8083
+V2_GRAPH_ENABLED=true V2_PRESENTATION_ENABLED=true just dev   # from a second terminal
+```
+
+Your gcloud account needs `roles/run.invoker` on that service. Every dataset, version and card a turn makes is stored in that deployment, and its limits count the calls. `just record-calculations http://localhost:8083` records through the same proxy (step 6 of [Moving the API pin](#moving-the-api-pin)).
+
+Three flags, all off by default, move reads and writes from `/api` to the newer routes:
+
+- `V2_GRAPH_ENABLED` reads names, labels and source documentation from `/internal/graph/`. With it off they come from `/api/graph/`.
+- `V2_PRESENTATION_ENABLED` reads the chart catalogue from `/internal/presentation/catalogue`. With it off it comes from `/api/presentation/release`.
+- `V2_COMPONENTS_ENABLED` stores charts as `/v2/components` and reads their drawings from `/internal/presentation/`. With it off they are stored as `/api/presentation/components`. A component needs a visitor whom the website names, so a chart made in a local Studio with this flag on is refused `unauthenticated`. Leave it off locally.
+
+Each flag needs `LIVE_REFRESH_PRINCIPAL`, which must equal the deployment's own value, since dfo-apis admits an `/internal/` read only with it. The harness refuses to start with a flag on and the variable blank. With all three off, calculations, plans and charts work without it.
+
+Every plan needs `DATASETS_FIRST_PARTY_PRINCIPAL`, whatever the flags: the planner reads the scope words of the question through a route that admits only its holder. The harness refuses to start without a value, and with another deployment's value each plan ends on that read. `just env` fills in the dev deployment's. Leave `DFO_CALLER_PRINCIPAL` blank unless it equals the deployment's, since `/v2` answers a wrong one with `401 unauthenticated`. Without it your calls count against your own address.
+
 ## Configuration
 
 Local config lives in `.env` at the workspace root. It is generated and gitignored, and `just env` builds it from `.env.example`. Two kinds of value live there.

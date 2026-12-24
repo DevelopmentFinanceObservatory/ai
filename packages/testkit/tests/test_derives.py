@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from testkit import identity_v2
-from testkit.derives import RECORDINGS, recording_names
+from testkit.derives import RECORDINGS, record, recording_names
 from testkit.derives.record import CALCULATIONS, CALLS, FORM_CALLS
 
 _PRIVATE = {
@@ -34,3 +34,25 @@ def test_a_recording_names_no_address_token_or_account(name: str) -> None:
 def test_the_contract_admits_each_calculation_to_record(derive: Mapping[str, Any]) -> None:
     version = identity_v2.vector("no-family")["identity_version"]
     identity_v2.validate({"identity_version": version, **derive})
+
+
+@pytest.mark.parametrize(
+    ("origin", "token"),
+    [
+        ("http://localhost:8083", ""),
+        ("https://apis-abc.a.run.app", "held"),
+        ("http://apis-abc.a.run.app", None),
+        ("https://apis.example", None),
+        ("https://run.app.example", None),
+    ],
+)
+def test_the_identity_token_goes_to_cloud_run_over_https_alone(
+    monkeypatch: pytest.MonkeyPatch, origin: str, token: str | None
+) -> None:
+    monkeypatch.setattr(record, "_identity_token", lambda: "held")
+
+    if token is None:
+        with pytest.raises(SystemExit):
+            record._token(origin)
+    else:
+        assert record._token(origin) == token

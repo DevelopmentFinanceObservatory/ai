@@ -2223,9 +2223,14 @@ _MATCHED_PLACES = (
 
 
 @pytest.mark.parametrize(
-    ("late", "by_pair"),
-    [(1, True), (2, True), (2, False)],
-    ids=["one-place-late", "opposed-halves", "opposed-halves-not-counted-by-pair"],
+    ("late", "by_pair", "every"),
+    [(1, True, 1), (2, True, 1), (2, False, 1), (4, True, 5)],
+    ids=[
+        "one-place-late",
+        "opposed-halves",
+        "opposed-halves-not-counted-by-pair",
+        "sides-of-no-common-year",
+    ],
 )
 async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_share(
     plan_for: PlanFactory,
@@ -2235,6 +2240,7 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_
     derives: ComputedDerives,
     late: int,
     by_pair: bool,
+    every: int,
 ) -> None:
     # The growth of a place series on `observationAbout` joined to the growth of
     # the aid each place receives, summed over donors on `financingRecipient`.
@@ -2243,7 +2249,9 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_
     # of its own places have. With one place of four late, spending ends in 2023 and aid in
     # 2024. With two, both sides end in 2024. Every place has both for 2023, which is the
     # year the join counts from. A dfo-apis that counts over the series of both sides apart
-    # gives 2024, for which the join has no row, and the stop names each side's year.
+    # gives 2024, for which the join has no row, and the stop names each side's year. So does
+    # it where each side has one year in `every` 5, spending to 2024 and aid to 2023: no year
+    # is on both, and dfo-apis finds none to count from.
     derives.by_pair = by_pair
     first, second = _MATCHED_PLACES[:late], _MATCHED_PLACES[late:]
     spending = DatasetRequirement(
@@ -2338,9 +2346,22 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_
                 "unit": "usd",
             }
             for place in _MATCHED_PLACES
-            for year in range(2000, last[place] + 1)
+            for year in range(last[place], 1999, -every)
         ],
     )
+    aid_frame = _family_frame(
+        recipients=_MATCHED_PLACES,
+        last_years={**dict.fromkeys(first, 2023), **dict.fromkeys(second, 2024)},
+        kinds=True,
+    )
+    if every > 1:
+        rows = aid_frame.table.to_pylist()
+        aid_frame = Frame.from_table(
+            columns=aid_frame.columns,
+            table=aid_frame.table.filter(
+                [(2023 - int(row["time_period"])) % every == 0 for row in rows]
+            ),
+        )
     results = {
         SPEC_CRS_HEALTH: await retrieved(
             spending_source,
@@ -2364,11 +2385,7 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_
             oda_source,
             providers=(GERMANY, FRANCE),
             recipients=_MATCHED_PLACES,
-            frame=_family_frame(
-                recipients=_MATCHED_PLACES,
-                last_years={**dict.fromkeys(first, 2023), **dict.fromkeys(second, 2024)},
-                kinds=True,
-            ),
+            frame=aid_frame,
         ),
     }
     read, plan = await _restated_from_the_data(planned, results=results, surface_for=surface_for)
@@ -2376,7 +2393,7 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_
 
     outcome = await _run(plan, surface)
 
-    if not by_pair:
+    if not by_pair or every > 1:
         for stop in (read.result, outcome):
             assert isinstance(stop, Refused), stop
             assert stop.step_id == "joined_op"
@@ -2384,7 +2401,7 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_
             assert stop.payload.code == ExecutorCode.ROLLING_PAIR_UNMATCHED
             assert stop.payload.fix["years"] == [
                 {"side": "domestic health spending", "latest_year": "2024"},
-                {"side": "bilateral ODA", "latest_year": "2024"},
+                {"side": "bilateral ODA", "latest_year": "2024" if every == 1 else "2023"},
             ]
         assert [name for name, _ in surface.calls].count("join") == 0
         return

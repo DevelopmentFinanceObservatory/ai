@@ -58,6 +58,7 @@ The runner refuses with its own codes, retry modes and fixes, and a refusal reac
 | `mixed_time_grain`                   | `do_not_retry`      | every verb                                                                            |
 | `comparison_periods_disjoint`        | `correct_and_retry` | `compare`, `quotient_of`, `sum_of`                                                    |
 | `growth_gap_year`                    | `correct_and_retry` | `growth`                                                                              |
+| `period_ends_before_it_starts`       | `correct_and_retry` | `growth`, `rank`                                                                      |
 | `cross_frame_unit_mismatch`          | `correct_and_retry` | `compare`, `share_of`, `sum_of`                                                       |
 | `cross_frame_unit_unbound`           | `correct_and_retry` | `compare`, `share_of`, `sum_of`                                                       |
 | `cross_frame_facet_mismatch`         | `correct_and_retry` | `compare`, `share_of`                                                                 |
@@ -77,8 +78,11 @@ The runner refuses with its own codes, retry modes and fixes, and a refusal reac
 | `derived_input_ordinal`              | `correct_and_retry` | `growth`, `quotient_of`, `rank`, `share_of`                                           |
 | `derived_input_unrecoverable`        | `do_not_retry`      | every verb                                                                            |
 | `place_levels_mixed`                 | `correct_and_retry` | `aggregate`, `quotient_of`, `rank`, `share_of`                                        |
+| `breakdown_label_ambiguous`          | `correct_and_retry` | `aggregate`, `filter`, `growth`, `rank`, `share_of`                                   |
+| `several_members`                    | `correct_and_retry` | every verb                                                                            |
 | `rolling_anchor_unresolved`          | `correct_and_retry` | `resolve_anchor`, `growth`, `rank`, `filter`                                          |
 | `rolling_grain_unsupported`          | `do_not_retry`      | `resolve_anchor`                                                                      |
+| `rolling_populations_differ`         | `correct_and_retry` | `compare`, `join`, `quotient_of`, `share_of`, `sum_of`                                |
 | `service_unavailable`                | `retry_after_delay` | every verb                                                                            |
 | `internal_error`                     | `do_not_retry`      | every verb                                                                            |
 

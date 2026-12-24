@@ -1375,7 +1375,8 @@ async def test_a_run_stopped_in_a_build_and_started_again_ends_on_the_same_figur
 
     assert isinstance(outcome, Accepted), outcome
     assert [anchor.period for anchor in outcome.anchors] == ["2023"]
-    assert derives.requested == ["filter", "filter", "growth"]
+    stopped_in, again, growth = derives.requested
+    assert stopped_in == again != growth
     assert derives.builds == ["filter", "growth"]
 
 

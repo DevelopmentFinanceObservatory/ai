@@ -45,6 +45,7 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
+from analysis_mcp.derive.left_out import in_readers_words
 from analysis_mcp.derive.positions import Member, positions_of
 from analysis_mcp.derive.refusals import (
     CallWords,
@@ -172,7 +173,7 @@ async def _computed(
     words: CallWords, *, apis: DerivedApis, deadline: CallDeadline
 ) -> DerivedAnswer:
     version = await _built(words.derive, words.sources.values(), apis=apis, deadline=deadline)
-    version = _with_reporters(version, words)
+    version = in_readers_words(_with_reporters(version, words), words=words)
     async with derived_rows(
         apis.client, version, max_rows=apis.max_rows, deadline=deadline, storage=apis.storage
     ) as rows:
@@ -180,14 +181,24 @@ async def _computed(
         await _store(version, rows, timeout_s=_time_for(STORE_WRITE_TIMEOUT_S, deadline))
         moves: dict[Member, tuple[int, int]] = {}
         if moves_places(words):
-            ranking = words.sources["frame_ref"].frame
             moves = await positions_of(
                 rows,
-                ranking=FrameRef(spec_id=ranking.dataset_id, content_version=ranking.version_id),
+                ranking=_ranking_read(version, words),
                 max_rows=apis.max_rows,
                 timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
             )
         return answer_of(version, rows, words=words, moves=moves)
+
+
+def _ranking_read(version: DerivedVersion, words: CallWords) -> FrameRef:
+    """The ranking the changes of position in `version` were computed from: the one the call
+    names, or the version the build read where that ranking has changed since."""
+    named = words.sources["frame_ref"].frame
+    built = next(
+        (read.built for read in version.moved if read.dataset_id == named.dataset_id),
+        named.version_id,
+    )
+    return FrameRef(spec_id=named.dataset_id, content_version=built)
 
 
 def _time_for(limit_s: float, deadline: CallDeadline) -> float:

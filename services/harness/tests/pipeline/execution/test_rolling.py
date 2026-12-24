@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from common.apis.derive import DATASET_MOVED
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.rolling import RollingBound
 from harness.pipeline.execution.classify import (
@@ -396,6 +397,44 @@ async def test_steps_a_join_reads_together_stand_on_the_year_it_counts_from(
     (anchor,) = outcome.anchors
     assert (anchor.period, anchor.steps) == ("2024", ("paid", "people"))
     assert sorted(ended) == ["debt", "joined", "paid", "people", "pop"]
+
+
+async def test_a_step_states_that_the_data_of_a_step_it_reads_changed(
+    joined_filters: Plan,
+    manifest: ManifestFactory,
+    manifest_for: Callable[..., dict[str, Any]],
+    population_source: Callable[..., SelectedSource],
+    real_schemas: list[ToolSchema],
+) -> None:
+    """The join's figures rest on the later data too, and only its frame reaches a card. A
+    caution on the filter's own rows stays with the filter."""
+    plan = joined_filters
+    (people,) = analysis_answers(plan)["filter"]
+    moved = {"code": DATASET_MOVED, "severity": "warn", "message": "The data changed."}
+    other = {"code": "unit_per_series", "severity": "warn", "message": "Units differ."}
+    paid = ok(
+        {
+            **(people.structured_content or {}),
+            "role_keys": ["recipient"],
+            "warnings": [moved, other],
+        }
+    )
+    surface = _surface(
+        plan,
+        real_schemas,
+        manifest(),
+        get_data=[ok(manifest()), ok(manifest_for(population_source()))],
+        filter=[counted_from(paid, "2024"), counted_from(people, "2024")],
+        latest_year=[ok({"period": "2024", "rows": 4})],
+    )
+
+    outcome = await _run(plan, surface)
+
+    assert isinstance(outcome, Accepted), outcome
+    stated = {step.step_id: [w.code for w in step.warnings] for step in outcome.steps}
+    assert stated["paid"] == [DATASET_MOVED, "unit_per_series"]
+    assert stated["people"] == []
+    assert stated["joined"] == [DATASET_MOVED]
 
 
 @pytest.mark.parametrize(

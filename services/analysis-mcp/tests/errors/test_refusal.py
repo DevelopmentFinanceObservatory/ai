@@ -15,6 +15,7 @@ from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.client import RUNNER_CODES
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode, internal_error_message
+from testkit.v2_contract import contract, problem_codes
 
 
 def test_every_code_has_exactly_one_retry_mode() -> None:
@@ -274,7 +275,8 @@ _NAMING_KEYS = ("parameter", "argument")
 
 
 def test_every_factory_has_a_fix_sample_and_every_code_a_source() -> None:
-    """Every code is built by a factory or arrives from the analysis runner."""
+    """Every code is built by a factory, or arrives from the analysis runner or from `/v2`, as
+    a problem's code or as the cause of a step it refuses."""
     factories = {
         name for name, member in vars(ToolRefusal).items() if isinstance(member, classmethod)
     }
@@ -282,7 +284,9 @@ def test_every_factory_has_a_fix_sample_and_every_code_a_source() -> None:
     built = {
         getattr(ToolRefusal, name)(**kwargs).code for name, (_, kwargs) in _FIX_SAMPLES.items()
     }
-    assert {code for code in ToolErrorCode if code not in built} <= RUNNER_CODES
+    causes = contract()["x-problem-registry"]["derive_step_invalid"]["causes"]
+    arriving = RUNNER_CODES | set(problem_codes()) | set(causes)
+    assert {code for code in ToolErrorCode if code not in built} <= arriving
 
 
 @pytest.mark.parametrize("factory", _FIX_SAMPLES)

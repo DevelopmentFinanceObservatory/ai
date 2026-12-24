@@ -18,6 +18,7 @@ from analysis_mcp.derive.sources import DerivedApis, Source, derived_apis_holder
 from analysis_mcp.runner import verbs
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.client import LiveApisClient
+from common.apis.derive import DATASET_MOVED
 from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
@@ -32,7 +33,7 @@ from fastmcp.tools import ToolResult
 from testkit.derives import APIS, RecordedDerives, recording
 from testkit.derives.record import CALLS
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import problem_response
+from testkit.v2_contract import contract, problem_response
 
 _READ = recording("sources").read
 _AID, _TOTALS = _READ
@@ -254,9 +255,7 @@ def _facts(name: str, path: str) -> dict[str, Any]:
 
 
 def _facts_reply(facts: Mapping[str, Any]) -> httpx2.Response:
-    return off_contract(
-        httpx2.Response(200, json=facts), reason="the pinned contract states no `frame` file"
-    )
+    return httpx2.Response(200, json=facts)
 
 
 def _text(result: ToolResult) -> str:
@@ -422,12 +421,19 @@ async def test_an_input_that_moved_is_stated(
 
     result = await verbs.aggregate(**{**_AGGREGATE, "frame_ref": older})
 
-    _answered(result)
+    answered = _answered(result)
+    [moved] = [each for each in answered["warnings"] if each["code"] == DATASET_MOVED]
     assert result.meta is not None
-    [caveat] = result.meta[RESULT_CAVEATS_META_KEY]
-    assert _AID_FRAME["content_version"] in caveat
-    assert older["content_version"] in caveat
-    assert caveat in _text(result)
+    assert result.meta[RESULT_CAVEATS_META_KEY] == [moved["message"]]
+    assert moved["message"] in _text(result)
+    # A later call that reads the newer version from the start is told of no change.
+    kept = await store.get_trace(
+        FrameRef(spec_id=answered["spec_id"], content_version=answered["content_version"])
+    )
+    assert kept is not None
+    assert DATASET_MOVED not in [
+        each["code"] for each in (kept.derivation or {}).get("warnings", ())
+    ]
 
 
 async def test_unmatched_members_are_counted_on_the_side_the_call_names(
@@ -448,8 +454,6 @@ async def test_unmatched_members_are_counted_on_the_side_the_call_names(
             ("input", 2, "unmatched", {"members": pair, "count": 2}),
             ("of", 1, "zero_denominator", {"combinations": [pair], "count": 1}),
             ("of", 2, "period_unmatched", {"combinations": [pair, pair], "count": 2}),
-            # A kind this service has no rule for is no unmatched member, and is still stated.
-            ("of", 4, "withheld", {"members": pair, "count": 4}),
         )
     ]
     facts = _facts("call_compare", f"/v2/datasets/{held.dataset_id}/versions")
@@ -466,8 +470,67 @@ async def test_unmatched_members_are_counted_on_the_side_the_call_names(
         "divided by is zero: Ghana with Kenya.",
         "2 combinations of members of the left side are left out, because the right side has no "
         "figures for them in the same years: Ghana with Kenya and Ghana with Kenya.",
-        "The step compare leaves out 4 members of the left side.",
     ]
+
+
+async def test_a_kind_left_out_with_no_words_here_is_stated_and_counts_as_no_unmatched_member(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    last = recording("call_compare").derive["steps"][-1]
+    params = {"kind": "withheld", "step": last["as"], "input": last["of"], "rows": 4, "count": 4}
+    detail = f"The step {last['as']} leaves out 4 members of {last['of']}."
+    warning = {"code": "members_left_out", "severity": "warn", "detail": detail, "params": params}
+    apis.answer_next(
+        "POST",
+        _VERSIONS,
+        off_contract(_stated(warnings=[warning]), reason="a kind the contract does not state"),
+    )
+
+    answer = _answered(await verbs.compare(**_COMPARE))
+
+    assert (answer["dropped_key_count"], answer["right_dropped_key_count"]) == (0, 0)
+    assert [each["message"] for each in answer["warnings"]] == [
+        "The step compare leaves out 4 members of the left side."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("verb", "arguments", "name", "read", "adds"),
+    [
+        (verbs.share_of, _SHARE, "call_share", {"in0": "numerator", "in1": "denominator"}, True),
+        (verbs.growth, _GROWTH, "call_growth", {"in0": "data"}, False),
+    ],
+    ids=["a-share-adds", "a-growth-does-not"],
+)
+async def test_group_totals_left_out_name_their_side_and_what_a_sum_can_miss(
+    apis: RecordedDerives,
+    store: InMemoryMaterialisationStore,
+    verb: Verb,
+    arguments: dict[str, Any],
+    name: str,
+    read: dict[str, str],
+    adds: bool,
+) -> None:
+    held = recording(name)
+    warnings = [
+        {
+            "code": "members_left_out",
+            "severity": "warn",
+            "detail": f"{source} lists group totals.",
+            "params": {"kind": "total", "input": source, **_OF_ROWS},
+        }
+        for source in read
+    ]
+    facts = _facts(name, f"/v2/datasets/{held.dataset_id}/versions")
+    apis.answer_next("POST", _VERSIONS, _facts_reply(facts | {"warnings": warnings}))
+
+    said = [each["message"] for each in _answered(await verb(**arguments))["warnings"]]
+
+    assert len(said) == len(read)
+    for message, side in zip(said, read.values(), strict=True):
+        assert message.startswith(f"The {side} lists group totals, such as Place in need.")
+        assert "1,200 rows of all the rows it holds" in message
+        assert ("can come to less than a published total" in message) is adds
 
 
 def _stated(**changes: Any) -> httpx2.Response:
@@ -907,7 +970,7 @@ async def test_a_growth_that_starts_after_the_latest_year_names_its_window(
         _VERSIONS,
         problem_response(
             "derive_step_invalid",
-            cause="stat_var_unresolved",
+            cause="period_ends_before_it_starts",
             detail="The period of the step step0 ends before it starts, counted from the latest "
             "period of the inputs. Choose an earlier from or a later to.",
         ),
@@ -915,9 +978,22 @@ async def test_a_growth_that_starts_after_the_latest_year_names_its_window(
 
     refusal = _refused(await verbs.growth(**_GROWTH))
 
-    assert refusal["code"] == "stat_var_unresolved"
+    assert refusal["code"] == "period_ends_before_it_starts"
     assert "window_start or window_end" in refusal["message"]
     assert "step0" not in refusal["message"]
+
+
+@pytest.mark.parametrize("cause", contract()["x-problem-registry"]["derive_step_invalid"]["causes"])
+async def test_each_cause_of_a_refused_step_is_answered_under_its_own_code(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, cause: str
+) -> None:
+    apis.answer_next(
+        "POST", _VERSIONS, problem_response("derive_step_invalid", cause=cause, detail="No.")
+    )
+
+    refusal = _refused(await verbs.growth(**_GROWTH))
+
+    assert (refusal["code"], refusal["retry_mode"]) == (cause, "correct_and_retry")
 
 
 async def test_too_sparse_a_side_is_refused_with_the_filter_that_mends_it(

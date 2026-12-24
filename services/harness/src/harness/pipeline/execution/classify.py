@@ -284,6 +284,8 @@ STOP_CODES = frozenset(
         # the same plan meets again.
         "rolling_anchor_unresolved",
         "rolling_grain_unsupported",
+        # The period asked for starts after the latest year the data holds.
+        "period_ends_before_it_starts",
         "internal_error",
         # dfo-apis' analysis runner, past what analysis-mcp writes again in its
         # own words. A root it cannot read stands for frames that are gone, as

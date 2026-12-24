@@ -1885,7 +1885,7 @@ async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serv
 ) -> None:
     """A card over an analysis (`ops_`) frame states the warnings dfo-apis serves
     in the frame's derived manifest, then those the step that produced the
-    frame raised, after its retrievals' own, each code once, reading the
+    frame raised, after its retrievals' own, each code and message once, reading the
     manifest once. A failed read still renders the card, with its retrievals'
     warnings and the step's, and logs the frame."""
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
@@ -1923,6 +1923,66 @@ async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serv
     assert reads == [FrameRef.model_validate(derived)]
     logged = [record for record in caplog.records if derived["spec_id"] in record.getMessage()]
     assert bool(logged) is isinstance(served, DerivedUnread)
+
+
+async def test_a_card_gives_each_reason_members_were_left_out_as_its_step_words_it() -> None:
+    """One code states every reason, so the card keeps each message of it, and takes the
+    step's messages over the ones stored with the frame's version."""
+    retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
+    derived = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
+    left_out = {"code": "members_left_out", "severity": "warn"}
+    of_retrieval = {**left_out, "message": "One country has no data."}
+    said = [
+        {**left_out, "message": "2 rows of group totals are left out."},
+        {**left_out, "message": "3 countries have no figure for the first year."},
+    ]
+    provenance = ProvenanceStore()
+    conversation = current_conversation_id.get()
+    provenance.put(
+        conversation=conversation, manifest=_warned(retrieval, [of_retrieval]), **retrieval
+    )
+    assert provenance.alias(
+        conversation=conversation,
+        sources=[(retrieval["spec_id"], retrieval["content_version"])],
+        warnings=said,
+        **derived,
+    )
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id=derived["spec_id"],
+        content_version=derived["content_version"],
+        options={},
+        dataset_content_version=derived["content_version"],
+        v2_version=True,
+        derivation={
+            "warnings": [
+                {**left_out, "detail": "The step step1 leaves out 3 members of in0."},
+                {"code": "unit_per_series", "severity": "warn", "detail": "Units differ."},
+            ]
+        },
+    )
+    store = InMemoryMaterialisationStore()
+    rows = Frame.build(
+        role_keys=[], rows=[{"stat_var": "dcid:S", "time_period": "2022", "value": 1.0}]
+    )
+    await store.put(FrameRef.model_validate(derived), frame=rows, trace=trace, writer="")
+    set_frame_store(store)
+    envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=derived)
+    try:
+        component = await _assembled_component(
+            McpExecutor(settings=Settings(), provenance=provenance),
+            reply={"component_id": "cmp_1", "revision": 1},
+            envelope=envelope,
+        )
+    finally:
+        set_frame_store(None)
+
+    assert component is not None
+    assert [warning["message"] for warning in component["provenance"]["warnings"]] == [
+        of_retrieval["message"],
+        "Units differ.",
+        *(warning["message"] for warning in said),
+    ]
 
 
 async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest(

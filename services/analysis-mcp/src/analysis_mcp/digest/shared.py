@@ -155,7 +155,7 @@ def stating_move_facts(facts: MoveFacts | None) -> Generator[None]:
 # The heading of the section listing the caveats a verb's result states
 # (`result_warnings_block`).
 RESULT_WARNINGS_HEADING = "warnings:"
-_RESULT_WARNING_BULLET = "  - "
+RESULT_WARNING_BULLET = "  - "
 
 # The caveats the digest rendering now lists (`stating_caveats`), `None` outside one.
 _stated_caveats: ContextVar[list[str] | None] = ContextVar("stated_caveats", default=None)
@@ -169,7 +169,7 @@ def result_warnings_block(warnings: Sequence[str], *, limit: int = MAX_LABEL_CHA
     if (stated := _stated_caveats.get()) is not None:
         stated[:] = lines
     return "\n".join(
-        [RESULT_WARNINGS_HEADING, *(f"{_RESULT_WARNING_BULLET}{line}" for line in lines)]
+        [RESULT_WARNINGS_HEADING, *(f"{RESULT_WARNING_BULLET}{line}" for line in lines)]
     )
 
 

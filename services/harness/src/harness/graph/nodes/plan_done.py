@@ -13,6 +13,8 @@ from collections.abc import (
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
+from analysis_mcp.digest.shared import RESULT_WARNING_BULLET, RESULT_WARNINGS_HEADING
+from common.mcp.warning_audience import for_model
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.agents.host.events import GraphEvent
@@ -99,13 +101,15 @@ class StepSummary(NamedTuple):
     declares no list lines, and the hand-back then keeps it whole up to
     `_LISTED_HAND_BACK_CEILING`. It is None when the producer declared nothing or the
     summary was stored without it, and the hand-back then keeps leading lines
-    (`_hand_back_text`)."""
+    (`_hand_back_text`). `cautions` are the messages of the warnings the step raised that a
+    model reads (`StepRecord.warnings`), empty for a summary stored without them."""
 
     digest: str
     tool: str | None = None
     rows: int | None = None
     ranked_before_limit: int | None = None
     list_lines: tuple[ListLines, ...] | None = None
+    cautions: tuple[str, ...] = ()
 
     @classmethod
     def of_record(cls, record: StepRecord) -> StepSummary:
@@ -116,6 +120,7 @@ class StepSummary(NamedTuple):
             record.row_count,
             record.ranked_before_limit,
             record.list_lines,
+            tuple(warning.message for warning in for_model(record.warnings)),
         )
 
     @classmethod
@@ -132,6 +137,7 @@ class StepSummary(NamedTuple):
             None
             if (runs := stored.get("list_lines")) is None
             else tuple((start, end) for start, end in runs),
+            tuple(stored.get("cautions") or ()),
         )
 
 
@@ -156,7 +162,36 @@ def _hand_back_text(summary: StepSummary) -> str:
     its list lines are dropped, keeps its whole leading lines that fit and says how many
     lines with words it left out, so no list reads as whole (`_leading_lines`). A first
     line too long for the bound with that count is cut at a word and closed with
-    "…"."""
+    "…".
+
+    The step's cautions (`StepSummary.cautions`) all reach the orchestrator. A digest that
+    is within its bound and states each of them is handed back as it is. Any other gives
+    them first, whole and beside the bound, and the bound cuts the rest."""
+    if not summary.cautions:
+        return _digest_within_bound(summary)
+    digest = summary.digest
+    cut = _digest_within_bound(summary)
+    if cut == digest and all(caution in digest for caution in summary.cautions):
+        return digest
+    cautions = "\n".join(
+        [RESULT_WARNINGS_HEADING, *(f"{RESULT_WARNING_BULLET}{each}" for each in summary.cautions)]
+    )
+    rest = _digest_within_bound(summary._replace(digest=_without_cautions(digest)))
+    return f"{cautions}\n\n{rest}" if rest else cautions
+
+
+def _without_cautions(digest: str) -> str:
+    """`digest` without the section an analysis digest lists its cautions in
+    (`analysis_mcp.digest.shared.result_warnings_block`)."""
+    return "\n\n".join(
+        section
+        for section in digest.split("\n\n")
+        if section.split("\n", 1)[0] != RESULT_WARNINGS_HEADING
+    )
+
+
+def _digest_within_bound(summary: StepSummary) -> str:
+    """The digest of `summary` cut to its bound, as `_hand_back_text` says."""
     ranking = summary.tool == "rank" and summary.ranked_before_limit is not None
     bound = _WHOLE_RANKING_CHARS if ranking else _HAND_BACK_CAP
     digest = summary.digest

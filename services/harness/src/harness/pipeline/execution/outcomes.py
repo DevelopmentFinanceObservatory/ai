@@ -125,10 +125,11 @@ class AnalysisWarning(StrictModel):
 
 
 def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarning, ...]:
-    """`warnings` with each code kept once, at its first place."""
-    kept: dict[str, AnalysisWarning] = {}
+    """`warnings` with each code and message kept once, at its first place. One code can
+    state several things, as `members_left_out` does for each reason a member is left out."""
+    kept: dict[tuple[str, str], AnalysisWarning] = {}
     for warning in warnings:
-        kept.setdefault(warning.code, warning)
+        kept.setdefault((warning.code, warning.message), warning)
     return tuple(kept.values())
 
 
@@ -164,8 +165,9 @@ class StepRecord(StrictModel):
     `extra="forbid"`, and the ledger keeps it beside the outcome
     (`summed_reads`, `harness.pipeline.execution.ledger.RunRecord.stat_vars_summed`).
     `warnings` are the warnings the call's answer raised
-    (`harness.pipeline.execution.artifacts.declared_warnings`), each code once, which a stored
-    outcome leaves out for the same reason and the ledger keeps beside it
+    (`harness.pipeline.execution.artifacts.declared_warnings`), after the `DATASET_MOVED` ones
+    of the steps it reads, each code and message once. A stored outcome leaves them out for
+    the same reason and the ledger keeps them beside it
     (`step_warnings`, `harness.pipeline.execution.ledger.RunRecord.warnings`).
     `list_lines` are the runs of list lines a `get_data` digest declares, one per series
     line with its estimates sentence
@@ -939,6 +941,8 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "rolling_grain_unsupported": Remedy.REPLAN,
     # No year half of the series hold, or a pairing whose sides share no key.
     "rolling_anchor_unresolved": Remedy.USER,
+    # A period that starts after the latest year of the data, for the user to move.
+    "period_ends_before_it_starts": Remedy.USER,
     # The executor's own stops on the data a plan read. Each holds for any plan
     # over the same data, and its refusal tells the user what to ask instead:
     # the latest year the series reach, a later start, or the family read apart.

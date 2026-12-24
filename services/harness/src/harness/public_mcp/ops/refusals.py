@@ -508,6 +508,14 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "rolling_anchor_unresolved": (
         "The latest period the window counts from is not established. Name the window's years."
     ),
+    "period_ends_before_it_starts": Row(
+        template=(
+            "The window of {name} ends before it starts, counted from the latest year the data "
+            "holds. Change its first or last year, then repeat the call."
+        ),
+        sends="op_spec_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
     "rolling_grain_unsupported": (
         "{name} counts from the latest period only over yearly data. Name the window's years."
     ),

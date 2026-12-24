@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import pyarrow as pa
-from common.apis.derive import DerivedRows, DerivedVersion
+from common.apis.derive import DATASET_MOVED, DerivedRows, DerivedVersion
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.warning_audience import for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
@@ -28,7 +28,6 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from analysis_mcp.derive.left_out import left_out_text
 from analysis_mcp.derive.positions import Member
 from analysis_mcp.derive.refusals import SIDES, CallWords
 from analysis_mcp.digest.shared import (
@@ -66,6 +65,11 @@ from analysis_mcp.summary.result import AnalysisWarning, VerbResult
 # The longest caution a digest prints. A warning that two members overlap names both of them
 # before it says what follows.
 _CAUTION_CHARS = 600
+
+_MOVED_TEXT = (
+    "The data behind this result changed after it was retrieved. The result uses the newer "
+    "data, so it can differ from figures, dates and years stated from the retrieval."
+)
 
 # The kinds of `members_left_out` that count keys one side of a step has and the other has no
 # value to pair with.
@@ -260,7 +264,8 @@ def answer_of(
     words: CallWords,
     moves: Mapping[Member, tuple[int, int]] | None = None,
 ) -> DerivedAnswer:
-    """The answer of the call of `words`, from the `version` it built and that version's
+    """The answer of the call of `words`, from the `version` it built, whose warnings are in a
+    reader's words (`analysis_mcp.derive.left_out.in_readers_words`), and that version's
     `rows`. `moves` holds the two positions of each member whose change of position is known
     by them (`analysis_mcp.derive.positions`)."""
     op_spec, lines = words.op_spec, words.derive.lines
@@ -276,14 +281,16 @@ def answer_of(
             Interval(start=periods[0], end=periods[1], contiguous=None) if spans else Observation()
         )
     dropped, right_dropped = _dropped(version, words=words)
-    warnings = tuple(
-        AnalysisWarning(
-            code=warning.code,
-            severity=warning.severity or "warn",
-            message=left_out_text(warning, words=words)
-            or words.text(warning.detail or warning.code, params=warning.params),
-        )
-        for warning in version.warnings
+    warnings = (
+        *_moved(version),
+        *(
+            AnalysisWarning(
+                code=warning.code,
+                severity=warning.severity or "warn",
+                message=warning.detail or warning.code,
+            )
+            for warning in version.warnings
+        ),
     )
     result = VerbResult(
         spec_id=version.dataset_id,
@@ -311,7 +318,7 @@ def answer_of(
         positions=positions,
         places=moves_places(words),
         moves=moves or {},
-        caveats=(*_moved(version), *(warning.message for warning in for_model(warnings))),
+        caveats=tuple(warning.message for warning in for_model(warnings)),
     )
 
 
@@ -382,12 +389,13 @@ def _places_text(change: float, move: tuple[int, int] | None) -> str:
     )
 
 
-def _moved(version: DerivedVersion) -> list[str]:
-    return [
-        f"The data of {read.dataset_id} changed after it was read: this result uses its version "
-        f"{read.built} in place of {read.read}."
-        for read in version.moved
-    ]
+def _moved(version: DerivedVersion) -> tuple[AnalysisWarning, ...]:
+    """The warning that `version` was built from later data than its caller read. It is a fact
+    of this call, so the version's stored warnings do not hold it. A card and a later step
+    repeat its words, which hold for them too."""
+    if not version.moved:
+        return ()
+    return (AnalysisWarning(code=DATASET_MOVED, severity="warn", message=_MOVED_TEXT),)
 
 
 def _calculation(op_spec: OpSpecVariant) -> str:

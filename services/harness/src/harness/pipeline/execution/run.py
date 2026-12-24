@@ -159,11 +159,12 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Iterable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from functools import partial
 
+from common.apis.derive import DATASET_MOVED
 from common.materialisation.frame_ref import FrameRef
 from common.reading.breakdown_labels import Cell
 from common.service.call_limit import CallDeadline
@@ -226,6 +227,7 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.execution.outcomes import (
     Accepted,
+    AnalysisWarning,
     AnchorResult,
     EvidenceRecord,
     MethodChoiceNeeded,
@@ -239,6 +241,7 @@ from harness.pipeline.execution.outcomes import (
     answer_refusal,
     stop_cause,
     stop_terms,
+    unique_warnings,
 )
 from harness.pipeline.execution.records import (
     AnchorRead,
@@ -311,17 +314,19 @@ _FAMILY_NOT_SUMMED_REMEDY = (
     "Ask for the component series separately, or ask for the total again later."
 )
 
-# The one workflow tool that reports its own wait (`data_mcp.get_data`).
-# The codes a paired step is refused under when no row of one side has a match.
+# The codes a paired step is refused under when no row of one side has a match, or its sides
+# share no year to count from.
 _NO_PAIR = frozenset(
     {
         "compare_no_key_matched",
         "comparison_periods_disjoint",
         "quotient_of_no_key_matched",
+        "rolling_anchor_unresolved",
         "share_of_key_unmatched",
         "sum_of_no_key_matched",
     }
 )
+# The one workflow tool that reports its own wait (`data_mcp.get_data`).
 _GET_DATA = ToolId(server="data-mcp", name="get_data")
 
 # How long a call to a tool that reports no progress of its own runs before its step
@@ -1464,6 +1469,13 @@ class Run:
             )
         )
 
+    def _moved_under(self, step: WorkflowStep) -> Iterator[AnalysisWarning]:
+        """The warnings that the data of a step `step` reads changed during the run. They hold
+        for `step`'s figures too, which rest on the later data."""
+        for binding in step.bindings.values():
+            if (record := self.records.get(binding.from_step)) is not None:
+                yield from (each for each in record.warnings if each.code == DATASET_MOVED)
+
     # -- one step -----------------------------------------------------------------------
 
     async def _run_step(
@@ -1552,7 +1564,12 @@ class Run:
                         warnings=(
                             ()
                             if self._retrieves(step)
-                            else declared_warnings(result.structured_content)
+                            else unique_warnings(
+                                (
+                                    *self._moved_under(step),
+                                    *declared_warnings(result.structured_content),
+                                )
+                            )
                         ),
                     )
                     evidence = (
