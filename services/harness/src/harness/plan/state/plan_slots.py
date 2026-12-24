@@ -134,6 +134,38 @@ TERMINAL_DECLINES_SLOT: Final[
     Slot[frozenset[UnsupportedOperation], Iterable[UnsupportedOperation]]
 ] = Slot(TERMINAL_DECLINES_STATE_KEY, load=_operations, dump=_codes)
 
+
+def _by_ask(raw: Any) -> dict[int, str]:
+    """The text a slot stores for each ask, by the ask's number."""
+    return {int(ask): str(text) for ask, text in (raw or {}).items()}
+
+
+def _by_ask_stored(texts: Mapping[int, str]) -> dict[str, str]:
+    return {str(ask): str(text) for ask, text in sorted(texts.items())}
+
+
+# The session-state slot holding why Search gave no series for a read of the entry's
+# last draft, a `common.mcp.search_gap.Gap`, by the number of each ask that rests on the
+# read. Cleared and kept with `UNSUPPORTED_STATE_KEY`.
+READ_GAPS_STATE_KEY = "planner:read_gaps"
+READ_GAPS_SLOT: Final[Slot[dict[int, str], Mapping[int, str]]] = Slot(
+    READ_GAPS_STATE_KEY, load=_by_ask, dump=_by_ask_stored
+)
+
+# What `DECLINE_REASONS_SLOT` holds for a decline whose reason nothing states.
+UNSTATED_REASON = "unstated"
+
+# The session-state slot holding why the recorded plan declines an ask, by the ask's
+# number, where `UnsupportedOperation` has no code for it: a
+# `common.mcp.search_gap.Gap` or `UNSTATED_REASON`. The plan states `unsupported_ask` for
+# such a decline. The reason sits beside the plan because a release rejects a stored plan
+# that holds a code or a field it does not know (`harness.plan.model.plan.stored_plan`),
+# and reads past a state key it does not know. Cleared with the plan (`clear_plan`).
+DECLINE_REASONS_STATE_KEY = "planner:decline_reasons"
+DECLINE_REASONS_SLOT: Final[Slot[dict[int, str], Mapping[int, str]]] = Slot(
+    DECLINE_REASONS_STATE_KEY, load=_by_ask, dump=_by_ask_stored
+)
+
 # The asks a `period_reduction_unstated` refusal named in the planner's
 # current entry, by number. No optional decline covers one of them
 # (`harness.agents.planner.submit.pins._declinable`). Cleared and kept with
@@ -1033,10 +1065,12 @@ def dataset_of(identity: Mapping[str, Any]) -> dict[str, Any]:
 
 def clear_plan(state: MutableMapping[str, Any]) -> None:
     """Clear the plan `state` holds and remove the alignments that belong to it
-    (`ALIGNMENTS_STATE_KEY`), so the next plan reads none of them. A state with
-    no alignments holds no such key."""
+    (`ALIGNMENTS_STATE_KEY`) and the reasons of its declines
+    (`DECLINE_REASONS_STATE_KEY`), so the next plan reads none of them. A state with
+    neither holds no such key."""
     PLAN_SLOT.write(state, None)
     state.pop(ALIGNMENTS_STATE_KEY, None)
+    state.pop(DECLINE_REASONS_STATE_KEY, None)
 
 
 class NewQuestionSource(TitlelessEnum):
@@ -1127,8 +1161,9 @@ def record_spec_searched(state: SessionState, spec_id: str, at: datetime | None)
 
 
 def clear_unsupported(state: SessionState) -> None:
-    """Forget the `unsupported` answers, optional declines and refused asks, as a new planner entry starts."""
+    """Forget the `unsupported` answers, optional declines, refused asks and read gaps, as a new planner entry starts."""
     UNSUPPORTED_SLOT.write(state, ())
     OPTIONAL_DECLINES_SLOT.write(state, ())
     TERMINAL_DECLINES_SLOT.write(state, ())
     REDUCTION_REFUSED_ASKS_SLOT.write(state, ())
+    READ_GAPS_SLOT.write(state, {})

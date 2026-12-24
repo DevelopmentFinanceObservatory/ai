@@ -68,7 +68,7 @@ from harness.plan.card import plan_card
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
-from harness.plan.state.plan_slots import windowed_origins
+from harness.plan.state.plan_slots import DECLINE_REASONS_SLOT, windowed_origins
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
     APPROVED_RUN_SLOT,
@@ -280,6 +280,7 @@ def _kept_asks(
     *,
     plan: PlannerPlan,
     revision: str,
+    reasons: Mapping[int, str],
 ) -> dict[str, Any]:
     """`kept` with each ask `outcome`'s run computed (`_computed_asks`) set to
     that run's answer frames for it: the revision of `plan`, the plan the run
@@ -287,12 +288,12 @@ def _kept_asks(
     step its id, tool, frame ref, store ref, digest and list lines, the notes on how
     those frames were computed (`answer_notes`: family totals and keys left
     out), and for an ask `plan` answers in part, the part not computed with
-    its reason, as `_ask_status` reports it. A plan call's asks are fixed
+    its reason (`reasons`, `ask_rows`), as `_ask_status` reports it. A plan call's asks are fixed
     (`plan_start`), so an ask's number names the same ask in every plan the
     call runs."""
     answers = answer_frames(outcome)
     records = {record.step_id: record for record in presentable_steps(outcome)}
-    rows = steps_.ask_rows(plan)
+    rows = steps_.ask_rows(plan, reasons)
     kept = dict(kept or {})
     for number in _computed_asks(plan, answers):
         row = rows[number]
@@ -664,6 +665,7 @@ def execute_node(
                     outcome,
                     plan=finished,
                     revision=revision,
+                    reasons=DECLINE_REASONS_SLOT.read(ctx.state),
                 ),
             )
         replans = int(ctx.state.get("replans", 0))

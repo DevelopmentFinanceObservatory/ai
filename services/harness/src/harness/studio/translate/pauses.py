@@ -15,6 +15,7 @@ from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card import titles
 from harness.cards.plan_card.sentence_tables import DROPPED_REASON
 from harness.pipeline.surface.context import current_conversation_id
+from harness.plan.state.plan_slots import DECLINE_REASONS_SLOT
 from harness.studio.translate.details import (
     caveats,
     choice_members,
@@ -234,7 +235,7 @@ def pause_frames(
                 if row["answered_by"]
                 else None,
             )
-            for row in steps_.ask_rows(plan)
+            for row in steps_.ask_rows(plan, DECLINE_REASONS_SLOT.read(pause.state))
         ]
         decision_steps = steps_.decision_steps(plan)
         decisions = [

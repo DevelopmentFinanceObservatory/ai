@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from harness.agents.planner.draft.lower_ops import (
@@ -41,6 +42,7 @@ from harness.agents.planner.draft.model import (
     PICKED_FIXES,
     PLACE_WORD,
     SECTOR,
+    Declined,
     Draft,
     DraftError,
     Op,
@@ -56,15 +58,20 @@ from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.requirements import UnsupportedOperation
+from harness.plan.state.plan_slots import UNSTATED_REASON
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
 class Lowered:
-    """A draft's lowering: the `propose_plan` arguments, and the site of each decision
-    slot lowering wrote (`Site`)."""
+    """A draft's lowering: the `propose_plan` arguments, the site of each decision
+    slot lowering wrote (`Site`), and why it declines each ask no code explains, as
+    `harness.plan.state.plan_slots.DECLINE_REASONS_SLOT` keeps it."""
 
     proposal: Proposal
     sites: Mapping[str, Site]
+    reasons: Mapping[int, str] = field(default_factory=dict)
 
 
 def lower(draft: Draft, readings: Readings) -> Proposal:
@@ -100,6 +107,7 @@ def lowered(draft: Draft, readings: Readings) -> Lowered:
             )
     read_ids = {step.id for step in draft.steps if step.op is Op.READ}
     computed = all(consumers.get(read) or read in state.outputs for read in read_ids)
+    codes = {d.ask: _declined_as(d, readings) for d in draft.declined}
     proposal = Proposal(
         question=readings.question,
         answer_mode=AnswerMode.COMPUTED if computed else AnswerMode.SERIES,
@@ -111,16 +119,40 @@ def lowered(draft: Draft, readings: Readings) -> Lowered:
         declined=tuple(
             {
                 "ask": readings.asks[d.ask].text if d.ask < len(readings.asks) else str(d.ask),
-                "code": d.why
-                if d.why in DECLINE_CODES
-                else UnsupportedOperation.NO_OPERATION_COVERS,
+                "code": codes[d.ask][0],
                 "ask_ref": d.ask,
             }
             for d in draft.declined
         ),
         removed_asks=tuple(sorted(set(draft.removed_asks))),
     )
-    return Lowered(proposal=proposal, sites=dict(state.sites))
+    return Lowered(
+        proposal=proposal,
+        sites=dict(state.sites),
+        reasons={ask: reason for ask, (_, reason) in codes.items() if reason is not None},
+    )
+
+
+def _declined_as(decline: Declined, readings: Readings) -> tuple[UnsupportedOperation, str | None]:
+    """The code `decline` takes, and its reason where no code states it.
+
+    What the entry's own answers say comes before the model's `why`: a code an
+    `unsupported` answer earned, then why Search gave no series for a read the ask rests
+    on, over a `why` in words or `unsupported_ask`, then the code and reason the plan being changed declines the ask under. A decline
+    nothing explains is logged, and its reason claims no cause (`UNSTATED_REASON`): a code
+    another ask earned is no reason for this one."""
+    code = UnsupportedOperation(decline.why) if decline.why in DECLINE_CODES else None
+    if code in readings.earned:
+        return code, None
+    gap = readings.gaps.get(decline.ask)
+    if gap is not None and code in (None, UnsupportedOperation.UNSUPPORTED_ASK):
+        return UnsupportedOperation.UNSUPPORTED_ASK, gap
+    if (held := readings.declines.get(decline.ask)) is not None:
+        return held, readings.decline_reasons.get(decline.ask)
+    if code is not None:
+        return code, None
+    logger.warning("the planner declined ask %d under no known code", decline.ask)
+    return UnsupportedOperation.UNSUPPORTED_ASK, UNSTATED_REASON
 
 
 def _lowering(draft: Draft, readings: Readings) -> Lowering:

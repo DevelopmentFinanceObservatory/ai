@@ -60,10 +60,11 @@ from harness.pipeline.stated_scope import (
 )
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import (
+    SEARCH,
     DefinitionNotResolvedError,
-    call_within_entry,
+    search_within_entry,
 )
-from harness.pipeline.translation.discovery.discover_source import SEARCH, read_found_scope
+from harness.pipeline.translation.discovery.discover_source import read_found_scope
 from harness.pipeline.translation.discovery.pins import (
     PartNotResolvedError,
     pin_warnings,
@@ -961,7 +962,7 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     answer is held as a search that settled on nothing, under Search's part
     status, or `refused` for a refusal, and the next proposal is refused. The search takes the time
     the translator's own discovery gives one
-    (`harness.pipeline.translation.discovery.deadline.call_within_entry`), and is made once an
+    (`harness.pipeline.translation.discovery.deadline.search_within_entry`), and is made once an
     invocation (`harness.pipeline.translation.discovery.resolution.answered_once_at`), so a read the
     proposal's other refused search discarded (`with_source_reads`) is not
     repeated.
@@ -982,7 +983,7 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
         answer, searched_at = await answered_once_at(
             SEARCH,
             arguments,
-            lambda: call_within_entry(surface, op=SEARCH, arguments=arguments),
+            lambda: search_within_entry(surface, arguments),
         )
     except ToolSurfaceUnavailableError as exc:
         if exc.retryable:

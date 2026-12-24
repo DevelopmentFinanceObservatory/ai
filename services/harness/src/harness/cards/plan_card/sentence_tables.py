@@ -18,7 +18,7 @@ from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.window_copy import INVALID_ROLE_REF
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.scope_choices import option_axis
-from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS
+from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS, UNSTATED_REASON
 
 
 class StopCode(StrEnum):
@@ -201,6 +201,45 @@ DECLINE_REASONS: Mapping[UnsupportedOperation, str] = {
     UnsupportedOperation.BREAKDOWN_NOT_KEPT: _NO_BREAKDOWN,
 }
 
+# Why an ask is declined where no `UnsupportedOperation` says, with no cause claimed.
+_UNSTATED = "the system could not calculate this"
+
+# Why an ask is declined, by why Search gave no series for a read it rests on. Each is a
+# whole clause that reads after "because", with "it" the ask.
+GAP_REASONS: Mapping[Gap, str] = {
+    Gap.NO_DATA: "there is no data for a series it needs",
+    Gap.OTHER_MEASURE: "a series it needs has data only for a different measure",
+    Gap.MISSING_FIGURES: "some of the figures it needs are missing",
+    Gap.TERM_NOT_APPLIED: "part of the request for a series it needs could not be applied",
+    Gap.MEASURE_NOT_FOUND: "no measure matched a series it needs",
+    Gap.PLACE_NOT_FOUND: "a place or organisation it names was not recognised",
+    Gap.PLACE_AMBIGUOUS: "a place or organisation it names could be read as more than one",
+    Gap.SOURCE_NOT_FOUND: "the source it names was not recognised",
+    Gap.SOURCE_AMBIGUOUS: "the source it names could be read as more than one",
+    Gap.UNIT_NOT_AVAILABLE: "a series it needs is not available in the unit asked for",
+    Gap.TOO_BROAD: "the request for a series it needs is too broad for one search",
+    Gap.TIMED_OUT: ("the search for a series it needs ran out of time, and asking again may work"),
+    Gap.UNREAD: "a source for a series it needs could not be read",
+    Gap.WITHHELD: "the figures for a series it needs are withheld",
+    Gap.NOT_SUPPORTED: "no supported dataset covers a series it needs",
+    Gap.NEEDS_ANALYSIS: "a series it needs must itself be calculated",
+    Gap.ABOUT_CATALOGUE: "part of it is a question about the sources",
+    Gap.UNKNOWN: "the search could not answer for a series it needs",
+}
+
+
+def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str:
+    """Why a plan declines an ask, as a clause: `code`'s, unless `reason`, kept beside
+    the plan (`harness.plan.state.plan_slots.DECLINE_REASONS_SLOT`), says it. A reason
+    this release does not know claims no cause."""
+    if reason is None or code is not UnsupportedOperation.UNSUPPORTED_ASK:
+        return DECLINE_REASONS[code]
+    if reason != UNSTATED_REASON:
+        with suppress(ValueError):
+            return GAP_REASONS[Gap(reason)]
+    return _UNSTATED
+
+
 # The reason the plan card gives for an ask the user's amendment removed
 # (`harness.plan.model.plan.Plan.dropped_asks`), in `DECLINE_REASONS`' form.
 DROPPED_REASON = "you removed it from the plan"
@@ -296,9 +335,7 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "This request has used its budget of {rounds} plan drafts, so nothing was recorded. "
         "Your next message starts with a fresh budget."
     ),
-    ProblemCode.NOTHING_TO_PLAN: (
-        "This cannot be calculated by this system, so nothing was planned: {asks}."
-    ),
+    ProblemCode.NOTHING_TO_PLAN: "This could not be calculated, so nothing was planned: {asks}.",
     ProblemCode.PRICES_UNSERVED: (
         "The plan reads {reading}, and no series this turn's searches found measures it in "
         "{chosen}, which the user chose, so nothing was recorded. Search once for {reading} in "
@@ -400,7 +437,7 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     StopCode.PLAN_NOT_READY: "{lead}{why}",
     ProblemCode.QUESTION_FIXED: "the plan on record answers another question",
     ProblemCode.BUDGET_EXHAUSTED: "this request has used its budget of {rounds} plan drafts",
-    ProblemCode.NOTHING_TO_PLAN: "this system cannot calculate what was asked",
+    ProblemCode.NOTHING_TO_PLAN: "what was asked could not be calculated{because}",
     ProblemCode.PRICES_UNSERVED: "{lead}no series found is in the prices chosen",
     ProblemCode.STATED_SCOPE_UNREADABLE: (
         "the providers' spending the question asks for could not be read from Search"
@@ -584,7 +621,7 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
             f"requirement {requirement_id!r}" if words is None else words.names.get(requirement_id)
         )
     words = words or _NO_WORDS
-    declined = detail.get("declined")
+    declined = _declines(detail)
     unsupported = _unsupported_reason(detail.get("operation"), basis)
     return {
         "about": about or "the plan",
@@ -595,10 +632,12 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
         else f"{f'for {about}, ' if about else ''}{unsupported}",
         "why": referral_reason(detail.get("kind"), detail.get("constraint"), gap=detail.get("gap")),
         "asks": "; ".join(
-            str(decline.get("ask"))
-            for decline in (declined if isinstance(declined, list) else [])
-            if isinstance(decline, Mapping)
+            f"{decline.get('ask')} ({why})"
+            if (why := _declined_why(decline))
+            else str(decline.get("ask"))
+            for decline in declined
         ),
+        "because": f" because {only}" if (only := declined_because(detail)) else "",
         "unsupported": unsupported,
         "rounds": detail.get("rounds", MAX_PLAN_ROUNDS),
         "tool": detail.get("tool"),
@@ -614,6 +653,34 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
         if (readings := _reading_labels(detail.get("readings")))
         else "",
     }
+
+
+def _declines(detail: Mapping[Any, object]) -> list[Mapping[str, object]]:
+    declined = detail.get("declined")
+    return [d for d in (declined if isinstance(declined, list) else []) if isinstance(d, Mapping)]
+
+
+def _declined_why(decline: Mapping[str, object]) -> str | None:
+    """Why a refusal's `decline` was made (`decline_reason`), `None` where it names no code."""
+    reason = decline.get("reason")
+    with suppress(ValueError):
+        code = UnsupportedOperation(str(decline.get("code")))
+        return decline_reason(code, reason if isinstance(reason, str) else None)
+    return None
+
+
+def declined_because(detail: Mapping[Any, object]) -> str | None:
+    """The one cause the declines of a refusal's `detail` share, `None` where they differ
+    or one claims none."""
+    causes = {_declined_why(decline) for decline in _declines(detail)}
+    cause = next(iter(causes)) if len(causes) == 1 else None
+    return None if cause == _UNSTATED else cause
+
+
+def search_timed_out(detail: Mapping[Any, object]) -> bool:
+    """Whether a decline of a refusal's `detail` rests on a search that ran out of time,
+    which the same plan may get past when it is made again."""
+    return any(decline.get("reason") == Gap.TIMED_OUT for decline in _declines(detail))
 
 
 def _reading_labels(readings: object) -> list[str]:
@@ -1265,7 +1332,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     ProblemCode.BUDGET_EXHAUSTED: FailureText(
         "This request used all the plan drafts it allows", "so ask again for a fresh start"
     ),
-    ProblemCode.NOTHING_TO_PLAN: FailureText("The system has no calculation for what was asked"),
+    ProblemCode.NOTHING_TO_PLAN: FailureText(
+        "What was asked could not be calculated",
+        filled="What was asked could not be calculated because {fill}",
+    ),
     # The orchestrator searches for the prices next, and plans again when it may.
     ProblemCode.PRICES_UNSERVED: FailureText(
         "The data found so far is not in the prices you chose", "so a search for them runs next"

@@ -95,6 +95,53 @@ GAPS: Mapping[str, Gap] = MappingProxyType(
     }
 )
 
+
+class Mend(StrEnum):
+    """Whether another call can put a `Gap` right."""
+
+    ANOTHER_CALL = "another_call"
+    NO_CALL = "no_call"
+
+
+GAP_MENDS: Mapping[Gap, Mend] = MappingProxyType(
+    {
+        # Another measure, name, unit or scope may be served, or the reader may say which
+        # one they mean.
+        **dict.fromkeys(
+            (
+                Gap.OTHER_MEASURE,
+                Gap.TERM_NOT_APPLIED,
+                Gap.MEASURE_NOT_FOUND,
+                Gap.PLACE_NOT_FOUND,
+                Gap.PLACE_AMBIGUOUS,
+                Gap.SOURCE_NOT_FOUND,
+                Gap.SOURCE_AMBIGUOUS,
+                Gap.UNIT_NOT_AVAILABLE,
+                Gap.TOO_BROAD,
+                Gap.NEEDS_ANALYSIS,
+            ),
+            Mend.ANOTHER_CALL,
+        ),
+        # Search read the ask as it was meant, or could not read the data for it. A search
+        # that ran out of time has been repeated by then.
+        **dict.fromkeys(
+            (
+                Gap.NO_DATA,
+                Gap.MISSING_FIGURES,
+                Gap.TIMED_OUT,
+                Gap.UNREAD,
+                Gap.WITHHELD,
+                Gap.NOT_SUPPORTED,
+                Gap.ABOUT_CATALOGUE,
+                Gap.UNKNOWN,
+            ),
+            Mend.NO_CALL,
+        ),
+    }
+)
+"""Whether another call can put each gap right. A plan being repaired or amended declines
+an ask only over a gap that none can."""
+
 # The gaps that rest on what the data holds, so data Search left unread can account for them.
 _FROM_DATA = frozenset({Gap.NO_DATA, Gap.OTHER_MEASURE, Gap.MISSING_FIGURES, Gap.UNKNOWN})
 _UNREAD_CODES = frozenset({"un_system_unavailable", "availability_probe_failed"})

@@ -14,6 +14,7 @@ import dfo_spec_kit
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from common.mcp.refusal import RetryMode
+from common.mcp.search_gap import GAP_MENDS, Gap
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
@@ -24,6 +25,7 @@ from harness.cards.plan_card.sentence_tables import (
     DECLINE_REASONS,
     FAILURE_CLASS,
     FAILURE_SENTENCES,
+    GAP_REASONS,
     MAX_SENTENCE_CHARS,
     REFERRAL_REASONS,
     STOP_REASONS,
@@ -31,6 +33,8 @@ from harness.cards.plan_card.sentence_tables import (
     FailureClass,
     PlanWords,
     StopCode,
+    decline_reason,
+    declined_because,
     referral_reason,
     refusal_reason,
     refusal_sentence,
@@ -89,6 +93,45 @@ def test_every_code_has_exactly_one_sentence(
 def test_a_reason_is_a_clause_another_sentence_can_carry(clause: str) -> None:
     assert clause[0].islower()
     assert not clause.endswith(".")
+
+
+@pytest.mark.parametrize("reason", [*Gap, "unstated", "a_reason_of_a_later_release"])
+def test_a_kept_decline_reason_says_why_and_claims_no_cause_it_does_not_know(reason: str) -> None:
+    code = UnsupportedOperation.UNSUPPORTED_ASK
+    said = decline_reason(code, reason)
+    declined = {"ask": "debt to exports", "code": code, "reason": reason}
+    refused = {"code": ProblemCode.NOTHING_TO_PLAN, "detail": {"declined": [declined]}}
+
+    assert said != DECLINE_REASONS[code]
+    assert (said == decline_reason(code, "unstated")) is (reason not in set(Gap))
+    assert f"debt to exports ({said})" in refusal_sentence(refused)
+    assert declined_because(refused["detail"]) == (said if reason in set(Gap) else None)
+    step = failure_sentence(ProblemCode.NOTHING_TO_PLAN, fix={"because": said})
+    assert said in step
+
+
+# The words that say what the ask needs or names, whose verb is not the clause's.
+_ASIDE = re.compile(r"\b(?:a series |the figures )?it (?:needs|names)\b")
+_VERB = re.compile(
+    r"\b(?:is|are|was|has|have|does|cannot|could|must|matched|covers|ran|calculate)\b"
+)
+
+
+@pytest.mark.parametrize("cause", [*GAP_REASONS.values(), *DECLINE_REASONS.values()])
+def test_a_decline_reason_reads_as_a_whole_sentence_after_because(cause: str) -> None:
+    """A reason with no verb of its own ("no data for a series it needs") reads as broken
+    English in each sentence that says "because", and one too long is left out of the
+    Activity log."""
+    assert cause[0].islower() and not cause.endswith(".")
+    assert _VERB.search(_ASIDE.sub("", cause))
+    assert (
+        failure_sentence(ProblemCode.NOTHING_TO_PLAN, fix={"because": cause})
+        == f"What was asked could not be calculated because {cause}."
+    )
+
+
+def test_every_gap_has_a_decline_reason_and_says_whether_a_call_can_put_it_right() -> None:
+    assert set(GAP_REASONS) == set(GAP_MENDS) == set(Gap)
 
 
 @pytest.mark.parametrize("code", [*StopCode, *ProblemCode])

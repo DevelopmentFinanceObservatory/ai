@@ -49,7 +49,6 @@ from collections.abc import Collection, Mapping, Sequence
 
 from harness.cards.plan_card.sentence_tables import PlanWords
 from harness.cards.plan_card.steps import (
-    REDUCTION_WORDS,
     axis_word,
     card_order,
     following,
@@ -60,6 +59,7 @@ from harness.cards.plan_card.steps import (
     listed_slots,
     listed_years,
     parties,
+    reduced_name,
     selected_source,
     sentence,
     shown_plan,
@@ -504,7 +504,7 @@ def _card_label(
         case DatasetRequirement():
             label = f"Fetch {_fetched(requirement, plan, concepts)}"
         case AggregateRequirement():
-            label = f"{REDUCTION_WORDS[requirement.reduction]} {of(requirement.input_id)}{by}"
+            label = f"{reduced_name(requirement.reduction, of(requirement.input_id))}{by}"
         case GrowthRequirement():
             label = (
                 f"Growth in {of(requirement.input_id)}, {requirement.window_start}-"

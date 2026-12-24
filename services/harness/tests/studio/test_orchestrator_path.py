@@ -318,9 +318,18 @@ async def test_a_failed_plan_gives_the_plan_call_back_once(pg_engine: AsyncEngin
     assert len(third) == 1 and "limit" in third[0]["error"]
 
 
-@pytest.mark.parametrize("final", [False, True])
-async def test_only_a_refusal_another_brief_could_avoid_offers_another_plan(
-    pg_engine: AsyncEngine, final: bool
+@pytest.mark.parametrize(
+    ("final", "code", "offered"),
+    [
+        (False, None, "A brief that avoids the problem may be planned once more."),
+        # Not final only where a search ran out of time.
+        (False, "nothing_to_plan", "The same brief may be planned once more."),
+        (True, "nothing_to_plan", None),
+    ],
+    ids=["avoidable", "search-timed-out", "final"],
+)
+async def test_only_a_refusal_another_plan_could_get_past_offers_one(
+    pg_engine: AsyncEngine, final: bool, code: str | None, offered: str | None
 ):
     """A final refusal (an internal or repeated failure, or a question declined
     whole) fails the same way for any brief, so the plan call is not given back
@@ -330,7 +339,7 @@ async def test_only_a_refusal_another_brief_could_avoid_offers_another_plan(
         pg_engine,
         call("plan", brief="Kenya's aid as a share of GDP", asks=["Kenya's aid as a share of GDP"]),
         text_part("Could not be calculated."),
-        planner=RefusingPlanner(final=final, last_refusal="unknown_spec"),
+        planner=RefusingPlanner(final=final, last_refusal="unknown_spec", code=code),
     )
     await open_session(runner)
 
@@ -339,7 +348,9 @@ async def test_only_a_refusal_another_brief_could_avoid_offers_another_plan(
     state = turn_state(runner)
     calls = state[ORCHESTRATOR_CALLS_KEY]
     assert bool(calls.get("plan_given_back")) is not final
-    assert ("planned once more" in request_text(model.requests[-1])) is not final
+    read = request_text(model.requests[-1])
+    assert ("planned once more" in read) is not final
+    assert offered is None or offered in read
     assert _the_hand_back(model.requests[-1], "plan")["last_refusal"] == "unknown_spec"
 
 

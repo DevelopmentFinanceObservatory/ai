@@ -29,7 +29,7 @@ from harness.agents.host import surface as surface_module
 from harness.agents.host.events import StepProgress
 from harness.agents.host.surface import digest_lists_meta
 from harness.cards.plan_card.display import card_rows
-from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
+from harness.cards.plan_card.sentence_tables import DECLINE_REASONS, decline_reason
 from harness.cards.plan_card.sentences import failure_cause, failure_sentence
 from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.graph.nodes import plan_done as plan_done_module
@@ -824,6 +824,17 @@ def test_an_ask_answered_in_part_hands_back_its_steps_and_the_part_not_computed(
         "answered_by": [{"step": "joined", "status": "not_run"}],
         "not_computed": {"part": "their total", "reason": DECLINE_REASONS[code]},
     }
+
+
+@pytest.mark.parametrize("outputs", [(), ("joined",)], ids=["whole", "in-part"])
+def test_a_decline_with_a_kept_reason_hands_that_reason_back(outputs: tuple[str, ...]) -> None:
+    code = UnsupportedOperation.UNSUPPORTED_ASK
+    ask = PlanAsk(ask="debt to exports", outputs=outputs, declined=code, not_computed="the ratio")
+
+    status = _ask_status(ask, {}, None, {}, "timed_out")
+
+    said = status["not_computed"]["reason"] if outputs else status["declined"]
+    assert said == decline_reason(code, "timed_out") != DECLINE_REASONS[code]
 
 
 def _ranking(entities: int, *, limit: int | None = None, label: str = "") -> RankFacts:
