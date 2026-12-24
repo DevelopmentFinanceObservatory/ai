@@ -26,6 +26,7 @@ from data_mcp.refusals.upstream_map import (
     _UPSTREAM_CEILING_KINDS,
     FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE,
     UPSTREAM_CODE_MAP,
+    EntityCandidate,
     FacetAlternative,
     FacetIssue,
 )
@@ -1782,6 +1783,18 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "row_budget_full": ("get_data", {"requested": 10, "free": 1, "max_rows": 5}),
     "frame_ref_incomplete": ("download_data", {"argument": "frame_ref", "spec_id": "ops_1"}),
     "derived_dataset_unavailable": ("get_data", {"asks": ["scope", "stat_vars"]}),
+    "entity_not_found": (
+        "get_data",
+        {"role": "recipient", "query": "Ghanna", "near_matches": ["Ghana"]},
+    ),
+    "entity_ambiguous": (
+        "get_data",
+        {
+            "role": "recipient",
+            "query": "Congo",
+            "candidates": [EntityCandidate(dcid="country/COD", label="DR Congo", type="Country")],
+        },
+    ),
     "frame_not_held": ("download_data", {"spec_id": _SPEC, "content_version": "cv_1"}),
     "frame_unavailable": ("download_data", {"spec_id": _SPEC, "upstream_code": "artifact_expired"}),
     "skill_not_found": ("get_skill", {"skill_id": "oda-concepts"}),
@@ -1852,9 +1865,7 @@ def test_every_factory_and_every_code_has_a_fix_sample() -> None:
     }
     assert set(_FIX_SAMPLES) == factories
     codes = {refusal.code for _, refusal in _sampled_refusals().values()}
-    # These two codes have no factory; their members stay for stored refusals to load.
-    unbuilt = {ToolErrorCode.ENTITY_NOT_FOUND, ToolErrorCode.ENTITY_AMBIGUOUS}
-    assert codes == set(ToolErrorCode) - unbuilt
+    assert codes == set(ToolErrorCode)
 
 
 @pytest.mark.parametrize("sample", [*_FIX_SAMPLES, *_UPSTREAM_FIX_SAMPLES])

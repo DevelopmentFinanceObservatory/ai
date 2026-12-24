@@ -160,10 +160,6 @@ async def _call_get_data(
 
 _BACKGROUND_META = {MINT_ADMISSION_META_KEY: "background"}
 
-# A window override, which asks for a derived dataset and refuses
-# `derived_dataset_unavailable` (`data_mcp.get_data.version_path.derived_asks`).
-_WINDOWED = {"window": {"kind": "range", "start_year": 2020, "end_year": 2024}}
-
 
 @contextmanager
 def _as_the_harness(*, harness: bool = True) -> Iterator[None]:
@@ -174,6 +170,3 @@ def _as_the_harness(*, harness: bool = True) -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(mint_admission, "in_process_call", lambda: harness)
         yield
-
-
-_SUM_GROUPBY = {"by": ["time_period"], "op": "sum"}

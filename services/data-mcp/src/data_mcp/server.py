@@ -213,16 +213,16 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
         forced={"place_types": True},
         fields={
             "scope": (
-                "Changes who and when; needs a derived dataset, so a call that sets it "
-                "refuses derived_dataset_unavailable."
+                "Changes who and when before reading. Each member given (entities, window, "
+                "facets) replaces that whole member, so restate every role to keep."
             ),
             "stat_vars": (
-                '"separate" returns each measure of a spec covering several; "sum" needs a '
-                "derived dataset and refuses derived_dataset_unavailable."
+                '"separate" returns each measure of a spec covering several; "sum" returns '
+                "their total per year and per provider, recipient or place."
             ),
             "breakdown": (
-                "Sums the family up to one level of a code system; needs a derived dataset "
-                "and refuses derived_dataset_unavailable."
+                "Adds the measures up to one level of a code system, for a spec covering two "
+                "or more of its codes, such as several sectors."
             ),
             "breakdown.level": (
                 "The depth to roll codes up to: 0 is the top level, such as crsPurpose's "
