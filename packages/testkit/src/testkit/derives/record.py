@@ -2,12 +2,12 @@
 
     DFO_APIS_URL=<a dfo-apis with /v2 datasets> python -m testkit.derives.record [name ...]
 
-Runs each calculation of `CALCULATIONS` and `QUEUED`, or the ones named, through
-`common.apis.derive` and writes `recordings/<name>.json`. The builds are stored on the
-dfo-apis it calls. It sends about four requests a calculation, spaced to stay under forty a minute, with an identity
-token from `gcloud auth print-identity-token`, which reaches no file: a recording keeps the
-path, body and named headers of each exchange, `_KEPT_HEADERS`, a stand-in for the address
-of each file, and no `trace_id`.
+Runs each calculation of `CALCULATIONS`, `CALLS` and `QUEUED` through `common.apis.derive`,
+and the reads of `SOURCES`, or the ones named, and writes `recordings/<name>.json`. The builds
+are stored on the dfo-apis it calls. It sends about four requests a calculation, spaced to stay
+under fifteen a minute, with an identity token from `gcloud auth print-identity-token`, which
+reaches no file: a recording keeps the path, body and named headers of each exchange,
+`_KEPT_HEADERS`, a stand-in for the address of each file, and no `trace_id`.
 """
 
 from __future__ import annotations
@@ -26,8 +26,9 @@ from typing import Any, override
 import httpx2
 from common.apis.auth import TOKEN_HEADER, AuthProvider
 from common.apis.client import LiveApisClient
-from common.apis.derive import DATASETS_ROUTE, build_derived, derived_rows
+from common.apis.derive import DATASETS_ROUTE, DerivedVersion, build_derived, derived_rows
 from common.apis.errors import ApisCallError
+from common.apis.versions import post_version_request, read_version
 from common.service.call_limit import CallDeadline
 
 from testkit.derives import RECORDINGS
@@ -58,7 +59,7 @@ def _derive(*steps: _Step, **inputs: str) -> dict[str, Any]:
     return {"inputs": inputs, "steps": list(steps)}
 
 
-CALCULATIONS: Mapping[str, dict[str, Any]] = {
+CALCULATIONS: dict[str, dict[str, Any]] = {
     "sum": _derive(_TOTAL, aid=_AID),
     "sum_of_datasets": _derive(
         _where("ghana", "recipient", "country/GHA"),
@@ -109,13 +110,80 @@ CALCULATIONS: Mapping[str, dict[str, Any]] = {
     "refused_step": _derive(_step("sectors", "aggregate", "aid", by="crsPurpose"), aid=_AID),
 }
 
+
+def _call(*steps: _Step, **inputs: str) -> dict[str, Any]:
+    """A calculation as `analysis_mcp.derive.compile` writes a verb call: its inputs are
+    `in0`, `in1` and its steps `step0`, `step1`, in order."""
+    named = [{"as": f"step{index}", **step} for index, step in enumerate(steps)]
+    return {"inputs": inputs or {"in0": _AID}, "steps": named}
+
+
+def _op(op: str, source: str, **members: Any) -> _Step:
+    return {"op": op, "input": source, **members}
+
+
+def _cut(code: str, source: str = "in0") -> _Step:
+    return _op("filter", source, where={"column": "recipient", "in": [code]})
+
+
+_TOP_3 = {"by": "value", "order": "desc", "limit": 3}
+_LARGE = {"column": "value", "comparison": ">", "value": 2e7}
+# The dataset of `call_aggregate`: total aid by recipient and year.
+_TOTALS = "spec_dba335e395694bba7bb120151c1ee1ba"
+
+CALLS: dict[str, dict[str, Any]] = {
+    "call_aggregate": _call(_op("aggregate", "in0", by=["recipient"], operation="sum")),
+    "call_filter": _call(_cut("country/KEN"), _op("filter", "step0", where=_LARGE)),
+    "call_rank": _call(
+        _op("filter", "in0", where={"column": "period", "comparison": "=", "value": 2022}),
+        _op("aggregate", "step0", by=["provider"], operation="sum"),
+        _op("rank", "step1", **_TOP_3, period=2022),
+    ),
+    "call_rolling_rank": _call(
+        _op("rank", "in0", **_TOP_3, period={"last": 3}),
+        in0=_TOTALS,
+    ),
+    "call_share": _call(
+        _cut("country/GHA"),
+        _cut("country/GHA", "in1"),
+        _op("share", "step0", of="step1", operation="share", by="provider", match="pooled"),
+        in0=_AID,
+        in1=_TOTALS,
+    ),
+    "call_share_of_own_total": _call(
+        _cut("country/GHA"),
+        _op("share", "step0", of="step0", operation="share", by="provider", match="pooled"),
+    ),
+    "call_compare": _call(
+        _cut("country/KEN"),
+        _op("aggregate", "step0", by=["provider"], operation="sum"),
+        _cut("country/GHA"),
+        _op("aggregate", "step2", by=["provider"], operation="sum"),
+        _op("compare", "step1", of="step3", operation="difference"),
+    ),
+    "call_growth": _call(
+        _op(
+            "growth",
+            "in0",
+            operation="relative",
+            period={"from": {"latest": -3}, "to": "latest"},
+        ),
+        in0=_TOTALS,
+    ),
+    "call_join": _call(_op("join", "in0", of="in1", by="recipient"), in0=_AID, in1=_TOTALS),
+}
+
+# The reads of the datasets the calls start from: the latest version of `_AID` with its
+# rows, and the facts of `_TOTALS`.
+SOURCES = "sources"
+
 # The calculation whose build dfo-apis is asked to wait one second for, so it answers a job.
 QUEUED = "queued"
 
 _KEPT_HEADERS = ("content-type", "location", "preference-applied", "retry-after")
 _CITED = re.compile(r"https?://[^/]+/v/")
 _FILES = "https://files.example/"
-_PAUSE_S = 6.0
+_PAUSE_S = 15.0
 
 
 def _kept(value: object) -> Any:
@@ -221,6 +289,48 @@ async def record(name: str, derive: dict[str, Any], *, base_url: str, token: str
     return len(recorder.exchanges)
 
 
+async def record_sources(*, base_url: str, token: str) -> int:
+    """Read the datasets of `SOURCES`, write their recording, and return the number of
+    requests sent."""
+    recorder = _Recorder(cut_wait=False)
+    deadline = CallDeadline.after(120.0)
+    async with LiveApisClient(base_url=base_url, auth=_auth(token), transport=recorder) as client:
+        for dataset in (_AID, _TOTALS):
+            await client.read_dataset_definition(dataset_id=dataset)
+        latest = await post_version_request(client, _AID, wait=30, deadline=deadline)
+        aid = str(latest.json()["id"])
+        facts = await read_version(client, _AID, aid, deadline=deadline)
+        totals = str(json.loads((RECORDINGS / "call_aggregate.json").read_text())["version_id"])
+        await read_version(client, _TOTALS, totals, deadline=deadline)
+        version = DerivedVersion(
+            dataset_id=_AID,
+            version_id=aid,
+            inputs=(),
+            warnings=(),
+            members_left_out=(),
+            resolved_periods=None,
+            facts=facts,
+        )
+        async with derived_rows(
+            client,
+            version,
+            max_rows=10_000,
+            deadline=deadline,
+            storage=httpx2.MockTransport(recorder.file),
+        ) as rows:
+            print(f"{SOURCES}: {rows.frame.num_rows} rows, keys {rows.keys}, unit {rows.unit}")
+    stored = {
+        "derive": {},
+        "read": {_AID: aid, _TOTALS: totals},
+        "dataset_id": None,
+        "version_id": None,
+        "exchanges": recorder.exchanges,
+        "files": recorder.files,
+    }
+    (RECORDINGS / f"{SOURCES}.json").write_text(json.dumps(stored, indent=2) + "\n")
+    return len(recorder.exchanges)
+
+
 async def _unbuilt(*, base_url: str, token: str) -> str:
     """A dataset with no version, so a calculation over it takes dfo-apis more than a
     second: `_AID` over a span of years that follows the clock."""
@@ -233,19 +343,22 @@ async def _unbuilt(*, base_url: str, token: str) -> str:
 
 
 async def main(names: list[str]) -> None:
-    if unknown := set(names) - {*CALCULATIONS, QUEUED}:
+    if unknown := set(names) - {*CALCULATIONS, *CALLS, SOURCES, QUEUED}:
         raise SystemExit(f"no calculation named {', '.join(sorted(unknown))}")
     token = subprocess.run(
         ["gcloud", "auth", "print-identity-token"], capture_output=True, text=True, check=True
     ).stdout.strip()
     base_url = os.environ["DFO_APIS_URL"]
     sent = 0
-    for name in names or (*CALCULATIONS, QUEUED):
+    for name in names or (*CALCULATIONS, *CALLS, SOURCES, QUEUED):
+        if name == SOURCES:
+            sent += await record_sources(base_url=base_url, token=token)
+            continue
         if name == QUEUED:
             sent += 1
             derive = _derive(_TOTAL, aid=await _unbuilt(base_url=base_url, token=token))
         else:
-            derive = CALCULATIONS[name]
+            derive = (CALCULATIONS | CALLS)[name]
         sent += await record(name, derive, base_url=base_url, token=token)
         await asyncio.sleep(_PAUSE_S)
     print(f"{sent} requests")

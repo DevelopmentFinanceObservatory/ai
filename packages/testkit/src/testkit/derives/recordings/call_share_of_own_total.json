@@ -1,0 +1,83 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "filter",
+        "input": "in0",
+        "where": {
+          "column": "recipient",
+          "in": [
+            "country/GHA"
+          ]
+        }
+      },
+      {
+        "as": "step1",
+        "op": "share",
+        "input": "step0",
+        "of": "step0",
+        "operation": "share",
+        "by": "provider",
+        "match": "pooled"
+      }
+    ]
+  },
+  "read": {},
+  "dataset_id": null,
+  "version_id": null,
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "filter",
+              "input": "in0",
+              "where": {
+                "column": "recipient",
+                "in": [
+                  "country/GHA"
+                ]
+              }
+            },
+            {
+              "as": "step1",
+              "op": "share",
+              "input": "step0",
+              "of": "step0",
+              "operation": "share",
+              "by": "provider",
+              "match": "pooled"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/problem+json"
+        },
+        "body": {
+          "type": "https://docs.developmentfinance.org/codes/request_invalid",
+          "title": "Request invalid",
+          "status": 400,
+          "detail": "This share states match 'keyed'.",
+          "code": "request_invalid",
+          "action": "fix",
+          "pointer": "/derive/steps/1/match"
+        }
+      }
+    }
+  ],
+  "files": {}
+}

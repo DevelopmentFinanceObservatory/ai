@@ -6,7 +6,9 @@ import pytest
 from testkit.derives import RECORDINGS, recording_names
 
 _PRIVATE = {
-    "an address": r"https?://(?!data\.example/|files\.example/|docs\.developmentfinance\.org/)",
+    "an address": r"https?://(?!data\.example/|files\.example/|docs\.developmentfinance\.org/"
+    # The page a publisher's citation links.
+    r"|data-explorer\.oecd\.org/)",
     "an identity token": r"eyJ[\w-]+\.|Bearer |authorization",
     "a signed link": r"X-Goog-|Signature=",
     "an account": r"[\w.+-]+@[\w-]+\.[a-z]{2,}",

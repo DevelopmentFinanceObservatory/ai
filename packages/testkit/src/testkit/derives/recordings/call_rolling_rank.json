@@ -1,0 +1,227 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_dba335e395694bba7bb120151c1ee1ba"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "rank",
+        "input": "in0",
+        "by": "value",
+        "order": "desc",
+        "limit": 3,
+        "period": {
+          "last": 3
+        }
+      }
+    ]
+  },
+  "read": {
+    "in0": "cv_36bc24c5622755ff6154087cdd6e6a4a"
+  },
+  "dataset_id": "spec_19d2972f9cc448140f8fba5e9a7f7e21",
+  "version_id": "cv_f99fd97d7348a16a8daa4cd7d04b0a4e",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_dba335e395694bba7bb120151c1ee1ba"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "rank",
+              "input": "in0",
+              "by": "value",
+              "order": "desc",
+              "limit": 3,
+              "period": {
+                "last": 3
+              }
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21"
+        },
+        "body": {
+          "id": "spec_19d2972f9cc448140f8fba5e9a7f7e21",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "in0": "spec_dba335e395694bba7bb120151c1ee1ba"
+            },
+            "steps": [
+              {
+                "as": "step0",
+                "by": "value",
+                "input": "in0",
+                "limit": 3,
+                "op": "rank",
+                "order": "desc",
+                "period": {
+                  "last": 3
+                }
+              }
+            ]
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21/versions/cv_f99fd97d7348a16a8daa4cd7d04b0a4e",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_f99fd97d7348a16a8daa4cd7d04b0a4e",
+          "dataset": {
+            "id": "spec_19d2972f9cc448140f8fba5e9a7f7e21",
+            "href": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21"
+          },
+          "built_at": "2026-12-24T11:50:03Z",
+          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "series": [
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 1798304590.0,
+                "period": "2020/2022"
+              },
+              "label": "Ghana",
+              "latest": {
+                "value": 1798304590.0,
+                "period": "2020/2022"
+              },
+              "lowest": {
+                "value": 1798304590.0,
+                "period": "2020/2022"
+              },
+              "highest": {
+                "value": 1798304590.0,
+                "period": "2020/2022"
+              }
+            },
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 4122175474.0,
+                "period": "2020/2022"
+              },
+              "label": "Kenya",
+              "latest": {
+                "value": 4122175474.0,
+                "period": "2020/2022"
+              },
+              "lowest": {
+                "value": 4122175474.0,
+                "period": "2020/2022"
+              },
+              "highest": {
+                "value": 4122175474.0,
+                "period": "2020/2022"
+              }
+            }
+          ],
+          "preview": [
+            {
+              "value": 1798304590.0,
+              "period": "2020/2022",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 4122175474.0,
+              "period": "2020/2022",
+              "financingRecipient": "Kenya"
+            }
+          ],
+          "coverage": {
+            "to": 2022,
+            "from": 2020,
+            "rows": 2,
+            "series": 2
+          },
+          "rows_sha256": "d2e274f0ea868cf46289ae9a7f8f6bdf669584829adf3f13acd846958a592c0d",
+          "facts_format": 1,
+          "series_total": 2,
+          "resolved_periods": {
+            "rule": "half1",
+            "period": "2022",
+            "left_out": []
+          },
+          "inputs": {
+            "in0": "cv_36bc24c5622755ff6154087cdd6e6a4a"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21/versions/cv_f99fd97d7348a16a8daa4cd7d04b0a4e/data?format=bundle",
+              "state": "pending",
+              "ready_in": 8
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21/versions/cv_f99fd97d7348a16a8daa4cd7d04b0a4e/data?format=csv",
+              "bytes": 875,
+              "sha256": "c1b0199b6c1fd53c6240a0c770d6db62ec347e5827985bb1085d71c4c8ca2f01",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21/versions/cv_f99fd97d7348a16a8daa4cd7d04b0a4e/data?format=frame",
+              "bytes": 3854,
+              "sha256": "e2a235d1777faed379761f6d67fdad219108c77a2f65ebba853ba4d3c0c1be1d",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21/versions/cv_f99fd97d7348a16a8daa4cd7d04b0a4e/data?format=parquet",
+              "bytes": 6152,
+              "sha256": "6e52dd85df423adf828c805e5aba7bec240a61e16ae1036f544d3fafd02bb4d6",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21/versions/cv_f99fd97d7348a16a8daa4cd7d04b0a4e/data?format=xlsx",
+              "state": "pending",
+              "ready_in": 3
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-23T11:25:03Z",
+          "cite_as": "https://data.example/v/cv_f99fd97d7348a16a8daa4cd7d04b0a4e"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_19d2972f9cc448140f8fba5e9a7f7e21/versions/cv_f99fd97d7348a16a8daa4cd7d04b0a4e/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "content-type": "text/html",
+          "location": "https://files.example/cv_f99fd97d7348a16a8daa4cd7d04b0a4e.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_f99fd97d7348a16a8daa4cd7d04b0a4e.frame": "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KSwVBBUAFQIAFQAVEBUCADwpBhkmBAAAAAAW7A8WBCYIFpATABkcGAxBUlJPVzpzY2hlbWEY+AcvLy8vLy9BQ0FBQVFBQUFBQUFBS0FBd0FCZ0FGQUFnQUNnQUFBQUFCQkFBTUFBQUFDQUFJQUFBQUJBQUlBQUFBQkFBQUFBZ0FBQUNRQWdBQVNBSUFBQmdDQUFEa0FRQUFtQUFBQUdBQUFBQXdBQUFBQkFBQUFLRDkvLzhBQUFFQkVBQUFBQmdBQUFBRUFBQUFBQUFBQUFZQUFBQnpkR0YwZFhNQUFJejkvLy9JL2YvL0FBQUJCUkFBQUFBY0FBQUFCQUFBQUFBQUFBQUtBQUFBY0hKdmRtVnVZVzVqWlFBQXVQMy8vL1Q5Ly84QUFBRUZFQUFBQUNRQUFBQUVBQUFBQUFBQUFCRUFBQUJ0WldGemRYSmxiV1Z1ZEUxbGRHaHZaQUFBQU96OS8vOG8vdi8vQUFBQkRSd0FBQUFrQUFBQUJBQUFBQU1BQUFBTUFRQUFSQUFBQUJRQUFBQUVBQUFBZFc1cGRBQUFBQUFnL3YvL1hQNy8vd0FBQVFVUUFBQUFIQUFBQUFRQUFBQUFBQUFBQ0FBQUFHTnZiWEJ2YzJWa0FBQUFBRXorLy8rSS92Ly9BQUFCRFJ3QUFBQWtBQUFBQkFBQUFBTUFBQUNBQUFBQVZBQUFBQlFBQUFBSEFBQUFjbVZ4ZFdWemRBQ0Evdi8vdlA3Ly93QUFBUUlRQUFBQUpBQUFBQVFBQUFBQUFBQUFDUUFBQUdKaGMyVmZlV1ZoY2dBQUFBZ0FEQUFJQUFjQUNBQUFBQUFBQUFGQUFBQUErUDcvL3dBQUFRVVFBQUFBR0FBQUFBUUFBQUFBQUFBQUJnQUFBSEJ5YVdObGN3QUE1UDcvL3lELy8vOEFBQUVGRUFBQUFCd0FBQUFFQUFBQUFBQUFBQWdBQUFCamRYSnlaVzVqZVFBQUFBQVEvLy8vVFAvLy93QUFBUVVRQUFBQUZBQUFBQVFBQUFBQUFBQUFBd0FBQUhKbFpnQTAvLy8vY1AvLy93QUFBUU1RQUFBQUhBQUFBQVFBQUFBQUFBQUFCUUFBQUhaaGJIVmxBQVlBQ0FBR0FBWUFBQUFBQUFJQW9QLy8vd0FBQVFVUUFBQUFIQUFBQUFRQUFBQUFBQUFBQ3dBQUFIUnBiV1ZmY0dWeWFXOWtBSkQvLy8vTS8vLy9BQUFCQlJBQUFBQWtBQUFBQkFBQUFBQUFBQUFTQUFBQVptbHVZVzVqYVc1blVtVmphWEJwWlc1MEFBREUvLy8vRUFBVUFBZ0FCZ0FIQUF3QUFBQVFBQkFBQUFBQUFBRUZFQUFBQUNBQUFBQUVBQUFBQUFBQUFBZ0FBQUJ6ZEdGMFgzWmhjZ0FBQUFBRUFBUUFCQUFBQUE9PQAYIHBhcnF1ZXQtY3BwLWFycm93IHZlcnNpb24gMjYuMC4xGcwcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAAOgoAAFBBUjE="
+  }
+}

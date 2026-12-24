@@ -66,8 +66,6 @@ class ToolErrorCode(StrEnum):
 # `frame_integrity_failed`: a corrupted or tampered stored object, so the
 # identical frame_ref reaches the identical bytes.
 # `rolling_grain_unsupported`: the root frames' periods are fixed between calls.
-# `derived_dataset_unavailable`: no service of the deployment derives from a `/v2`
-# version, so the same frame refuses the same way until one does.
 # `derived_input_ordinal` is `correct_and_retry`: `growth` retries with
 # `change="absolute"` over the identical frame_ref, `rank` retries over the
 # frame_ref the per-period rank read, and `share_of` and `quotient_of` retry
@@ -123,7 +121,7 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.ROLLING_REANCHOR_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.SERVICE_UNAVAILABLE: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.RENDERING_NOT_RECORDED: RetryMode.CORRECT_AND_RETRY,
-    ToolErrorCode.DERIVED_DATASET_UNAVAILABLE: RetryMode.DO_NOT_RETRY,
+    ToolErrorCode.DERIVED_DATASET_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.UPSTREAM_ERROR: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.INTERNAL_ERROR: RetryMode.DO_NOT_RETRY,
 }

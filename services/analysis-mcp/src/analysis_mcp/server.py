@@ -54,6 +54,7 @@ from fastmcp.tools import Tool, ToolResult
 # Imported for its registration of the frame store's content_version deriver, which
 # `_build_store` needs when `frame_store_verify_content_version` is set.
 import analysis_mcp.frames.resolution  # noqa: F401
+from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import runner_holder
@@ -145,8 +146,9 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     holds no mint record for is installed too
     (`common.materialisation.records.record_lookup.install_record_lookup`) and
     released on shutdown, which closes it once no service of the process holds
-    it. The runner client (`analysis_mcp.runner.derived.runner_holder`) and the
-    Jev client (`common.moves.jev`) close on shutdown too.
+    it. The runner client (`analysis_mcp.runner.derived.runner_holder`), the client of
+    the `/v2` datasets (`analysis_mcp.derive.sources.derived_apis_holder`) and the Jev
+    client (`common.moves.jev`) close on shutdown too.
 
     It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
     and closes it first as it shuts down, so every kept task ends before a store or
@@ -166,6 +168,7 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
         closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(runner_holder.aclose)
+        closers.push_async_callback(derived_apis_holder.aclose)
         # Pushed last, so it runs first: the process's gate shuts and its kept work
         # ends before any store or client closes.
         closers.push_async_callback(LIFECYCLE.close)

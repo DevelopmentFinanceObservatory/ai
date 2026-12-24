@@ -203,12 +203,10 @@ It is retryable over a frame fetched without the option. It also fires when a
 lost frame has no mint record to state its rendering, and `get_data` names a
 frame that has one.
 
-`derived_dataset_unavailable` fires when a root is a frame `get_data` read from a
-dfo-apis `/v2` dataset version (`analysis_mcp.runner.tree.root_node`), or a bare `spec_id`
-that names a `/v2` dataset (`analysis_mcp.runner.tree.bare_spec_refusal`). dfo-apis derives
-from a `/v2` version only through its route for steps, which this deployment does not
-serve, and the runner's own route reads version 1 frames alone. It is `do_not_retry`:
-the same frame refuses the same way until the deployment serves that route.
+`derived_dataset_unavailable` fires when no derived dataset can be computed of a call that
+reads a frame of a dfo-apis `/v2` dataset version: a call that reads a version 1 frame
+beside it (`analysis_mcp.runner.tree.v2_frames`), and an anchor over one, since a derive finds
+the latest year of its own data (`analysis_mcp.runner.tree.root_node`).
 
 `upstream_error` is a runner refusal under a code this service defines for its
 own failures (`analysis_mcp.runner.client._LOCAL_CODES`), or an answer outside the runner's
@@ -390,27 +388,37 @@ class ToolRefusal:
         )
 
     @classmethod
-    def derived_dataset_unavailable(
-        cls, *, spec_id: str, content_version: str | None = None
-    ) -> Self:
-        """The frame `{spec_id, content_version}` was read from a `/v2` dataset version,
-        or, with no `content_version`, the bare `spec_id` names a `/v2` dataset, which no
-        service of this deployment derives from yet."""
-        named = (
-            f"The frame {spec_id}, {content_version} was read from a stored dataset version"
-            if content_version is not None
-            else f"The dataset {spec_id} is a stored dataset"
-        )
-        fix = {"spec_id": spec_id}
-        if content_version is not None:
-            fix["content_version"] = content_version
+    def derived_dataset_unavailable(cls, *, spec_id: str, content_version: str) -> Self:
+        """An anchor over the frame `{spec_id, content_version}`, which was read from a
+        `/v2` dataset version. A calculation over one counts the latest year itself."""
         return cls(
             code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
             message=(
-                f"{named}, and this deployment cannot compute steps over one yet. Read the "
-                "values with get_data and describe instead."
+                f"The frame {spec_id}, {content_version} takes no anchor: a calculation over it "
+                "finds the latest year of its own data. Leave anchor_key and rolling out, and "
+                'give each year as {"anchor": "latest", "offset": 0}, with the offset counted '
+                "back from the latest year."
             ),
-            fix=fix,
+            fix={"spec_id": spec_id, "content_version": content_version},
+        )
+
+    @classmethod
+    def frames_of_two_kinds(cls, *, spec_id: str, bare: bool) -> Self:
+        """The call reads a `/v2` frame beside `spec_id`, a version 1 one, `bare` when the
+        call names it with no version."""
+        again = (
+            f"Search for the data of {spec_id} again and call get_data on what it finds"
+            if bare or spec_id.startswith("ops_")
+            else f"Call get_data for {spec_id} again"
+        )
+        return cls(
+            code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
+            message=(
+                f"The call reads {spec_id}, a frame of an earlier kind, beside a stored dataset "
+                f"version, and no calculation takes both. {again}, repeat the steps made on it, "
+                "and pass the new frame_ref."
+            ),
+            fix={"spec_id": spec_id},
         )
 
     @classmethod

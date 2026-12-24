@@ -19,11 +19,15 @@ which writes out some defaults and leaves others unsaid. A step two others read 
 One verb is one step, except where `/v2` reads a verb's input another way:
 
 - An op-spec entity narrows its side with a `filter` step for each column, and each predicate
-  of a `filter` is a step. A verb's own `place_level` is a `filter` step under it.
+  of a `filter` is a step.
 - A `rank` over fewer columns than its input's lines have takes an `aggregate` first. Its mean
-  over several years is one mean over every row, so that `aggregate` spans the years too.
+  over several years is one mean over every row, so that `aggregate` spans the years too. A
+  `filter` to the rank's own years comes before it, since dfo-apis refuses an `aggregate` with
+  a value in under half of its groups and years. A frame read at a breakdown level is summed
+  over every year first, since codes roll up over a base dataset alone.
 - `compare` pairs two sides on all their keys, so a side with a key the call does not pair on
-  takes an `aggregate`. It holds one row for each group there, so it changes no value.
+  takes an `aggregate`. It holds one row for each group there, so it changes no value. The
+  same floor of half applies to it, and version 1's `compare` and `sum_of` have none.
 - A rank position within one year is a `filter` to that year under a `rank` of each year.
 - A frame read at a breakdown level is an `aggregate` by the role at that level, and one read
   summed over some of its series an `aggregate` by the others.
@@ -40,7 +44,13 @@ from typing import Any, NoReturn
 
 from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, PlaceLevel, enrichment_role
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, UnitCell, UnitRequest
+from dfo_frame_grammar.grammar import (
+    STAT_VAR_COLUMN,
+    TIME_PERIOD_COLUMN,
+    VALUE_COLUMN,
+    UnitCell,
+    UnitRequest,
+)
 from dfo_spec_kit.identity import canonicalize
 
 from analysis_mcp.derive.lines import PERIOD, PLACE_WORDS, Lines, column_word, step_lines
@@ -90,7 +100,9 @@ class Reason(StrEnum):
     PARTITION_EVERY_KEY = "partition_every_key"
     PARTY_ATTRIBUTE = "party_attribute"
     PERIOD_NOT_YEAR = "period_not_year"
+    PLACE_LEVEL = "place_level"
     RANK_PER_SPAN = "rank_per_span"
+    STAT_VAR = "stat_var"
     # A frame or an argument the calculation cannot read as it is.
     AGGREGATION_UNKNOWN = "aggregation_unknown"
     BREAKDOWN_NOT_BASE = "breakdown_not_base"
@@ -121,7 +133,9 @@ API_GAPS: Mapping[Reason, str] = {
     "to rank",
     Reason.PARTY_ATTRIBUTE: "a step by a party's kind or class, or by a place's type",
     Reason.PERIOD_NOT_YEAR: "a period that is not a calendar year",
+    Reason.PLACE_LEVEL: "the places or parties of one level, such as Country",
     Reason.RANK_PER_SPAN: "a rank of each period over lines that hold one span of years",
+    Reason.STAT_VAR: "a step by the statistical variable, the stat_var column",
 }
 """Each form a verb has and `/v2` has no step for. A form dfo-apis gains leaves this table when
 the compiler writes it."""
@@ -416,8 +430,21 @@ class _Compiler:
         self.one_series_each(node.lines, words)
         if node.lines.keys <= set(words):
             return node
+        # A cell of a breakdown with no row is no gap, which is all of the floor a step can waive.
+        sparse: dict[str, Any] = {"allow_sparse": True} if node.lines.slots & set(words) else {}
         # The engine sums no rate, and the mean of one row is the row.
-        return self.aggregated(node, words, operation="mean" if node.lines.rate else "sum")
+        operation = "mean" if node.lines.rate else "sum"
+        return self.aggregated(node, words, operation=operation, **sparse)
+
+    def windowed(self, node: _Node, start: object, end: object) -> _Node:
+        """`node` filtered to the periods from `start` to `end`, its frame's own sums still to
+        be written."""
+        if start == end:
+            cut = self.kept(node, column=PERIOD, comparison="=", value=start)
+        else:
+            cut = self.kept(node, column=PERIOD, comparison=">=", value=start)
+            cut = self.kept(cut, column=PERIOD, comparison="<=", value=end)
+        return _Node(cut.name, cut.lines, node.frame)
 
     def cut(self, node: _Node, word: str, codes: Iterable[str]) -> _Node:
         """`node` filtered to `codes` of the column `word`."""
@@ -428,17 +455,21 @@ class _Compiler:
         """`node` filtered to the rows `where` keeps."""
         return self.write(op="filter", input=node.name, where=where)
 
-    def at_place_level(self, node: _Node, columns: Sequence[str], **options: Any) -> _Node:
-        """`node` filtered to the verb's own `place_level`, when it states one, on the first of
-        `columns` that holds a place or a party, and on the place when none does."""
+    def no_place_level(self, columns: Sequence[str]) -> None:
+        """Refuse the verb's own `place_level`, when it states one, which reads the first of
+        `columns` that holds a place or a party, and the place when none does."""
         assert self.at is not None
-        if (level := self.at.place_level) is None:
-            return node
-        words = map(column_word, columns)
-        word = next((word for word in words if word in PLACE_WORDS), "place")
-        node = self.as_read(node, **options)
-        self.known([word], node.lines)
-        return self.kept(node, column=word, place_level=level)
+        if self.at.place_level is not None:
+            words = map(column_word, columns)
+            self.refuse_level(next((word for word in words if word in PLACE_WORDS), "place"))
+
+    def refuse_level(self, word: str) -> NoReturn:
+        self.refuse(
+            Reason.PLACE_LEVEL,
+            f"/v2 has no step for {API_GAPS[Reason.PLACE_LEVEL]}. Filter the frame with a "
+            f"category_match on {word} naming the ones to keep, then pass that result's "
+            "frame_ref and leave the level out.",
+        )
 
     # --- Columns -----------------------------------------------------------------------
 
@@ -453,6 +484,8 @@ class _Compiler:
         return words
 
     def word(self, column: str) -> str:
+        if column == STAT_VAR_COLUMN:
+            self.refuse(Reason.STAT_VAR)
         if enrichment_role(column, roles=TYPED_ROLES) is not None:
             self.refuse(Reason.PARTY_ATTRIBUTE)
         return column_word(column)
@@ -546,7 +579,7 @@ class _Compiler:
         options: dict[str, Any] = {"allow_sparse": True} if op_spec.allow_sparse_breakdowns else {}
         node = self.source(op_spec.frame_ref, index)
         self.in_unit(node, op_spec.unit)
-        node = self.at_place_level(node, op_spec.group_by, **options)
+        self.no_place_level(op_spec.group_by)
         words = set(self.words(op_spec.group_by)) - {PERIOD}
         if TIME_PERIOD_COLUMN not in op_spec.group_by:
             options["period"] = "all"
@@ -559,7 +592,7 @@ class _Compiler:
         node = self.source(op_spec.frame_ref, index)
         self.in_unit(node, op_spec.unit)
         self.amounts(node.lines)
-        node = self.at_place_level(node, ranked, **options)
+        self.no_place_level(ranked)
         window = self.window(op_spec.window_start, op_spec.window_end, op_spec.rolling)
         if op_spec.per_period:
             node, step = self.per_period(node, op_spec, words, window, options)
@@ -591,12 +624,18 @@ class _Compiler:
         """What a rank of each period on its own reads, and its members for the periods."""
         if node.lines.spans:
             self.refuse(Reason.RANK_PER_SPAN)
-        node = self.ranked_lines(node, op_spec, words, options)
         start, end = window
         period = "all" if start is None else _span(start, end)
-        if start is not None and start == end:
-            # `/v2` ranks one year with no `per_period`, which gives amounts alone.
-            node = self.kept(node, column=PERIOD, comparison="=", value=start)
+        # `/v2` ranks one year with no `per_period`, which gives amounts alone.
+        one = start is not None and start == end
+        cut_first = (
+            start is not None and _cut_first(node) and (one or self.reduces(node, op_spec, words))
+        )
+        if cut_first:
+            node = self.windowed(node, start, end)
+        node = self.ranked_lines(node, op_spec, words, options)
+        if one:
+            node = node if cut_first else self.windowed(node, start, end)
             period = "all"
         step: dict[str, Any] = {"period": period, "per_period": True}
         if op_spec.limit is None:
@@ -620,6 +659,9 @@ class _Compiler:
             node = self.ranked_lines(node, op_spec, words, options)
             # A ratio of two spans is one figure for each line too, which `/v2` reads as years.
             return node, {"period": "latest"} if node.lines.kind == "span" else _all_years(node)
+        reduces = self.reduces(node, op_spec, words)
+        if reduces and start is not None and _cut_first(node):
+            node = self.windowed(node, start, end)
         if start is not None and start == end:
             return self.ranked_lines(node, op_spec, words, options), {"period": start}
         if op_spec.aggregation is None:
@@ -630,11 +672,9 @@ class _Compiler:
                     "a year nor how to reduce them. Name one of the two.",
                 )
             return self.ranked_lines(node, op_spec, words, options), _all_years(node)
-        if op_spec.aggregation == "mean" and self.narrows(node, words):
-            node = self.as_read(node, **options)
-            if start is not None:
-                node = self.kept(node, column=PERIOD, comparison=">=", value=start)
-                node = self.kept(node, column=PERIOD, comparison="<=", value=end)
+        if op_spec.aggregation == "mean" and reduces:
+            if start is not None and not _cut_first(node):
+                node = self.windowed(self.as_read(node, **options), start, end)
             node = self.reduced(node, words, operation="mean", period="all", **options)
             return node, {"period": "latest"}
         node = self.ranked_lines(node, op_spec, words, options)
@@ -651,10 +691,10 @@ class _Compiler:
             "operation": op_spec.aggregation,
         }
 
-    def narrows(self, node: _Node, words: Collection[str]) -> bool:
+    def reduces(self, node: _Node, op_spec: RankOpSpec, words: Collection[str]) -> bool:
         """Whether a rank by `words` reduces several rows of `node` for one period."""
-        return bool(node.lines.unbound or node.lines.members - set(words)) or (
-            node.frame is not None
+        return op_spec.aggregation is not None and (
+            node.frame is not None or bool(node.lines.unbound or node.lines.members - set(words))
         )
 
     def ranked_lines(
@@ -667,7 +707,7 @@ class _Compiler:
         """`node` with one line for each group of `words`."""
         if op_spec.aggregation is None:
             node = self.as_read(node, **options)
-        elif op_spec.aggregation not in AGGREGATIONS or self.narrows(node, words):
+        elif op_spec.aggregation not in AGGREGATIONS or self.reduces(node, op_spec, words):
             return self.reduced(node, words, operation=op_spec.aggregation, **options)
         self.known(words, node.lines)
         self.one_series_each(node.lines, words)
@@ -790,7 +830,7 @@ class _Compiler:
         each column."""
         node = self.read(ref, index)
         self.in_unit(node, pin)
-        node = self.at_place_level(node, keys)
+        self.no_place_level(keys)
         for word, code in sorted(zip(self.words(entity), entity.values(), strict=True)):
             node = self.cut(node, word, [code])
         return node
@@ -808,14 +848,12 @@ class _Compiler:
 
     def where(self, node: _Node, predicate: Predicate) -> _Node:
         match predicate:
-            case PlaceLevelPredicate(column=column, level=level, strict=strict):
+            case PlaceLevelPredicate(column=column):
                 word = column_word(column.removesuffix("_type"))
                 if word not in PLACE_WORDS:
                     self.refuse(Reason.FILTER_TYPE, f"{column} is no place's or party's type.")
                 self.known([word], node.lines)
-                # `strict` is written only when set, as a definition leaves its default out.
-                options = {"strict": True} if strict else {}
-                return self.kept(node, column=word, place_level=level, **options)
+                self.refuse_level(word)
             case CategoryMatchPredicate(column=column, values=values):
                 if column == VALUE_COLUMN:
                     self.refuse(Reason.FILTER_TYPE, "A value is compared with a number.")
@@ -874,6 +912,12 @@ class _Compiler:
 
 def _pair(ref: FrameRef) -> Pair:
     return (ref.spec_id, ref.content_version)
+
+
+def _cut_first(node: _Node) -> bool:
+    """Whether the periods of `node` can be filtered before its frame's own sums are written.
+    A roll-up to a level reads its base dataset itself."""
+    return node.frame is None or not node.frame.levels
 
 
 def _listed(words: Iterable[str]) -> str:

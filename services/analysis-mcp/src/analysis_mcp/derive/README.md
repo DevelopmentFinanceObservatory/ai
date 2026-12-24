@@ -1,5 +1,7 @@
 # From analysis verbs to one derived dataset
 
+`run.py` answers a verb call over `/v2` frames. It reads each frame's facts (`sources.py`), compiles the call (`compile.py`), builds the derive through `common.apis.derive`, stores the frame under the derived dataset's pair, and writes the result and its digest (`answer.py`). `refusals.py` puts a refusal of dfo-apis or of the compiler in the call's own argument and column names. One call is one derived dataset, and a later call reads its result by the dataset's id. The inputs are bare dataset ids, so the build can read a later version than the call named, and the answer then says so.
+
 `compile_derive` writes the `{"derive": {"inputs", "steps"}}` body of `POST /v2/datasets` for one result of a unit of verbs, or names what stops it. It reads nothing itself. The caller reads each frame's facts first and passes them as a `SourceFrame`.
 
 ```python
@@ -26,7 +28,7 @@ outcome = compile_derive(steps, frames={(ref.spec_id, ref.content_version): fram
 
 `base_lines` takes two more facts.
 
-`columns` is the role columns of the rows, such as `origin` or `stat_var_crsPurpose`. They show which roles the definition leaves unbound. Always include `observationAbout` when the rows have it: a definition that binds no place holds every place, and `base_lines` then makes `place` a key with no edit.
+`columns` is the role columns of the rows, such as `origin` or `stat_var_crsPurpose`. They show which roles the definition leaves unbound. Always include `observationAbout` when the rows have it: a definition that names no role, bound or open, holds every place, and `base_lines` then makes `place` a key with no edit.
 
 `unit` is the one unit of the rows. Leave it out when the definition binds it: `unit` for a converted currency, or `facets.unit` for a unit named by id. Otherwise read the rows' `unit` cells, and pass the unit when they all hold the same one. `series[].unit` in the facts is a label for readers and matches no pin.
 
@@ -38,10 +40,16 @@ A `Derive` holds the `lines` and `depth` of its result. Keep them to read that r
 
 ## Refusals the caller can act on
 
-`role_not_open` names in `columns` the roles a step needs and the definition leaves unbound. Edit the dataset with `{"base": id, "set": {"open_roles": [...]}}`, listing the roles already open too, because the edit replaces the list. Then pass the frame of the dataset that gives. A breakdown by a code system the definition does not bind needs this edit. An unbound place does not.
+`role_not_open` names in `columns` the roles a step needs and the definition leaves unbound. Edit the dataset with `{"base": id, "set": {"open_roles": [...]}}`, listing the roles already open too, because the edit replaces the list. Then pass the frame of the dataset that gives. A breakdown by a code system the definition does not bind needs this edit. The place of a definition that names no role does not.
 
 `unit_pin` means that the verb picks a unit the frame is not known to hold alone. A derive has no step for a unit, because the unit belongs to the input dataset. Pass `unit` when the rows hold one. When they hold several, set `unit` or `facets.unit` on the dataset, and pass the frame of the dataset that gives.
 
 `several_periods` means that a rank names neither a year nor a way to reduce years, over a frame whose window can hold several. Name one.
+
+dfo-apis refuses `coverage_insufficient` where an `aggregate` has a value in under half of its groups and years. No step can state another floor: `allow_sparse` leaves breakdown columns out of the count, and the years, places and parties stay in. Version 1 checks no floor in these calls, so each can be refused where version 1 answers:
+
+- `compare` and `sum_of` over a side with a key the call does not pair on, such as two donors by recipient, since that side takes an `aggregate`.
+- `growth`, `share_of`, `quotient_of`, `compare`, `sum_of`, `join` and `filter` over a frame read at a breakdown level or summed over some of its series.
+- `rank` over a frame read at a breakdown level, whose sum reads every year.
 
 `API_GAPS` lists the forms `/v2` has no step for.

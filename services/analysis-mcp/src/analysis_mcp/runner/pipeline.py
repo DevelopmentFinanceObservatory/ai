@@ -12,6 +12,10 @@ cells, and place and party cells, read as their labels
 parameter such as a compare's sides. A digest with no cell labelled is rendered once.
 A filter's digest lists its predicates in the caller's order (`in_callers_order`).
 
+A call over `/v2` frames (`analysis_mcp.runner.tree.v2_frames`) sends the runner nothing. It is
+computed as one derived dataset and answers in the same form (`_run_on_versions`), and
+nothing below concerns it: dfo-apis builds a version it no longer holds again.
+
 On a public call (`rebuild_lost_frames`), a call or a replay refused with a code the same
 request can get past (`common.mcp.refusal.REPOST_RECOVERS_CODES`, the upstream refreshing under
 the read) is sent once more when a send as long as the first, and the work after it, still
@@ -50,19 +54,23 @@ from common.materialisation.records.record_verdict import lookups_for_call
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
 from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, RESULT_CAVEATS_META_KEY
 from common.mcp.refusal import REPOST_RECOVERS_CODES
-from common.moves.rules import moves_meta
+from common.moves.rules import FrameFacts, moves_meta
 from common.reading.breakdown_labels import (
     LABELS_READ_DEADLINE_S,
     NO_LABELS,
+    Cell,
+    CellLabels,
     entity_role_columns,
     label_cells,
 )
-from common.service.call_limit import current_call_deadline
+from common.service.call_limit import CallDeadline, current_call_deadline
 from common.service.supplied_call import in_process_call
 from common.telemetry.mcp_middleware import call_meta
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
+from analysis_mcp.derive.run import run_derived
+from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.digest.header import digest_cells, render_summary_digest
 from analysis_mcp.digest.shared import DigestLists, listing, stating_caveats
 from analysis_mcp.errors.codes import ToolErrorCode
@@ -71,17 +79,18 @@ from analysis_mcp.runner.client import Pair, replay_derived, run_tree
 from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
 from analysis_mcp.runner.tree import (
     Tree,
-    bare_spec_refusal,
+    V2Frames,
     newest_ref,
     record_spec_reads,
     spec_root,
+    v2_frames,
     verb_tree,
 )
 from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Collection, Mapping
+    from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 
     from dfo_analysis_engine.vocabulary.place_type import PlaceLevel
 
@@ -335,9 +344,11 @@ async def _run_on_runner(
     the tree cannot name, and every runner refusal, comes back as its refusal
     (`analysis_mcp.runner.client`).
     """
-    for spec_id in newest:
-        if (refusal := await bare_spec_refusal(spec_id)) is not None:
-            return to_tool_result(refusal)
+    frames = await v2_frames(op_spec, newest=newest)
+    if isinstance(frames, ToolRefusal):
+        return to_tool_result(frames)
+    if frames is not None:
+        return await _run_on_versions(op_spec, frames, place_level=place_level, refine=refine)
     replaced: dict[Pair, dict[str, Any]] = {
         (spec_id, newest_ref(spec_id).content_version): {"spec_id": spec_id} for spec_id in newest
     }
@@ -383,8 +394,8 @@ async def _run_on_runner(
     answer = await send()
     rebuilt: dict[Pair, _Rebuilt] = {}
     lost: ToolRefusal | None = None
-    frames = _frame_count(op_spec) if rebuild_lost_frames else 0
-    while isinstance(answer, ToolRefusal) and len(rebuilt) < frames:
+    rebuilds = _frame_count(op_spec) if rebuild_lost_frames else 0
+    while isinstance(answer, ToolRefusal) and len(rebuilt) < rebuilds:
         fresh = {
             pair: ref
             for ref in answer.lost_frames
@@ -440,18 +451,7 @@ async def _run_on_runner(
         )
         if sentence is not None
     ]
-    labels = await _by_deadline(
-        label_cells(
-            cells,
-            read_nodes=read_graph_nodes,
-            entity_columns=entity_role_columns(column for column, _ in cells),
-            expected=(DerivedUnread,),
-            deadline_at=_label_deadline_at(),
-        ),
-        reserve_s=0.0,
-        missed=NO_LABELS,
-        what="reading the cell labels",
-    )
+    labels = await _read_labels(cells)
     if labels.labels:
         with stating_caveats() as caveats, listing(lists):
             digest = render_summary_digest(answer, labels=labels, decided=True)
@@ -463,6 +463,71 @@ async def _run_on_runner(
         structured_content=answer.verb_result().model_dump(mode="json"),
         is_error=False,
         meta=meta,
+    )
+
+
+async def _run_on_versions(
+    op_spec: OpSpecVariant,
+    frames: V2Frames,
+    *,
+    place_level: PlaceLevel | None,
+    refine: Callable[[ToolRefusal], ToolRefusal] | None,
+) -> ToolResult:
+    """The reply of `op_spec` over `/v2` frames, computed as one derived dataset
+    (`analysis_mcp.derive.run.run_derived`), in the form a runner reply has. An anchor
+    record is not read: the derive counts its relative years from its own data."""
+    apis = derived_apis_holder.get()
+    deadline = CallDeadline.after(apis.timeout_s)
+    if (left := _seconds_left(LABELS_READ_DEADLINE_S)) is not None:
+        deadline = CallDeadline.after(min(left, apis.timeout_s))
+    answer = await run_derived(
+        op_spec, versions=frames.versions, place_level=place_level, apis=apis, deadline=deadline
+    )
+    if isinstance(answer, ToolRefusal):
+        return to_tool_result(answer if refine is None else refine(answer))
+    lists = _digest_lists()
+    with stating_caveats(), listing(lists):
+        unlabelled = answer.digest()
+    meta = moves_meta(
+        FrameFacts(
+            frame_ref=answer.ref,
+            rows=answer.result.rows,
+            move_facts=None,
+            kept_by_limit=answer.kept_by_limit,
+        ),
+        digest=unlabelled,
+    )
+    labels = await _read_labels(answer.cells)
+    with stating_caveats() as caveats, listing(lists):
+        digest = answer.digest(labels)
+    if caveats:
+        meta = {**meta, RESULT_CAVEATS_META_KEY: list(caveats)}
+    sentences = [
+        f"{spec_id} was read at its newest version, {read}."
+        for (spec_id, _), version in frames.versions.items()
+        if version is None and (read := answer.read_version(spec_id)) is not None
+    ]
+    return ToolResult(
+        content="\n\n".join([" ".join(sentences), digest]) if sentences else digest,
+        structured_content=answer.result.model_dump(mode="json"),
+        is_error=False,
+        meta=meta,
+    )
+
+
+async def _read_labels(cells: Sequence[Cell]) -> CellLabels:
+    """The labels of `cells`, those read before the call's deadline."""
+    return await _by_deadline(
+        label_cells(
+            cells,
+            read_nodes=read_graph_nodes,
+            entity_columns=entity_role_columns(column for column, _ in cells),
+            expected=(DerivedUnread,),
+            deadline_at=_label_deadline_at(),
+        ),
+        reserve_s=0.0,
+        missed=NO_LABELS,
+        what="reading the cell labels",
     )
 
 

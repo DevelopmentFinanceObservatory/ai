@@ -102,6 +102,10 @@ def _latest(offset: int) -> dict[str, Any]:
     return {"anchor": "latest", "offset": offset}
 
 
+def _where_step(name: str, source: str, **where: Any) -> dict[str, Any]:
+    return {"as": name, "op": "filter", "input": source, "where": where}
+
+
 def _filter(name: str, source: str, column: str, *codes: str) -> dict[str, Any]:
     where = {"column": column, "in": list(codes)}
     return {"as": name, "op": "filter", "input": source, "where": where}
@@ -199,7 +203,12 @@ _BY_RECIPIENT: Call = (
                     },
                 )
             ],
-            [_aggregate("step0", "in0", "provider"), _rank("step1", "step0", {"last": 3})],
+            [
+                _where_step("step0", "in0", column="period", comparison=">=", value={"latest": -2}),
+                _where_step("step1", "step0", column="period", comparison="<=", value="latest"),
+                _aggregate("step2", "step1", "provider"),
+                _rank("step3", "step2", {"last": 3}),
+            ],
             id="rank-over-fewer-columns",
         ),
         pytest.param(
@@ -498,10 +507,6 @@ def _where(**predicate: Any) -> Call:
     return "filter", {"frame_ref": _AID, "predicates": [predicate]}
 
 
-def _where_step(name: str, source: str, **where: Any) -> dict[str, Any]:
-    return {"as": name, "op": "filter", "input": source, "where": where}
-
-
 _WINDOW = {"window_start": "2020", "window_end": "2022"}
 _YEAR = {"window_start": "2022", "window_end": "2022"}
 _LAST_THREE = {"window_start": _latest(-2), "window_end": _latest(0)}
@@ -553,8 +558,10 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
         (
             _ranked(rank_by=["origin"], aggregation="max", limit=3, **_WINDOW),
             [
-                _aggregate("step0", "in0", "provider", operation="max"),
-                _rank("step1", "step0", _SPAN, operation="max"),
+                _where_step("step0", "in0", column="period", comparison=">=", value=2020),
+                _where_step("step1", "step0", column="period", comparison="<=", value=2022),
+                _aggregate("step2", "step1", "provider", operation="max"),
+                _rank("step3", "step2", _SPAN, operation="max"),
             ],
         ),
         (
@@ -566,16 +573,17 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
                 **_YEAR,
             ),
             [
-                {**_aggregate("step0", "in0", "provider"), "allow_sparse": True},
-                _rank("step1", "step0", 2022, allow_sparse=True),
+                _LINES_2022,
+                {**_aggregate("step1", "step0", "provider"), "allow_sparse": True},
+                _rank("step2", "step1", 2022, allow_sparse=True),
             ],
         ),
-        # The verb's own level is a filter on the ranked party.
         (
-            _ranked(place_level="Country", limit=3, **_YEAR),
+            _ranked(rank_by=["origin"], aggregation="sum", per_period=True, **_YEAR),
             [
-                _where_step("step0", "in0", column="provider", place_level="Country"),
-                _rank("step1", "step0", 2022),
+                _LINES_2022,
+                _aggregate("step1", "step0", "provider"),
+                _rank("step2", "step1", "all", "all", per_period=True, output="position"),
             ],
         ),
         (
@@ -585,15 +593,6 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
         (
             ("aggregate", {"frame_ref": _AID, "aggregation": "max"}),
             [{**_aggregate("step0", "in0", operation="max"), "by": [], "period": "all"}],
-        ),
-        (
-            _where(
-                column="financingRecipient_type",
-                kind="place_level",
-                level="Country",
-                strict=True,
-            ),
-            [_where_step("step0", "in0", column="recipient", place_level="Country", strict=True)],
         ),
         (
             _where(column="time_period", kind="ordered_threshold", op="gte", value=_latest(-4)),
@@ -663,6 +662,47 @@ _BY_SECTOR = {"role": "crsPurpose", "level": 1}
                 _aggregate("step1", "step0", operation="mean"),
             ],
             id="mean-of-its-breakdown",
+        ),
+        # Codes roll up over the dataset itself, so its years are not filtered first.
+        pytest.param(
+            _frame("f", _lines("crsPurpose", "recipient"), levels=_LEVELS),
+            (
+                "rank",
+                {
+                    "frame_ref": _SECTOR,
+                    "rank_by": ["destination"],
+                    "aggregation": "mean",
+                    "window_start": "2022",
+                    "window_end": "2022",
+                },
+            ),
+            [
+                _aggregate("step0", "in0", _BY_SECTOR, "recipient"),
+                _aggregate("step1", "step0", "recipient", operation="mean"),
+                _rank("step2", "step1", 2022, "all"),
+            ],
+            id="rank-of-a-breakdown",
+        ),
+        # A breakdown's empty cells are no gap to a verb that checks no coverage.
+        pytest.param(
+            _frame("f", _lines("crsPurpose", "recipient", slots={"crsPurpose"})),
+            (
+                "compare",
+                {
+                    "frame_ref": _SECTOR,
+                    "left_entity": {"destination": "country/GHA"},
+                    "right_entity": {"destination": "country/KEN"},
+                    "on": ["stat_var_crsPurpose"],
+                },
+            ),
+            [
+                _filter("step0", "in0", "recipient", "country/KEN"),
+                {**_aggregate("step1", "step0", "crsPurpose"), "allow_sparse": True},
+                _filter("step2", "in0", "recipient", "country/GHA"),
+                {**_aggregate("step3", "step2", "crsPurpose"), "allow_sparse": True},
+                _pair("step4", "compare", "step1", "step3", operation="difference"),
+            ],
+            id="compare-by-sector",
         ),
         # A frame of two sectors' total has one series for each recipient.
         pytest.param(
@@ -793,6 +833,15 @@ _RATE: Call = (
     {"frame_ref": _AID, "denominator_frame_ref": _DEBT, "numerator_by": ["origin"]},
 )
 _POSITIONS = _ranked(per_period=True)
+_MOVED: Call = (
+    "growth",
+    {
+        "frame_ref": _result(0),
+        "entity_by": ["origin", "destination"],
+        "change": "absolute",
+        **_WINDOW,
+    },
+)
 _MANY = {f"key{index}": f"key{index}" for index in range(9)}
 
 
@@ -830,6 +879,27 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             ],
             Reason.PARTY_ATTRIBUTE,
         ),
+        (
+            [
+                (
+                    "aggregate",
+                    {"frame_ref": _AID, "aggregation": "sum", "group_by": ["stat_var"]},
+                )
+            ],
+            Reason.STAT_VAR,
+        ),
+        ([_ranked(place_level="Country", limit=3, **_YEAR)], Reason.PLACE_LEVEL),
+        (
+            [
+                _where(
+                    column="financingRecipient_type",
+                    kind="place_level",
+                    level="Country",
+                    strict=True,
+                )
+            ],
+            Reason.PLACE_LEVEL,
+        ),
         ([_ranked(rank_by=["financingProvider_party_class"], **_YEAR)], Reason.PARTY_ATTRIBUTE),
         (
             [
@@ -857,6 +927,27 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
                 ),
             ],
             Reason.POSITIONS,
+        ),
+        # A change in positions is no amount either.
+        (
+            [_POSITIONS, _MOVED, _ranked(frame_ref=_result(1), limit=3)],
+            Reason.POSITIONS,
+        ),
+        ([_POSITIONS, _MOVED, ("share_of", {"frame_ref": _result(1)})], Reason.POSITIONS),
+        # A join has the columns it matches on and no other.
+        (
+            [
+                ("join", {"frame_ref": _AID, "right_frame_ref": _DEBT}),
+                (
+                    "aggregate",
+                    {
+                        "frame_ref": _result(0),
+                        "aggregation": "sum",
+                        "group_by": ["origin", "time_period"],
+                    },
+                ),
+            ],
+            Reason.COLUMN_UNKNOWN,
         ),
         (
             [
@@ -1109,10 +1200,12 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
     outcomes = Counter(map(_recorded, _CALLS))
 
     assert outcomes == {
-        "compiled": 150,
+        "compiled": 146,
         "no op-spec": 42,
-        # The one form here that `/v2` has no step for: a rank by the class of a provider.
+        # The forms here that `/v2` has no step for: a rank by the class of a provider, and
+        # the places of one level.
         Reason.PARTY_ATTRIBUTE: 1,
+        Reason.PLACE_LEVEL: 4,
         # Version 1 refuses these too: a rate summed.
         Reason.RATE_SUM: 3,
         # Joins that name no key, over frames whose columns the recording does not hold.
@@ -1140,6 +1233,19 @@ _ROLES_TO_OPEN = {
     ("rank-france-oda-by-sector-2024", "sector_shares"): {"crsPurpose", "recipient"},
     ("rank-sectors-kenya", "top_sectors"): {"crsPurpose"},
     ("series-oda-by-sector-kenya", "by_sector"): {"crsPurpose"},
+}
+# The calculations that keep the places of one level, which `/v2` has no step for.
+_ONE_LEVEL = {
+    ("growth-dac-countries-cut-oda-2020-2024", "oda_cut_countries"),
+    ("growth-dac-countries-cut-oda-2024-2025", "cut_countries"),
+    ("rank-fastest-gdp-growth", "fastest"),
+    ("rank-gdp-every-country-2022", "top"),
+    ("rank-top-gdp-2022", "top"),
+    ("rank-us-top-recipients-2023", "top_10_recipients"),
+    ("share-gdp-each-country-of-world-2022", "share"),
+    ("quotient-gdp-per-person-every-country-2022", "per_person"),
+    ("quotient-oda-per-person-every-recipient-2021", "per_person"),
+    ("filter-gdp-above-trillion-2022", "above_trillion"),
 }
 
 
@@ -1203,7 +1309,11 @@ def test_each_reference_plan_compiles_once_its_roles_are_open(
         outcome = _planned(plan, result, opened=opened)
 
     assert opened == _ROLES_TO_OPEN.get((plan["plan"], result), set())
-    assert isinstance(outcome, Derive), outcome
+    if (plan["plan"], result) in _ONE_LEVEL:
+        assert isinstance(outcome, DeriveRefusal)
+        assert outcome.reason == Reason.PLACE_LEVEL
+    else:
+        assert isinstance(outcome, Derive), outcome
 
 
 # --- Lines ---------------------------------------------------------------------------------
@@ -1223,7 +1333,7 @@ def test_each_reference_plan_compiles_once_its_roles_are_open(
     ],
 )
 def test_the_unit_a_definition_binds_answers_a_pin_of_it(bound: dict[str, Any], unit: Any) -> None:
-    lines = base_lines({"roles": {"recipient": ["country/KEN"]}, **bound})
+    lines = base_lines({"roles": {"recipient": ["country/KEN"]}, **bound}, columns=[])
     pin = {"currency": "USD", "prices": "constant", "base_year": 2020}
     pinned = pin if isinstance(unit, UnitRequest) else "USDollar"
 
@@ -1284,7 +1394,12 @@ def test_a_derived_dataset_has_the_lines_its_compile_gave() -> None:
             ("observationAbout", "origin"),
             _lines("place", unbound={"provider"}),
         ),
-        # A definition that binds no place holds every place.
+        # A definition that names no role holds every place, and any other leaves it unbound.
+        (
+            {"roles": {"provider": ["country/FRA"]}, "window": {"kind": "all"}},
+            ("origin", "observationAbout"),
+            _lines(columns={"provider"}, unbound={"place"}),
+        ),
         ({"window": {"kind": "all"}}, ("observationAbout",), _lines("place")),
         ({"window": {"kind": "latest"}}, (), _lines(one_period=True)),
     ],
@@ -1293,6 +1408,13 @@ def test_base_lines_reads_a_definition_as_dfo_apis_does(
     definition: dict[str, Any], columns: tuple[str, ...], lines: Lines
 ) -> None:
     assert base_lines(definition, columns=columns) == lines
+
+
+def test_the_role_columns_of_a_dataset_are_never_assumed() -> None:
+    definition: Any = {"window": {"kind": "latest"}}
+
+    with pytest.raises(TypeError, match="columns"):
+        base_lines(definition)  # ty: ignore[missing-argument]
 
 
 def test_every_gap_has_a_reason_no_other_table_names() -> None:

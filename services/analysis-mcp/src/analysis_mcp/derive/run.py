@@ -1,0 +1,167 @@
+"""A verb call over `/v2` frames, computed as one derived dataset.
+
+`run_derived` reads the facts of each frame the call names (`analysis_mcp.derive.sources`),
+compiles the call to one derive (`compile_derive`), builds it (`common.apis.derive`) and
+answers a `DerivedAnswer`, or the refusal in the call's own words. The answer's pair,
+`{derived dataset id, version}`, is what a later call names it by. Its frame goes into the
+frame store as `get_data` puts a version's, so a chained call, a chart and a card read it
+back the same way. A frame the store does not take is read from dfo-apis by the same pair.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Mapping
+
+from common.apis.derive import DerivedRows, DerivedVersion, build_derived, derived_rows
+from common.apis.errors import ApisCallError
+from common.apis.versions import VersionUnread
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import get_store
+from common.materialisation.trace import MaterialisationTrace
+from common.service.call_limit import CallDeadline
+from common.service.caller import current_writer
+from common.service.row_budget import RowBudgetExhausted
+from dfo_frame_grammar import mint_content_version
+
+from analysis_mcp.derive.answer import DerivedAnswer, answer_of
+from analysis_mcp.derive.compile import (
+    Derive,
+    DeriveRefusal,
+    Pair,
+    SourceFrame,
+    VerbStep,
+    compile_derive,
+)
+from analysis_mcp.derive.refusals import (
+    CallWords,
+    frame_arguments,
+    refusal_of_compile,
+    refusal_of_failure,
+)
+from analysis_mcp.derive.sources import (
+    DerivedApis,
+    Source,
+    columns_by_word,
+    read_latest,
+    read_source,
+)
+from analysis_mcp.errors.refusal import ToolRefusal
+from analysis_mcp.opspec.identity import OpSpecVariant
+from analysis_mcp.opspec.types import PlaceLevel
+
+logger = logging.getLogger(__name__)
+
+# The bound on putting a built frame in the store, which the answer does not need.
+STORE_WRITE_TIMEOUT_S = 5.0
+
+# The pair the call's own result is compiled under. No frame has it.
+_RESULT = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "0" * 32)
+
+
+async def run_derived(
+    op_spec: OpSpecVariant,
+    *,
+    versions: Mapping[Pair, FrameRef | None],
+    place_level: PlaceLevel | None,
+    apis: DerivedApis,
+    deadline: CallDeadline,
+) -> DerivedAnswer | ToolRefusal:
+    """The answer of `op_spec` over the `/v2` frames `versions` names: by the pair the
+    op-spec holds, the dataset version each was read from, or `None` for a bare dataset id,
+    which is read at its latest version."""
+    arguments = frame_arguments(op_spec)
+    words: CallWords | None = None
+    try:
+        async with asyncio.timeout(max(deadline.remaining(), 0.0)):
+            by_pair = await _sources(versions, apis=apis, deadline=deadline)
+            sources = {name: by_pair[_pair(ref)] for name, ref in arguments.items()}
+            compiled = compile_derive(
+                [VerbStep(ref=_RESULT, op_spec=op_spec, place_level=place_level)],
+                frames={pair: source.frame for pair, source in by_pair.items()},
+                result=_RESULT,
+            )
+            if isinstance(compiled, DeriveRefusal):
+                return refusal_of_compile(compiled, op_spec=op_spec, sources=sources)
+            words = CallWords(op_spec=op_spec, derive=compiled, sources=sources)
+            return await _computed(words, apis=apis, deadline=deadline)
+    except (ApisCallError, VersionUnread, RowBudgetExhausted) as failure:
+        return refusal_of_failure(failure, words=words)
+    except TimeoutError:
+        return ToolRefusal.analysis_pending(retry_after_s=5.0, operations=())
+
+
+def _pair(ref: FrameRef) -> Pair:
+    return ref.spec_id, ref.content_version
+
+
+async def _sources(
+    versions: Mapping[Pair, FrameRef | None], *, apis: DerivedApis, deadline: CallDeadline
+) -> dict[Pair, Source]:
+    read = await asyncio.gather(
+        *(
+            read_latest(apis, spec_id, deadline=deadline)
+            if version is None
+            else read_source(apis, version.spec_id, version.content_version, deadline=deadline)
+            for (spec_id, _), version in versions.items()
+        )
+    )
+    return dict(zip(versions, read, strict=True))
+
+
+async def _computed(
+    words: CallWords, *, apis: DerivedApis, deadline: CallDeadline
+) -> DerivedAnswer:
+    derive = words.derive
+    read = {source.frame.dataset_id: source.frame.version_id for source in words.sources.values()}
+    version = await build_derived(
+        apis.client,
+        {"inputs": derive.inputs, "steps": derive.steps},
+        read={name: read[dataset] for name, dataset in derive.inputs.items()},
+        deadline=deadline,
+    )
+    async with derived_rows(
+        apis.client, version, max_rows=apis.max_rows, deadline=deadline, storage=apis.storage
+    ) as rows:
+        _keep_source(version, rows, derive=derive, apis=apis)
+        await _store(version, rows)
+        return answer_of(version, rows, words=words)
+
+
+def _keep_source(
+    version: DerivedVersion, rows: DerivedRows, *, derive: Derive, apis: DerivedApis
+) -> None:
+    apis.keep(
+        Source(
+            frame=SourceFrame(
+                dataset_id=version.dataset_id,
+                version_id=version.version_id,
+                lines=derive.lines,
+                depth=derive.depth,
+            ),
+            columns=columns_by_word(rows.keys),
+        )
+    )
+
+
+async def _store(version: DerivedVersion, rows: DerivedRows) -> None:
+    """Put the frame in the store under the version's pair, marked as a `/v2` version's."""
+    ref = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
+    trace = MaterialisationTrace(
+        upstream_trace=dict(version.facts.get("trace") or {}),
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        options={},
+        dataset_content_version=ref.content_version,
+        v2_version=True,
+        rendered_content_version=mint_content_version(
+            frame_sha256=str(version.facts["rows_sha256"])
+        ),
+    )
+    try:
+        async with asyncio.timeout(STORE_WRITE_TIMEOUT_S):
+            await get_store().put(ref, frame=rows.frame, trace=trace, writer=current_writer())
+    except Exception:
+        # dfo-apis serves the pair, so a later read of it does not need the store.
+        logger.warning("the frame of %s was not stored", ref.spec_id, exc_info=True)
