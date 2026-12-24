@@ -849,6 +849,31 @@ def test_a_retrieve_then_aggregate_plan_produces_two_labelled_steps(
     assert "aggregate" not in labels[1]
 
 
+@pytest.mark.parametrize(
+    ("reduction", "measure", "label"),
+    [
+        (Reduction.SUM, "Total population", "Total population by year"),
+        (Reduction.SUM, "total ODA", "Total ODA by year"),
+        (Reduction.MEAN, "AVERAGE income", "AVERAGE income by year"),
+        (Reduction.MAX, "highest tariff", "Highest tariff by year"),
+        (Reduction.MIN, "Lowest tariff", "Lowest tariff by year"),
+        (Reduction.SUM, "Totalled receipts", "Total Totalled receipts by year"),
+        (Reduction.SUM, "average income", "Total average income by year"),
+    ],
+)
+def test_a_reduction_word_its_input_opens_with_is_said_once(
+    decision: DecisionFactory, reduction: Reduction, measure: str, label: str
+) -> None:
+    plan = retrieve_then_aggregate_plan(decision)
+    read, totals = plan.evidence_requirements
+    totals = totals.model_copy(update={"reduction": reduction})
+    read = read.model_copy(update={"measure": measure})
+    plan = plan.model_copy(update={"evidence_requirements": (read, totals)})
+
+    assert _label(totals, plan) == label
+    assert _card_label(totals, plan, concepts={read.id: measure}, kept=("year",)) == label
+
+
 def test_the_yearly_and_cumulative_shares_of_one_pair_read_as_six_different_sentences(
     decision: DecisionFactory,
 ) -> None:

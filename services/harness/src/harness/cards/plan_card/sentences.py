@@ -57,6 +57,7 @@ from harness.cards.plan_card.sentence_tables import (
 )
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.classify import ExecutorCode
+from harness.pipeline.results import ProblemCode
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,7 @@ _FILL_KEYS: Mapping[str, str] = {
     "binding_invalid": "value",
     HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: "period",
     ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN: "anchor",
+    ProblemCode.NOTHING_TO_PLAN: "because",
 }
 
 # A fill-in the Activity log would cut the sentence at, or an identifier (a

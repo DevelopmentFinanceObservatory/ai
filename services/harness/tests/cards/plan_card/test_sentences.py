@@ -14,6 +14,7 @@ import dfo_spec_kit
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from common.mcp.refusal import RetryMode
+from common.mcp.search_gap import Gap
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
@@ -31,6 +32,8 @@ from harness.cards.plan_card.sentence_tables import (
     FailureClass,
     PlanWords,
     StopCode,
+    decline_reason,
+    declined_because,
     referral_reason,
     refusal_reason,
     refusal_sentence,
@@ -89,6 +92,21 @@ def test_every_code_has_exactly_one_sentence(
 def test_a_reason_is_a_clause_another_sentence_can_carry(clause: str) -> None:
     assert clause[0].islower()
     assert not clause.endswith(".")
+
+
+@pytest.mark.parametrize("reason", [*Gap, "unstated", "a_reason_of_a_later_release"])
+def test_a_kept_decline_reason_says_why_and_claims_no_cause_it_does_not_know(reason: str) -> None:
+    code = UnsupportedOperation.UNSUPPORTED_ASK
+    said = decline_reason(code, reason)
+    declined = {"ask": "debt to exports", "code": code, "reason": reason}
+    refused = {"code": ProblemCode.NOTHING_TO_PLAN, "detail": {"declined": [declined]}}
+
+    assert said != DECLINE_REASONS[code]
+    assert (said == decline_reason(code, "unstated")) is (reason not in set(Gap))
+    assert f"debt to exports ({said})" in refusal_sentence(refused)
+    assert declined_because(refused["detail"]) == (said if reason in set(Gap) else None)
+    step = failure_sentence(ProblemCode.NOTHING_TO_PLAN, fix={"because": said})
+    assert said in step
 
 
 @pytest.mark.parametrize("code", [*StopCode, *ProblemCode])

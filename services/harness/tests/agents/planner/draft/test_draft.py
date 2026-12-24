@@ -64,7 +64,7 @@ from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import DecisionDraft, settle_decisions
 from harness.plan.model.plan import Plan, roles_not_kept, unstated_result_scopes
-from harness.plan.model.requirements import EvidenceRequirement
+from harness.plan.model.requirements import EvidenceRequirement, UnsupportedOperation
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
 from harness.plan.terms.parties import BreakdownWord
@@ -2502,25 +2502,72 @@ def test_sector_read_member_by_member_is_the_reads_breakdown(ranked: bool) -> No
     assert read.evidence_requirements[0]["breakdown"] == {"dimension": "sector", "level": 0}
 
 
+_COMBINED = UnsupportedOperation.CALCULATION_OVER_COMBINED
+_NOT_KEPT = UnsupportedOperation.BREAKDOWN_NOT_KEPT
+
+
 @pytest.mark.parametrize(
-    ("why", "code"),
+    ("why", "known", "code", "reason"),
     [
-        ("unsupported_ask", "unsupported_ask"),
-        ("the reading has no sector breakdown", "no_operation_covers"),
+        ("no_operation_covers", {}, "no_operation_covers", None),
+        ("in words", {}, "unsupported_ask", "unstated"),
+        ("in words", {"gaps": {1: "timed_out"}}, "unsupported_ask", "timed_out"),
+        ("no_operation_covers", {"gaps": {1: "unread"}}, "unsupported_ask", "unread"),
+        ("in words", {"gaps": {0: "timed_out"}}, "unsupported_ask", "unstated"),
+        (
+            "calculation_over_combined",
+            {"earned": frozenset({_COMBINED}), "gaps": {1: "unread"}},
+            "calculation_over_combined",
+            None,
+        ),
+        ("in words", {"earned": frozenset({_COMBINED})}, "calculation_over_combined", None),
+        ("in words", {"declines": {1: _NOT_KEPT}}, "breakdown_not_kept", None),
+        (
+            "in words",
+            {
+                "declines": {1: UnsupportedOperation.UNSUPPORTED_ASK},
+                "decline_reasons": {1: "withheld"},
+            },
+            "unsupported_ask",
+            "withheld",
+        ),
+    ],
+    ids=[
+        "a-code",
+        "nothing-known",
+        "gap",
+        "gap-over-a-code-nothing-earned",
+        "gap-of-another-ask",
+        "earned-over-gap",
+        "the-one-earned",
+        "held-by-the-plan",
+        "held-with-its-reason",
     ],
 )
-def test_a_decline_in_words_declines_as_no_operation_covers(why: str, code: str) -> None:
+def test_a_decline_takes_its_reason_from_what_the_entry_was_told(
+    caplog: pytest.LogCaptureFixture,
+    why: str,
+    known: dict[str, Any],
+    code: str,
+    reason: str | None,
+) -> None:
     reading = _one_reading(window=(2020, 2024), parties=(Party(name="Kenya", role="recipient"),))
     readings = Readings(
         question="q",
         asks=(Ask(text="total"), Ask(text="split")),
         readings={"spec_11111111111111111111111111111111": reading},
+        **known,
     )
     draft = Draft(
         steps=(Step(id="oda", op="read", spec="spec_11111111111111111111111111111111", ask=(0,)),),
         declined=({"ask": 1, "why": why},),
     )
-    assert lower(draft, readings).declined[0]["code"] == code
+
+    found = lowered(draft, readings)
+
+    assert found.proposal.declined[0]["code"] == code
+    assert found.reasons.get(1) == reason
+    assert bool(caplog.records) is (reason == "unstated")
 
 
 def test_a_total_over_a_result_without_parties_keeps_no_entity() -> None:

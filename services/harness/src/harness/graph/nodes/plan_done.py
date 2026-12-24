@@ -19,7 +19,7 @@ from harness.agents.host.events import GraphEvent
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import populations
 from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
+from harness.cards.plan_card.sentence_tables import decline_reason
 from harness.cards.plan_card.sentences import failure_cause, failure_sentence
 from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.cards.records.text import AlignedBasis, aligned_basis
@@ -34,6 +34,7 @@ from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_SLOT,
     ASKS_ACROSS_YEARS_SLOT,
     ASKS_SLOT,
+    DECLINE_REASONS_SLOT,
     WINDOWED_PINS_SLOT,
     aligned_pins,
     aligned_stated_pins,
@@ -425,6 +426,7 @@ def _ask_status(
     ran: Mapping[str, dict[str, Any]],
     failed: Mapping[str, Any] | None,
     stopped: Mapping[str, str],
+    reason: str | None = None,
 ) -> dict[str, Any]:
     """One ask as `plan_done` reports it: removed by the user's amendment
     (`dropped`), declined, with the plain reason, or each step answering it
@@ -441,7 +443,7 @@ def _ask_status(
     if ask.dropped:
         return _dropped_status(ask.ask)
     if ask.declined is not None and not ask.outputs:
-        return {"ask": ask.ask, "declined": DECLINE_REASONS[ask.declined]}
+        return {"ask": ask.ask, "declined": decline_reason(ask.declined, reason)}
 
     def failure(step: str) -> dict[str, str]:
         entry = {"status": "failed"}
@@ -464,7 +466,7 @@ def _ask_status(
     if ask.declined is not None:
         status["not_computed"] = {
             "part": ask.not_computed or ask.ask,
-            "reason": DECLINE_REASONS[ask.declined],
+            "reason": decline_reason(ask.declined, reason),
         }
     return status
 
@@ -1089,11 +1091,15 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     )
                 if removed:
                     computed += f"{_removed_asks([brief_asks[n] for n in sorted(removed)])} "
+            because = node_input.get("because")
             refused = AgentHandBack(
                 answers="plan",
                 status=ORCHESTRATOR_PLAN_FAILED_STATUS,
-                # The refusal's code, which words the failed step the user sees.
-                failure={"code": node_input.get("code")},
+                # The refusal's code and cause, which word the failed step the user sees.
+                failure={
+                    "code": node_input.get("code"),
+                    **({"fix": {"because": because}} if because else {}),
+                },
                 text="The planner could not make a plan: "
                 f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{_refusal_step()}" + after,
                 body={
@@ -1154,7 +1160,11 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             record["plan_record"] = plan_record.render(budget=_PLAN_RECORD_CHARS)
             removed = [ask.ask for ask in plan_record.asks if ask.dropped]
             if plan_record.asks and not unrecorded:
-                asks = [_ask_status(ask, ran, failed, stopped) for ask in plan_record.asks]
+                reasons = DECLINE_REASONS_SLOT.read(ctx.state)
+                asks = [
+                    _ask_status(ask, ran, failed, stopped, reasons.get(number))
+                    for number, ask in enumerate(plan_record.asks)
+                ]
         if (failed or unfinished) and asks:
             asks = [
                 await earlier(number, status["ask"])

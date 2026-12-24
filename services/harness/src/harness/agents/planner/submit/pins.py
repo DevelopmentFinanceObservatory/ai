@@ -65,10 +65,12 @@ from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
+    DECLINE_REASONS_SLOT,
     OPTIONAL_DECLINES_SLOT,
     PIN_SOURCES_SLOT,
     REDUCTION_REFUSED_ASKS_SLOT,
     TERMINAL_DECLINES_SLOT,
+    UNSTATED_REASON,
     UNSUPPORTED_SLOT,
     PinSource,
 )
@@ -186,13 +188,22 @@ def _declinable(
     (`UNSUPPORTED_SLOT`). An entry's permission (`permitted`) covers no ask
     a `PERIOD_REDUCTION_UNSTATED` refusal named in the entry
     (`REDUCTION_REFUSED_ASKS_SLOT`): that refusal found a computation the
-    ask states, and offered the change that answers it.
+    ask states, and offered the change that answers it. Search giving no series for a
+    read the ask rests on earns its decline (`DECLINE_REASONS_SLOT`), and a decline whose
+    reason nothing states is allowed where `no_operation_covers` is.
     """
     if decline.code in UNSUPPORTED_SLOT.read(view.state):
         return True
-    return decline.code in permitted and decline.ask_ref not in REDUCTION_REFUSED_ASKS_SLOT.read(
-        view.state
-    )
+    if decline.ask_ref in REDUCTION_REFUSED_ASKS_SLOT.read(view.state):
+        return False
+    if decline.code in permitted:
+        return True
+    if decline.ask_ref is None or decline.code is not UnsupportedOperation.UNSUPPORTED_ASK:
+        return False
+    reason = DECLINE_REASONS_SLOT.read(view.state).get(decline.ask_ref)
+    if reason == UNSTATED_REASON:
+        return UnsupportedOperation.NO_OPERATION_COVERS in permitted
+    return reason is not None
 
 
 def ask_list(asks: Sequence[int]) -> str:
@@ -510,11 +521,18 @@ def _nothing_to_plan(plan: Plan, view: SessionView) -> dict[str, object] | None:
         _declinable(decline, view, permitted=terminal) for decline in plan.declined
     ):
         return None
+    reasons = DECLINE_REASONS_SLOT.read(view.state)
     return problem(
         ProblemCode.NOTHING_TO_PLAN,
         "Nothing in the question can be planned once its unsupported asks are declined.",
         outcome=Outcome.REFUSED,
-        detail={"declined": [decline.model_dump(mode="json") for decline in plan.declined]},
+        detail={
+            "declined": [
+                decline.model_dump(mode="json")
+                | ({"reason": reasons[ask]} if (ask := decline.ask_ref) in reasons else {})
+                for decline in plan.declined
+            ]
+        },
     )
 
 

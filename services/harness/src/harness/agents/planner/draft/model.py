@@ -65,7 +65,10 @@ from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
     ASKS_ACROSS_YEARS_SLOT,
     ASKS_SLOT,
+    DECLINE_REASONS_SLOT,
     PLAN_STATE_KEY,
+    READ_GAPS_SLOT,
+    UNSUPPORTED_SLOT,
     windowed_origins,
 )
 from harness.plan.state.slot import Slot, tuple_of_list
@@ -502,6 +505,14 @@ class Readings:
     # The unit each part the user chose prices for is read in, by spec id
     # (`user_units`), which the server writes on a read of it.
     units: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    # Why Search gave no series for a read, by each ask that rests on it
+    # (`READ_GAPS_SLOT`), and the codes an `unsupported` answer earned in the entry.
+    gaps: Mapping[int, str] = field(default_factory=dict)
+    earned: frozenset[UnsupportedOperation] = frozenset()
+    # The code the plan being changed declines each ask under, and the reasons kept
+    # beside that plan (`DECLINE_REASONS_SLOT`).
+    declines: Mapping[int, UnsupportedOperation] = field(default_factory=dict)
+    decline_reasons: Mapping[int, str] = field(default_factory=dict)
 
     @classmethod
     def from_state(
@@ -566,6 +577,14 @@ class Readings:
             uncompiled=frozenset(stated_uncompiled(session)),
             candidates=frozenset(candidates - set(found)),
             units=user_units(state, plan),
+            gaps=READ_GAPS_SLOT.read(state),
+            earned=UNSUPPORTED_SLOT.read(state),
+            declines={
+                decline.ask_ref: decline.code
+                for decline in (plan.declined if plan is not None else ())
+                if decline.ask_ref is not None
+            },
+            decline_reasons=DECLINE_REASONS_SLOT.read(state),
         )
 
 
@@ -776,8 +795,8 @@ _HOW: dict[Op, tuple[str, ...]] = {
     Op.COMPARE: ("difference", "sum"),
 }
 STEP_DEFAULTS = {name: info.default for name, info in Step.model_fields.items()}
-# The codes a decline takes. A decline whose `why` is a reason in words declines as
-# `no_operation_covers`, and admission judges whether it is earned.
+# The codes a decline takes. `harness.agents.planner.draft.lower` settles the code of a
+# decline whose `why` is a reason in words, and admission judges whether it is earned.
 DECLINE_CODES = frozenset(code.value for code in UnsupportedOperation)
 
 # The rank limit the server applies when a top_n states none, and the options its
@@ -811,6 +830,16 @@ LATEST = re.compile(r"^latest(?:-(\d+))?$")
 
 def inputs(step: Step) -> list[str]:
     return [ref for ref in (step.of, step.with_, step.per) if ref is not None]
+
+
+def asks_resting_on(draft: Draft, step_id: str) -> frozenset[int]:
+    """The asks `draft` answers from the step `step_id`, its own and those of every step
+    that reads it. A step reads only steps before it."""
+    reached = {step_id}
+    for step in draft.steps:
+        if not reached.isdisjoint(inputs(step)):
+            reached.add(step.id)
+    return frozenset(ask for step in draft.steps if step.id in reached for ask in step.ask)
 
 
 def check(draft: Draft) -> dict[str, Step]:

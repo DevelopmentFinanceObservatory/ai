@@ -122,6 +122,7 @@ from harness.agents.planner.draft.model import (
     Draft,
     Op,
     Readings,
+    asks_resting_on,
     note_step,
     picked_candidates,
     raw_steps,
@@ -135,6 +136,7 @@ from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME, declar
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.prompt.refusals import (
     admission_problems,
+    draft_step,
     no_series_words,
     problem,
     tool_problem,
@@ -173,10 +175,12 @@ from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
     ASKS_SLOT,
+    DECLINE_REASONS_SLOT,
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PICKS_WARNED_SLOT,
     PIN_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
+    READ_GAPS_SLOT,
     clear_plan,
     windowed_origins,
 )
@@ -575,6 +579,7 @@ async def run_minimal_planner(
         handed_back=handed_back(change if AMENDMENT_ENTRY_SLOT.read(state) else None, answered),
         prior_plan=prior_plan,
         prior_answered=answered_asks(prior_plan),
+        prior_reasons=DECLINE_REASONS_SLOT.read(state),
         prior_program=prior_program,
         kind=entry_kind(state),
         conversation_id=conversation_id,
@@ -623,6 +628,12 @@ class _Run:
     conversation_id: str | None = None
     # The step ids of the last program `plan` was sent, to name a problem's step by.
     draft_ids: tuple[str, ...] = ()
+    # That program as it was sent, to name the asks a step's failed read leaves out by.
+    draft: Draft | None = None
+    # Why the last program lowered declines each ask no code explains
+    # (`harness.agents.planner.draft.lower.Lowered.reasons`), and why the prior plan does.
+    decline_reasons: Mapping[int, str] = field(default_factory=dict)
+    prior_reasons: Mapping[int, str] = field(default_factory=dict)
     # The last program lowered, exactly as `lower` took it, which a compiled run
     # stores beside its plan (`harness.agents.planner.draft.program.store_program`).
     program: Draft | None = None
@@ -646,6 +657,7 @@ class _Run:
         admission last saw (`patched_whole`)."""
         if self.prior_plan is not None and ending in ("asked", "refused"):
             save_plan(self.state, self.prior_plan)
+            DECLINE_REASONS_SLOT.write(self.state, self.prior_reasons)
         self.ended = True
         self.record.ending = ending
         self.record.code = code
@@ -911,6 +923,9 @@ class _Run:
         if isinstance(arguments, list):
             return self._answer(arguments)
         before = load_plan(self.state)
+        held_reasons = DECLINE_REASONS_SLOT.read(self.state)
+        # Admission reads them to judge a decline, and records the plan they belong to.
+        DECLINE_REASONS_SLOT.write(self.state, self.decline_reasons)
         clear_stated_drop(self.state)
         try:
             answer = await planner_tools.propose_and_translate(
@@ -927,6 +942,8 @@ class _Run:
             if recorded is not None and recorded != before:
                 self._proposed(arguments, {"outcome": Outcome.OK.value})
             raise
+        if load_plan(self.state) == before:
+            DECLINE_REASONS_SLOT.write(self.state, held_reasons)
         self._proposed(arguments, answer)
         if answer.get("code") == ProblemCode.COMBINATION_UNASKED.value:
             # The refusal an ask about the sum is read against, as a served turn's
@@ -947,6 +964,9 @@ class _Run:
             return self._answer(admission_problems(answer, arguments, self.draft_ids))
         translation = mapping(answer.get("translation")) or {}
         self.record.translation = translation
+        if gap := translation.get("gap"):
+            requirement_id = str(translation.get("requirement_id") or "")
+            self._note_gap(draft_step(requirement_id, self.draft_ids), str(gap))
         if (gate := mapping(answer.get("submission"))) is not None:
             # The plan compiled, and the execution gate held it back.
             return self._answer(admission_problems(gate, arguments, self.draft_ids))
@@ -1063,6 +1083,7 @@ class _Run:
         except ValidationError as exc:
             return validation_problems(exc, args)
         self.draft_ids = tuple(step.id for step in draft.steps)
+        self.draft = draft
         draft, problems = await self._found_years(draft)
         return problems or self._lowered(draft)
 
@@ -1106,7 +1127,16 @@ class _Run:
         if not isinstance(found, Lowered):
             return found
         self.program = lowered_from
+        self.decline_reasons = found.reasons
         return found.proposal
+
+    def _note_gap(self, step_id: str, gap: str) -> None:
+        """Record why Search gave no series for the read `step_id` of the last program,
+        by each ask that rests on it, for the decline a later program makes of the ask."""
+        if self.draft is None:
+            return
+        asks = asks_resting_on(self.draft, step_id)
+        READ_GAPS_SLOT.write(self.state, READ_GAPS_SLOT.read(self.state) | dict.fromkeys(asks, gap))
 
     async def _found_years(self, draft: Draft) -> tuple[Draft, list[dict[str, Any]]]:
         """`draft` with the years of each read no reading serves and that leaves an
@@ -1116,6 +1146,10 @@ class _Run:
         the `common.mcp.search_gap.Gap`)."""
         steps: list[DraftStep] = []
         problems: list[dict[str, Any]] = []
+        # An ask this draft answers again has no gap but the ones its own reads meet.
+        tried = {ask for step in draft.steps for ask in step.ask}
+        gaps = READ_GAPS_SLOT.read(self.state)
+        READ_GAPS_SLOT.write(self.state, {a: gap for a, gap in gaps.items() if a not in tried})
         for step in draft.steps:
             if not takes_searched_years(step):
                 steps.append(step)
@@ -1130,6 +1164,7 @@ class _Run:
             if isinstance(window, Gap):
                 code = "no_data_found" if window is Gap.NO_DATA else window.value
                 problems.append(problem(step.id, "measure", code, no_series_words(window)))
+                self._note_gap(step.id, window.value)
                 steps.append(step)
                 continue
             steps.append(with_window(step, window))

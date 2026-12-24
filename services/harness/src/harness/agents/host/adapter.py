@@ -163,6 +163,7 @@ from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.sentence_tables import (
     PlanWords,
     StopCode,
+    declined_because,
     refusal_reason,
     refusal_sentence,
 )
@@ -790,7 +791,8 @@ class PlannerAdapter:
         under `new_question_in`, which of the user's messages the call named
         as asking the new question, when it named one, and a run that spent its
         `plan` calls, under `last_refusal`, the code the last one was refused on
-        (`ended`)."""
+        (`ended`), and one that declines every ask, under `because`, the one cause
+        its declines share (`declined_because`)."""
         detail = refused.get("detail")
         detail = detail if isinstance(detail, Mapping) else {}
         source, last = detail.get("new_question_in"), detail.get("last_refusal")
@@ -801,6 +803,7 @@ class PlannerAdapter:
                 "code": refused.get("code"),
                 **({"new_question_in": source} if isinstance(source, str) else {}),
                 **({"last_refusal": last} if isinstance(last, str) else {}),
+                **({"because": because} if (because := declined_because(detail)) else {}),
             }
         }
 

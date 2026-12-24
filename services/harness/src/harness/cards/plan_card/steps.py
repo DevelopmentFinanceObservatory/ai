@@ -6,10 +6,11 @@ import re
 import typing
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping, Sequence
+from types import MappingProxyType
 
 from common.mcp.echoed_text import quoted_value
 
-from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
+from harness.cards.plan_card.sentence_tables import decline_reason
 from harness.pipeline.compilation.shapes import breakdown_level
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.plan.model.decisions import Decision, ResolvedBy, is_scope_choice, is_search_pin
@@ -78,6 +79,14 @@ REDUCTION_WORDS: dict[Reduction, str] = {
     Reduction.MAX: "highest",
     Reduction.MIN: "lowest",
 }
+
+
+def reduced_name(reduction: Reduction, name: str) -> str:
+    """`name` after the word for `reduction`, said once where `name` already opens with it."""
+    word = REDUCTION_WORDS[reduction]
+    opens = name.split(maxsplit=1)[:1]
+    return name if opens and opens[0].casefold() == word else f"{word} {name}"
+
 
 THRESHOLD_WORDS: dict[str, str] = {
     "gt": "more than",
@@ -400,12 +409,16 @@ def operation_rows(plan: Plan) -> list[dict[str, object]]:
     return rows
 
 
-def ask_rows(plan: Plan) -> list[dict[str, object]]:
+_NO_REASONS: Mapping[int, str] = MappingProxyType({})
+
+
+def ask_rows(plan: Plan, reasons: Mapping[int, str] = _NO_REASONS) -> list[dict[str, object]]:
     """One row per ask the plan accounts for, in the brief's order.
 
     Each row is the `ask`, `answered_by`, the ids of the workflow steps
     whose results answer it, `declined`, the code it was declined under,
-    `reason`, that code's `harness.cards.plan_card.sentence_tables.DECLINE_REASONS` entry, and
+    `reason`, why in words (`harness.cards.plan_card.sentence_tables.decline_reason`, with
+    `reasons`, what `harness.plan.state.plan_slots.DECLINE_REASONS_SLOT` holds), and
     `not_computed`, the part the decline names in the user's words. The last three are `None`
     for an ask the plan answers whole; an ask answered in part carries
     both `answered_by` and a decline. `dropped` says the user's amendment
@@ -429,7 +442,9 @@ def ask_rows(plan: Plan) -> list[dict[str, object]]:
                 "ask": ask,
                 "answered_by": answered_by.get(number, []),
                 "declined": decline.code if decline is not None else None,
-                "reason": DECLINE_REASONS[decline.code] if decline is not None else None,
+                "reason": decline_reason(decline.code, reasons.get(number))
+                if decline is not None
+                else None,
                 "not_computed": decline.ask if decline is not None else None,
                 "dropped": number in plan.dropped_asks,
             }
@@ -806,9 +821,9 @@ def parties(requirement: DatasetRequirement, plan: Plan, *, level: PlaceType | N
 
 def _label_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
     upstream = plan.requirement(requirement.input_id)
-    word = REDUCTION_WORDS[requirement.reduction].capitalize()
+    name = reduced_name(requirement.reduction, measure_of(upstream, plan))
     group = _group_by_phrase(requirement.group_by, breakdown=breakdown_of(requirement, plan))
-    return f"{word} {measure_of(upstream, plan)} {group}"
+    return f"{name[0].upper()}{name[1:]} {group}"
 
 
 def _label_growth(requirement: GrowthRequirement, plan: Plan) -> str:
